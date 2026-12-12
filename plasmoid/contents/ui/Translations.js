@@ -1,6 +1,13 @@
 .pragma library
 
 const italian = {
+    "Rename": "Rinomina",
+    "AirPods name": "Nome delle AirPods",
+    "Invalid AirPods name": "Nome delle AirPods non valido",
+    "Show serial numbers": "Mostra numeri di serie",
+    "Hide serial numbers": "Nascondi numeri di serie",
+    "Serial number unavailable": "Numero di serie non disponibile",
+    "Name sent. Waiting for AirPods.": "Nome inviato. In attesa delle AirPods.",
     "Unknown model": "Modello sconosciuto",
     "Headphones": "Cuffie",
     "Left": "Sinistro",

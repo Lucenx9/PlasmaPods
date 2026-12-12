@@ -17,6 +17,24 @@ TestCase {
         verify(bridge.state.demo === true, "This test requires the demo service")
     }
     readonly property bool italian: Qt.locale().name.startsWith("it")
+    function test_device_details() {
+        panel.preferences = true
+        const details = findChild(panel, "details")
+        try {
+            verify(details.visible)
+            waitForRendering(details)
+            verify(!bridge.previous.includes("DEMO123"))
+            mouseClick(findChild(panel, "serialToggle"))
+            tryVerify(() => details.serials[0] === "DEMO123")
+            const editor = findChild(panel, "nameEditor")
+            editor.text = "Caffè"
+            mouseClick(findChild(panel, "rename"))
+            tryCompare(panel, "title", "Caffè")
+        } finally {
+            panel.preferences = false
+            compare(details.serials.length, 0)
+        }
+    }
     function test_language() {
         const pause = findChild(panel, "pause")
         compare(pause.text, italian ? "Pausa automatica" : "Auto Pause")
@@ -69,6 +87,8 @@ TestCase {
                 headphones:headphones, levels:[81,null,null], charging:[false,false,false]}}
         }
         try {
+            bridge.state = {status:"ready", demo:true, device:{levels:[null,null,null], charging:[false,false,false]}}
+            tryVerify(() => !findChild(panel, "gauge0"))
             profile(["microphone","hold"],false)
             verify(!findChild(panel, "mode2").visible)
             verify(!findChild(panel, "conversation").visible)

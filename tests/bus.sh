@@ -9,6 +9,11 @@ pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for _ in {1..50}; do busctl --user status "$name" >/dev/null 2>&1 && break; sleep .05; done
 before=$(call Wait s '')
+test "$(call SerialNumbers | python3 -c 'import sys,json;print(json.load(sys.stdin)[0])')" = DEMO123
+[[ $before != *DEMO123* ]]
+call Set ss rename "Caffè"
+call Wait s "" | python3 -c 'import sys,json;assert json.load(sys.stdin)["name"]=="Caffè"'
+if busctl --user call "$name" /PlasmaPods "$name" Set ss rename "   " 2>/dev/null; then exit 1; fi
 echo "$before" | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["demo"] and s["device"]["levels"]==[86,92,64]'
 call Set ss mode 3
 call Wait s "$before" | python3 -c 'import sys,json; assert json.load(sys.stdin)["device"]["settings"]["mode"]==3'

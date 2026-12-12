@@ -18,10 +18,12 @@ All profiles are **experimental**. The checks use synthetic packets, including e
 
 Adaptive includes ANC, Transparency, Adaptive Audio, Personalized Volume and Conversation Awareness. Max uses a single battery gauge. An unknown device retains available readings and host audio controls. Device settings stay hidden until the service receives a recognized model number. The Bluetooth name never selects a profile. Support requires BlueZ to advertise AACP and the headphones to answer the handshake.
 
+The model list and Adaptive features follow Apple’s [model guide](https://support.apple.com/en-us/109525) and [listening feature guide](https://support.apple.com/en-us/104979). The exact Max controls, single-ear ANC on AirPods 4 ANC and 5, microphone selection and press duration on AirPods 3–5 are inferred. Older firmware may ignore commands. D-Bus rejects unavailable modes even if the last reported mode matches the request.
+
 ## Verify a model
 
 1. Pair and connect in Plasma. Compare the number in AirPods Settings to the physical model. Check readings after reconnecting.
 2. Compare battery levels and charging indicators. For earbuds, try one and both ears. On Max, check that only one gauge remains.
 3. Compare the visible controls to the table. Try a supported mode and verify that changing it on the device updates Plasma. Check that the selected output and audio profile stay unchanged.
-4. Run `./scripts/diagnostics` and inspect the JSON before sharing it. It reports the model number and availability of readings. It omits the alias, Bluetooth address, serial numbers, keys and packet contents. It does not upload anything.
+4. Run `./scripts/diagnostics` and inspect the JSON before sharing it. It reports the model number and availability of readings. It omits the alias, Bluetooth address, serial numbers, keys and packet contents. It does not upload anything. If the headphones are connected but `"model": null` persists after a few seconds, report it. Controls depend on the 0x1d information packet.
 5. [Report results](https://github.com/Lucenx9/PlasmaPods/issues/new) with your Plasma, BlueZ and firmware versions and which steps passed. Include no personal identifiers. Hardware confirmation applies only to the model and features tested.

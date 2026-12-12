@@ -121,19 +121,55 @@ impl Model {
             })
         })
     }
+}
 
-    pub(crate) fn information_number(data: &[u8]) -> Option<&str> {
-        // Require complete alias, model and manufacturer fields before trusting the response.
-        let mut fields = data.split_inclusive(|b| *b == 0);
-        let mut next = || std::str::from_utf8(fields.next()?.strip_suffix(&[0])?).ok();
-        next()?;
-        let number = next()?.trim();
-        let manufacturer = next()?.trim();
-        (!number.is_empty() && !manufacturer.is_empty()).then_some(number)
+#[derive(Default, PartialEq)]
+pub struct Details {
+    pub alias: Option<String>,
+    pub serials: [Option<String>; 3],
+}
+
+impl std::fmt::Debug for Details {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Details [private]")
     }
 }
 
+fn field(bytes: &[u8]) -> Option<&str> {
+    let value = std::str::from_utf8(bytes.strip_suffix(&[0])?).ok()?.trim();
+    (!value.is_empty() && !value.chars().any(char::is_control)).then_some(value)
+}
+
 impl crate::Device {
+    pub(crate) fn identify(&mut self, data: &[u8]) -> bool {
+        let fields: Vec<_> = data.split_inclusive(|b| *b == 0).take(10).collect();
+        let read = |i: usize| field(fields.get(i)?);
+        let (Some(number), Some(_)) = (read(1), read(2)) else {
+            return false;
+        };
+        let Some(model) = Model::lookup(number) else {
+            return self.model.is_none();
+        };
+        if self.model.is_some_and(|current| current.name != model.name) {
+            return false;
+        }
+        self.set_shape(model.headphones);
+        self.model = Some(model);
+        self.details.alias = read(0).map(str::to_owned);
+        self.details.serials = [3, 8, 9].map(|i| read(i).map(str::to_owned));
+        self.firmware = read(4).map(str::to_owned);
+        true
+    }
+
+    pub fn rename(&self, name: &str) -> Option<Vec<u8>> {
+        let name = name.trim();
+        if self.model.is_none() || name.is_empty() || name.chars().any(char::is_control) {
+            return None;
+        }
+        let mut frame = vec![4, 0, 4, 0, 0x1a, 0, 1, u8::try_from(name.len()).ok()?, 0];
+        frame.extend_from_slice(name.as_bytes());
+        Some(frame)
+    }
     pub fn available_modes(&self) -> Vec<u8> {
         if !self.supports("mode") {
             return Vec::new();

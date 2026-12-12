@@ -1,4 +1,4 @@
-use crate::ipc::Request;
+use crate::ipc::{Published, Request};
 use anyhow::{Context, Result};
 use plasmapods::audio::{self, Sink};
 use plasmapods::{Model, Session};
@@ -20,9 +20,12 @@ struct State {
 }
 
 impl State {
-    fn publish(&mut self, tx: &watch::Sender<String>) -> Result<()> {
+    fn publish(&mut self, tx: &watch::Sender<Published>) -> Result<()> {
         self.modes = self.session.device.available_modes();
-        let next = serde_json::to_string(self)?;
+        let next = Published {
+            json: serde_json::to_string(self)?,
+            serials: self.session.device.details.serials.clone(),
+        };
         tx.send_if_modified(|old| {
             if *old == next {
                 false
@@ -42,6 +45,8 @@ impl State {
             headphones: model.headphones,
             ..Default::default()
         };
+        self.session.device.firmware = Some("DEMO".into());
+        self.session.device.details.serials[0] = Some("DEMO123".into());
         self.volume = Some(62);
         self.codec = "AAC".into();
         let battery: &[u8] = if model.headphones {
@@ -82,7 +87,7 @@ use tokio::time::{Duration, Instant, timeout};
 
 pub async fn run(
     demo: Option<Model>,
-    tx: watch::Sender<String>,
+    tx: watch::Sender<Published>,
     rx: mpsc::Receiver<Request>,
     bus: &zbus::Connection,
 ) -> Result<()> {
@@ -114,7 +119,7 @@ pub async fn run(
 
 struct App<'a> {
     state: State,
-    tx: watch::Sender<String>,
+    tx: watch::Sender<Published>,
     rx: mpsc::Receiver<Request>,
     bus: &'a zbus::Connection,
     last_notice: Option<(bluer::Address, Instant)>,
@@ -360,6 +365,11 @@ impl App<'_> {
         let Some(event) = self.state.session.report(frame) else {
             return;
         };
+        if frame.starts_with(&[4, 0, 4, 0, 0x1d, 0])
+            && let Some(alias) = &self.state.session.device.details.alias
+        {
+            self.state.name.clone_from(alias);
+        }
         if event.connected && self.state.popup {
             self.notify_once(link.device.address());
         }
@@ -401,6 +411,21 @@ impl App<'_> {
                 let address = link.device.address();
                 Sink::find(address).await?.set(&req.key, req.value).await?;
                 self.sync_audio(Sink::find(address).await.ok().as_ref());
+                Ok(())
+            }
+            ("rename", _) => {
+                let name = req.name.as_deref().context("Invalid value")?;
+                let packet = self
+                    .state
+                    .session
+                    .device
+                    .rename(name)
+                    .context("Invalid AirPods name")?;
+                if let Some(link) = link {
+                    link.send(&packet).await.context("Could not send command")?;
+                } else {
+                    self.state.name = name.to_owned();
+                }
                 Ok(())
             }
             _ => self.control(req, link).await,

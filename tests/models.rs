@@ -122,3 +122,44 @@ fn off_requires_an_extra_switch_only_on_pro_two_and_three() {
         assert_eq!(d.command("mode", 1).is_some(), !extra_switch, "{number}");
     }
 }
+
+#[test]
+fn alias_bytes_are_independent_of_identity_and_private_details() {
+    let mut d = Device::default();
+    let mut packet = info("A3048");
+    packet[11] = 0xff;
+    packet.extend(b"FW2\0HW\0UPDATER\0LEFT123\0RIGHT456\0");
+    assert!(d.receive(&packet));
+    assert!(d.supports("mode"));
+    let json = serde_json::to_string(&d).unwrap();
+    assert!(json.contains("TEST-FW"));
+    for secret in ["PRIVATE-SERIAL", "LEFT123", "RIGHT456"] {
+        assert!(!json.contains(secret));
+        assert!(!format!("{d:?}").contains(secret));
+    }
+}
+
+#[test]
+fn rename_counts_utf8_bytes_and_requires_a_profile() {
+    let mut device = Device::default();
+    assert!(device.rename("Pods").is_none());
+    device.receive(&info("A3048"));
+    assert_eq!(
+        device.rename(" È ").unwrap(),
+        [4, 0, 4, 0, 0x1a, 0, 1, 2, 0, 0xc3, 0x88]
+    );
+    for invalid in [" ", "a\0b", "a\nb", &"È".repeat(128)] {
+        assert!(device.rename(invalid).is_none());
+    }
+}
+
+#[test]
+fn the_primary_bud_can_change_within_a_family() {
+    let mut device = Device::default();
+    for number in ["A2698", "A2699"] {
+        assert!(device.receive(&info(number)));
+    }
+    assert_eq!(device.model.unwrap().number, "A2699");
+    assert!(device.supports("mode"));
+    assert!(!device.receive(&info("A3056")));
+}

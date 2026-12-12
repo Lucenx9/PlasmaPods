@@ -53,6 +53,11 @@ ColumnLayout {
             }
         }
     }
+    DeviceDetails {
+        api: view.api
+        visible: !!view.api.state.device?.model
+        Layout.fillWidth: true
+    }
     K.Separator { Layout.fillWidth: true }
     Repeater {
         model: [

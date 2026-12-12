@@ -15,7 +15,7 @@ async fn main() -> Result<()> {
         }
         _ => bail!("Usage: plasmapods [--demo [MODEL_NUMBER]]"),
     };
-    let (state, snapshot) = watch::channel(String::new());
+    let (state, snapshot) = watch::channel(ipc::Published::default());
     let (actions, requests) = mpsc::channel(8);
     let bus = ipc::serve(snapshot, actions).await?;
     session::run(demo, state, requests, &bus).await

@@ -10,7 +10,7 @@ PlasmoidItem {
     Plasmoid.icon: Qt.resolvedUrl("../images/coppia.svg")
     toolTipTextFormat: Text.PlainText
     toolTipMainText: bridge.state.name || "PlasmaPods"
-    toolTipSubText: bridge.ready ? (bridge.headphones ? [bridge.translate("Headphones")] : [bridge.translate("L"), bridge.translate("R"), bridge.translate("Case")]).map((n, i) => n + " " +
+    toolTipSubText: bridge.ready && bridge.batteryCount ? (bridge.headphones ? [bridge.translate("Headphones")] : [bridge.translate("L"), bridge.translate("R"), bridge.translate("Case")]).map((n, i) => n + " " +
         (bridge.state.device.levels[i] === null ? "—" : bridge.state.device.levels[i] + "%")).join("  ·  ") : bridge.translate("Open PlasmaPods")
     compactRepresentation: PanelButton {
         vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
@@ -20,7 +20,14 @@ PlasmoidItem {
         Keys.onSpacePressed: root.expanded = !root.expanded
     }
     fullRepresentation: Panel {
+        id: popup
         api: bridge
+        Connections {
+            target: root
+            function onExpandedChanged() {
+                if (!root.expanded) popup.preferences = false
+            }
+        }
         Layout.minimumWidth: 335
         Layout.minimumHeight: 390
         Layout.preferredWidth: 402

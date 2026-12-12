@@ -64,6 +64,7 @@ Flickable {
             spacing: 13
             RowLayout {
                 Layout.fillWidth: true
+                visible: panel.api.batteryCount > 0
                 Layout.topMargin: 7
                 Layout.bottomMargin: 8
                 Repeater {

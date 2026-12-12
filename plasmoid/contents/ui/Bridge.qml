@@ -14,7 +14,8 @@ QtObject {
         (!state.language && /^it($|[-_])/i.test(systemLanguage))
 
     readonly property bool headphones: state.device?.headphones ?? false
-    readonly property int batteryCount: headphones ? 1 : 3
+    readonly property int batteryCount: headphones ? 1 :
+        (state.device?.model || state.device?.levels?.some(n => n != null)) ? 3 : 0
     function supports(key) {
         return state.device?.model?.controls?.includes(key) ?? false
     }

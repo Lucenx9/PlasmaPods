@@ -10,6 +10,9 @@ use serde::Serialize;
 #[derive(Default, Debug, Serialize, PartialEq)]
 pub struct Device {
     pub model: Option<Model>,
+    pub firmware: Option<String>,
+    #[serde(skip)]
+    pub details: models::Details,
     pub headphones: bool,
     pub sent: std::collections::BTreeMap<&'static str, u8>,
     pub settings: std::collections::BTreeMap<&'static str, u8>,
@@ -30,21 +33,6 @@ impl Device {
             [4, 0, 4, 0, 4, 0, count, data @ ..] => self.batteries(*count, data),
             _ => false,
         }
-    }
-
-    fn identify(&mut self, data: &[u8]) -> bool {
-        let Some(number) = Model::information_number(data) else {
-            return false;
-        };
-        let Some(model) = Model::lookup(number) else {
-            return self.model.is_none();
-        };
-        if self.model.is_some_and(|current| current != model) {
-            return false;
-        }
-        self.set_shape(model.headphones);
-        self.model = Some(model);
-        true
     }
 
     pub fn supports(&self, key: &str) -> bool {
