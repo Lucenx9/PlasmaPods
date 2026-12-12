@@ -1,11 +1,16 @@
-//! AirPods Pro 2 AACP frames. Wire values follow LibrePods linux/rust (see NOTICE).
+//! AirPods AACP frames. Wire values follow LibrePods linux/rust (see NOTICE).
 pub mod audio;
+mod battery;
 mod control;
+mod models;
 pub use control::Session;
+pub use models::Model;
 use serde::Serialize;
 
 #[derive(Default, Debug, Serialize, PartialEq)]
 pub struct Device {
+    pub model: Option<Model>,
+    pub headphones: bool,
     pub sent: std::collections::BTreeMap<&'static str, u8>,
     pub settings: std::collections::BTreeMap<&'static str, u8>,
     pub worn: Option<u8>,
@@ -16,6 +21,7 @@ pub struct Device {
 impl Device {
     pub fn receive(&mut self, frame: &[u8]) -> bool {
         match frame {
+            [4, 0, 4, 0, 0x1d, 0, _, _, _, _, _, data @ ..] => self.identify(data),
             [4, 0, 4, 0, 6, 0, a, b, ..] if *a <= 3 && *b <= 3 => {
                 self.worn = Some(u8::from(*a == 0) + u8::from(*b == 0));
                 true
@@ -26,27 +32,24 @@ impl Device {
         }
     }
 
-    fn batteries(&mut self, count: u8, data: &[u8]) -> bool {
-        if !(1..=3).contains(&count) || data.len() != usize::from(count) * 5 {
+    fn identify(&mut self, data: &[u8]) -> bool {
+        let Some(number) = Model::information_number(data) else {
+            return false;
+        };
+        let Some(model) = Model::lookup(number) else {
+            return self.model.is_none();
+        };
+        if self.model.is_some_and(|current| current != model) {
             return false;
         }
-        let mut levels = self.levels;
-        let mut charging = self.charging;
-        for entry in data.chunks_exact(5) {
-            let Some(slot) = [4, 2, 8].iter().position(|&id| id == entry[0]) else {
-                return false;
-            };
-            if matches!(entry[3], 1 | 2) && entry[2] <= 100 {
-                levels[slot] = Some(entry[2]);
-                charging[slot] = entry[3] == 1;
-            } else {
-                levels[slot] = None;
-                charging[slot] = false;
-            }
-        }
-        self.levels = levels;
-        self.charging = charging;
+        self.set_shape(model.headphones);
+        self.model = Some(model);
         true
+    }
+
+    pub fn supports(&self, key: &str) -> bool {
+        self.model
+            .is_some_and(|model| model.controls.contains(&key))
     }
 }
 
@@ -74,20 +77,10 @@ impl Device {
         }
     }
 
-    pub fn available_modes(&self) -> Vec<u8> {
-        let single = self.worn == Some(1);
-        let reduced = single && self.settings.get("one") != Some(&1);
-        let mut modes = vec![3];
-        if !reduced {
-            modes.extend([2, 4]);
-        }
-        if self.settings.get("allowOff") != Some(&0) {
-            modes.push(1);
-        }
-        modes
-    }
-
     pub fn command(&self, key: &str, value: u8) -> Option<[u8; 11]> {
+        if !self.supports(key) {
+            return None;
+        }
         if key == "mode" && !self.available_modes().contains(&value) {
             return None;
         }

@@ -13,8 +13,14 @@ ln -s "$PWD/plasmoid" "$XDG_DATA_HOME/plasma/plasmoids/io.github.Lucenx9.PlasmaP
 # Expansion belongs to the isolated shell.
 # shellcheck disable=SC2016
 dbus-run-session -- bash -ec '
-target/debug/plasmapods --demo &
+target/debug/plasmapods --demo "$@" &
 pid=$!
 trap "kill $pid 2>/dev/null || true" EXIT
+for _ in {1..60}; do
+    busctl --user status io.github.Lucenx9.PlasmaPods >/dev/null 2>&1 && break
+    kill -0 "$pid" || exit 1
+    sleep .05
+done
+busctl --user status io.github.Lucenx9.PlasmaPods >/dev/null
 plasmawindowed io.github.Lucenx9.PlasmaPods
-'
+' demo "$@"

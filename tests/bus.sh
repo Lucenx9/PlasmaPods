@@ -24,4 +24,29 @@ call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["
 if busctl --user call "$name" /PlasmaPods "$name" Set ss volume 45 2>/dev/null; then exit 1; fi
 call Set ss connect 1
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["status"]=="ready" and not s["pause"] and s["language"]==2'
+for model in A3053 A2096 A3454; do
+    kill "$pid"
+    wait "$pid" || test "$?" -eq 143
+    target/debug/plasmapods --demo "$model" &
+    pid=$!
+    for _ in {1..50}; do busctl --user status "$name" >/dev/null 2>&1 && break; kill -0 "$pid"; sleep .05; done
+    call Wait s '' | python3 -c 'import json,sys
+s=json.load(sys.stdin)
+d=s["device"]
+assert d["model"]["number"]==sys.argv[1]
+assert d["headphones"] == (sys.argv[1]!="A3053")
+assert len(s["modes"])=={"A3053":0,"A2096":3,"A3454":4}[sys.argv[1]]' "$model"
+    scripts/diagnostics | python3 -c 'import json,sys
+report=json.load(sys.stdin)
+assert report["model"]==sys.argv[1] and report["demo"]
+assert report["battery_readings"]==[True]*(1 if report["headphones"] else 3)
+assert "name" not in report and "device" not in report' "$model"
+    if [[ $model != A3454 ]]; then
+        if busctl --user call "$name" /PlasmaPods "$name" Set ss conversation 1 2>/dev/null; then exit 1; fi
+    fi
+    call Set ss disconnect 1
+    call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["device"]["model"] is None'
+    call Set ss connect 1
+    call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["device"]["model"]["number"]==sys.argv[1]' "$model"
+done
 TEST

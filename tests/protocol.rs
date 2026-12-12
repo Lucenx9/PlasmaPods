@@ -33,7 +33,10 @@ fn truncated_notifications_never_replace_live_state() {
 
 #[test]
 fn commands_are_checked_and_modes_come_back_from_the_device() {
-    let mut d = Device::default();
+    let mut d = Device {
+        model: Model::lookup("A3048"),
+        ..Device::default()
+    };
     assert_eq!(
         d.command("mode", 4),
         Some([4, 0, 4, 0, 9, 0, 13, 4, 0, 0, 0])
@@ -55,7 +58,10 @@ fn commands_are_checked_and_modes_come_back_from_the_device() {
 
 #[test]
 fn first_ear_report_is_a_baseline_and_limits_follow_actual_usage() {
-    let mut d = Device::default();
+    let mut d = Device {
+        model: Model::lookup("A3048"),
+        ..Device::default()
+    };
     assert_eq!(d.worn, None);
     assert!(!d.receive(&[4, 0, 4, 0, 6, 0, 0]));
     assert!(d.receive(&[4, 0, 4, 0, 6, 0, 0, 1]));

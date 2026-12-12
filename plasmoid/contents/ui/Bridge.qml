@@ -13,6 +13,11 @@ QtObject {
     readonly property bool italian: state.language === 2 ||
         (!state.language && /^it($|[-_])/i.test(systemLanguage))
 
+    readonly property bool headphones: state.device?.headphones ?? false
+    readonly property int batteryCount: headphones ? 1 : 3
+    function supports(key) {
+        return state.device?.model?.controls?.includes(key) ?? false
+    }
     function translate(source) {
         return italian ? (Translations.italian[source] ?? source) : source
     }

@@ -1,6 +1,8 @@
 .pragma library
 
 const italian = {
+    "Unknown model": "Modello sconosciuto",
+    "Headphones": "Cuffie",
     "Left": "Sinistro",
     "Right": "Destro",
     "Case": "Custodia",
@@ -16,7 +18,7 @@ const italian = {
     "Output unavailable": "Uscita non disponibile",
     "Starting…": "Avvio in corso…",
     "Connecting to AirPods…": "Connessione alle AirPods…",
-    "AirPods disconnected. Open the case to connect.": "AirPods disconnesse. Apri la custodia per collegarle.",
+    "AirPods disconnected.": "AirPods disconnesse.",
     "Multiple pairs found. Connect the pair you want in Plasma’s Bluetooth settings.": "Più coppie associate. Collega le AirPods desiderate nelle impostazioni Bluetooth di Plasma.",
     "Pair your AirPods in Plasma’s Bluetooth settings.": "Associa le AirPods nelle impostazioni Bluetooth di Plasma.",
     "Bluetooth unavailable. Check your adapter in Plasma settings.": "Bluetooth non disponibile. Controlla l’adattatore nelle impostazioni di Plasma.",

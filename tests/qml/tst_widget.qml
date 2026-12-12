@@ -61,13 +61,41 @@ TestCase {
             bridge.state = original
         }
     }
+    function test_model_controls_and_headset_battery() {
+        const original = bridge.state
+        function profile(controls, headphones) {
+            bridge.state = {status:"ready", demo:true, modes:[1,2,3], device:{
+                model:{name:headphones ? "AirPods Max 1" : "AirPods 4", controls:controls},
+                headphones:headphones, levels:[81,null,null], charging:[false,false,false]}}
+        }
+        try {
+            profile(["microphone","hold"],false)
+            verify(!findChild(panel, "mode2").visible)
+            verify(!findChild(panel, "conversation").visible)
+            profile(["mode"],true)
+            tryVerify(() => findChild(panel, "mode2").visible)
+            verify(!findChild(panel, "mode4").visible)
+            verify(!findChild(panel, "conversation").visible)
+            compare(findChild(panel, "gauge0").title, italian ? "Cuffie" : "Headphones")
+            compare(findChild(panel, "gauge0").level,81)
+            tryVerify(() => !findChild(panel, "gauge1"))
+            mouseClick(findChild(panel, "preferences"))
+            verify(!findChild(panel, "microphone").visible)
+            verify(!findChild(panel, "one").visible)
+        } finally {
+            panel.preferences = false
+            bridge.state = original
+        }
+    }
     function test_unknown_values() {
         const original = bridge.state
         try {
-            bridge.state = {status:"ready", demo:true, modes:[3,4], device:{settings:{mode:4},levels:[],charging:[]}}
+            bridge.state = {status:"ready", demo:true, modes:[3,4], device:{model:original.device.model,settings:{mode:4},levels:[],charging:[]}}
+            verify(findChild(panel, "mode4").visible)
+            verify(findChild(panel, "conversation").visible)
             compare(findChild(panel, "conversation").known, false)
             compare(findChild(panel, "adaptiveLevel").visible, false)
-            bridge.state = {status:"ready", demo:true, modes:[3,4], device:{settings:{mode:4},sent:{conversation:1},levels:[],charging:[]}}
+            bridge.state = {status:"ready", demo:true, modes:[3,4], device:{model:original.device.model,settings:{mode:4},sent:{conversation:1},levels:[],charging:[]}}
             compare(findChild(panel, "conversation").enabledValue, true)
             verify(findChild(panel, "conversation").text.includes(italian ? "inviato" : "sent"))
         } finally {

@@ -1,0 +1,124 @@
+use plasmapods::{Device, Session};
+
+fn info(number: &str) -> Vec<u8> {
+    let mut packet = vec![4, 0, 4, 0, 0x1d, 0, 2, 0xd5, 0, 4, 0];
+    packet.extend(format!("A3048\0{number}\0Apple Inc.\0PRIVATE-SERIAL\0TEST-FW\0").bytes());
+    packet
+}
+
+#[test]
+fn identify_by_number_not_name_without_exposing_serials() {
+    let mut d = Device::default();
+    assert!(d.receive(&info("A3053")));
+    let json = serde_json::to_value(&d).unwrap();
+    assert_eq!(json["model"]["name"], "AirPods 4");
+    assert!(!json.to_string().contains("PRIVATE-SERIAL"));
+}
+
+#[test]
+fn headset_battery_can_precede_model_and_is_not_a_left_bud() {
+    let mut d = Device::default();
+    let battery = [4, 0, 4, 0, 4, 0, 1, 1, 1, 81, 1, 0];
+    assert!(d.receive(&battery));
+    assert!(d.headphones);
+    assert!(d.receive(&info("A2096")));
+    assert_eq!(d.levels, [Some(81), None, None]);
+    assert!(d.charging[0]);
+    assert!(!d.receive(&[4, 0, 4, 0, 4, 0, 1, 4, 1, 3, 2, 0]));
+    assert_eq!(d.levels[0], Some(81));
+    assert!(d.receive(&[4, 0, 4, 0, 6, 0, 0, 1]));
+    assert!(d.command("mode", 2).is_some());
+    assert!(d.command("mode", 4).is_none());
+    assert!(d.command("one", 1).is_none());
+    assert!(d.receive(&[4, 0, 4, 0, 4, 0, 1, 1, 1, 255, 4, 0]));
+    assert_eq!(d.levels, [None; 3]);
+    assert!(!d.charging[0]);
+}
+
+#[test]
+fn profiles_enforce_listening_modes_and_accessories() {
+    for (numbers, modes, buds) in [
+        (
+            "A1523 A1722 A2032 A2031 A2565 A2564 A3053 A3050 A3054",
+            0,
+            true,
+        ),
+        ("A2084 A2083", 3, true),
+        (
+            "A3056 A3055 A3057 A3531 A3532 A3533 A3439 A3440 A3441",
+            4,
+            true,
+        ),
+        (
+            "A2931 A2699 A2698 A3047 A3048 A3049 A3063 A3064 A3065",
+            4,
+            true,
+        ),
+        ("A2096 A3184", 3, false),
+        ("A3454", 4, false),
+    ] {
+        for number in numbers.split_whitespace() {
+            let mut d = Device::default();
+            assert!(d.receive(&info(number)), "{number}");
+            assert_eq!(d.available_modes().len(), modes, "{number}");
+            assert_eq!(d.command("mode", 4).is_some(), modes == 4);
+            assert_eq!(d.command("conversation", 1).is_some(), modes == 4);
+            assert_eq!(d.command("microphone", 0).is_some(), buds);
+            assert_eq!(d.command("one", 1).is_some(), buds && modes > 0);
+        }
+    }
+}
+
+#[test]
+fn unknown_metadata_completes_sync_without_unlocking_device_commands() {
+    let mut session = Session::new("sync", false);
+    session.report(&info("A9999"));
+    assert_eq!(session.status, "ready");
+    assert!(session.device.model.is_none());
+    assert!(session.device.command("mode", 1).is_none());
+}
+
+#[test]
+fn truncated_info_cannot_unlock_controls() {
+    let mut d = Device::default();
+    let packet = info("A3048");
+    for n in 0..packet.len() - "PRIVATE-SERIAL\0TEST-FW\0".len() {
+        assert!(!d.receive(&packet[..n]));
+    }
+    assert!(!d.receive(&info("")));
+    assert!(!d.supports("mode"));
+}
+
+#[test]
+fn conflicting_reports_cannot_change_identity() {
+    let mut d = Device::default();
+    assert!(d.receive(&info("A3048")));
+    assert!(!d.receive(&info("A2096")));
+    assert!(!d.receive(&[4, 0, 4, 0, 4, 0, 1, 1, 1, 50, 2, 0]));
+    assert!(d.supports("conversation"));
+}
+
+#[test]
+fn invalid_mixed_report_cannot_replace_the_headset_gauge() {
+    let mut device = Device::default();
+    assert!(device.receive(&[4, 0, 4, 0, 4, 0, 1, 1, 1, 81, 2, 0]));
+    assert!(!device.receive(&[4, 0, 4, 0, 4, 0, 2, 4, 1, 74, 2, 0, 1, 1, 50, 1, 0]));
+    assert_eq!(
+        (device.headphones, device.levels),
+        (true, [Some(81), None, None])
+    );
+}
+
+#[test]
+fn off_requires_an_extra_switch_only_on_pro_two_and_three() {
+    for number in [
+        "A3056", "A3531", "A3441", "A3454", "A2096", "A2084", "A3048", "A2699", "A3063",
+    ] {
+        let mut d = Device::default();
+        assert!(d.receive(&info(number)));
+        let extra_switch = matches!(number, "A3048" | "A2699" | "A3063");
+        assert_eq!(d.command("allowOff", 1).is_some(), extra_switch, "{number}");
+        d.receive(&[4, 0, 4, 0, 9, 0, 0x34, 2, 0, 0, 0]);
+        assert_eq!(d.command("mode", 1).is_some(), !extra_switch, "{number}");
+    }
+}

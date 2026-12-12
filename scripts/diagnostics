@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Print a shareable snapshot. Never include a Bluetooth identity or raw device values."""
+import json
+import subprocess
+import sys
+
+service = "io.github.Lucenx9.PlasmaPods"
+try:
+    reply = subprocess.check_output(
+        ["busctl", "--user", "--json=short", "call", service,
+         "/PlasmaPods", service, "Wait", "s", ""],
+        stderr=subprocess.DEVNULL, timeout=4)
+    state = json.loads(json.loads(reply)["data"][0])
+    device = state["device"]
+    model = device["model"]
+    report = {
+        "demo": state["demo"],
+        "status": state["status"],
+        "model": model["number"] if model else None,
+        "headphones": device["headphones"],
+        "battery_readings": [level is not None for level in device["levels"]][:1 if device["headphones"] else 3],
+        "wear_sensor_seen": device["worn"] is not None,
+        "audio_output_seen": state["volume"] is not None,
+        "settings_seen": sorted(device["settings"]),
+    }
+except (subprocess.SubprocessError, OSError, ValueError, TypeError, KeyError, IndexError):
+    sys.exit("PlasmaPods status unavailable")
+print(json.dumps(report, indent=2))

@@ -13,11 +13,11 @@ ColumnLayout {
         Row {
             spacing: 4
             Repeater {
-                model: 2
+                model: view.api.headphones ? 1 : 2
                 Image {
                     required property int index
-                    source: "../images/bud.svg"
-                    width: 52
+                    source: view.api.headphones ? "../images/max.svg" : "../images/bud.svg"
+                    width: view.api.headphones ? 90 : 52
                     height: 74
                     fillMode: Image.PreserveAspectFit
                     mirror: index === 1
@@ -33,8 +33,15 @@ ColumnLayout {
                 elide: Text.ElideRight
                 font.bold: true
             }
+            QQC.Label {
+                Layout.fillWidth: true
+                readonly property var profile: view.api.state.device?.model
+                text: profile ? profile.name + " · " + profile.number : view.api.translate("Unknown model")
+                elide: Text.ElideRight
+                opacity: 0.8
+            }
             Repeater {
-                model: 3
+                model: view.api.batteryCount
                 Charge {
                     api: view.api
                     required property int index
@@ -57,6 +64,8 @@ ColumnLayout {
         Toggle {
             api: view.api
             required property var modelData
+            objectName: modelData[0]
+            visible: modelData[0] === "popup" || view.api.supports(modelData[0])
             text: view.api.label(modelData[0], modelData[1])
             known: modelData[0] === "popup" || view.api.settings[modelData[0]] !== undefined
             symbol: modelData[2]
@@ -64,7 +73,7 @@ ColumnLayout {
             onChange: v => view.api.send(modelData[0],Number(v))
         }
     }
-    K.Separator { Layout.fillWidth: true }
+    K.Separator { Layout.fillWidth: true; visible: view.api.supports("microphone") || view.api.supports("hold") }
     Repeater {
         model: [
             ["microphone",view.api.translate("Microphone"),[view.api.translate("Automatic"),view.api.translate("Right"),view.api.translate("Left")]],
@@ -72,6 +81,8 @@ ColumnLayout {
         ]
         RowLayout {
             id: row
+            objectName: modelData[0]
+            visible: view.api.supports(modelData[0])
             required property var modelData
             QQC.Label { text: view.api.label(row.modelData[0], row.modelData[1]); Layout.fillWidth: true }
             QQC.ComboBox {

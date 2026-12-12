@@ -12,7 +12,7 @@ ColumnLayout {
     readonly property var level: device?.levels[slot] ?? null
     readonly property bool charging: device?.charging[slot] ?? false
     readonly property color ink: level !== null && level < 20 ? K.Theme.neutralTextColor : K.Theme.positiveTextColor
-    readonly property string title: [root.api.translate("Left"), root.api.translate("Right"), root.api.translate("Case")][slot]
+    readonly property string title: api.headphones ? api.translate("Headphones") : [root.api.translate("Left"), root.api.translate("Right"), root.api.translate("Case")][slot]
     spacing: 3
     Item {
         visible: !root.compact
@@ -21,11 +21,11 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         Image {
             anchors.centerIn: parent
-            width: root.slot === 2 ? 48 : 36
+            width: root.api.headphones || root.slot === 2 ? 48 : 36
             height: 48
             fillMode: Image.PreserveAspectFit
             mirror: root.slot === 1
-            source: root.slot === 2 ? "../images/case.svg" : "../images/bud.svg"
+            source: root.api.headphones ? "../images/max.svg" : root.slot === 2 ? "../images/case.svg" : "../images/bud.svg"
         }
         Canvas {
             id: ring

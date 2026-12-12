@@ -1,7 +1,7 @@
 use crate::ipc::Request;
 use anyhow::{Context, Result};
-use plasmapods::Session;
 use plasmapods::audio::{self, Sink};
+use plasmapods::{Model, Session};
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
 
@@ -33,18 +33,35 @@ impl State {
         });
         Ok(())
     }
-    fn simulate(&mut self) {
+    fn simulate(&mut self, model: Model) {
         self.demo = true;
         self.session.status = "ready";
-        self.name = "AirPods Pro 2".into();
+        self.name = model.name.into();
+        self.session.device = plasmapods::Device {
+            model: Some(model),
+            headphones: model.headphones,
+            ..Default::default()
+        };
         self.volume = Some(62);
         self.codec = "AAC".into();
-        self.session.device.receive(&[
-            4, 0, 4, 0, 4, 0, 3, 4, 1, 86, 2, 0, 2, 1, 92, 2, 0, 8, 1, 64, 1, 0,
-        ]);
+        let battery: &[u8] = if model.headphones {
+            &[4, 0, 4, 0, 4, 0, 1, 1, 1, 81, 2, 0]
+        } else {
+            &[
+                4, 0, 4, 0, 4, 0, 3, 4, 1, 86, 2, 0, 2, 1, 92, 2, 0, 8, 1, 64, 1, 0,
+            ]
+        };
+        self.session.device.receive(battery);
         self.session.device.receive(&[4, 0, 4, 0, 6, 0, 0, 0]);
         for (key, value) in [
-            ("mode", 4),
+            (
+                "mode",
+                if self.session.device.supports("level") {
+                    4
+                } else {
+                    2
+                },
+            ),
             ("level", 42),
             ("conversation", 1),
             ("one", 0),
@@ -64,14 +81,14 @@ use anyhow::ensure;
 use tokio::time::{Duration, Instant, timeout};
 
 pub async fn run(
-    demo: bool,
+    demo: Option<Model>,
     tx: watch::Sender<String>,
     rx: mpsc::Receiver<Request>,
     bus: &zbus::Connection,
 ) -> Result<()> {
     let mut app = App {
         state: State {
-            demo,
+            demo: demo.is_some(),
             session: Session::new("starting", false),
             popup: true,
             ..State::default()
@@ -81,8 +98,8 @@ pub async fn run(
         bus,
         last_notice: None,
     };
-    if demo {
-        return app.demo().await;
+    if let Some(model) = demo {
+        return app.demo(model).await;
     }
     app.load_preferences();
     loop {
@@ -115,9 +132,9 @@ impl App<'_> {
             ..Default::default()
         };
     }
-    async fn demo(&mut self) -> Result<()> {
+    async fn demo(&mut self, model: Model) -> Result<()> {
         self.state.session.pause = true;
-        self.state.simulate();
+        self.state.simulate(model);
         self.publish()?;
         while let Some(req) = self.rx.recv().await {
             let result = match req.key.as_str() {
@@ -130,7 +147,7 @@ impl App<'_> {
                     Ok(())
                 }
                 "connect" => {
-                    self.state.simulate();
+                    self.state.simulate(model);
                     Ok(())
                 }
                 "volume" if req.value <= 100 => {
@@ -392,6 +409,12 @@ impl App<'_> {
 
     async fn control(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
         let key = req.key.as_str();
+        let frame = self
+            .state
+            .session
+            .device
+            .command(key, req.value)
+            .context("Command unavailable")?;
         if key == "mode" {
             if !self.state.session.needs_mode(req.value) {
                 self.state.session.error.clear();
@@ -402,12 +425,6 @@ impl App<'_> {
                 "Listening mode change in progress"
             );
         }
-        let frame = self
-            .state
-            .session
-            .device
-            .command(key, req.value)
-            .context("Command unavailable")?;
         if let Some(link) = link {
             link.send(&frame).await.context("Could not send command")?;
             self.state.session.sent(key, req.value);

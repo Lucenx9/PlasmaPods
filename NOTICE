@@ -12,3 +12,11 @@ https://github.com/madeitdisfar/podsd/blob/main/src/settings.rs
 
 The illustrations included with the plasmoid are original SVG files.
 AirPods is a trademark of Apple Inc. This project is independent of Apple and KDE.
+
+Model numbers and feature profiles
+https://support.apple.com/en-us/109525
+https://support.apple.com/en-us/104979
+https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/android/app/src/main/java/me/kavishdevar/librepods/data/AirPods.kt
+AACP metadata field order and the single headset battery component
+https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/AAP%20Definitions.md
+https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/linux/battery.hpp

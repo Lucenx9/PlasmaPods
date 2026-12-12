@@ -24,6 +24,7 @@ ColumnLayout {
                 required property var modelData
                 readonly property int mode: modelData[0]
                 readonly property bool selected: root.api.settings.mode === mode
+                visible: mode !== 4 || root.api.supports("level")
                 objectName: "mode"+mode
                 text: modelData[1]
                 Layout.fillWidth: true
@@ -62,7 +63,7 @@ ColumnLayout {
     }
     RowLayout {
         objectName: "adaptiveLevel"
-        visible: root.api.settings.mode === 4 && root.api.settings.level !== undefined
+        visible: root.api.supports("level") && root.api.settings.mode === 4 && root.api.settings.level !== undefined
         QQC.Label { text: root.api.translate("Less noise"); font.pixelSize: 12 }
         QQC.Slider {
             id: level
@@ -83,7 +84,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: root.api.state.pending ? root.api.translate("Waiting for AirPods…") :
               root.api.ready && !(root.api.state.modes ?? []).includes(2) ? root.api.translate("Wear both AirPods to use Noise Cancellation.") :
-              root.api.settings.mode === 4 && root.api.settings.level === undefined ? root.api.translate("Adaptive level unavailable") :
+              root.api.supports("level") && root.api.settings.mode === 4 && root.api.settings.level === undefined ? root.api.translate("Adaptive level unavailable") :
               root.api.sent.level !== undefined ? root.api.translate("Adaptive level sent") : ""
     }
 }

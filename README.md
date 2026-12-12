@@ -2,9 +2,9 @@
 
 English · [Italiano](README.it.md)
 
-Check AirPods Pro 2 battery levels, change listening modes and adjust the volume from the KDE Plasma 6 panel. PlasmaPods uses a Rust service and a native QML widget.
+Check AirPods battery levels, change listening modes and adjust the volume from the KDE Plasma 6 panel. PlasmaPods uses a Rust service and a native QML widget.
 
-**Experimental.** The widget, D-Bus service and simulated devices have passed automated tests. Bluetooth compatibility with physical AirPods Pro 2 still needs verification.
+**Experimental.** The widget, D-Bus service and simulated devices have passed automated tests. Bluetooth compatibility still needs hardware verification. AirPods Pro 2 are the reference model.
 
 ![PlasmaPods controls in demo mode](docs/images/panel.png)
 ![AirPods settings in demo mode](docs/images/settings.png)
@@ -12,6 +12,8 @@ Check AirPods Pro 2 battery levels, change listening modes and adjust the volume
 ## Try it without installing
 
 From a graphical KDE session, run `./scripts/demo`. For Breeze Dark, run `PLASMAPODS_DARK=1 ./scripts/demo`. The demo starts the real widget and Rust service with simulated data on a private session bus. Closing the window stops the demo. It does not open Bluetooth, change system volume or save preferences.
+
+The default demo uses AirPods Pro 2. Try `./scripts/demo A3053` for AirPods 4 or `./scripts/demo A2096` for AirPods Max. See [model profiles and verification](docs/compatibility.md). All profiles have simulated coverage. Run `./scripts/diagnostics` to print a local report without the Bluetooth name, address or serial numbers.
 
 ## Language
 

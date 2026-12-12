@@ -67,7 +67,7 @@ Flickable {
                 Layout.topMargin: 7
                 Layout.bottomMargin: 8
                 Repeater {
-                    model: 3
+                    model: panel.api.batteryCount
                     Item {
                         id: column
                         required property int index
@@ -77,6 +77,7 @@ Flickable {
                         Charge {
                             api: panel.api
                             id: gauge
+                            objectName: "gauge" + column.index
                             anchors.horizontalCenter: parent.horizontalCenter
                             slot: column.index
                             device: panel.device
@@ -84,12 +85,13 @@ Flickable {
                     }
                 }
             }
-            Listening { api: panel.api; Layout.fillWidth: true }
+            Listening { api: panel.api; visible: panel.api.supports("mode"); Layout.fillWidth: true }
             K.Separator { Layout.fillWidth: true }
             Toggle {
                 api: panel.api
                 symbol: Qt.resolvedUrl("../images/talk.svg")
                 objectName: "conversation"
+                visible: panel.api.supports("conversation")
                 text: panel.api.label("conversation", panel.api.translate("Conversation Awareness"))
                 known: panel.values.conversation !== undefined
                 enabledValue: panel.values.conversation === 1
@@ -145,7 +147,7 @@ Flickable {
                 wrapMode: Text.Wrap
                 text: ({
                     starting:panel.api.translate("Starting…"), sync:panel.api.translate("Connecting to AirPods…"),
-                    offline:panel.api.translate("AirPods disconnected. Open the case to connect."),
+                    offline:panel.api.translate("AirPods disconnected."),
                     multiple:panel.api.translate("Multiple pairs found. Connect the pair you want in Plasma’s Bluetooth settings."),
                     unpaired:panel.api.translate("Pair your AirPods in Plasma’s Bluetooth settings."),
                     radio:panel.api.translate("Bluetooth unavailable. Check your adapter in Plasma settings."),

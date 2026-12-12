@@ -2,7 +2,7 @@
 
 [English](README.md) · Italiano
 
-Controlli per AirPods Pro 2 nel pannello di KDE Plasma 6. Prima versione sperimentale in Rust e QML. Il plasmoide e D-Bus sono stati provati con un dispositivo simulato. La compatibilità radio con le AirPods Pro 2 resta da verificare.
+Controlli per AirPods nel pannello di KDE Plasma 6. Prima versione sperimentale in Rust e QML. Il plasmoide e D-Bus sono stati provati con un dispositivo simulato. La compatibilità radio resta da verificare. Le AirPods Pro 2 sono il modello di riferimento.
 
 ![Pannello con anelli di carica in modalità demo](docs/images/anelli.png)
 ![Impostazioni in modalità demo](docs/images/impostazioni.png)
@@ -10,6 +10,8 @@ Controlli per AirPods Pro 2 nel pannello di KDE Plasma 6. Prima versione sperime
 ## Prova senza installare
 
 Apri il progetto in T3 Code e scegli **Demo isolata** oppure esegui `./scripts/demo` da una sessione grafica KDE. Per Breeze scuro usa `PLASMAPODS_DARK=1 ./scripts/demo`. Il comando avvia il binario Rust e il plasmoide reale con dati simulati su un bus D-Bus temporaneo. Alla chiusura della finestra termina la demo. Non comunica con le cuffie né modifica il volume del computer.
+
+La demo predefinita usa le AirPods Pro 2. Prova `./scripts/demo A3053` per le AirPods 4 oppure `./scripts/demo A2096` per le AirPods Max. I [profili dei modelli](docs/compatibility.md) sono sperimentali e verificati in simulazione. Senza un modello riconosciuto restano disponibili le letture ricevute e i comandi audio del computer. Usa `./scripts/diagnostics` per un resoconto locale privo di nome Bluetooth, indirizzo e numeri di serie.
 
 ## Lingua
 
