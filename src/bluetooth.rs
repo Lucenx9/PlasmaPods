@@ -10,34 +10,87 @@ const HELLO: &[u8] = &[0, 0, 4, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const FEATURES: &[u8] = &[4, 0, 4, 0, 0x4d, 0, 0xff, 0, 0, 0, 0, 0, 0, 0];
 const NOTIFY: &[u8] = &[4, 0, 4, 0, 0x0f, 0, 0xff, 0xff, 0xff, 0xff];
 
+use bluer::{AdapterEvent, AdapterProperty, DeviceEvent, DeviceProperty, ErrorKind};
+use futures_util::{
+    StreamExt,
+    stream::{BoxStream, SelectAll},
+};
+
+pub type Changes = SelectAll<BoxStream<'static, ()>>;
+
 pub enum Found {
     RadioOff,
     Unpaired,
+    Multiple,
     Paired(Device),
     Connected(Device),
 }
 
-pub async fn discover() -> Result<Found> {
-    let adapter = Session::new().await?.default_adapter().await?;
+// Subscribe before each read so a change during enumeration is queued.
+pub async fn discover(session: &Session) -> Result<(Found, Changes)> {
+    let mut changes = Changes::new();
+    changes.push(session.events().await?.map(|_| ()).boxed());
+    let adapter = match session.default_adapter().await {
+        Ok(adapter) => adapter,
+        Err(e) if e.kind == ErrorKind::NotFound => return Ok((Found::RadioOff, changes)),
+        Err(e) => return Err(e.into()),
+    };
+    changes.push(
+        adapter
+            .events()
+            .await?
+            .filter_map(|event| async move {
+                match event {
+                    AdapterEvent::PropertyChanged(AdapterProperty::Powered(_))
+                    | AdapterEvent::DeviceAdded(_)
+                    | AdapterEvent::DeviceRemoved(_) => Some(()),
+                    _ => None,
+                }
+            })
+            .boxed(),
+    );
     if !adapter.is_powered().await? {
-        return Ok(Found::RadioOff);
+        return Ok((Found::RadioOff, changes));
     }
+    let found = select_device(&adapter, &mut changes).await?;
+    Ok((found, changes))
+}
+
+async fn select_device(adapter: &bluer::Adapter, changes: &mut Changes) -> Result<Found> {
     let mut found = Found::Unpaired;
-    for address in adapter.device_addresses().await? {
+    let mut addresses = adapter.device_addresses().await?;
+    addresses.sort();
+    for address in addresses {
         let device = adapter.device(address)?;
-        if !device.is_paired().await.unwrap_or(false) {
+        changes.push(device.events().await?.filter_map(device_change).boxed());
+        if !device.is_paired().await? {
             continue;
         }
-        let uuids = device.uuids().await.ok().flatten().unwrap_or_default();
+        let uuids = device.uuids().await?.unwrap_or_default();
         if !uuids.contains(&AACP) {
             continue;
         }
         if device.is_connected().await? {
             return Ok(Found::Connected(device));
         }
-        found = Found::Paired(device);
+        found = match found {
+            Found::Unpaired => Found::Paired(device),
+            _ => Found::Multiple,
+        };
     }
     Ok(found)
+}
+
+async fn device_change(event: DeviceEvent) -> Option<()> {
+    match event {
+        DeviceEvent::PropertyChanged(
+            DeviceProperty::Paired(_)
+            | DeviceProperty::Connected(_)
+            | DeviceProperty::Uuids(_)
+            | DeviceProperty::Alias(_),
+        ) => Some(()),
+        _ => None,
+    }
 }
 
 pub struct Link {
@@ -51,11 +104,24 @@ impl Link {
             device,
             socket: SeqPacket::connect(address).await?,
         };
+        timeout(Duration::from_secs(10), link.wait_ready())
+            .await
+            .context("Canale L2CAP non pronto")??;
         link.send(HELLO).await?;
         sleep(Duration::from_millis(300)).await;
         link.subscribe().await?;
         Ok(link)
     }
+    async fn wait_ready(&self) -> Result<()> {
+        loop {
+            match self.socket.peer_addr() {
+                Ok(peer) if peer.cid != 0 => return Ok(()),
+                Err(e) if e.kind() != std::io::ErrorKind::NotConnected => return Err(e.into()),
+                _ => sleep(Duration::from_millis(100)).await,
+            }
+        }
+    }
+
     pub async fn subscribe(&self) -> Result<()> {
         self.send(FEATURES).await?;
         sleep(Duration::from_millis(300)).await;
@@ -64,7 +130,7 @@ impl Link {
             .await
     }
     pub async fn send(&self, frame: &[u8]) -> Result<()> {
-        for attempt in 0..5 {
+        for attempt in 0..10 {
             match timeout(Duration::from_secs(2), self.socket.send(frame))
                 .await
                 .context("Invio scaduto")?
@@ -73,8 +139,8 @@ impl Link {
                     ensure!(n == frame.len(), "Invio incompleto");
                     return Ok(());
                 }
-                Err(e) if e.raw_os_error() == Some(107) && attempt < 4 => {
-                    sleep(Duration::from_millis(150)).await
+                Err(e) if e.kind() == std::io::ErrorKind::NotConnected && attempt < 9 => {
+                    sleep(Duration::from_millis(100)).await
                 }
                 Err(e) => return Err(e.into()),
             }

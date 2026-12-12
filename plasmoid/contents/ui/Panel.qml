@@ -135,6 +135,7 @@ Flickable {
                 text: ({
                     starting:"Avvio in corso…", sync:"Connessione alle AirPods…",
                     offline:"AirPods disconnesse. Apri la custodia per collegarle.",
+                    multiple:"Più coppie associate. Collega le AirPods desiderate nelle impostazioni Bluetooth di Plasma.",
                     unpaired:"Associa le AirPods nelle impostazioni Bluetooth di Plasma.",
                     radio:"Bluetooth non disponibile. Controlla l’adattatore nelle impostazioni di Plasma.",
                     unavailable:"Canale di controllo non disponibile. Nuovo tentativo in corso."

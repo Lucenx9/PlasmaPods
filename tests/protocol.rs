@@ -1,7 +1,7 @@
 use plasmapods::*;
 
 #[test]
-fn battery_order_and_missing_case() {
+fn partial_battery_reports_preserve_other_components_until_explicitly_unavailable() {
     let mut device = Device::default();
     let frame = [
         4, 0, 4, 0, 4, 0, 3, 2, 1, 92, 2, 0, 4, 1, 86, 2, 0, 8, 1, 64, 1, 0,
@@ -10,6 +10,11 @@ fn battery_order_and_missing_case() {
     assert_eq!(device.levels, [Some(86), Some(92), Some(64)]);
     assert_eq!(device.charging, [false, false, true]);
     assert!(device.receive(&[4, 0, 4, 0, 4, 0, 2, 2, 1, 92, 2, 0, 4, 1, 86, 2, 0]));
+    assert_eq!(device.levels[2], Some(64));
+    assert!(device.charging[2]);
+    assert!(device.receive(&[4, 0, 4, 0, 4, 0, 1, 8, 1, 255, 4, 0]));
+    assert_eq!(device.levels[0], Some(86));
+    assert!(!device.charging[2]);
     assert_eq!(device.levels[2], None);
 }
 

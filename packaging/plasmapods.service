@@ -12,4 +12,4 @@ NoNewPrivileges=yes
 UMask=0077
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target

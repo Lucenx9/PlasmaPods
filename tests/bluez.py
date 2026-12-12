@@ -1,0 +1,108 @@
+"""Exercise the daemon on a private D-Bus with a powered adapter and offline devices."""
+import json
+import os
+import subprocess
+import tempfile
+import sys
+import threading
+import time
+
+import dbus.service
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+
+if __name__ == "__main__":
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    os.execvp("dbus-run-session", ["dbus-run-session", "--", sys.executable, "-B", "-c",
+                                  "from bluez import run; run()"])
+
+DBusGMainLoop(set_as_default=True)
+props = "org.freedesktop.DBus.Properties"
+adapter = "org.bluez.Adapter1"
+device = "org.bluez.Device1"
+objects = {}
+owners = set()
+
+
+class Bluez(dbus.service.Object):
+    @dbus.service.method("org.freedesktop.DBus.ObjectManager", out_signature="a{oa{sa{sv}}}", sender_keyword="sender")
+    def GetManagedObjects(self, sender=None):
+        owners.add(sender)
+        return objects
+
+
+class Node(dbus.service.Object):
+    def __init__(self, bus, path, interface, **values):
+        super().__init__(bus, path)
+        self.values = values
+        self.interface = interface
+        objects[path] = {interface: values}
+
+    @dbus.service.method(device, in_signature="", out_signature="")
+    def Connect(self):
+        self.change(Alias="Connecting")
+        time.sleep(0.05)
+
+    @dbus.service.method(props, in_signature="ss", out_signature="v")
+    def Get(self, interface, name):
+        return self.values[name]
+
+    @dbus.service.signal(props, signature="sa{sv}as")
+    def PropertiesChanged(self, interface, values, invalidated):
+        pass
+
+    def change(self, **values):
+        self.values.update(values)
+        self.PropertiesChanged(self.interface, values, [])
+
+
+def expect(status, seconds=2):
+    deadline = time.monotonic() + seconds
+    name = "io.github.Lucenx9.PlasmaPods"
+    while True:
+        reply = subprocess.run(["busctl", "--user", "--json=short", "call", name,
+                                "/PlasmaPods", name, "Wait", "s", ""],
+                               capture_output=True, timeout=2)
+        if reply.returncode == 0:
+            raw = json.loads(reply.stdout)["data"][0]
+            if raw and json.loads(raw)["status"] == status:
+                return
+        assert time.monotonic() < deadline, (status, reply.stdout, reply.stderr)
+        time.sleep(0.03)
+
+
+def run():
+    os.chdir("..")
+    bus = dbus.SessionBus()
+    bluez = dbus.service.BusName("org.bluez", bus=bus, do_not_queue=True)
+    root = Bluez(bus, "/")
+    radio = Node(bus, "/org/bluez/hci0", adapter, Powered=False)
+    uuid = "74ec2172-0bad-4d01-8f77-997b2be0722a"
+    buds = [Node(bus, f"/org/bluez/hci0/dev_00_11_22_33_44_0{i}", device, Alias=f"Pair {i}",
+                 Paired=False, Connected=False, UUIDs=dbus.Array([uuid], signature="s")) for i in range(2)]
+    loop = GLib.MainLoop()
+    threading.Thread(target=loop.run, daemon=True).start()
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(os.environ, XDG_CONFIG_HOME=tmp, DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"])
+        with subprocess.Popen(["target/debug/plasmapods"], env=env) as daemon:
+            try:
+                expect("radio")
+                radio.change(Powered=True)
+                expect("unpaired")
+                buds[0].change(Paired=True)
+                expect("offline")
+                name = "io.github.Lucenx9.PlasmaPods"
+                connect = ["busctl", "--user", "call", name, "/PlasmaPods", name, "Set", "ss", "connect", "1"]
+                subprocess.run(connect, check=True, capture_output=True, timeout=2)
+                buds[1].change(Paired=True)
+                expect("multiple")
+                assert subprocess.run(connect, capture_output=True, timeout=2).returncode != 0
+                buds[0].change(Paired=False)
+                expect("offline")
+                radio.change(Powered=False)
+                expect("radio")
+                assert len(owners) == 1, owners
+                print("BlueZ simulato • eventi, selezione e sessione persistente verificati")
+            finally:
+                daemon.terminate()
+                loop.quit()

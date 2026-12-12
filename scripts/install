@@ -15,5 +15,5 @@ install -Dm644 packaging/plasmapods.service "$config/systemd/user/plasmapods.ser
 mkdir -p "$dest"
 cp -R plasmoid/. "$dest/"
 echo "PlasmaPods installato. Per avviarlo:"
-echo 'systemctl --user daemon-reload && systemctl --user enable --now plasmapods.service'
+echo 'systemctl --user daemon-reload && systemctl --user reenable plasmapods.service && systemctl --user restart plasmapods.service'
 echo "Poi aggiungi PlasmaPods dal menu degli oggetti di Plasma."

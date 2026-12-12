@@ -29,6 +29,15 @@ TestCase {
             bridge.state = original
         }
     }
+    function test_adaptive_noise_direction() {
+        const slider = findChild(panel, "noiseAllowed")
+        compare(slider.value, 58)
+        slider.forceActiveFocus()
+        mouseClick(slider, slider.width - 1, slider.height / 2)
+        tryVerify(() => bridge.settings.level === 0)
+        mouseClick(slider, 1, slider.height / 2)
+        tryVerify(() => bridge.settings.level === 100)
+    }
     function test_buttons() {
         tryCompare(bridge, "ready", true)
         mouseClick(findChild(panel, "preferences"))
@@ -38,6 +47,16 @@ TestCase {
         tryVerify(() => bridge.settings.mode === 2)
         mouseClick(findChild(panel, "pause"))
         tryVerify(() => !bridge.state.pause)
+    }
+    function test_command_error_survives_unrelated_updates() {
+        bridge.send("mode", 99)
+        tryVerify(() => bridge.failure.length > 0)
+        const message = bridge.failure
+        bridge.call("Set", ["volume", "77"], () => {})
+        tryVerify(() => bridge.state.volume === 77)
+        compare(bridge.failure, message)
+        bridge.send("volume", 62)
+        tryCompare(bridge, "failure", "")
     }
     function test_commands() {
         tryCompare(bridge, "ready", true, 4000)

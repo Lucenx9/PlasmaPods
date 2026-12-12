@@ -1,6 +1,6 @@
 use crate::ipc::Request;
 use anyhow::{Context, Result};
-use plasmapods::Device;
+use plasmapods::Session;
 use plasmapods::audio::{self, Sink};
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
@@ -8,22 +8,19 @@ use tokio::sync::{mpsc, watch};
 #[derive(Default, Serialize)]
 struct State {
     demo: bool,
-    status: &'static str,
+    #[serde(flatten)]
+    session: Session,
     name: String,
-    device: Device,
     modes: Vec<u8>,
     muted: bool,
-    pending: Option<u8>,
-    error: String,
     volume: Option<u8>,
     codec: String,
-    pause: bool,
     popup: bool,
 }
 
 impl State {
     fn publish(&mut self, tx: &watch::Sender<String>) -> Result<()> {
-        self.modes = self.device.available_modes();
+        self.modes = self.session.device.available_modes();
         let next = serde_json::to_string(self)?;
         tx.send_if_modified(|old| {
             if *old == next {
@@ -37,14 +34,14 @@ impl State {
     }
     fn simulate(&mut self) {
         self.demo = true;
-        self.status = "ready";
+        self.session.status = "ready";
         self.name = "AirPods Pro 2".into();
         self.volume = Some(62);
         self.codec = "AAC".into();
-        self.device.receive(&[
+        self.session.device.receive(&[
             4, 0, 4, 0, 4, 0, 3, 4, 1, 86, 2, 0, 2, 1, 92, 2, 0, 8, 1, 64, 1, 0,
         ]);
-        self.device.receive(&[4, 0, 4, 0, 6, 0, 0, 0]);
+        self.session.device.receive(&[4, 0, 4, 0, 6, 0, 0, 0]);
         for (key, value) in [
             ("mode", 4),
             ("level", 42),
@@ -55,8 +52,8 @@ impl State {
             ("hold", 0),
             ("allowOff", 1),
         ] {
-            if let Some(frame) = self.device.command(key, value) {
-                self.device.receive(&frame);
+            if let Some(frame) = self.session.device.command(key, value) {
+                self.session.device.receive(&frame);
             }
         }
     }
@@ -74,46 +71,28 @@ pub async fn run(
     let mut app = App {
         state: State {
             demo,
-            status: "starting",
+            session: Session::new("starting", false),
             popup: true,
             ..State::default()
         },
         tx,
         rx,
         bus,
+        last_notice: None,
     };
     if demo {
         return app.demo().await;
     }
     app.load_preferences();
     loop {
-        app.reset("starting");
-        let found = timeout(Duration::from_secs(5), bluetooth::discover()).await;
-        let paired = match found {
-            Ok(Ok(Found::Connected(device))) => {
-                app.state.name = device.alias().await.unwrap_or_default();
-                if let Err(e) = app.connected(device).await {
-                    eprintln!("Sessione AACP terminata: {e}");
-                }
-                app.reset("unavailable");
-                None
-            }
-            Ok(Ok(Found::Paired(device))) => {
-                app.state.name = device.alias().await.unwrap_or_default();
-                app.state.status = "offline";
-                Some(device)
-            }
-            Ok(Ok(Found::Unpaired)) => {
-                app.state.status = "unpaired";
-                None
-            }
-            _ => {
-                app.state.status = "radio";
-                None
-            }
-        };
+        if let Ok(Ok(session)) = timeout(Duration::from_secs(5), bluer::Session::new()).await
+            && let Err(e) = app.watch(&session).await
+        {
+            eprintln!("BlueZ non disponibile: {e}");
+        }
+        app.reset("radio");
         app.publish()?;
-        app.idle(paired).await?;
+        app.retry().await?;
     }
 }
 
@@ -122,6 +101,7 @@ struct App<'a> {
     tx: watch::Sender<String>,
     rx: mpsc::Receiver<Request>,
     bus: &'a zbus::Connection,
+    last_notice: Option<(bluer::Address, Instant)>,
 }
 impl App<'_> {
     fn publish(&mut self) -> Result<()> {
@@ -130,19 +110,18 @@ impl App<'_> {
     fn reset(&mut self, status: &'static str) {
         self.state = State {
             demo: self.state.demo,
-            pause: self.state.pause,
+            session: Session::new(status, self.state.session.pause),
             popup: self.state.popup,
-            status,
             ..Default::default()
         };
     }
     async fn demo(&mut self) -> Result<()> {
-        self.state.pause = true;
+        self.state.session.pause = true;
         self.state.simulate();
         self.publish()?;
         while let Some(req) = self.rx.recv().await {
             let result = match req.key.as_str() {
-                _ if self.state.status != "ready" && req.key != "connect" => {
+                _ if self.state.session.status != "ready" && req.key != "connect" => {
                     Err(anyhow::anyhow!("AirPods non connesse"))
                 }
                 "disconnect" => {
@@ -168,10 +147,50 @@ impl App<'_> {
         }
         Ok(())
     }
-    async fn idle(&mut self, paired: Option<bluer::Device>) -> Result<()> {
-        let Ok(Some(req)) = timeout(Duration::from_secs(5), self.rx.recv()).await else {
-            return Ok(());
-        };
+    async fn watch(&mut self, session: &bluer::Session) -> Result<()> {
+        use futures_util::StreamExt;
+        loop {
+            let (found, mut changes) =
+                timeout(Duration::from_secs(5), bluetooth::discover(session)).await??;
+            if let Found::Connected(device) = found {
+                drop(changes);
+                self.manage_link(device).await?;
+                continue;
+            }
+            let paired = self.offline(found).await;
+            self.publish()?;
+            tokio::select! {
+                _ = changes.next() => {},
+                req = self.rx.recv() => Self::idle(req.context("Bus chiuso")?,paired).await,
+            }
+        }
+    }
+
+    async fn offline(&mut self, found: Found) -> Option<bluer::Device> {
+        match found {
+            Found::Paired(device) => {
+                self.reset("offline");
+                self.state.name = device.alias().await.unwrap_or_default();
+                return Some(device);
+            }
+            Found::Multiple => self.reset("multiple"),
+            Found::Unpaired => self.reset("unpaired"),
+            _ => self.reset("radio"),
+        }
+        None
+    }
+
+    async fn retry(&mut self) -> Result<()> {
+        if let Ok(req) = timeout(Duration::from_secs(5), self.rx.recv()).await {
+            Self::idle(req.context("Bus chiuso")?, None).await;
+        }
+        Ok(())
+    }
+
+    async fn idle(req: Request, paired: Option<bluer::Device>) {
+        if req.reply.is_closed() {
+            return;
+        }
         let result = match (req.key.as_str(), paired) {
             ("connect", Some(device)) => timeout(Duration::from_secs(9), device.connect())
                 .await
@@ -181,17 +200,46 @@ impl App<'_> {
             _ => Err(anyhow::anyhow!("AirPods non connesse")),
         };
         let _ = req.reply.send(result);
-        Ok(())
     }
-    async fn connected(&mut self, device: bluer::Device) -> Result<()> {
-        self.state.status = "sync";
+    async fn manage_link(&mut self, device: bluer::Device) -> Result<()> {
+        self.reset("sync");
+        self.state.name = device.alias().await.unwrap_or_default();
         self.publish()?;
-        let link = timeout(Duration::from_secs(8), Link::open(device)).await??;
+        match self.connected(device).await {
+            Ok(()) => {
+                self.reset("starting");
+                self.publish()
+            }
+            Err(e) => {
+                eprintln!("Sessione AACP terminata: {e}");
+                self.reset("unavailable");
+                self.publish()?;
+                self.retry().await
+            }
+        }
+    }
+
+    async fn connected(&mut self, device: bluer::Device) -> Result<()> {
+        use bluer::{DeviceEvent, DeviceProperty};
+        use futures_util::StreamExt;
+        let disconnected = device.events().await?.filter(|event| {
+            std::future::ready(matches!(
+                event,
+                DeviceEvent::PropertyChanged(
+                    DeviceProperty::Connected(false) | DeviceProperty::Paired(false)
+                )
+            ))
+        });
+        futures_util::pin_mut!(disconnected);
+        if !device.is_connected().await? || !device.is_paired().await? {
+            return Ok(());
+        }
+        let link = tokio::select! {
+            _ = disconnected.next() => return Ok(()),
+            result = timeout(Duration::from_secs(22), Link::open(device)) => result??,
+        };
         let mut frame = [0; 4096];
         let mut sink = audio::monitor(link.device.address());
-        let events = link.device.events().await?;
-        futures_util::pin_mut!(events);
-        use futures_util::StreamExt;
         let mut deadline = Instant::now() + Duration::from_secs(12);
         let mut subscribed = false;
         loop {
@@ -207,41 +255,29 @@ impl App<'_> {
                 Some(req) = self.rx.recv() => {
                     if self.request(req, &link, &mut deadline).await? {return Ok(());}
                 }
-                event = events.next() => {
-                    use bluer::{DeviceEvent, DeviceProperty};
-                    match event {
-                        None | Some(DeviceEvent::PropertyChanged(DeviceProperty::Connected(false))) => return Ok(()),
-                        _ => continue,
-                    }
-                }
+                _ = disconnected.next() => return Ok(()),
                 result = sink.changed() => {
                     result.context("Audio monitor stopped")?;
                     self.sync_audio(sink.borrow_and_update().as_ref());
                 }
-                _ = tokio::time::sleep_until(deadline), if self.waiting() => self.expire()?,
+                _ = tokio::time::sleep_until(deadline), if self.waiting() => self.state.session.expire()?,
             }
             self.publish()?;
         }
     }
 
     fn waiting(&self) -> bool {
-        self.state.pending.is_some() || self.state.status == "sync"
-    }
-
-    fn expire(&mut self) -> Result<()> {
-        ensure!(self.state.status != "sync", "Nessuna risposta AACP");
-        self.state.pending = None;
-        self.state.error = "Modalità non confermata dalle cuffie".into();
-        Ok(())
+        self.state.session.pending.is_some() || self.state.session.status == "sync"
     }
 
     async fn request(&mut self, req: Request, link: &Link, deadline: &mut Instant) -> Result<bool> {
         if req.reply.is_closed() {
             return Ok(false);
         }
+        let was_pending = self.state.session.pending.is_some();
         let result = self.apply(&req, Some(link)).await;
         let quit = result.is_ok() && req.key == "disconnect";
-        if result.is_ok() && req.key == "mode" {
+        if !was_pending && self.state.session.pending.is_some() {
             *deadline = Instant::now() + Duration::from_secs(4);
         }
         self.publish()?;
@@ -250,23 +286,26 @@ impl App<'_> {
     }
 
     async fn report(&mut self, link: &Link, frame: &[u8]) {
-        let before = self.state.device.worn;
-        if !self.state.device.receive(frame) {
+        let Some(event) = self.state.session.report(frame) else {
             return;
+        };
+        if event.connected && self.state.popup {
+            self.notify_once(link.device.address());
         }
-        if self.state.status == "sync" {
-            self.state.status = "ready";
-            if self.state.popup {
-                tokio::spawn(audio::notify());
-            }
-        }
-        if self.state.pending == self.state.device.settings.get("mode").copied() {
-            self.state.pending = None;
-        }
-        if self.state.pause && before > self.state.device.worn {
+        if event.pause {
             let _ = timeout(Duration::from_secs(2), self.pause_if_active(link)).await;
         }
     }
+    fn notify_once(&mut self, address: bluer::Address) {
+        if self.last_notice.is_some_and(|(previous, time)| {
+            previous == address && time.elapsed() < Duration::from_secs(30)
+        }) {
+            return;
+        }
+        self.last_notice = Some((address, Instant::now()));
+        tokio::spawn(audio::notify());
+    }
+
     async fn pause_if_active(&self, link: &Link) -> Result<()> {
         let sink = Sink::find(link.device.address()).await?;
         audio::pause(self.bus, &sink).await
@@ -279,10 +318,9 @@ impl App<'_> {
 
     async fn apply(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
         ensure!(
-            self.state.status == "ready" || req.key == "disconnect",
+            self.state.session.status == "ready" || req.key == "disconnect",
             "Controlli non disponibili"
         );
-        self.state.error.clear();
         match (req.key.as_str(), link) {
             ("pause" | "popup", _) => self.preference(&req.key, req.value),
             ("disconnect", Some(link)) => timeout(Duration::from_secs(7), link.device.disconnect())
@@ -300,20 +338,27 @@ impl App<'_> {
 
     async fn control(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
         let key = req.key.as_str();
+        if key == "mode" {
+            if !self.state.session.needs_mode(req.value) {
+                self.state.session.error.clear();
+                return Ok(());
+            }
+            ensure!(
+                self.state.session.pending.is_none(),
+                "Cambio modalità in corso"
+            );
+        }
         let frame = self
             .state
+            .session
             .device
             .command(key, req.value)
             .context("Comando non disponibile")?;
         if let Some(link) = link {
             link.send(&frame).await.context("Invio fallito")?;
-            if key == "mode" {
-                self.state.pending = Some(req.value);
-            } else {
-                self.state.device.mark_sent(key, req.value);
-            }
+            self.state.session.sent(key, req.value);
         } else {
-            self.state.device.receive(&frame);
+            self.state.session.report(&frame);
         }
         Ok(())
     }
@@ -333,13 +378,13 @@ impl App<'_> {
             && let Ok(data) = std::fs::read(path)
             && let Ok([pause, popup]) = serde_json::from_slice::<[bool; 2]>(&data)
         {
-            self.state.pause = pause;
+            self.state.session.pause = pause;
             self.state.popup = popup;
         }
     }
     fn preference(&mut self, key: &str, v: u8) -> Result<()> {
         ensure!(v <= 1, "Valore non valido");
-        let mut prefs = [self.state.pause, self.state.popup];
+        let mut prefs = [self.state.session.pause, self.state.popup];
         prefs[usize::from(key == "popup")] = v == 1;
         if !self.state.demo {
             let path = config()?;
@@ -348,7 +393,7 @@ impl App<'_> {
             std::fs::write(&tmp, serde_json::to_vec(&prefs)?)?;
             std::fs::rename(tmp, path)?;
         }
-        [self.state.pause, self.state.popup] = prefs;
+        [self.state.session.pause, self.state.popup] = prefs;
         Ok(())
     }
 }

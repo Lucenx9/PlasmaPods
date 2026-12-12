@@ -1,0 +1,57 @@
+use plasmapods::Session;
+
+const ANC: &[u8] = &[4, 0, 4, 0, 9, 0, 13, 2, 0, 0, 0];
+const TRANSPARENT: &[u8] = &[4, 0, 4, 0, 9, 0, 13, 3, 0, 0, 0];
+
+#[test]
+fn sync_requires_valid_data_and_reconnect_starts_empty() {
+    let mut session = Session::new("sync", false);
+    assert!(session.report(&ANC[..7]).is_none());
+    assert_eq!(session.status, "sync");
+    assert!(session.expire().is_err());
+    assert!(session.report(ANC).unwrap().connected);
+    assert_eq!(session.status, "ready");
+    assert!(!session.report(TRANSPARENT).unwrap().connected);
+    session = Session::new("sync", false);
+    assert!(session.device.settings.is_empty());
+    assert!(session.report(TRANSPARENT).unwrap().connected);
+}
+
+#[test]
+fn mode_reports_override_requests_and_other_frames_do_not_confirm_them() {
+    let mut session = Session::new("sync", false);
+    session.report(ANC);
+    assert!(!session.needs_mode(2));
+    assert!(session.needs_mode(4));
+    session.sent("mode", 4);
+    session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
+    assert_eq!(session.pending, Some(4));
+    session.report(TRANSPARENT);
+    assert_eq!(session.device.settings["mode"], 3);
+    assert_eq!(session.pending, None);
+    assert!(session.error.contains("diversa"));
+    session.sent("mode", 2);
+    session.report(ANC);
+    assert_eq!(session.pending, None);
+    assert!(session.error.is_empty());
+    session.sent("mode", 4);
+    session.expire().unwrap();
+    assert!(session.error.contains("non confermata"));
+    assert_eq!(session.pending, None);
+    session.report(TRANSPARENT);
+    assert!(session.error.is_empty());
+}
+
+#[test]
+fn pause_only_on_removal_when_enabled() {
+    let mut session = Session::new("sync", true);
+    let both = &[4, 0, 4, 0, 6, 0, 0, 0];
+    let one = &[4, 0, 4, 0, 6, 0, 0, 1];
+    assert!(!session.report(one).unwrap().pause);
+    assert!(!session.report(both).unwrap().pause);
+    assert!(session.report(one).unwrap().pause);
+    assert!(!session.report(one).unwrap().pause);
+    session.pause = false;
+    session.report(both);
+    assert!(!session.report(one).unwrap().pause);
+}

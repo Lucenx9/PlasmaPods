@@ -66,13 +66,10 @@ impl Sink {
         };
         Ok(())
     }
-    pub fn routes(&self, streams: &[Value], pid: u32) -> bool {
+    pub fn routes_player(&self, streams: &[Value], player: &Player, unique: bool) -> bool {
         let mut active = false;
         for stream in streams {
-            let owner = stream["properties"]["application.process.id"]
-                .as_str()
-                .and_then(|id| id.parse::<u32>().ok());
-            if owner != Some(pid) || stream["corked"] != false {
+            if stream["corked"] != false || !player.matches(&stream["properties"], unique) {
                 continue;
             }
             if stream["sink"].as_u64() != Some(self.index) {
@@ -84,38 +81,87 @@ impl Sink {
     }
 }
 
+pub struct Player {
+    pub pid: u32,
+    pub desktop: String,
+}
+
+const MPRIS: &str = "/org/mpris/MediaPlayer2";
+
+impl Player {
+    fn matches(&self, props: &Value, unique: bool) -> bool {
+        let app = self.desktop.trim_end_matches(".desktop");
+        let fallback = unique && !app.is_empty();
+        // A sandbox PID may refer to a different process on the host.
+        if let Some(id) = props["pipewire.access.portal.app_id"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+        {
+            return fallback && id == app;
+        }
+        let pid = props["application.process.id"]
+            .as_str()
+            .and_then(|id| id.parse().ok());
+        if pid == Some(self.pid) {
+            return true;
+        }
+        let Some(binary) = props["application.process.binary"].as_str() else {
+            return false;
+        };
+        fallback && (app == binary || app == format!("{binary}_{binary}"))
+    }
+
+    async fn lookup(bus: &Connection, dbus: &DBusProxy<'_>, name: &str) -> Result<(Self, String)> {
+        let owner = dbus.get_name_owner(name.try_into()?).await?.to_string();
+        let pid = dbus
+            .get_connection_unix_process_id(owner.as_str().try_into()?)
+            .await?;
+        let root = Proxy::new(bus, owner.as_str(), MPRIS, "org.mpris.MediaPlayer2").await?;
+        let desktop = root
+            .get_property::<String>("DesktopEntry")
+            .await
+            .unwrap_or_default();
+        Ok((Self { pid, desktop }, owner))
+    }
+}
+
+async fn pause_playing(bus: &Connection, owner: &str) -> Result<()> {
+    let player = Proxy::new(bus, owner, MPRIS, "org.mpris.MediaPlayer2.Player").await?;
+    if player.get_property::<String>("PlaybackStatus").await? == "Playing" {
+        player.call_noreply("Pause", &()).await?;
+    }
+    Ok(())
+}
+
 pub async fn pause(bus: &Connection, sink: &Sink) -> Result<()> {
     let data = pactl(&["--format=json", "list", "sink-inputs"]).await?;
     let streams: Vec<Value> = serde_json::from_slice(&data)?;
+    pause_routed(bus, sink, &streams).await
+}
+
+async fn players(bus: &Connection) -> Result<Vec<(Player, String)>> {
     let proxy = DBusProxy::new(bus).await?;
     let names = proxy.list_names().await?;
+    let mut players = Vec::new();
     for name in names
         .iter()
         .filter(|n| n.starts_with("org.mpris.MediaPlayer2."))
     {
-        let Ok(pid) = proxy
-            .get_connection_unix_process_id(name.as_str().try_into()?)
-            .await
-        else {
-            continue;
-        };
-        if !sink.routes(&streams, pid) {
-            continue;
+        if let Ok(player) = Player::lookup(bus, &proxy, name.as_str()).await {
+            players.push(player);
         }
-        let player = Proxy::new(
-            bus,
-            name.as_str(),
-            "/org/mpris/MediaPlayer2",
-            "org.mpris.MediaPlayer2.Player",
-        )
-        .await?;
-        if player
-            .get_property::<String>("PlaybackStatus")
-            .await
-            .as_deref()
-            == Ok("Playing")
-        {
-            player.call_noreply("Pause", &()).await?;
+    }
+    Ok(players)
+}
+
+pub async fn pause_routed(bus: &Connection, sink: &Sink, streams: &[Value]) -> Result<()> {
+    let players = players(bus).await?;
+    for (player, owner) in &players {
+        let unique = !players
+            .iter()
+            .any(|(other, id)| id != owner && other.desktop == player.desktop);
+        if sink.routes_player(streams, player, unique) {
+            let _ = pause_playing(bus, owner).await;
         }
     }
     Ok(())

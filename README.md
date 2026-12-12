@@ -17,7 +17,7 @@ Su Debian, partendo da un desktop KDE con Rust disponibile, i pacchetti aggiunti
 
 ```sh
 sudo apt install build-essential pkg-config libdbus-1-dev bluez pulseaudio-utils libnotify-bin \
-  dbus-daemon python3 qt6-declarative-dev-tools qml6-module-qttest
+  dbus-daemon python3 python3-dbus python3-gi qt6-declarative-dev-tools qml6-module-qttest
 ```
 
 ## Installazione locale
@@ -27,30 +27,34 @@ Associa le cuffie nelle impostazioni Bluetooth di Plasma. Chiudi gli altri progr
 ```sh
 ./scripts/install
 systemctl --user daemon-reload
-systemctl --user enable --now plasmapods.service
+systemctl --user reenable plasmapods.service
+systemctl --user restart plasmapods.service
 ```
 
-Cerca **PlasmaPods** nella configurazione del vassoio di sistema o in **Aggiungi oggetti**. Scegli una sola posizione. L'icona Coppia occupa 22 pixel logici se c'è spazio. Per aggiornare, ripeti l'installazione e usa `systemctl --user restart plasmapods.service`. Dopo modifiche QML può essere necessario rientrare nella sessione.
+Cerca **PlasmaPods** nella configurazione del vassoio di sistema o in **Aggiungi oggetti**. Scegli una sola posizione. L'icona Coppia occupa 22 pixel logici se c'è spazio. Per aggiornare ripeti i quattro comandi. Il passaggio `reenable` sostituisce anche il vecchio collegamento a `default.target` con quello a `graphical-session.target` per riavviare il servizio a ogni accesso grafico. Dopo modifiche QML può essere necessario rientrare nella sessione.
 
 Per esaminare gli eventi usa `journalctl --user -u plasmapods.service -b`. Il modulo Rust lascia la radio e i profili audio sotto il controllo di Plasma, BlueZ e WirePlumber.
 
 ## Comportamento e limiti
 
-- Il modulo cerca dispositivi già associati che espongono l'UUID AACP sull'adattatore predefinito. Gestisce una coppia alla volta e privilegia una connessione attiva. In assenza di collegamento ricontrolla ogni cinque secondi.
-- La modalità di ascolto cambia sullo schermo quando le cuffie la riportano. Per le altre impostazioni la dicitura «inviato» distingue un valore richiesto da una lettura delle cuffie. Il firmware può ignorare la richiesta. Un trattino indica un dato sconosciuto. Premi una voce con il trattino per scegliere se attivarla o disattivarla.
+- Il modulo cerca dispositivi già associati che espongono l'UUID AACP sull'adattatore predefinito. Gestisce una coppia alla volta e privilegia una connessione attiva. Ascolta gli eventi di BlueZ su una sessione persistente. Se più coppie sono associate e scollegate, scegli quella da usare nelle impostazioni Bluetooth di Plasma. Dopo un errore di comunicazione riprova dopo cinque secondi. Limita gli avvisi di riconnessione per la stessa coppia a uno ogni 30 secondi.
+- Se un aggiornamento della batteria riguarda un solo componente, per gli altri resta visibile l'ultima lettura della sessione. Una segnalazione esplicita di dato assente cancella il valore e la disconnessione azzera tutte le letture.
+- La modalità di ascolto cambia sullo schermo quando le cuffie la riportano. Anche una variazione dallo stelo conclude l'attesa. Il cursore adattivo indica il rumore lasciato passare, mentre le cuffie ricevono l'intensità della riduzione. Per le altre impostazioni la dicitura «inviato» distingue un valore richiesto da una lettura delle cuffie. Il firmware può ignorare la richiesta. Un trattino indica un dato sconosciuto. Premi una voce con il trattino per scegliere se attivarla o disattivarla.
 - La pressione lunga regola la durata. Il cambio di microfono può interrompere il collegamento con un altro dispositivo. Volume personalizzato e rilevamento conversazione inviano le impostazioni alle cuffie. L'app non simula sul computer le variazioni di volume di iOS.
-- Volume e silenziamento agiscono solo sull'uscita Bluetooth identificata dall'indirizzo delle cuffie. La pausa automatica è disattivata inizialmente. Se abilitata, alla rimozione di un auricolare chiede la pausa ai lettori MPRIS in riproduzione che hanno flussi attivi solo sulle AirPods. Se il processo del lettore non coincide con quello che emette l'audio, come può accadere nei browser, lo ignora. Non avvia la riproduzione al reinserimento.
+- Volume e silenziamento agiscono solo sull'uscita Bluetooth identificata dall'indirizzo delle cuffie. La pausa automatica è disattivata inizialmente. Se abilitata, alla rimozione di un auricolare chiede la pausa ai lettori MPRIS in riproduzione che hanno flussi attivi solo sulle AirPods. Per i lettori multiprocesso, PlasmaPods confronta anche la voce desktop MPRIS con l'identificativo dell'app nel portale o il nome dell'eseguibile. Se i metadati mancano o sono ambigui la pausa può non funzionare, in particolare con Flatpak, Snap, Chromium ed Electron. Non avvia la riproduzione al reinserimento.
 - Le preferenze di pausa e avviso sono salvate in `$XDG_CONFIG_HOME/plasmapods/preferences.json` (di norma sotto `~/.config`). Niente raccolta di chiavi di prossimità, passaggio automatico tra dispositivi o rilevamento della custodia via BLE.
 
 ## Verifica
 
-`./scripts/check` esegue fmt, Clippy, test del protocollo e dell'uscita audio, test su bus isolato, avvio senza radio e test Qt Quick. Per una verifica manuale su AirPods Pro 2
+`./scripts/check` esegue fmt, Clippy, test del protocollo, della sessione e dell'uscita audio, prove con BlueZ e lettori MPRIS simulati su bus privati, avvio senza radio e test Qt Quick. Per una verifica manuale su AirPods Pro 2
 
 1. Avvia il modulo con Bluetooth spento, poi riaccendilo e collega le cuffie da Plasma.
 2. Confronta le tre percentuali con una lettura recente. Controlla che l'indicatore della custodia non mostri zero quando il dato manca.
 3. Cambia modalità dal pannello e dallo stelo. Verifica la risposta con uno e due auricolari e il comportamento se la modalità Off è vietata.
 4. Verifica volume e pausa prima con le cuffie e poi con gli altoparlanti come uscita predefinita. Non devono cambiare il codec o il profilo degli altri dispositivi.
 5. Disconnetti, riconnetti e prova dopo sospensione e ripresa. Controlla che i dati precedenti spariscano e che ci sia un solo processo.
+6. Confronta gli estremi del cursore adattivo e le tre durate della pressione lunga. Prova la pausa da app native e Flatpak, poi con un'altra uscita in uso.
+7. Esci e rientra rapidamente in Plasma. Controlla che il servizio e l'icona tornino disponibili dopo la connessione.
 
 ## Rimozione
 

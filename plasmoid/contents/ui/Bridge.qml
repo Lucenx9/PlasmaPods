@@ -12,6 +12,8 @@ QtObject {
         return sent[key] === undefined ? title : title + " · inviato"
     }
     property string failure: ""
+    property int commandId: 0
+    onReadyChanged: { commandId++; failure = "" }
     property string previous: ""
     property var pending: null
     property Timer retry: Timer {
@@ -32,9 +34,10 @@ QtObject {
         return reply
     }
     function send(key, value) {
+        const id = ++commandId
         failure = ""
         call("Set", [key, String(value)], reply => {
-            if (reply.isError) failure = reply.error.message
+            if (id === commandId && reply.isError) failure = reply.error.message
         })
     }
     function watch() {
@@ -48,7 +51,6 @@ QtObject {
             if (previous !== reply.value) {
                 previous = reply.value
                 state = JSON.parse(previous)
-                failure = ""
             }
             Qt.callLater(root.watch)
         })

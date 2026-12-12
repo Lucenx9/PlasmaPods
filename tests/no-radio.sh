@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 exec dbus-run-session -- bash -euo pipefail -s <<'TEST'
 name=io.github.Lucenx9.PlasmaPods
-DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/plasmapods target/debug/plasmapods &
+XDG_CONFIG_HOME=/nonexistent/plasmapods DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/plasmapods target/debug/plasmapods &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for _ in {1..60}; do busctl --user status "$name" >/dev/null 2>&1 && break; sleep .05; done

@@ -1,5 +1,7 @@
 //! AirPods Pro 2 AACP frames. Wire values follow LibrePods linux/rust (see NOTICE).
 pub mod audio;
+mod control;
+pub use control::Session;
 use serde::Serialize;
 
 #[derive(Default, Debug, Serialize, PartialEq)]
@@ -28,8 +30,8 @@ impl Device {
         if !(1..=3).contains(&count) || data.len() != usize::from(count) * 5 {
             return false;
         }
-        let mut levels = [None; 3];
-        let mut charging = [false; 3];
+        let mut levels = self.levels;
+        let mut charging = self.charging;
         for entry in data.chunks_exact(5) {
             let Some(slot) = [4, 2, 8].iter().position(|&id| id == entry[0]) else {
                 return false;
@@ -37,6 +39,9 @@ impl Device {
             if matches!(entry[3], 1 | 2) && entry[2] <= 100 {
                 levels[slot] = Some(entry[2]);
                 charging[slot] = entry[3] == 1;
+            } else {
+                levels[slot] = None;
+                charging[slot] = false;
             }
         }
         self.levels = levels;
@@ -50,8 +55,9 @@ enum Format {
     Number(u8, u8),
 }
 use Format::*;
+const MODE: u8 = 0x0d;
 const CONTROLS: &[(&str, u8, Format)] = &[
-    ("mode", 0x0d, Number(1, 4)),
+    ("mode", MODE, Number(1, 4)),
     ("conversation", 0x28, Flag),
     ("personal", 0x26, Flag),
     ("one", 0x1b, Flag),

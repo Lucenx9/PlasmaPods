@@ -29,7 +29,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: mode === 3 ? 100 : mode === 1 ? 62 : 83
                 Layout.preferredHeight: 67
-                enabled: (root.api.state.modes ?? []).includes(mode)
+                enabled: !root.api.state.pending && (root.api.state.modes ?? []).includes(mode)
                 opacity: enabled ? 1 : 0.42
                 Accessible.checked: selected
                 onClicked: root.api.send("mode",mode)
@@ -65,13 +65,14 @@ ColumnLayout {
         QQC.Label { text: "Meno rumore"; font.pixelSize: 12 }
         QQC.Slider {
             id: level
+            objectName: "noiseAllowed"
             Layout.fillWidth: true
             from: 0; to: 100; stepSize: 0
             Accessible.name: "Rumore ambientale consentito"
-            value: root.api.settings.level ?? 0
+            value: 100 - (root.api.settings.level ?? 0)
             live: false
-            onMoved: if (!pressed) root.api.send("level", Math.round(value))
-            onPressedChanged: if (!pressed) root.api.send("level", Math.round(value))
+            onMoved: if (!pressed) root.api.send("level", 100 - Math.round(value))
+            onPressedChanged: if (!pressed) root.api.send("level", 100 - Math.round(value))
         }
         QQC.Label { text: "Più rumore"; font.pixelSize: 12 }
     }
