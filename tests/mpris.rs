@@ -32,7 +32,7 @@ impl Transport {
 }
 
 #[tokio::test]
-async fn pause_a_player_on_a_private_bus_by_desktop_entry() -> Result<()> {
+async fn pause_a_player_once_even_when_it_has_two_mpris_names() -> Result<()> {
     let mut daemon = Command::new("dbus-daemon")
         .args(["--session", "--nofork", "--print-address=1"])
         .stdout(Stdio::piped())
@@ -45,11 +45,14 @@ async fn pause_a_player_on_a_private_bus_by_desktop_entry() -> Result<()> {
         .context("bus")?;
     let path = "/org/mpris/MediaPlayer2";
     let (tx, mut rx) = mpsc::channel(1);
-    let _player = Builder::address(address.as_str())?
+    let player = Builder::address(address.as_str())?
         .name("org.mpris.MediaPlayer2.Example")?
         .serve_at(path, Desktop)?
         .serve_at(path, Transport(tx))?
         .build()
+        .await?;
+    player
+        .request_name("org.mpris.MediaPlayer2.Example.instance1")
         .await?;
     let client = Builder::address(address.as_str())?.build().await?;
     let data = json!({"index":42,"name":"bluez_output.00_11_22_33_44_55.1","volume":{"left":{"value":0}},"mute":false});
@@ -57,6 +60,12 @@ async fn pause_a_player_on_a_private_bus_by_desktop_entry() -> Result<()> {
     let stream = json!({"sink":42,"corked":false,"properties":{"pipewire.access.portal.app_id":"com.example.Music"}});
     pause_routed(&client, &sink, &[stream]).await?;
     assert_eq!(timeout(Duration::from_secs(2), rx.recv()).await?, Some(()));
+    assert!(
+        timeout(Duration::from_millis(200), rx.recv())
+            .await
+            .is_err(),
+        "Duplicate Pause call"
+    );
     daemon.kill().await?;
     Ok(())
 }

@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use tokio::{
     process::Command,
     time::{Duration, timeout},
@@ -139,16 +140,16 @@ pub async fn pause(bus: &Connection, sink: &Sink) -> Result<()> {
     pause_routed(bus, sink, &streams).await
 }
 
-async fn players(bus: &Connection) -> Result<Vec<(Player, String)>> {
+async fn players(bus: &Connection) -> Result<BTreeMap<String, Player>> {
     let proxy = DBusProxy::new(bus).await?;
     let names = proxy.list_names().await?;
-    let mut players = Vec::new();
+    let mut players = BTreeMap::new();
     for name in names
         .iter()
         .filter(|n| n.starts_with("org.mpris.MediaPlayer2."))
     {
-        if let Ok(player) = Player::lookup(bus, &proxy, name.as_str()).await {
-            players.push(player);
+        if let Ok((player, owner)) = Player::lookup(bus, &proxy, name.as_str()).await {
+            players.insert(owner, player);
         }
     }
     Ok(players)
@@ -156,10 +157,10 @@ async fn players(bus: &Connection) -> Result<Vec<(Player, String)>> {
 
 pub async fn pause_routed(bus: &Connection, sink: &Sink, streams: &[Value]) -> Result<()> {
     let players = players(bus).await?;
-    for (player, owner) in &players {
+    for (owner, player) in &players {
         let unique = !players
             .iter()
-            .any(|(other, id)| id != owner && other.desktop == player.desktop);
+            .any(|(id, other)| id != owner && other.desktop == player.desktop);
         if sink.routes_player(streams, player, unique) {
             let _ = pause_playing(bus, owner).await;
         }

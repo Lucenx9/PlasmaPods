@@ -130,7 +130,15 @@ Flickable {
             Layout.topMargin: 35
             spacing: 16
             K.Icon { source: "audio-headphones"; implicitHeight: 64; implicitWidth: 64; Layout.alignment: Qt.AlignHCenter }
-            QQC.Label { text: panel.title; textFormat: Text.PlainText; font.bold: true; Layout.alignment: Qt.AlignHCenter }
+            QQC.Label {
+                objectName: "offlineTitle"
+                text: panel.title
+                textFormat: Text.PlainText
+                font.bold: true
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+            }
             QQC.Label {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
@@ -150,6 +158,7 @@ Flickable {
                 Layout.alignment: Qt.AlignHCenter
             }
             QQC.Button {
+                objectName: "reconnect"
                 Layout.alignment: Qt.AlignHCenter
                 visible: ["offline","unpaired","radio","unavailable"].includes(panel.state.status)
                 text: panel.state.status === "offline" ? panel.api.translate("Connect") : panel.api.translate("Retry")

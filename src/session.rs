@@ -86,9 +86,7 @@ pub async fn run(
     }
     app.load_preferences();
     loop {
-        if let Ok(Ok(session)) = timeout(Duration::from_secs(5), bluer::Session::new()).await
-            && let Err(e) = app.watch(&session).await
-        {
+        if let Err(e) = app.monitor_bluez().await {
             eprintln!("BlueZ unavailable: {e}");
         }
         app.reset("radio");
@@ -150,6 +148,41 @@ impl App<'_> {
         }
         Ok(())
     }
+    // bluer reports changes to adapters and devices, but a daemon restart
+    // can remove all of them without emitting any InterfacesRemoved signals.
+    async fn monitor_bluez(&mut self) -> Result<()> {
+        use futures_util::StreamExt;
+        const BLUEZ: &str = "org.bluez";
+        let system = timeout(Duration::from_secs(5), zbus::Connection::system()).await??;
+        let dbus = zbus::fdo::DBusProxy::new(&system).await?;
+        let mut owners = dbus
+            .receive_name_owner_changed_with_args(&[(0, BLUEZ)])
+            .await?;
+        let session = timeout(Duration::from_secs(5), bluer::Session::new()).await??;
+        loop {
+            let available = dbus.name_has_owner(BLUEZ.try_into()?).await?;
+            tokio::select! {
+                change = owners.next() => { change.context("System bus closed")?; }
+                result = async {
+                    if available {
+                        self.watch(&session).await
+                    } else {
+                        self.without_bluez().await
+                    }
+                } => return result,
+            }
+        }
+    }
+
+    async fn without_bluez(&mut self) -> Result<()> {
+        self.reset("radio");
+        loop {
+            self.publish()?;
+            let req = self.rx.recv().await.context("Bus closed")?;
+            self.idle(req, None).await;
+        }
+    }
+
     async fn watch(&mut self, session: &bluer::Session) -> Result<()> {
         use futures_util::StreamExt;
         loop {

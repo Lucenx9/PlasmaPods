@@ -71,15 +71,20 @@ def expect(status, seconds=2):
         time.sleep(0.03)
 
 
-def run():
-    os.chdir("..")
-    bus = dbus.SessionBus()
-    bluez = dbus.service.BusName("org.bluez", bus=bus, do_not_queue=True)
+def simulated_adapter(bus):
     root = Bluez(bus, "/")
     radio = Node(bus, "/org/bluez/hci0", adapter, Powered=False)
     uuid = "74ec2172-0bad-4d01-8f77-997b2be0722a"
     buds = [Node(bus, f"/org/bluez/hci0/dev_00_11_22_33_44_0{i}", device, Alias=f"Pair {i}",
                  Paired=False, Connected=False, UUIDs=dbus.Array([uuid], signature="s")) for i in range(2)]
+    return root, radio, buds
+
+
+def run():
+    os.chdir("..")
+    bus = dbus.SessionBus()
+    bluez = dbus.service.BusName("org.bluez", bus=bus, do_not_queue=True)
+    root, radio, buds = simulated_adapter(bus)
     loop = GLib.MainLoop()
     threading.Thread(target=loop.run, daemon=True).start()
     with tempfile.TemporaryDirectory() as tmp:
@@ -99,10 +104,19 @@ def run():
                 assert subprocess.run(connect, capture_output=True, timeout=2).returncode != 0
                 buds[0].change(Paired=False)
                 expect("offline")
+                assert len(owners) == 1, owners
+                bus.release_name("org.bluez")
+                expect("radio")
+                replacement = dbus.SessionBus(private=True)
+                root, radio, buds = simulated_adapter(replacement)
+                radio.values["Powered"] = True
+                buds[1].values["Paired"] = True
+                replacement.request_name("org.bluez")
+                expect("offline")
                 radio.change(Powered=False)
                 expect("radio")
                 assert len(owners) == 1, owners
-                print("Simulated BlueZ events, device selection and persistent session verified")
+                print("Verified BlueZ events, daemon restart and device selection on one persistent session")
             finally:
                 daemon.terminate()
                 loop.quit()

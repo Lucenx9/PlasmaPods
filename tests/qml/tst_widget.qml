@@ -40,6 +40,27 @@ TestCase {
         compare(pause.text, italian ? "Pausa automatica" : "Auto Pause")
         mouseClick(findChild(panel, "preferences"))
     }
+    function test_long_offline_alias_keeps_controls_visible() {
+        const original = bridge.state
+        const title = "AirPods Pro ".repeat(12)
+        try {
+            bridge.state = {status:"offline",name:title,demo:true}
+            tryCompare(panel,"ready",false)
+            waitForRendering(panel)
+            const label = findChild(panel, "offlineTitle")
+            const button = findChild(panel, "reconnect")
+            verify(button.visible)
+            const position = button.mapToItem(panel,0,0)
+            verify(position.x >= 0 && position.x + button.width <= panel.width,
+                   "Connect spans " + position.x + " to " + (position.x + button.width))
+            verify(label.visible)
+            const origin = label.mapToItem(panel,0,0)
+            verify(origin.x >= 0 && origin.x + label.width <= panel.width,
+                   "Label spans " + origin.x + " to " + (origin.x + label.width))
+        } finally {
+            bridge.state = original
+        }
+    }
     function test_unknown_values() {
         const original = bridge.state
         try {
