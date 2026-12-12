@@ -159,26 +159,35 @@ impl App<'_> {
             .receive_name_owner_changed_with_args(&[(0, BLUEZ)])
             .await?;
         let session = timeout(Duration::from_secs(5), bluer::Session::new()).await??;
+        let mut activate = true;
         loop {
             let available = dbus.name_has_owner(BLUEZ.try_into()?).await?;
             tokio::select! {
-                change = owners.next() => { change.context("System bus closed")?; }
+                change = owners.next() => {
+                    change.context("System bus closed")?;
+                    activate = false;
+                }
                 result = async {
                     if available {
                         self.watch(&session).await
                     } else {
-                        self.without_bluez().await
+                        self.without_bluez(&session, activate).await
                     }
                 } => return result,
             }
         }
     }
 
-    async fn without_bluez(&mut self) -> Result<()> {
+    async fn without_bluez(&mut self, session: &bluer::Session, mut activate: bool) -> Result<()> {
         self.reset("radio");
         loop {
             self.publish()?;
+            if activate {
+                // A discovery request lets D-Bus start BlueZ on startup or explicit Retry.
+                let _ = timeout(Duration::from_secs(5), session.default_adapter()).await;
+            }
             let req = self.rx.recv().await.context("Bus closed")?;
+            activate = req.key == "refresh";
             self.idle(req, None).await;
         }
     }
@@ -258,7 +267,11 @@ impl App<'_> {
 
     async fn connected(&mut self, device: bluer::Device) -> Result<()> {
         let events = device.events().await?;
-        let disconnected = bluetooth::disconnected(events, async || device.is_connected().await);
+        let disconnected = bluetooth::disconnected(
+            events,
+            async || Ok(device.is_connected().await? && device.is_paired().await?),
+            async || device.events().await,
+        );
         futures_util::pin_mut!(disconnected);
         if !device.is_connected().await? || !device.is_paired().await? {
             return Ok(());

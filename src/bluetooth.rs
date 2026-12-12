@@ -93,22 +93,34 @@ async fn device_change(event: DeviceEvent) -> Option<()> {
     }
 }
 
-pub async fn disconnected(
-    events: impl futures_util::Stream<Item = DeviceEvent>,
+pub async fn disconnected<S: futures_util::Stream<Item = DeviceEvent>>(
+    events: S,
     connected: impl AsyncFn() -> bluer::Result<bool>,
+    subscribe: impl AsyncFn() -> bluer::Result<S>,
 ) {
     futures_util::pin_mut!(events);
-    while let Some(event) = events.next().await {
-        match event {
-            DeviceEvent::PropertyChanged(DeviceProperty::Paired(false)) => return,
-            // bluer also maps MediaControl1.Connected on this path. Check Device1.
-            DeviceEvent::PropertyChanged(DeviceProperty::Connected(false))
-                if matches!(connected().await, Ok(false)) =>
-            {
-                return;
+    loop {
+        match events.next().await {
+            Some(DeviceEvent::PropertyChanged(DeviceProperty::Paired(false))) => return,
+            // bluer also maps MediaControl1.Connected on this path.
+            Some(DeviceEvent::PropertyChanged(DeviceProperty::Connected(false))) => {}
+            Some(_) => continue,
+            None => {
+                // Removing any interface ends the stream. Subscribe before checking Device1.
+                let Ok(next) = subscribe().await else { return };
+                events.set(next);
             }
-            _ => {}
         }
+        if device_gone(connected().await) {
+            return;
+        }
+    }
+}
+
+fn device_gone(status: bluer::Result<bool>) -> bool {
+    match status {
+        Ok(connected) => !connected,
+        Err(e) => matches!(e.kind, ErrorKind::NotFound | ErrorKind::DoesNotExist),
     }
 }
 
@@ -196,7 +208,7 @@ mod tests {
     async fn media_disconnect_keeps_the_device_session_alive() {
         let events = event(DeviceProperty::Connected(false));
         assert!(
-            disconnected(events, async || Ok(true))
+            disconnected(events, async || Ok(true), async || unreachable!())
                 .now_or_never()
                 .is_none()
         );
@@ -206,7 +218,7 @@ mod tests {
     async fn unpairing_ends_the_session_even_if_connected() {
         let events = event(DeviceProperty::Paired(false));
         assert!(
-            disconnected(events, async || Ok(true))
+            disconnected(events, async || Ok(true), async || unreachable!())
                 .now_or_never()
                 .is_some()
         );
@@ -219,16 +231,22 @@ mod tests {
             DeviceEvent::PropertyChanged(DeviceProperty::Connected(false))
         })
         .chain(stream::pending());
-        let disconnect = disconnected(events, async || Ok(false));
+        let disconnect = disconnected(events, async || Ok(false), async || unreachable!());
         finish_after_read_error(anyhow::anyhow!("Channel closed"), disconnect)
             .await
             .unwrap();
     }
 
     #[tokio::test]
-    async fn a_media_event_cannot_hide_a_channel_failure() {
-        let events = event(DeviceProperty::Connected(false));
-        let disconnect = disconnected(events, async || Ok(true));
+    async fn removing_a_media_interface_cannot_hide_a_channel_failure() {
+        let events = stream::iter([DeviceEvent::PropertyChanged(DeviceProperty::Connected(
+            false,
+        ))]);
+        let disconnect = disconnected(
+            events.boxed(),
+            async || Ok(true),
+            async || Ok(stream::pending().boxed()),
+        );
         let error = finish_after_read_error(anyhow::anyhow!("Channel closed"), disconnect)
             .await
             .unwrap_err();

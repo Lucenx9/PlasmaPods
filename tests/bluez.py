@@ -1,6 +1,7 @@
 """Exercise the daemon on a private D-Bus with a powered adapter and offline devices."""
 import json
 import os
+from pathlib import Path
 import subprocess
 import tempfile
 import sys
@@ -13,8 +14,16 @@ from gi.repository import GLib
 
 if __name__ == "__main__":
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
-    os.execvp("dbus-run-session", ["dbus-run-session", "--", sys.executable, "-B", "-c",
-                                  "from bluez import run; run()"])
+    with tempfile.TemporaryDirectory() as data:
+        services = Path(data, "dbus-1", "services")
+        services.mkdir(parents=True)
+        (services / "org.bluez.service").write_text(
+            f"[D-BUS Service]\nName=org.bluez\nExec={sys.executable} -B -c 'from bluez import activate; activate()'\n")
+        for startup in (True, False):
+            subprocess.run(["dbus-run-session", "--", sys.executable, "-B", "-c",
+                            f"from bluez import run; run({startup})"],
+                           env=dict(os.environ, XDG_DATA_HOME=data, PYTHONPATH=os.getcwd()), check=True)
+    sys.exit()
 
 DBusGMainLoop(set_as_default=True)
 props = "org.freedesktop.DBus.Properties"
@@ -80,10 +89,19 @@ def simulated_adapter(bus):
     return root, radio, buds
 
 
-def run():
+def activate():
+    bus = dbus.SessionBus()
+    root, radio, buds = simulated_adapter(bus)
+    radio.values["Powered"] = True
+    bus.request_name("org.bluez")
+    GLib.MainLoop().run()
+
+
+def run(startup):
     os.chdir("..")
     bus = dbus.SessionBus()
-    bluez = dbus.service.BusName("org.bluez", bus=bus, do_not_queue=True)
+    if not startup:
+        bluez = dbus.service.BusName("org.bluez", bus=bus, do_not_queue=True)
     root, radio, buds = simulated_adapter(bus)
     loop = GLib.MainLoop()
     threading.Thread(target=loop.run, daemon=True).start()
@@ -91,13 +109,18 @@ def run():
         env = dict(os.environ, XDG_CONFIG_HOME=tmp, DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"])
         with subprocess.Popen(["target/debug/plasmapods"], env=env) as daemon:
             try:
+                if startup:
+                    expect("unpaired")
+                    print("Verified BlueZ activation on startup")
+                    return
                 expect("radio")
                 radio.change(Powered=True)
                 expect("unpaired")
                 buds[0].change(Paired=True)
                 expect("offline")
                 name = "io.github.Lucenx9.PlasmaPods"
-                connect = ["busctl", "--user", "call", name, "/PlasmaPods", name, "Set", "ss", "connect", "1"]
+                command = ["busctl", "--user", "call", name, "/PlasmaPods", name, "Set", "ss"]
+                connect = command + ["connect", "1"]
                 subprocess.run(connect, check=True, capture_output=True, timeout=2)
                 buds[1].change(Paired=True)
                 expect("multiple")
@@ -115,8 +138,14 @@ def run():
                 expect("offline")
                 radio.change(Powered=False)
                 expect("radio")
+                radio.change(Powered=True)
+                expect("offline")
                 assert len(owners) == 1, owners
-                print("Verified BlueZ events, daemon restart and device selection on one persistent session")
+                replacement.release_name("org.bluez")
+                expect("radio")
+                subprocess.run(command + ["refresh", "1"], check=True, capture_output=True, timeout=2)
+                expect("unpaired")
+                print("Verified BlueZ events, daemon restart, device selection and activation on Retry")
             finally:
                 daemon.terminate()
                 loop.quit()
