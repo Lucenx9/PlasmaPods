@@ -6,7 +6,11 @@ QtObject {
     readonly property string service: "io.github.Lucenx9.PlasmaPods"
     property var state: ({})
     readonly property bool ready: state.status === "ready"
-    readonly property var settings: state.device?.settings ?? ({})
+    readonly property var sent: state.device?.sent ?? ({})
+    readonly property var settings: Object.assign({}, state.device?.settings ?? {}, sent)
+    function label(key, title) {
+        return sent[key] === undefined ? title : title + " · inviato"
+    }
     property string failure: ""
     property string previous: ""
     property var pending: null

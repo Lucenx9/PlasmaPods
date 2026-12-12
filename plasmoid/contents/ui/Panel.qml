@@ -87,7 +87,9 @@ Flickable {
             K.Separator { Layout.fillWidth: true }
             Toggle {
                 symbol: Qt.resolvedUrl("../images/talk.svg")
-                text: "Rilevamento conversazione"
+                objectName: "conversation"
+                text: panel.api.label("conversation", "Rilevamento conversazione")
+                known: panel.values.conversation !== undefined
                 enabledValue: panel.values.conversation === 1
                 onChange: v => panel.api.send("conversation", Number(v))
             }

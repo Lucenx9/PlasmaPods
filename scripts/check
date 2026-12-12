@@ -5,6 +5,6 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo build --locked
-dbus-run-session -- bash tests/bus.sh
-dbus-run-session -- bash tests/no-radio.sh
-dbus-run-session -- bash tests/qml.sh
+bash tests/bus.sh
+bash tests/no-radio.sh
+bash tests/qml.sh

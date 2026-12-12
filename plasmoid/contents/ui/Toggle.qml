@@ -7,12 +7,19 @@ QQC.AbstractButton {
     id: root
     required property string symbol
     required property bool enabledValue
+    property bool known: true
     signal change(bool value)
     Layout.fillWidth: true
     implicitHeight: 44
     Accessible.role: Accessible.CheckBox
     Accessible.checked: enabledValue
-    onClicked: change(!enabledValue)
+    Accessible.description: known ? "" : "Stato non disponibile"
+    onClicked: known ? change(!enabledValue) : options.popup()
+    QQC.Menu {
+        id: options
+        QQC.MenuItem { text: "Attiva"; onTriggered: root.change(true) }
+        QQC.MenuItem { text: "Disattiva"; onTriggered: root.change(false) }
+    }
     background: Rectangle {
         color: Qt.alpha(K.Theme.textColor,root.down ? 0.12 : root.hovered ? 0.07 : 0)
         radius: 6
@@ -22,7 +29,9 @@ QQC.AbstractButton {
         spacing: 10
         K.Icon { source: root.symbol; isMask: true; color: K.Theme.textColor; implicitWidth: 19; implicitHeight: 19 }
         QQC.Label { text: root.text; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        QQC.Label { visible: !root.known; text: "—"; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 36 }
         Rectangle {
+            visible: root.known
             implicitWidth: 36
             implicitHeight: 21
             radius: 11

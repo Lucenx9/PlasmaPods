@@ -19,6 +19,7 @@ async fn pactl(args: &[&str]) -> Result<Vec<u8>> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sink {
     name: String,
+    index: u64,
     pub volume: u8,
     pub codec: String,
     pub muted: bool,
@@ -44,6 +45,7 @@ impl Sink {
         let volume = (channel["value"].as_u64()? * 100 + 32768) / 65536;
         let props = &sink["properties"];
         Some(Self {
+            index: sink["index"].as_u64()?,
             name: sink["name"].as_str()?.into(),
             volume: volume.min(100) as u8,
             muted: sink["mute"].as_bool()?,
@@ -64,19 +66,42 @@ impl Sink {
         };
         Ok(())
     }
-    pub async fn is_default(&self) -> bool {
-        pactl(&["get-default-sink"])
-            .await
-            .is_ok_and(|s| String::from_utf8_lossy(&s).trim() == self.name)
+    pub fn routes(&self, streams: &[Value], pid: u32) -> bool {
+        let mut active = false;
+        for stream in streams {
+            let owner = stream["properties"]["application.process.id"]
+                .as_str()
+                .and_then(|id| id.parse::<u32>().ok());
+            if owner != Some(pid) || stream["corked"] != false {
+                continue;
+            }
+            if stream["sink"].as_u64() != Some(self.index) {
+                return false;
+            }
+            active = true;
+        }
+        active
     }
 }
 
-pub async fn pause(bus: &Connection) -> Result<()> {
-    let names = DBusProxy::new(bus).await?.list_names().await?;
+pub async fn pause(bus: &Connection, sink: &Sink) -> Result<()> {
+    let data = pactl(&["--format=json", "list", "sink-inputs"]).await?;
+    let streams: Vec<Value> = serde_json::from_slice(&data)?;
+    let proxy = DBusProxy::new(bus).await?;
+    let names = proxy.list_names().await?;
     for name in names
         .iter()
         .filter(|n| n.starts_with("org.mpris.MediaPlayer2."))
     {
+        let Ok(pid) = proxy
+            .get_connection_unix_process_id(name.as_str().try_into()?)
+            .await
+        else {
+            continue;
+        };
+        if !sink.routes(&streams, pid) {
+            continue;
+        }
         let player = Proxy::new(
             bus,
             name.as_str(),

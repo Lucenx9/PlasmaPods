@@ -12,6 +12,23 @@ TestCase {
     Pods.Bridge { id: bridge }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
 
+    function init() {
+        tryCompare(bridge, "ready", true)
+        verify(bridge.state.demo === true, "Il test richiede il servizio demo")
+    }
+    function test_unknown_values() {
+        const original = bridge.state
+        try {
+            bridge.state = {status:"ready", demo:true, modes:[3,4], device:{settings:{mode:4},levels:[],charging:[]}}
+            compare(findChild(panel, "conversation").known, false)
+            compare(findChild(panel, "adaptiveLevel").visible, false)
+            bridge.state = {status:"ready", demo:true, modes:[3,4], device:{settings:{mode:4},sent:{conversation:1},levels:[],charging:[]}}
+            compare(findChild(panel, "conversation").enabledValue, true)
+            verify(findChild(panel, "conversation").text.includes("inviato"))
+        } finally {
+            bridge.state = original
+        }
+    }
     function test_buttons() {
         tryCompare(bridge, "ready", true)
         mouseClick(findChild(panel, "preferences"))

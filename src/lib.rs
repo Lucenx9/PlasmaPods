@@ -4,6 +4,7 @@ use serde::Serialize;
 
 #[derive(Default, Debug, Serialize, PartialEq)]
 pub struct Device {
+    pub sent: std::collections::BTreeMap<&'static str, u8>,
     pub settings: std::collections::BTreeMap<&'static str, u8>,
     pub worn: Option<u8>,
     pub levels: [Option<u8>; 3],
@@ -61,6 +62,12 @@ const CONTROLS: &[(&str, u8, Format)] = &[
 ];
 
 impl Device {
+    pub fn mark_sent(&mut self, key: &str, value: u8) {
+        if let Some((name, _, _)) = CONTROLS.iter().find(|c| c.0 == key && key != "mode") {
+            self.sent.insert(name, value);
+        }
+    }
+
     pub fn available_modes(&self) -> Vec<u8> {
         let single = self.worn == Some(1);
         let reduced = single && self.settings.get("one") != Some(&1);
@@ -96,6 +103,7 @@ impl Device {
             Number(min, max) if (*min..=*max).contains(&byte) => byte,
             _ => return false,
         };
+        self.sent.remove(key);
         self.settings.insert(key, value);
         true
     }

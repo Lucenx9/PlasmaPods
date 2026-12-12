@@ -61,3 +61,14 @@ fn first_ear_report_is_a_baseline_and_limits_follow_actual_usage() {
     assert!(d.receive(&[4, 0, 4, 0, 6, 0, 0, 0]));
     assert_eq!(d.worn, Some(2));
 }
+
+#[test]
+fn sent_settings_never_override_a_report_from_the_device() {
+    let mut device = Device::default();
+    device.mark_sent("conversation", 1);
+    assert!(!device.settings.contains_key("conversation"));
+    assert_eq!(device.sent["conversation"], 1);
+    assert!(device.receive(&[4, 0, 4, 0, 9, 0, 40, 2, 0, 0, 0]));
+    assert_eq!(device.settings["conversation"], 0);
+    assert!(device.sent.is_empty());
+}

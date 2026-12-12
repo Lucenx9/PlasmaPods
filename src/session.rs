@@ -142,6 +142,9 @@ impl App<'_> {
         self.publish()?;
         while let Some(req) = self.rx.recv().await {
             let result = match req.key.as_str() {
+                _ if self.state.status != "ready" && req.key != "connect" => {
+                    Err(anyhow::anyhow!("AirPods non connesse"))
+                }
                 "disconnect" => {
                     self.reset("offline");
                     Ok(())
@@ -265,10 +268,8 @@ impl App<'_> {
         }
     }
     async fn pause_if_active(&self, link: &Link) -> Result<()> {
-        if Sink::find(link.device.address()).await?.is_default().await {
-            audio::pause(self.bus).await?;
-        }
-        Ok(())
+        let sink = Sink::find(link.device.address()).await?;
+        audio::pause(self.bus, &sink).await
     }
     fn sync_audio(&mut self, sink: Option<&Sink>) {
         self.state.volume = sink.map(|s| s.volume);
@@ -277,6 +278,10 @@ impl App<'_> {
     }
 
     async fn apply(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
+        ensure!(
+            self.state.status == "ready" || req.key == "disconnect",
+            "Controlli non disponibili"
+        );
         self.state.error.clear();
         match (req.key.as_str(), link) {
             ("pause" | "popup", _) => self.preference(&req.key, req.value),
@@ -294,7 +299,6 @@ impl App<'_> {
     }
 
     async fn control(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
-        ensure!(self.state.status == "ready", "Controlli non disponibili");
         let key = req.key.as_str();
         let frame = self
             .state
@@ -305,11 +309,12 @@ impl App<'_> {
             link.send(&frame).await.context("Invio fallito")?;
             if key == "mode" {
                 self.state.pending = Some(req.value);
-                return Ok(());
+            } else {
+                self.state.device.mark_sent(key, req.value);
             }
+        } else {
+            self.state.device.receive(&frame);
         }
-        // Most settings have no write acknowledgement. Show the last sent value.
-        self.state.device.receive(&frame);
         Ok(())
     }
 }

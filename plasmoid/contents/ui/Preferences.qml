@@ -55,7 +55,8 @@ ColumnLayout {
         ]
         Toggle {
             required property var modelData
-            text: modelData[1]
+            text: view.api.label(modelData[0], modelData[1])
+            known: modelData[0] === "popup" || view.api.settings[modelData[0]] !== undefined
             symbol: modelData[2]
             enabledValue: modelData[0] === "popup" ? (view.api.state.popup ?? false) : view.api.settings[modelData[0]] === 1
             onChange: v => view.api.send(modelData[0],Number(v))
@@ -70,7 +71,7 @@ ColumnLayout {
         RowLayout {
             id: row
             required property var modelData
-            QQC.Label { text: row.modelData[1]; Layout.fillWidth: true }
+            QQC.Label { text: view.api.label(row.modelData[0], row.modelData[1]); Layout.fillWidth: true }
             QQC.ComboBox {
                 model: row.modelData[2]
                 Accessible.name: row.modelData[1]

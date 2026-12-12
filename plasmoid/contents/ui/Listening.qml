@@ -60,14 +60,15 @@ ColumnLayout {
         }
     }
     RowLayout {
-        visible: root.api.settings.mode === 4
+        objectName: "adaptiveLevel"
+        visible: root.api.settings.mode === 4 && root.api.settings.level !== undefined
         QQC.Label { text: "Meno rumore"; font.pixelSize: 12 }
         QQC.Slider {
             id: level
             Layout.fillWidth: true
             from: 0; to: 100; stepSize: 0
             Accessible.name: "Rumore ambientale consentito"
-            value: root.api.settings.level ?? 50
+            value: root.api.settings.level ?? 0
             live: false
             onMoved: if (!pressed) root.api.send("level", Math.round(value))
             onPressedChanged: if (!pressed) root.api.send("level", Math.round(value))
@@ -79,6 +80,8 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         text: root.api.state.pending ? "In attesa delle cuffie…" :
-              root.api.state.device?.worn === 1 && !root.api.settings.one ? "Per la riduzione del rumore indossa entrambi gli auricolari." : ""
+              root.api.ready && !(root.api.state.modes ?? []).includes(2) ? "Per la riduzione del rumore indossa entrambi gli auricolari." :
+              root.api.settings.mode === 4 && root.api.settings.level === undefined ? "Livello adattivo non disponibile" :
+              root.api.sent.level !== undefined ? "Livello adattivo inviato" : ""
     }
 }
