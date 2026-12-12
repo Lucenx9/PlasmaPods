@@ -54,6 +54,8 @@ class Node(dbus.service.Object):
 
     @dbus.service.method(props, in_signature="ss", out_signature="v")
     def Get(self, interface, name):
+        if getattr(self, "vanish_at", None) == name:
+            raise dbus.exceptions.DBusException("Object removed", name="org.freedesktop.DBus.Error.UnknownObject")
         return self.values[name]
 
     @dbus.service.signal(props, signature="sa{sv}as")
@@ -116,8 +118,13 @@ def run(startup):
                 expect("radio")
                 radio.change(Powered=True)
                 expect("unpaired")
+                # Nearby devices may vanish after enumeration, even during Pair::read.
+                transient = Node(bus, "/org/bluez/hci0/dev_00_11_22_33_44_02", device,
+                                 Paired=True, Alias="Transient", UUIDs=buds[0].values["UUIDs"])
+                transient.vanish_at = "Paired"
                 buds[0].change(Paired=True)
-                expect("offline")
+                assert expect("offline")["name"] == "Pair 0"
+                transient.vanish_at = "Connected"
                 name = "io.github.Lucenx9.PlasmaPods"
                 command = ["busctl", "--user", "call", name, "/PlasmaPods", name, "Set", "ss"]
                 connect = command + ["connect", "1"]
@@ -138,6 +145,7 @@ def run(startup):
                 assert len(owners) == 1, owners
                 bus.release_name("org.bluez")
                 expect("radio")
+                objects.clear()
                 replacement = dbus.SessionBus(private=True)
                 root, radio, buds = simulated_adapter(replacement)
                 radio.values["Powered"] = True

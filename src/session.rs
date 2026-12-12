@@ -29,6 +29,35 @@ struct State {
 }
 
 impl State {
+    fn already_selected(&self, req: &Request) -> bool {
+        req.key == "select" && self.session.status == "ready" && self.current == req.text
+    }
+
+    fn update_pairs(&mut self, update: Result<Option<Vec<Pair>>>) -> bool {
+        let pairs = match update {
+            Ok(pairs) => pairs.unwrap_or_default(),
+            Err(error) => {
+                eprintln!("Could not refresh Bluetooth devices: {error}");
+                return true;
+            }
+        };
+        let active = |pair: &&Pair| Some(&pair.id) == self.current.as_ref();
+        let Some(current) = pairs.iter().find(active).filter(|pair| pair.connected) else {
+            return false;
+        };
+        // Preserve the name reported by AACP unless the Bluetooth alias changed.
+        if self
+            .pairs
+            .iter()
+            .find(active)
+            .is_none_or(|old| old.name != current.name)
+        {
+            self.name.clone_from(&current.name);
+        }
+        self.pairs = pairs;
+        true
+    }
+
     fn publish(&mut self, tx: &watch::Sender<Published>) -> Result<()> {
         self.modes = self.session.device.available_modes();
         let next = Published {
@@ -242,6 +271,7 @@ impl App<'_> {
     async fn demo_request(&mut self, req: &Request) -> Result<()> {
         self.check_target(req)?;
         match req.key.as_str() {
+            "select" if self.state.already_selected(req) => Ok(()),
             "select" => self.show_demo(req.text.as_deref()),
             "connect" => self.show_demo(req.target.as_deref()),
             "language" | "indicator" => self.preference(&req.key, req.value),
@@ -441,6 +471,9 @@ impl App<'_> {
         mut disconnected: impl Future<Output = ()> + Unpin,
         catalog: &mut Catalog<'_>,
     ) -> Result<()> {
+        use futures_util::StreamExt;
+        let updates = catalog.updates();
+        futures_util::pin_mut!(updates);
         let mut frame = [0; 4096];
         self.conversation = Some(audio::Conversation::new(link.device.address()));
         let mut sink = audio::monitor(link.device.address());
@@ -464,8 +497,8 @@ impl App<'_> {
                     if self.request(req, &link, &mut deadline).await? {return Ok(());}
                 }
                 _ = &mut disconnected => return Ok(()),
-                _ = catalog.changed() => {
-                    if !self.refresh_pairs(catalog).await? {
+                Some(update) = updates.next() => {
+                    if !self.state.update_pairs(update) {
                         return Ok(());
                     }
                 }
@@ -479,13 +512,6 @@ impl App<'_> {
         }
     }
 
-    async fn refresh_pairs(&mut self, catalog: &mut Catalog<'_>) -> Result<bool> {
-        self.state.pairs = catalog.refresh().await?.unwrap_or_default();
-        Ok(self
-            .pair(self.state.current.as_deref())
-            .is_ok_and(|pair| pair.connected))
-    }
-
     fn waiting(&self) -> bool {
         self.state.session.pending.is_some() || self.state.session.status == "sync"
     }
@@ -496,6 +522,8 @@ impl App<'_> {
         }
         let was_pending = self.state.session.pending.is_some();
         let result = self.link_request(&req, link).await;
+        let quit = matches!(result, Ok(true));
+        let result = result.map(|_| ());
         if result.is_ok()
             && matches!(
                 (req.key.as_str(), req.value),
@@ -504,7 +532,6 @@ impl App<'_> {
         {
             self.restore_volume().await;
         }
-        let quit = result.is_ok() && matches!(req.key.as_str(), "disconnect" | "select");
         if !was_pending && self.state.session.pending.is_some() {
             *deadline = Instant::now() + Duration::from_secs(4);
         }
@@ -513,12 +540,17 @@ impl App<'_> {
         Ok(quit)
     }
 
-    async fn link_request(&mut self, req: &Request, link: &Link) -> Result<()> {
+    async fn link_request(&mut self, req: &Request, link: &Link) -> Result<bool> {
         self.check_target(req)?;
-        if req.key == "select" {
-            return self.select(req).await;
+        if self.state.already_selected(req) {
+            return Ok(false);
         }
-        self.apply(req, Some(link)).await
+        if req.key == "select" {
+            self.select(req).await?;
+            return Ok(true);
+        }
+        self.apply(req, Some(link)).await?;
+        Ok(req.key == "disconnect")
     }
 
     async fn restore_volume(&self) {
@@ -663,5 +695,37 @@ impl App<'_> {
             self.state.session.report(&frame);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_pair_survives_failed_refresh_and_tracks_alias_changes() {
+        let model = Model::lookup("A3048").unwrap();
+        let mut current = Pair::simulated(0, model);
+        let other = Pair::simulated(1, model);
+        let mut state = State {
+            current: Some(current.id.clone()),
+            pairs: vec![current.clone()],
+            name: "AACP name".into(),
+            session: Session::new("ready", true),
+            ..Default::default()
+        };
+        assert!(state.update_pairs(Err(anyhow::anyhow!("timeout"))));
+        assert_eq!(state.pairs.len(), 1);
+        assert!(state.update_pairs(Ok(Some(vec![other.clone(), current.clone()]))));
+        assert_eq!(state.name, "AACP name");
+        current.name = "New alias".into();
+        assert!(state.update_pairs(Ok(Some(vec![current.clone()]))));
+        assert_eq!(state.name, "New alias");
+        assert_eq!(state.session.status, "ready");
+
+        current.connected = false;
+        assert!(!state.update_pairs(Ok(Some(vec![current]))));
+        assert!(!state.update_pairs(Ok(Some(vec![other]))));
+        assert!(!state.update_pairs(Ok(None)));
     }
 }

@@ -85,22 +85,15 @@ impl Preferences {
         Ok(())
     }
     pub fn save(&self) -> Result<()> {
-        use std::{fs, io::Write, os::unix::fs::OpenOptionsExt};
+        use std::io::Write;
         let path = config()?;
-        fs::create_dir_all(path.parent().context("Invalid path")?)?;
-        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-        let mut file = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&tmp)?;
-        let result = file
-            .write_all(&serde_json::to_vec(self)?)
-            .and_then(|_| fs::rename(&tmp, path));
-        if result.is_err() {
-            let _ = fs::remove_file(tmp);
-        }
-        Ok(result?)
+        let directory = path.parent().context("Invalid path")?;
+        std::fs::create_dir_all(directory)?;
+        let mut file = tempfile::NamedTempFile::new_in(directory)?;
+        file.write_all(&serde_json::to_vec(self)?)?;
+        file.as_file().sync_all()?;
+        file.persist(path)?;
+        Ok(())
     }
 }
 

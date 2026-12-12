@@ -31,3 +31,14 @@ The main issue among three standards findings was premature access to hardware c
 | Polling and tests | BlueZ events use a persistent connection. An isolated bus verifies changes and connection identity. Rust tests cover synchronization, timeout, reconnection and pause. |
 
 Press duration labels await hardware verification. Conversation Awareness configures the AirPods without automatically changing system volume.
+
+## Panel and pair selection review of `f544803`
+
+| Finding | Change and verification |
+|---|---|
+| A nearby device disappears during a scan | The private BlueZ fixture removes a device during the pairing and connection reads. The service skips missing objects. An active session keeps the previous list on discovery errors and retries without blocking socket reads. |
+| Repeated selection | Selecting the active pair leaves the session unchanged. The D-Bus demo checks that the current volume survives. |
+| Interrupted settings write | Use a fresh private file in the settings directory, sync it and atomically replace the destination. The offline test leaves a stale temporary file and checks the new file permissions and persisted language. |
+| Bluetooth alias changes | The active title follows an alias change. A Rust test covers a failed refresh, reordering, renaming and disconnection. |
+
+The tests use synthetic device events and state. An active Bluetooth control channel during a scan and switching audio between two physical pairs remain unverified.

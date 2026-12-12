@@ -45,7 +45,7 @@ impl Pair {
             .map(|d| d.address().to_string())
             .unwrap_or_else(|| self.id.clone())
     }
-    async fn read(device: Device) -> Result<Self> {
+    async fn read(device: Device) -> bluer::Result<Self> {
         use std::{
             hash::{BuildHasher, RandomState},
             sync::LazyLock,
@@ -85,7 +85,7 @@ impl Pair {
     }
 }
 
-async fn supported(device: &Device) -> Result<bool> {
+async fn supported(device: &Device) -> bluer::Result<bool> {
     Ok(device.is_paired().await? && device.uuids().await?.is_some_and(|ids| ids.contains(&AACP)))
 }
 
@@ -104,6 +104,21 @@ impl<'a> Catalog<'a> {
     pub async fn changed(&mut self) {
         self.changes.next().await;
     }
+    // Keep an in-flight scan alive across socket reads. A failed scan is retried
+    // even if BlueZ sends no further events.
+    pub fn updates(&mut self) -> impl futures_util::Stream<Item = Result<Option<Vec<Pair>>>> {
+        futures_util::stream::unfold((self, false), |(catalog, retry)| async move {
+            if retry {
+                sleep(Duration::from_secs(5)).await;
+            } else {
+                catalog.changed().await;
+            }
+            let update = catalog.refresh().await;
+            let failed = update.is_err();
+            Some((update, (catalog, failed)))
+        })
+    }
+
     pub async fn refresh(&mut self) -> Result<Option<Vec<Pair>>> {
         let (pairs, changes) = timeout(Duration::from_secs(5), discover(self.session)).await??;
         self.changes = changes;
@@ -141,13 +156,22 @@ async fn discover(session: &Session) -> Result<(Option<Vec<Pair>>, Changes)> {
     let mut addresses = adapter.device_addresses().await?;
     addresses.sort();
     for address in addresses {
-        let device = adapter.device(address)?;
-        changes.push(device.events().await?.filter_map(device_change).boxed());
-        if supported(&device).await? {
-            pairs.push(Pair::read(device).await?);
+        match observe_pair(adapter.device(address)?, &mut changes).await {
+            Ok(Some(pair)) => pairs.push(pair),
+            Ok(None) => {}
+            Err(e) if matches!(e.kind, ErrorKind::NotFound | ErrorKind::DoesNotExist) => {}
+            Err(e) => return Err(e.into()),
         }
     }
     Ok((Some(pairs), changes))
+}
+
+async fn observe_pair(device: Device, changes: &mut Changes) -> bluer::Result<Option<Pair>> {
+    changes.push(device.events().await?.filter_map(device_change).boxed());
+    if !supported(&device).await? {
+        return Ok(None);
+    }
+    Pair::read(device).await.map(Some)
 }
 
 async fn device_change(event: DeviceEvent) -> Option<()> {

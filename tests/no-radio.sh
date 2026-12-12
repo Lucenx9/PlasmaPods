@@ -28,8 +28,11 @@ assert s["pause"] and not s["popup"] and s["language"]==int(sys.argv[1])' "$1"
 
 start_service
 check_snapshot 0
+echo stale > "$tmp/plasmapods/preferences.$pid.tmp"
 if busctl --user call "$name" /PlasmaPods "$name" Set ss mute 1 2>/dev/null; then exit 1; fi
 busctl --user call "$name" /PlasmaPods "$name" Set ss language 2
+test "$(stat -c %a "$tmp/plasmapods/preferences.json")" = 600
+test "$(cat "$tmp/plasmapods/preferences.$pid.tmp")" = stale
 kill "$pid"
 wait "$pid" || test "$?" -eq 143
 pid=
