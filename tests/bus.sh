@@ -60,4 +60,21 @@ assert "name" not in report and "device" not in report' "$model"
     call Set ss connect 1
     call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["device"]["model"]["number"]==sys.argv[1]' "$model"
 done
+kill "$pid"
+wait "$pid" || test "$?" -eq 143
+target/debug/plasmapods --demo A3048 A2096 &
+pid=$!
+for _ in {1..50}; do busctl --user status "$name" >/dev/null 2>&1 && break; kill -0 "$pid"; sleep .05; done
+call Set ss indicator 1
+call Set ss language 2
+call Set ss pause 0
+call Set ss popup 0
+call Set ss duck 40
+first=$(call Wait s '' | python3 -c 'import json,sys; print(json.load(sys.stdin)["current"])')
+second=$(call Wait s '' | python3 -c 'import json,sys; print(json.load(sys.stdin)["pairs"][1]["id"])')
+call Set ss select "$second"
+if busctl --user call "$name" /PlasmaPods "$name" SetFor sss "$first" pause 0 2>/dev/null; then exit 1; fi
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["indicator"] and s["language"]==2 and s["pause"] and s["popup"] and not s["duck"] and s["device"]["headphones"]'
+call Set ss select "$first"
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["pause"] and not s["popup"] and s["duck"]==40 and not s["device"]["headphones"]'
 TEST

@@ -137,6 +137,14 @@ ColumnLayout {
             onActivated: i => view.api.send("duck", limits[i])
         }
     }
+    Toggle {
+        api: view.api
+        objectName: "indicator"
+        symbol: "battery"
+        text: view.api.translate("Show battery percentage in panel")
+        enabledValue: view.api.state.indicator ?? false
+        onChange: v => view.api.send("indicator", Number(v))
+    }
     LanguagePicker { api: view.api; Layout.fillWidth: true }
     QQC.Button {
         text: view.api.translate("Disconnect AirPods")

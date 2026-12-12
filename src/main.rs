@@ -1,5 +1,6 @@
 mod bluetooth;
 mod ipc;
+mod preferences;
 mod session;
 use anyhow::{Context, Result, bail};
 use plasmapods::Model;
@@ -9,11 +10,16 @@ use tokio::sync::{mpsc, watch};
 async fn main() -> Result<()> {
     let demo = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
         [] => None,
-        [arg] if arg == "--demo" => Some(Model::lookup("A3048").context("Missing Pro 2 profile")?),
-        [arg, number] if arg == "--demo" => {
-            Some(Model::lookup(number).context("Unknown demo model")?)
-        }
-        _ => bail!("Usage: plasmapods [--demo [MODEL_NUMBER]]"),
+        [arg] if arg == "--demo" => Some(vec![
+            Model::lookup("A3048").context("Missing Pro 2 profile")?,
+        ]),
+        [arg, numbers @ ..] if arg == "--demo" => Some(
+            numbers
+                .iter()
+                .map(|n| Model::lookup(n).context("Unknown demo model"))
+                .collect::<Result<Vec<_>>>()?,
+        ),
+        _ => bail!("Usage: plasmapods [--demo [MODEL_NUMBER ...]]"),
     };
     let (state, snapshot) = watch::channel(ipc::Published::default());
     let (actions, requests) = mpsc::channel(8);

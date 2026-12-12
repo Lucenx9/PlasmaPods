@@ -42,7 +42,13 @@ Flickable {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 3
+                PairPicker {
+                    api: panel.api
+                    visible: panel.api.multiple && !panel.preferences
+                    Layout.fillWidth: true
+                }
                 QQC.Label {
+                    visible: panel.preferences || !panel.api.multiple
                     Layout.fillWidth: true
                     font.pixelSize: 17; font.bold: true
                     text: panel.preferences ? panel.api.translate("AirPods Settings") : panel.title
@@ -173,11 +179,17 @@ Flickable {
                 text: ({
                     starting:panel.api.translate("Starting…"), sync:panel.api.translate("Connecting to AirPods…"),
                     offline:panel.api.translate("AirPods disconnected."),
-                    multiple:panel.api.translate("Multiple pairs found. Connect the pair you want in Plasma’s Bluetooth settings."),
+                    multiple:panel.api.translate("Select a pair to connect."),
                     unpaired:panel.api.translate("Pair your AirPods in Plasma’s Bluetooth settings."),
                     radio:panel.api.translate("Bluetooth unavailable. Check your adapter in Plasma settings."),
                     unavailable:panel.api.translate("AirPods controls unavailable. Retrying…")
                 })[panel.state.status] ?? panel.api.translate("Start the plasmapods user service.")
+            }
+            PairPicker {
+                api: panel.api
+                objectName: "offlinePicker"
+                visible: panel.api.multiple && ["offline","multiple","unavailable"].includes(panel.state.status)
+                Layout.fillWidth: true
             }
             LanguagePicker {
                 api: panel.api

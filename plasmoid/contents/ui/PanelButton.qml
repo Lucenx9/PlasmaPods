@@ -3,7 +3,9 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
 MouseArea {
+    id: button
     required property bool vertical
+    property int level: -1
 
     implicitWidth: 32
     implicitHeight: implicitWidth
@@ -17,8 +19,22 @@ MouseArea {
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
 
+    Text {
+        objectName: "batteryPercentage"
+        visible: button.level >= 0
+        anchors.fill: parent
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        text: button.level + "%"
+        font.pixelSize: 12
+        font.weight: Font.DemiBold
+        fontSizeMode: Text.Fit
+        minimumPixelSize: 7
+        color: button.level < 20 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor
+    }
     Kirigami.Icon {
         objectName: "coppia"
+        visible: button.level < 0
         anchors.centerIn: parent
         width: Math.min(22, parent.width, parent.height)
         height: width

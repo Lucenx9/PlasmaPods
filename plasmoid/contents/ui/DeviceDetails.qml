@@ -16,6 +16,10 @@ ColumnLayout {
         sentName = ""
     }
     onVisibleChanged: if (!visible) clear()
+    Connections {
+        target: details.api
+        function onCurrentChanged() { details.clear() }
+    }
     RowLayout {
         QQC.Label {
             Layout.fillWidth: true

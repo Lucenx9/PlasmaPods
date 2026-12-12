@@ -75,7 +75,7 @@ def expect(status, seconds=2):
         if reply.returncode == 0:
             raw = json.loads(reply.stdout)["data"][0]
             if raw and json.loads(raw)["status"] == status:
-                return
+                return json.loads(raw)
         assert time.monotonic() < deadline, (status, reply.stdout, reply.stderr)
         time.sleep(0.03)
 
@@ -123,10 +123,18 @@ def run(startup):
                 connect = command + ["connect", "1"]
                 subprocess.run(connect, check=True, capture_output=True, timeout=2)
                 buds[1].change(Paired=True)
-                expect("multiple")
+                snapshot = expect("multiple")
+                assert [p["name"] for p in snapshot["pairs"]] == ["Connecting", "Pair 1"]
+                assert "00:11:22" not in json.dumps(snapshot)
+                ids = [p["id"] for p in snapshot["pairs"]]
+                assert ids[0] != ids[1] and snapshot["current"] is None
+                assert subprocess.run(command+["select","missing"],capture_output=True,timeout=2).returncode != 0
+                subprocess.run(command+["select",ids[1]],check=True,capture_output=True,timeout=2)
+                assert buds[1].values["Alias"] == "Connecting"
                 assert subprocess.run(connect, capture_output=True, timeout=2).returncode != 0
                 buds[0].change(Paired=False)
-                expect("offline")
+                assert expect("offline")["current"] == ids[1]
+                assert subprocess.run(command+["select",ids[0]],capture_output=True,timeout=2).returncode != 0
                 assert len(owners) == 1, owners
                 bus.release_name("org.bluez")
                 expect("radio")

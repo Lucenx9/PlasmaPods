@@ -12,6 +12,55 @@ TestCase {
     Pods.Bridge { id: bridge }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
 
+    Pods.QuickAction { id: adaptive; api: bridge; mode: 4; title: "Adaptive" }
+    Pods.QuickAction { id: conversation; api: bridge; mode: 0; title: "Conversation Awareness" }
+
+    function test_switch_pairs() {
+        const picker = findChild(panel, "pairPicker")
+        verify(picker.visible)
+        compare(picker.currentIndex, 0)
+        verify(conversation.visible && adaptive.visible)
+        picker.activated(1)
+        tryVerify(() => bridge.headphones)
+        tryCompare(picker, "currentIndex", 1)
+        tryCompare(picker, "switching", false)
+        verify(!adaptive.visible && !conversation.visible)
+        picker.activated(0)
+        tryVerify(() => !bridge.headphones && adaptive.visible)
+        tryCompare(picker, "currentIndex", 0)
+    }
+    function test_quick_actions() {
+        bridge.send("mode", 3)
+        tryVerify(() => bridge.settings.mode === 3)
+        verify(!adaptive.checked && adaptive.enabled)
+        adaptive.trigger()
+        tryVerify(() => bridge.settings.mode === 4 && adaptive.checked)
+        const wasChecked = conversation.checked
+        conversation.trigger()
+        tryVerify(() => bridge.settings.conversation === (wasChecked ? 0 : 1))
+        compare(conversation.checked, !wasChecked)
+        const original = bridge.state
+        try {
+            bridge.state = Object.assign({}, original, {pending:2})
+            verify(!adaptive.enabled)
+        } finally {
+            bridge.state = original
+        }
+    }
+    function test_same_names() {
+        const picker = findChild(panel, "pairPicker")
+        const original = bridge.state
+        try {
+            bridge.state = Object.assign({}, original, {
+                pairs: original.pairs.map(pair => Object.assign({}, pair, {name:"AirPods"}))
+            })
+            tryCompare(picker, "displayText", "AirPods (1)")
+            compare(picker.pairName(1), "AirPods (2)")
+        } finally {
+            bridge.state = original
+        }
+    }
+
     function init() {
         tryCompare(bridge, "ready", true)
         verify(bridge.state.demo === true, "This test requires the demo service")
@@ -54,6 +103,19 @@ TestCase {
             panel.preferences = false
         }
     }
+    function test_indicator_excludes_case() {
+        const original = bridge.state
+        try {
+            for (const [levels,headphones,expected] of [
+                [[90,32,1],false,32], [[null,75,60],false,75], [[0,50,5],false,0],
+                [[null,null,60],false,-1], [[91,null,null],true,91]
+            ]) {
+                bridge.state = {status:"ready", indicator:true, device:{levels,headphones,charging:[false,false,false]}}
+                compare(bridge.panelLevel, expected)
+            }
+        } finally { bridge.state = original }
+    }
+
     function test_language() {
         const pause = findChild(panel, "pause")
         compare(pause.text, italian ? "Pausa automatica" : "Auto Pause")

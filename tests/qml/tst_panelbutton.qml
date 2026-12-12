@@ -22,6 +22,23 @@ TestCase {
         }
     }
 
+    function test_percentage_fits_the_original_slot() {
+        button.vertical = false
+        panel.thickness = 32
+        waitForPolish(panel)
+        const label = findChild(button, "batteryPercentage")
+        const icon = findChild(button, "coppia")
+        for (const n of [0, 7, 86, 100]) {
+            button.level = n
+            compare(label.text, n + "%")
+            verify(label.visible && !icon.visible)
+            compare(button.width, 32)
+            verify(label.paintedWidth <= 32)
+        }
+        button.level = -1
+        verify(!label.visible && icon.visible)
+    }
+
     function test_compact_size_data() {
         return [
             {tag: "horizontal", vertical: false, thickness: 42, icon: 22},

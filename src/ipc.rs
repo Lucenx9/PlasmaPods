@@ -9,11 +9,13 @@ const NAME: &str = "io.github.Lucenx9.PlasmaPods";
 #[derive(Default, PartialEq)]
 pub struct Published {
     pub json: String,
+    pub current: Option<String>,
     pub serials: [Option<String>; 3],
 }
 
 pub struct Request {
-    pub name: Option<String>,
+    pub target: Option<String>,
+    pub text: Option<String>,
     pub key: String,
     pub value: u8,
     pub reply: oneshot::Sender<Result<()>>,
@@ -41,8 +43,19 @@ impl Interface {
     }
 
     async fn set(&self, key: &str, value: &str) -> fdo::Result<String> {
-        let name = (key == "rename").then(|| value.trim().to_owned());
-        let value = if name.is_some() {
+        let current = self.state.borrow().current.clone();
+        self.send(current, key, value).await
+    }
+
+    async fn set_for(&self, pair: &str, key: &str, value: &str) -> fdo::Result<String> {
+        self.send(Some(pair.into()), key, value).await
+    }
+}
+
+impl Interface {
+    async fn send(&self, target: Option<String>, key: &str, value: &str) -> fdo::Result<String> {
+        let text = matches!(key, "rename" | "select").then(|| value.trim().to_owned());
+        let value = if text.is_some() {
             0
         } else {
             value
@@ -52,7 +65,8 @@ impl Interface {
         let (reply, rx) = oneshot::channel();
         self.actions
             .try_send(Request {
-                name,
+                target,
+                text,
                 key: key.into(),
                 value,
                 reply,

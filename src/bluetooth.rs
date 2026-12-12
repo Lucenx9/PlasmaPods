@@ -18,21 +18,106 @@ use futures_util::{
 
 pub type Changes = SelectAll<BoxStream<'static, ()>>;
 
-pub enum Found {
-    RadioOff,
-    Unpaired,
-    Multiple,
-    Paired(Device),
-    Connected(Device),
+#[derive(Clone, serde::Serialize)]
+pub struct Pair {
+    pub id: String,
+    pub name: String,
+    pub connected: bool,
+    #[serde(skip)]
+    pub device: Option<Device>,
+    #[serde(skip)]
+    pub demo: Option<plasmapods::Model>,
+}
+
+impl Pair {
+    pub fn simulated(index: usize, model: plasmapods::Model) -> Self {
+        Self {
+            id: format!("demo-{index}"),
+            name: model.name.into(),
+            connected: index == 0,
+            device: None,
+            demo: Some(model),
+        }
+    }
+    pub fn preference_key(&self) -> String {
+        self.device
+            .as_ref()
+            .map(|d| d.address().to_string())
+            .unwrap_or_else(|| self.id.clone())
+    }
+    async fn read(device: Device) -> Result<Self> {
+        use std::{
+            hash::{BuildHasher, RandomState},
+            sync::LazyLock,
+        };
+        static KEYS: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+        let id = format!("{:016x}", KEYS.hash_one(device.address()));
+        let alias = device.alias().await.unwrap_or_default();
+        let name = if alias.is_empty()
+            || alias
+                .replace('-', ":")
+                .eq_ignore_ascii_case(&device.address().to_string())
+        {
+            "AirPods".into()
+        } else {
+            alias
+        };
+        Ok(Self {
+            id,
+            name,
+            connected: device.is_connected().await?,
+            device: Some(device),
+            demo: None,
+        })
+    }
+    pub async fn connect(&self) -> Result<()> {
+        let device = self.device.as_ref().context("Device unavailable")?;
+        timeout(Duration::from_secs(9), async {
+            ensure!(supported(device).await?, "Device unavailable");
+            if !device.is_connected().await? {
+                device.connect().await?;
+            }
+            Ok::<(), anyhow::Error>(())
+        })
+        .await
+        .context("Connection timed out")?
+        .context("Bluetooth connection failed")
+    }
+}
+
+async fn supported(device: &Device) -> Result<bool> {
+    Ok(device.is_paired().await? && device.uuids().await?.is_some_and(|ids| ids.contains(&AACP)))
+}
+
+pub struct Catalog<'a> {
+    session: &'a Session,
+    changes: Changes,
+}
+
+impl<'a> Catalog<'a> {
+    pub fn new(session: &'a Session) -> Self {
+        Self {
+            session,
+            changes: Changes::new(),
+        }
+    }
+    pub async fn changed(&mut self) {
+        self.changes.next().await;
+    }
+    pub async fn refresh(&mut self) -> Result<Option<Vec<Pair>>> {
+        let (pairs, changes) = timeout(Duration::from_secs(5), discover(self.session)).await??;
+        self.changes = changes;
+        Ok(pairs)
+    }
 }
 
 // Subscribe before each read so a change during enumeration is queued.
-pub async fn discover(session: &Session) -> Result<(Found, Changes)> {
+async fn discover(session: &Session) -> Result<(Option<Vec<Pair>>, Changes)> {
     let mut changes = Changes::new();
     changes.push(session.events().await?.map(|_| ()).boxed());
     let adapter = match session.default_adapter().await {
         Ok(adapter) => adapter,
-        Err(e) if e.kind == ErrorKind::NotFound => return Ok((Found::RadioOff, changes)),
+        Err(e) if e.kind == ErrorKind::NotFound => return Ok((None, changes)),
         Err(e) => return Err(e.into()),
     };
     changes.push(
@@ -50,35 +135,19 @@ pub async fn discover(session: &Session) -> Result<(Found, Changes)> {
             .boxed(),
     );
     if !adapter.is_powered().await? {
-        return Ok((Found::RadioOff, changes));
+        return Ok((None, changes));
     }
-    let found = select_device(&adapter, &mut changes).await?;
-    Ok((found, changes))
-}
-
-async fn select_device(adapter: &bluer::Adapter, changes: &mut Changes) -> Result<Found> {
-    let mut found = Found::Unpaired;
+    let mut pairs = Vec::new();
     let mut addresses = adapter.device_addresses().await?;
     addresses.sort();
     for address in addresses {
         let device = adapter.device(address)?;
         changes.push(device.events().await?.filter_map(device_change).boxed());
-        if !device.is_paired().await? {
-            continue;
+        if supported(&device).await? {
+            pairs.push(Pair::read(device).await?);
         }
-        let uuids = device.uuids().await?.unwrap_or_default();
-        if !uuids.contains(&AACP) {
-            continue;
-        }
-        if device.is_connected().await? {
-            return Ok(Found::Connected(device));
-        }
-        found = match found {
-            Found::Unpaired => Found::Paired(device),
-            _ => Found::Multiple,
-        };
     }
-    Ok(found)
+    Ok((Some(pairs), changes))
 }
 
 async fn device_change(event: DeviceEvent) -> Option<()> {

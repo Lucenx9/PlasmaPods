@@ -1,4 +1,8 @@
-use crate::ipc::{Published, Request};
+use crate::{
+    bluetooth::{self, Catalog, Link, Pair},
+    ipc::{Published, Request},
+    preferences::Preferences,
+};
 use anyhow::{Context, Result};
 use plasmapods::audio::{self, Sink};
 use plasmapods::{Model, Session};
@@ -8,6 +12,9 @@ use tokio::sync::{mpsc, watch};
 #[derive(Default, Serialize)]
 struct State {
     demo: bool,
+    pairs: Vec<Pair>,
+    current: Option<String>,
+    indicator: bool,
     #[serde(flatten)]
     session: Session,
     name: String,
@@ -26,6 +33,7 @@ impl State {
         self.modes = self.session.device.available_modes();
         let next = Published {
             json: serde_json::to_string(self)?,
+            current: self.current.clone(),
             serials: self.session.device.details.serials.clone(),
         };
         tx.send_if_modified(|old| {
@@ -83,12 +91,12 @@ impl State {
         }
     }
 }
-use crate::bluetooth::{self, Found, Link};
+
 use anyhow::ensure;
 use tokio::time::{Duration, Instant, timeout};
 
 pub async fn run(
-    demo: Option<Model>,
+    demo: Option<Vec<Model>>,
     tx: watch::Sender<Published>,
     rx: mpsc::Receiver<Request>,
     bus: &zbus::Connection,
@@ -104,13 +112,16 @@ pub async fn run(
         rx,
         bus,
         last_notice: None,
+        preferred: None,
+        prefs: Preferences::default(),
         playback: Default::default(),
         conversation: None,
     };
     if let Some(model) = demo {
         return app.demo(model).await;
     }
-    app.load_preferences();
+    app.prefs = Preferences::load().unwrap_or_default();
+    app.apply_preferences();
     loop {
         if let Err(e) = app.monitor_bluez().await {
             eprintln!("BlueZ unavailable: {e}");
@@ -128,6 +139,8 @@ struct App<'a> {
     bus: &'a zbus::Connection,
     playback: audio::Playback,
     conversation: Option<audio::Conversation>,
+    prefs: Preferences,
+    preferred: Option<String>,
     last_notice: Option<(bluer::Address, Instant)>,
 }
 impl App<'_> {
@@ -135,10 +148,17 @@ impl App<'_> {
         self.state.publish(&self.tx)
     }
     fn reset(&mut self, status: &'static str) {
+        if status == "radio" {
+            self.state.pairs.clear();
+            self.state.current = None;
+        }
         self.playback = Default::default();
         self.conversation = None;
         self.state = State {
             demo: self.state.demo,
+            pairs: std::mem::take(&mut self.state.pairs),
+            current: self.state.current.take(),
+            indicator: self.state.indicator,
             session: Session::new(status, self.state.session.pause),
             popup: self.state.popup,
             language: self.state.language,
@@ -147,39 +167,109 @@ impl App<'_> {
             ..Default::default()
         };
     }
-    async fn demo(&mut self, model: Model) -> Result<()> {
-        self.state.session.pause = true;
-        self.state.simulate(model);
+    fn pair(&self, id: Option<&str>) -> Result<&Pair> {
+        self.state
+            .pairs
+            .iter()
+            .find(|p| Some(p.id.as_str()) == id)
+            .context("Device unavailable")
+    }
+    fn preference_key(&self) -> Option<String> {
+        self.pair(self.state.current.as_deref())
+            .ok()
+            .map(Pair::preference_key)
+    }
+    fn apply_preferences(&mut self) {
+        let prefs = self.prefs.get(self.preference_key().as_deref());
+        self.state.session.pause = prefs.pause;
+        self.state.resume = prefs.pause && prefs.resume;
+        self.state.duck = prefs.duck.min(99);
+        self.state.popup = prefs.popup;
+        self.state.language = self.prefs.language;
+        self.state.indicator = self.prefs.indicator;
+        if !self.state.resume {
+            self.playback.cancel_resume()
+        }
+    }
+    fn preference(&mut self, key: &str, v: u8) -> Result<()> {
+        if key == "duck" {
+            ensure!(
+                self.state.session.device.supports("conversation"),
+                "Command unavailable"
+            );
+        }
+        let mut next = self.prefs.clone();
+        next.update(self.preference_key(), key, v)?;
+        if !self.state.demo {
+            next.save().context("Could not save settings")?
+        }
+        self.prefs = next;
+        self.apply_preferences();
+        Ok(())
+    }
+    fn show_demo(&mut self, id: Option<&str>) -> Result<()> {
+        let pair = self.pair(id)?.clone();
+        self.reset("ready");
+        self.state.current = Some(pair.id.clone());
+        for item in &mut self.state.pairs {
+            item.connected = item.id == pair.id;
+        }
+        self.apply_preferences();
+        self.state
+            .simulate(pair.demo.context("Device unavailable")?);
+        self.state.name = pair.name;
+        Ok(())
+    }
+    async fn demo(&mut self, models: Vec<Model>) -> Result<()> {
+        self.prefs.defaults.pause = true;
+        self.state.pairs = models
+            .into_iter()
+            .enumerate()
+            .map(|(i, m)| Pair::simulated(i, m))
+            .collect();
+        self.show_demo(Some("demo-0"))?;
         self.publish()?;
         while let Some(req) = self.rx.recv().await {
-            let result = match req.key.as_str() {
-                "language" => self.preference(&req.key, req.value),
-                _ if self.state.session.status != "ready" && req.key != "connect" => {
-                    Err(anyhow::anyhow!("AirPods disconnected"))
-                }
-                "disconnect" => {
-                    self.reset("offline");
-                    Ok(())
-                }
-                "connect" => {
-                    self.state.simulate(model);
-                    Ok(())
-                }
-                "volume" if req.value <= 100 => {
-                    self.state.volume = Some(req.value);
-                    Ok(())
-                }
-                "mute" if req.value <= 1 => {
-                    self.state.muted = req.value == 1;
-                    Ok(())
-                }
-                _ => self.apply(&req, None).await,
-            };
+            if req.reply.is_closed() {
+                continue;
+            }
+            let result = self.demo_request(&req).await;
             self.publish()?;
             let _ = req.reply.send(result);
         }
         Ok(())
     }
+    async fn demo_request(&mut self, req: &Request) -> Result<()> {
+        self.check_target(req)?;
+        match req.key.as_str() {
+            "select" => self.show_demo(req.text.as_deref()),
+            "connect" => self.show_demo(req.target.as_deref()),
+            "language" | "indicator" => self.preference(&req.key, req.value),
+            _ if self.state.session.status != "ready" => anyhow::bail!("AirPods disconnected"),
+            "disconnect" => {
+                self.reset("offline");
+                for pair in &mut self.state.pairs {
+                    pair.connected = false
+                }
+                Ok(())
+            }
+            "volume" if req.value <= 100 => {
+                self.state.volume = Some(req.value);
+                Ok(())
+            }
+            "mute" if req.value <= 1 => {
+                self.state.muted = req.value == 1;
+                Ok(())
+            }
+            _ => self.apply(req, None).await,
+        }
+    }
+
+    fn check_target(&self, req: &Request) -> Result<()> {
+        ensure!(req.target == self.state.current, "Device changed");
+        Ok(())
+    }
+
     // bluer reports changes to adapters and devices, but a daemon restart
     // can remove all of them without emitting any InterfacesRemoved signals.
     async fn monitor_bluez(&mut self) -> Result<()> {
@@ -220,70 +310,100 @@ impl App<'_> {
             }
             let req = self.rx.recv().await.context("Bus closed")?;
             activate = req.key == "refresh";
-            self.idle(req, None).await;
+            self.idle(req).await;
         }
     }
 
     async fn watch(&mut self, session: &bluer::Session) -> Result<()> {
-        use futures_util::StreamExt;
+        let mut catalog = Catalog::new(session);
         loop {
-            let (found, mut changes) =
-                timeout(Duration::from_secs(5), bluetooth::discover(session)).await??;
-            if let Found::Connected(device) = found {
-                drop(changes);
-                self.manage_link(device).await?;
+            let pairs = catalog.refresh().await?;
+            if let Some(device) = self.use_pairs(pairs) {
+                self.manage_link(device, &mut catalog).await?;
                 continue;
             }
-            let paired = self.offline(found).await;
             self.publish()?;
             tokio::select! {
-                _ = changes.next() => {},
-                req = self.rx.recv() => self.idle(req.context("Bus closed")?,paired).await,
+                _=catalog.changed()=>{},
+                req=self.rx.recv()=>self.idle(req.context("Bus closed")?).await,
             }
         }
     }
 
-    async fn offline(&mut self, found: Found) -> Option<bluer::Device> {
-        match found {
-            Found::Paired(device) => {
-                self.reset("offline");
-                self.state.name = device.alias().await.unwrap_or_default();
-                return Some(device);
-            }
-            Found::Multiple => self.reset("multiple"),
-            Found::Unpaired => self.reset("unpaired"),
-            _ => self.reset("radio"),
-        }
-        None
+    fn use_pairs(&mut self, pairs: Option<Vec<Pair>>) -> Option<bluer::Device> {
+        let powered = pairs.is_some();
+        self.state.pairs = pairs.unwrap_or_default();
+        let chosen = self
+            .state
+            .pairs
+            .iter()
+            .filter(|p| p.connected)
+            .min_by_key(|p| Some(&p.id) != self.preferred.as_ref())
+            .or(match self.state.pairs.as_slice() {
+                [one] => Some(one),
+                _ => None,
+            });
+        let active = chosen
+            .filter(|p| p.connected)
+            .and_then(|p| p.device.clone());
+        self.state.current = chosen.map(|p| p.id.clone());
+        let name = chosen.map(|p| p.name.clone()).unwrap_or_default();
+        let status = match (powered, self.state.pairs.len()) {
+            (false, _) => "radio",
+            (_, 0) => "unpaired",
+            (_, 1) => "offline",
+            _ => "multiple",
+        };
+        self.reset(status);
+        self.state.name = name;
+        self.apply_preferences();
+        active
+    }
+
+    async fn select(&mut self, req: &Request) -> Result<()> {
+        let pair = self.pair(req.text.as_deref())?;
+        pair.connect().await?;
+        self.preferred = Some(pair.id.clone());
+        Ok(())
     }
 
     async fn retry(&mut self) -> Result<()> {
         if let Ok(req) = timeout(Duration::from_secs(5), self.rx.recv()).await {
-            self.idle(req.context("Bus closed")?, None).await;
+            self.idle(req.context("Bus closed")?).await;
         }
         Ok(())
     }
 
-    async fn idle(&mut self, req: Request, paired: Option<bluer::Device>) {
+    async fn idle(&mut self, req: Request) {
         if req.reply.is_closed() {
             return;
         }
-        let result = match (req.key.as_str(), paired) {
-            ("connect", Some(device)) => timeout(Duration::from_secs(9), device.connect())
-                .await
-                .context("Connection timed out")
-                .and_then(|r| r.context("Bluetooth connection failed")),
-            ("language", _) => self.preference(&req.key, req.value),
-            ("refresh", _) => Ok(()),
-            _ => Err(anyhow::anyhow!("AirPods disconnected")),
-        };
+        let result = self.idle_request(&req).await;
         let _ = req.reply.send(result);
     }
-    async fn manage_link(&mut self, device: bluer::Device) -> Result<()> {
+
+    async fn idle_request(&mut self, req: &Request) -> Result<()> {
+        self.check_target(req)?;
+        match req.key.as_str() {
+            "select" => self.select(req).await,
+            "connect" if self.state.session.status == "offline" => {
+                self.pair(req.target.as_deref())?.connect().await
+            }
+            "language" | "indicator" => self.preference(&req.key, req.value),
+            "refresh" => Ok(()),
+            _ => Err(anyhow::anyhow!("AirPods disconnected")),
+        }
+    }
+
+    async fn manage_link(
+        &mut self,
+        device: bluer::Device,
+        catalog: &mut Catalog<'_>,
+    ) -> Result<()> {
         self.reset("sync");
-        self.state.name = device.alias().await.unwrap_or_default();
+        self.state.name = self.pair(self.state.current.as_deref())?.name.clone();
         self.publish()?;
-        match self.connected(device).await {
+        match self.connected(device, catalog).await {
             Ok(()) => {
                 self.reset("starting");
                 self.publish()
@@ -297,7 +417,7 @@ impl App<'_> {
         }
     }
 
-    async fn connected(&mut self, device: bluer::Device) -> Result<()> {
+    async fn connected(&mut self, device: bluer::Device, catalog: &mut Catalog<'_>) -> Result<()> {
         let events = device.events().await?;
         let disconnected = bluetooth::disconnected(
             events,
@@ -312,13 +432,14 @@ impl App<'_> {
             _ = &mut disconnected => return Ok(()),
             result = timeout(Duration::from_secs(22), Link::open(device.clone())) => result??,
         };
-        self.run_link(link, disconnected).await
+        self.run_link(link, disconnected, catalog).await
     }
 
     async fn run_link(
         &mut self,
         link: Link,
         mut disconnected: impl Future<Output = ()> + Unpin,
+        catalog: &mut Catalog<'_>,
     ) -> Result<()> {
         let mut frame = [0; 4096];
         self.conversation = Some(audio::Conversation::new(link.device.address()));
@@ -343,6 +464,11 @@ impl App<'_> {
                     if self.request(req, &link, &mut deadline).await? {return Ok(());}
                 }
                 _ = &mut disconnected => return Ok(()),
+                _ = catalog.changed() => {
+                    if !self.refresh_pairs(catalog).await? {
+                        return Ok(());
+                    }
+                }
                 result = sink.changed() => {
                     result.context("Audio monitor stopped")?;
                     self.sync_audio(sink.borrow_and_update().as_ref());
@@ -351,6 +477,13 @@ impl App<'_> {
             }
             self.publish()?;
         }
+    }
+
+    async fn refresh_pairs(&mut self, catalog: &mut Catalog<'_>) -> Result<bool> {
+        self.state.pairs = catalog.refresh().await?.unwrap_or_default();
+        Ok(self
+            .pair(self.state.current.as_deref())
+            .is_ok_and(|pair| pair.connected))
     }
 
     fn waiting(&self) -> bool {
@@ -362,7 +495,7 @@ impl App<'_> {
             return Ok(false);
         }
         let was_pending = self.state.session.pending.is_some();
-        let result = self.apply(&req, Some(link)).await;
+        let result = self.link_request(&req, link).await;
         if result.is_ok()
             && matches!(
                 (req.key.as_str(), req.value),
@@ -371,13 +504,21 @@ impl App<'_> {
         {
             self.restore_volume().await;
         }
-        let quit = result.is_ok() && req.key == "disconnect";
+        let quit = result.is_ok() && matches!(req.key.as_str(), "disconnect" | "select");
         if !was_pending && self.state.session.pending.is_some() {
             *deadline = Instant::now() + Duration::from_secs(4);
         }
         self.publish()?;
         let _ = req.reply.send(result);
         Ok(quit)
+    }
+
+    async fn link_request(&mut self, req: &Request, link: &Link) -> Result<()> {
+        self.check_target(req)?;
+        if req.key == "select" {
+            return self.select(req).await;
+        }
+        self.apply(req, Some(link)).await
     }
 
     async fn restore_volume(&self) {
@@ -464,7 +605,7 @@ impl App<'_> {
             "Controls unavailable"
         );
         match (req.key.as_str(), link) {
-            ("pause" | "popup" | "language" | "resume" | "duck", _) => {
+            ("pause" | "popup" | "language" | "resume" | "duck" | "indicator", _) => {
                 self.preference(&req.key, req.value)
             }
             ("disconnect", Some(link)) => timeout(Duration::from_secs(7), link.device.disconnect())
@@ -472,7 +613,7 @@ impl App<'_> {
                 .context("Could not disconnect"),
             ("volume" | "mute", Some(link)) => self.change_audio(req, link).await,
             ("rename", _) => {
-                let name = req.name.as_deref().context("Invalid value")?;
+                let name = req.text.as_deref().context("Invalid value")?;
                 let packet = self
                     .state
                     .session
@@ -483,6 +624,11 @@ impl App<'_> {
                     link.send(&packet).await.context("Could not send command")?;
                 } else {
                     self.state.name = name.to_owned();
+                    for pair in &mut self.state.pairs {
+                        if Some(&pair.id) == self.state.current.as_ref() {
+                            pair.name = name.into()
+                        }
+                    }
                 }
                 Ok(())
             }
@@ -516,102 +662,6 @@ impl App<'_> {
         } else {
             self.state.session.report(&frame);
         }
-        Ok(())
-    }
-}
-
-fn config() -> Result<std::path::PathBuf> {
-    let root = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
-    Ok(root
-        .context("Settings unavailable")?
-        .join("plasmapods/preferences.json"))
-}
-// Serde also accepts the original two-element [pause, popup] array.
-#[derive(Serialize, serde::Deserialize)]
-struct Preferences {
-    pause: bool,
-    popup: bool,
-    #[serde(default)]
-    language: u8,
-    #[serde(default)]
-    resume: bool,
-    #[serde(default)]
-    duck: u8,
-}
-
-impl App<'_> {
-    fn apply_preferences(&mut self, prefs: Preferences) {
-        self.state.session.pause = prefs.pause;
-        self.state.popup = prefs.popup;
-        self.state.language = prefs.language;
-        self.state.resume = prefs.resume && prefs.pause;
-        if !self.state.resume {
-            self.playback.cancel_resume()
-        }
-        self.state.duck = prefs.duck.min(99);
-    }
-
-    fn load_preferences(&mut self) {
-        if let Ok(prefs) = Preferences::load() {
-            self.apply_preferences(prefs);
-        }
-    }
-
-    fn preference(&mut self, key: &str, v: u8) -> Result<()> {
-        let mut prefs = Preferences {
-            pause: self.state.session.pause,
-            popup: self.state.popup,
-            language: self.state.language,
-            resume: self.state.resume,
-            duck: self.state.duck,
-        };
-        if key == "duck" {
-            ensure!(
-                self.state.session.device.supports("conversation"),
-                "Command unavailable"
-            );
-        }
-        prefs.update(key, v)?;
-        if !self.state.demo {
-            prefs.save().context("Could not save settings")?;
-        }
-        self.apply_preferences(prefs);
-        Ok(())
-    }
-}
-
-impl Preferences {
-    fn update(&mut self, key: &str, v: u8) -> Result<()> {
-        match key {
-            "language" if v <= 2 => self.language = v,
-            "pause" if v <= 1 => {
-                self.pause = v == 1;
-                self.resume &= self.pause;
-            }
-            "resume" if v <= 1 && self.pause => self.resume = v == 1,
-            "duck" if v < 100 => self.duck = v,
-            "popup" if v <= 1 => self.popup = v == 1,
-            _ => anyhow::bail!("Invalid value"),
-        }
-        Ok(())
-    }
-    fn load() -> Result<Self> {
-        let data = std::fs::read(config()?)?;
-        let mut prefs: Self = serde_json::from_slice(&data)?;
-        if prefs.language > 2 {
-            prefs.language = 0;
-        }
-        Ok(prefs)
-    }
-
-    fn save(&self) -> Result<()> {
-        let path = config()?;
-        std::fs::create_dir_all(path.parent().context("Invalid path")?)?;
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
-        std::fs::rename(tmp, path)?;
         Ok(())
     }
 }

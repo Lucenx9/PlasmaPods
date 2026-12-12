@@ -13,6 +13,14 @@ QtObject {
     readonly property bool italian: state.language === 2 ||
         (!state.language && /^it($|[-_])/i.test(systemLanguage))
 
+    readonly property string current: state.current ?? ""
+    readonly property bool multiple: (state.pairs?.length ?? 0) > 1
+    readonly property int panelLevel: {
+        if (!ready || !state.indicator) return -1
+        const levels = (state.device?.levels ?? []).slice(0, headphones ? 1 : 2)
+            .filter(value => typeof value === "number" && value >= 0 && value <= 100)
+        return levels.length ? Math.min(...levels) : -1
+    }
     readonly property bool headphones: state.device?.headphones ?? false
     readonly property string design: headphones ? "max" : (state.device?.model?.design ?? "")
     readonly property url earpiece: {
@@ -47,6 +55,7 @@ QtObject {
     readonly property string failure: errorMessage(lastError)
     property int commandId: 0
     onReadyChanged: { commandId++; lastError = "" }
+    onCurrentChanged: { commandId++; lastError = "" }
     property string previous: ""
     property var pending: null
     property Timer retry: Timer {
@@ -66,10 +75,13 @@ QtObject {
         if (reply.isFinished) finish()
         return reply
     }
-    function send(key, value) {
+    function send(key, value, finished) {
         const id = ++commandId
         lastError = ""
-        call("Set", [key, String(value)], reply => {
+        const args = [key, String(value)]
+        if (current) args.unshift(current)
+        call(current ? "SetFor" : "Set", args, reply => {
+            if (finished) finished()
             if (id === commandId && reply.isError) lastError = reply.error.message
         })
     }
