@@ -257,24 +257,24 @@ impl App<'_> {
     }
 
     async fn connected(&mut self, device: bluer::Device) -> Result<()> {
-        use bluer::{DeviceEvent, DeviceProperty};
-        use futures_util::StreamExt;
-        let disconnected = device.events().await?.filter(|event| {
-            std::future::ready(matches!(
-                event,
-                DeviceEvent::PropertyChanged(
-                    DeviceProperty::Connected(false) | DeviceProperty::Paired(false)
-                )
-            ))
-        });
+        let events = device.events().await?;
+        let disconnected = bluetooth::disconnected(events, async || device.is_connected().await);
         futures_util::pin_mut!(disconnected);
         if !device.is_connected().await? || !device.is_paired().await? {
             return Ok(());
         }
         let link = tokio::select! {
-            _ = disconnected.next() => return Ok(()),
-            result = timeout(Duration::from_secs(22), Link::open(device)) => result??,
+            _ = &mut disconnected => return Ok(()),
+            result = timeout(Duration::from_secs(22), Link::open(device.clone())) => result??,
         };
+        self.run_link(link, disconnected).await
+    }
+
+    async fn run_link(
+        &mut self,
+        link: Link,
+        mut disconnected: impl Future<Output = ()> + Unpin,
+    ) -> Result<()> {
         let mut frame = [0; 4096];
         let mut sink = audio::monitor(link.device.address());
         let mut deadline = Instant::now() + Duration::from_secs(12);
@@ -282,7 +282,11 @@ impl App<'_> {
         loop {
             tokio::select! {
                 n = link.receive(&mut frame) => {
-                    let data = &frame[..n?];
+                    let size = match n {
+                        Ok(size) => size,
+                        Err(error) => return bluetooth::finish_after_read_error(error, &mut disconnected).await,
+                    };
+                    let data = &frame[..size];
                     if !subscribed && data.starts_with(&[1, 0, 4, 0]) {
                         subscribed = true;
                         link.subscribe().await?;
@@ -292,7 +296,7 @@ impl App<'_> {
                 Some(req) = self.rx.recv() => {
                     if self.request(req, &link, &mut deadline).await? {return Ok(());}
                 }
-                _ = disconnected.next() => return Ok(()),
+                _ = &mut disconnected => return Ok(()),
                 result = sink.changed() => {
                     result.context("Audio monitor stopped")?;
                     self.sync_audio(sink.borrow_and_update().as_ref());

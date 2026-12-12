@@ -12,3 +12,5 @@ Record the BlueZ, Plasma and AirPods firmware versions before claiming hardware 
 6. Disconnect, reconnect, suspend and resume. Check for stale readings, duplicate services, repeated notifications and connection delays.
 7. Log out and back in while the systemd user manager is still active. Check that the service starts and the icon reappears after connection.
 8. Check both languages, including the connection notification and the saved preference after login.
+9. Put both earbuds in the case and close it. When Bluetooth disconnects, check that the widget goes offline without a control channel error. Record any delay between channel closure and the BlueZ disconnect event.
+10. If the media control connection drops while Bluetooth stays connected, check that the controls remain available and no new connection notification appears.

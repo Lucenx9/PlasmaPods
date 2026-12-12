@@ -93,6 +93,35 @@ async fn device_change(event: DeviceEvent) -> Option<()> {
     }
 }
 
+pub async fn disconnected(
+    events: impl futures_util::Stream<Item = DeviceEvent>,
+    connected: impl AsyncFn() -> bluer::Result<bool>,
+) {
+    futures_util::pin_mut!(events);
+    while let Some(event) = events.next().await {
+        match event {
+            DeviceEvent::PropertyChanged(DeviceProperty::Paired(false)) => return,
+            // bluer also maps MediaControl1.Connected on this path. Check Device1.
+            DeviceEvent::PropertyChanged(DeviceProperty::Connected(false))
+                if matches!(connected().await, Ok(false)) =>
+            {
+                return;
+            }
+            _ => {}
+        }
+    }
+}
+
+pub async fn finish_after_read_error(
+    error: anyhow::Error,
+    disconnected: impl Future<Output = ()>,
+) -> Result<()> {
+    // L2CAP can close before BlueZ reports the device disconnect.
+    timeout(Duration::from_secs(1), disconnected)
+        .await
+        .map_err(|_| error)
+}
+
 pub struct Link {
     pub device: Device,
     socket: SeqPacket,
@@ -151,5 +180,58 @@ impl Link {
         let n = self.socket.recv(buf).await?;
         ensure!(n != 0, "Channel closed");
         Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::{FutureExt, stream};
+
+    fn event(property: DeviceProperty) -> impl futures_util::Stream<Item = DeviceEvent> {
+        stream::iter([DeviceEvent::PropertyChanged(property)]).chain(stream::pending())
+    }
+
+    #[tokio::test]
+    async fn media_disconnect_keeps_the_device_session_alive() {
+        let events = event(DeviceProperty::Connected(false));
+        assert!(
+            disconnected(events, async || Ok(true))
+                .now_or_never()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn unpairing_ends_the_session_even_if_connected() {
+        let events = event(DeviceProperty::Paired(false));
+        assert!(
+            disconnected(events, async || Ok(true))
+                .now_or_never()
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn device_disconnect_can_follow_socket_closure() {
+        let events = stream::once(async {
+            tokio::task::yield_now().await;
+            DeviceEvent::PropertyChanged(DeviceProperty::Connected(false))
+        })
+        .chain(stream::pending());
+        let disconnect = disconnected(events, async || Ok(false));
+        finish_after_read_error(anyhow::anyhow!("Channel closed"), disconnect)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_media_event_cannot_hide_a_channel_failure() {
+        let events = event(DeviceProperty::Connected(false));
+        let disconnect = disconnected(events, async || Ok(true));
+        let error = finish_after_read_error(anyhow::anyhow!("Channel closed"), disconnect)
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), "Channel closed");
     }
 }
