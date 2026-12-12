@@ -149,7 +149,6 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
         language: 2,
         name: "<AirPods>",
         auto_connect: true,
-        lid_popup: false,
     };
     let pair = Pair::simulated(0, plasmapods::Model::lookup("A3048").unwrap());
     let mut active = Settings::default();

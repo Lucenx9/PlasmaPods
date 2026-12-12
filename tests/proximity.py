@@ -188,7 +188,8 @@ class Sandbox:
         with daemon(env):
             discovery(self.bus, self.radio, 1)
             wait(lambda: self.buds.attempts == 1)
-            assert not self.popup.messages
+            assert len(self.popup.messages) == 1
+            self.popup.messages.clear()
             self.check_lid()
             self.login.PrepareForSleep(False)
             resumed = discovery(self.bus, self.radio, 2)
@@ -211,6 +212,8 @@ class Sandbox:
                 {dbus.UInt16(76): dbus.ByteArray(bytes(data))}, signature="qv"
             ))
 
+        assert not json.loads(app.Wait("", dbus_interface=APP))["nearby"], "cached manufacturer data"
+        report(0)
         wait(lambda: json.loads(app.Wait("", dbus_interface=APP))["nearby"])
         initial = snapshot()
         assert initial["levels"] == [47, 90, None]

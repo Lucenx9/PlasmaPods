@@ -100,7 +100,7 @@ ColumnLayout {
         objectName: "duckResume"
         visible: view.api.supports("conversation") && view.duckMode === 2
         symbol: "media-playback-start"
-        text: view.api.translate("Resume after conversations")
+        text: view.api.translate("Resume if speech ends within 30 s")
         enabledValue: view.api.state.duckResume ?? false
         onChange: v => view.api.send("duckResume", Number(v))
     }

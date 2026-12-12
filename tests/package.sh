@@ -84,5 +84,15 @@ assert activate("Adaptive") == 4
 cli = os.path.expanduser("~/.local/bin/plasmapods-cli")
 subprocess.run([cli, "mode", "anc"], check=True)
 assert json.loads(subprocess.check_output([cli, "status"]))["mode"] == 2
+
+# Simulate two fixed KDE Connect Run Commands and the phone user's Bluetooth actions.
+def remote(action):
+    subprocess.run(["/bin/sh", "-c", '"$HOME/.local/bin/plasmapods-cli" ' + action], check=True)
+
+remote("disconnect")
+assert snapshot()["status"] == "offline"
+assert not any(pair["connected"] for pair in snapshot()["pairs"])
+remote("connect")
+assert snapshot()["status"] == "ready" and snapshot()["current"] == pro
 PY
 TEST

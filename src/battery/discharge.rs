@@ -16,6 +16,16 @@ impl Discharge {
         }
     }
 
+    pub fn next_expiry(&self, now: Duration) -> Option<Duration> {
+        self.0
+            .iter()
+            .filter_map(|trend| {
+                trend.estimate(now)?;
+                Some(trend.samples.back()?.0 + Duration::from_secs(MAX_GAP + 1))
+            })
+            .min()
+    }
+
     /// Percentage points per hour and minutes remaining, using up to one hour.
     pub fn estimate(&self, slot: usize, now: Duration) -> Option<(u64, u64)> {
         self.0.get(slot)?.estimate(now)

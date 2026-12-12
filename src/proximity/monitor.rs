@@ -192,7 +192,6 @@ impl Scan<'_> {
             language: self.language,
             name: &target.pair.name,
             auto_connect: target.auto_connect,
-            lid_popup: target.lid_popup,
         };
         if history
             .entry(addr)

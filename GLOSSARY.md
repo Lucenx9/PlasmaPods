@@ -1,6 +1,9 @@
 # PlasmaPods
 
-- **Session** — A control connection to one paired device. Closing it clears all readings from the AirPods.
+- **Session** — A control connection to one paired device. Closing it clears live AACP readings and discharge estimates.
+- **Battery history** — Optional per-pair snapshots stored locally until erased or aged out of the 48-sample window.
+- **Nearby reading** — A timestamped BLE observation retained in memory for up to 15 minutes. It cannot grant access to controls.
+- **Listening profile** — A per-pair set of confirmed listening settings, optionally assigned to an audio application.
 - **Connected** — BlueZ has connected the device. Hardware controls become available after a valid AACP response.
 - **AACP** — The protocol that carries AirPods notifications and settings over L2CAP.
 - **Listening mode** — Off, Noise Cancellation, Transparency or Adaptive.

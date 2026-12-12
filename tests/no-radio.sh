@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 exec dbus-run-session -- bash -euo pipefail -s <<'TEST'
 name=io.github.Lucenx9.PlasmaPods
 tmp=$(mktemp -d)
-export XDG_CONFIG_HOME="$tmp" DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/plasmapods
+export XDG_CONFIG_HOME="$tmp" XDG_STATE_HOME="$tmp/state" DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/plasmapods
 mkdir -p "$tmp/plasmapods"
 echo '[true,false]' > "$tmp/plasmapods/preferences.json"
 trap 'if [[ -n ${pid:-} ]]; then kill "$pid" 2>/dev/null || true; fi; rm -rf -- "$tmp"' EXIT
@@ -28,6 +28,13 @@ assert s["pause"] and not s["popup"] and s["language"]==int(sys.argv[1])' "$1"
 
 start_service
 check_snapshot 0
+history_dir="$XDG_STATE_HOME/plasmapods/history"
+mkdir -p "$history_dir"
+echo '[]' > "$history_dir/00:11:22:33:44:55.json"
+echo '[]' > "$history_dir/keep.json"
+target/debug/plasmapods-cli history erase-all
+test ! -e "$history_dir/00:11:22:33:44:55.json"
+test -e "$history_dir/keep.json"
 echo stale > "$tmp/plasmapods/preferences.$pid.tmp"
 if busctl --user call "$name" /PlasmaPods "$name" Set ss mute 1 2>/dev/null; then exit 1; fi
 busctl --user call "$name" /PlasmaPods "$name" Set ss language 2

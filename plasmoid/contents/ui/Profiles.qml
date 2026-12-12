@@ -64,7 +64,15 @@ ColumnLayout {
     QQC.Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: root.api.translate("Apply this profile when one app plays on these AirPods. Enter its desktop ID or executable name.")
+        text: root.api.translate("Assign one app or enter its audio ID. The profile applies when that app starts playing on these AirPods.")
+    }
+    QQC.Button {
+        objectName: "detectApp"
+        Layout.fillWidth: true
+        text: root.api.translate("Assign the playing app")
+        icon.name: "audio-volume-high"
+        enabled: !!root.saved
+        onClicked: root.api.send("profileDetect",root.slot)
     }
     QQC.TextField {
         id: rule

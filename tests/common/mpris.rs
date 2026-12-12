@@ -27,12 +27,20 @@ impl Transport {
     fn playback_status(&self) -> &str {
         if self.playing { "Playing" } else { "Paused" }
     }
-    async fn pause(&mut self) {
+    async fn pause(
+        &mut self,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) {
         self.playing = !self.accepts_pause;
+        self.playback_status_changed(&emitter).await.unwrap();
         self.calls.send("Pause").await.unwrap();
     }
-    async fn play(&mut self) {
+    async fn play(
+        &mut self,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) {
         self.playing = true;
+        self.playback_status_changed(&emitter).await.unwrap();
         self.calls.send("Play").await.unwrap();
     }
     async fn next(&self) {

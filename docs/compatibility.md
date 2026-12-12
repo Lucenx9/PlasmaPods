@@ -17,6 +17,8 @@ All profiles are **experimental**. The checks use synthetic packets, including e
 | AirPods Max 1 | A2096 A3184 | ANC and Transparency | Simulated |
 | AirPods Max 2 | A3454 | Adaptive | Simulated |
 
+A battery status of 5 preserves the reported charge and marks optimized charging. Only AirPods Pro 3 expose the charge limit control and only after a valid report for 0x3B. Pro 2 can display the optimized state. See [Apple’s charging guide](https://support.apple.com/en-us/119912) and [protocol references](../NOTICE). This distinction has synthetic coverage only.
+
 Adaptive includes ANC, Transparency, Adaptive Audio, Personalized Volume and Conversation Awareness. Max uses a single battery gauge. An unknown device retains available readings and host audio controls. Device settings stay hidden until the service receives a recognized model number. The Bluetooth name never selects a profile. Support requires BlueZ to advertise AACP and the headphones to answer the handshake.
 
 The model list and Adaptive features follow Apple’s [model guide](https://support.apple.com/en-us/109525) and [listening feature guide](https://support.apple.com/en-us/104979). The exact Max controls, single-ear ANC on AirPods 4 ANC and 5, microphone selection and press duration on AirPods 3–5 are inferred. Older firmware may ignore commands. D-Bus rejects unavailable modes even if the last reported mode matches the request.

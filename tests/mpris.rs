@@ -80,7 +80,7 @@ async fn kde_connect_player_is_never_controlled_even_under_another_alias() -> Re
 }
 
 #[tokio::test]
-async fn mixed_application_audio_does_not_authorize_transport_commands() -> Result<()> {
+async fn mixed_audio_blocks_autopause_but_stem_can_target_one_player() -> Result<()> {
     let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
     let (sink, stream) = route();
     let mut inputs = [
@@ -89,6 +89,10 @@ async fn mixed_application_audio_does_not_authorize_transport_commands() -> Resu
     ];
     assert!(pause_routed(&client, &sink, &inputs).await?.is_none());
     plasmapods::audio::skip_routed(&client, &sink, &inputs, plasmapods::Press::Double).await?;
+    assert_eq!(
+        timeout(Duration::from_secs(2), calls.recv()).await?,
+        Some("Next")
+    );
     inputs[1]["sink"] = serde_json::Value::Null;
     assert!(pause_routed(&client, &sink, &inputs).await?.is_none());
     assert!(
@@ -107,6 +111,36 @@ async fn successful_pause_call_without_a_paused_player_never_allows_resume() -> 
     let ticket = pause_routed(&client, &sink, &[stream]).await?;
     assert_eq!(calls.try_recv()?, "Pause");
     assert!(ticket.is_none());
+    daemon.kill().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn manual_play_then_pause_invalidates_resume() -> Result<()> {
+    let (mut daemon, _player, bus, mut calls) = mpris::setup(true).await?;
+    let (sink, mut stream) = route();
+    let ticket = pause_routed(&bus, &sink, std::slice::from_ref(&stream))
+        .await?
+        .unwrap();
+    assert_eq!(calls.try_recv()?, "Pause");
+    let player = zbus::Proxy::new(
+        &bus,
+        "org.mpris.MediaPlayer2.Example",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+    )
+    .await?;
+    for method in ["Play", "Pause"] {
+        player.call::<_, _, ()>(method, &()).await?;
+        assert_eq!(calls.try_recv()?, method);
+    }
+    stream["corked"] = true.into();
+    ticket.resume(&bus, &sink, &[stream]).await?;
+    assert!(
+        timeout(Duration::from_millis(150), calls.recv())
+            .await
+            .is_err()
+    );
     daemon.kill().await?;
     Ok(())
 }

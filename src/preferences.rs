@@ -154,6 +154,12 @@ impl Preferences {
         }
         Ok(prefs)
     }
+    pub fn disable_history(&mut self) {
+        for prefs in self.devices.values_mut() {
+            prefs.history = false;
+        }
+    }
+
     pub fn load() -> Result<Self> {
         Self::parse(&std::fs::read(config()?)?)
     }

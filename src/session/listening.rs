@@ -1,0 +1,86 @@
+use super::{App, Link, Request};
+use anyhow::{Context, Result, ensure};
+use plasmapods::audio;
+use tokio::time::{Duration, timeout};
+
+impl App<'_> {
+    pub(super) async fn restore_listening(&mut self, link: Option<&Link>) {
+        let Some(preset) = self.prefs.get(self.preference_key().as_deref()).preset else {
+            return;
+        };
+        if self.send_changes(preset, link).await.is_err() {
+            self.state.session.error = "Could not restore listening settings".into();
+        }
+    }
+
+    pub(super) async fn apply_preset(
+        &mut self,
+        preset: crate::preferences::Preset,
+        link: Option<&Link>,
+    ) -> Result<()> {
+        let session = &self.state.session;
+        ensure!(
+            session.pending.is_none(),
+            "Listening mode change in progress"
+        );
+        ensure!(
+            session.device.settings.contains_key("mode")
+                && session.device.command("mode", preset.mode).is_some(),
+            "Listening mode unavailable"
+        );
+        self.send_changes(preset, link).await
+    }
+
+    async fn send_changes(
+        &mut self,
+        preset: crate::preferences::Preset,
+        link: Option<&Link>,
+    ) -> Result<()> {
+        for (key, value) in preset.changes(&self.state.session.device) {
+            self.control(key, value, link).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn edit_profile(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
+        let address = self.preference_key().context("Device unavailable")?;
+        let mut next = self.prefs.clone();
+        let profiles = next.profiles.entry(address).or_default();
+        match req.key.as_str() {
+            "profileSave" => profiles.save(req.value, &self.state.session)?,
+            "profileDetect" => {
+                let app = if let Some(link) = link {
+                    timeout(
+                        Duration::from_secs(2),
+                        audio::active_app(link.device.address()),
+                    )
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .flatten()
+                    .context("Play audio from a single app on these AirPods")?
+                } else {
+                    "org.example.Music".to_owned()
+                };
+                profiles.bind(&format!("{}:{app}", req.value))?;
+            }
+            "profileDelete" => profiles.remove(req.value)?,
+            "profileRule" => profiles.bind(req.text.as_deref().context("Invalid value")?)?,
+            _ => anyhow::bail!("Command unavailable"),
+        }
+        self.commit_preferences(next)
+    }
+
+    pub(super) async fn on_application(&mut self, app: Option<String>, link: Option<&Link>) {
+        let Some(preset) = self
+            .trigger
+            .change(app)
+            .and_then(|app| self.state.profiles.for_app(app))
+        else {
+            return;
+        };
+        if self.apply_preset(preset, link).await.is_err() {
+            self.state.session.error = "Could not apply listening profile".into();
+        }
+    }
+}

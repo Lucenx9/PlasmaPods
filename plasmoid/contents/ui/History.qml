@@ -30,14 +30,14 @@ ColumnLayout {
         opacity: 0.85
     }
     QQC.Label {
-        visible: consent.enabledValue && (page.history?.unavailable || !page.samples.length)
+        visible: !!page.history?.unavailable || (consent.enabledValue && !page.samples.length)
         text: page.api.translate(page.history?.unavailable ? "Battery history unavailable" : "No readings yet")
         wrapMode: Text.Wrap
         Layout.fillWidth: true
     }
     QQC.Button {
         objectName: "clearHistory"
-        visible: consent.enabledValue && (!!page.history?.unavailable || page.samples.length > 0)
+        visible: !!page.history?.unavailable || (consent.enabledValue && page.samples.length > 0)
         text: page.api.translate("Clear history")
         icon.name: "edit-clear-history"
         onClicked: page.api.send("clearHistory", 1)
@@ -127,18 +127,11 @@ ColumnLayout {
                             font.bold: !row.modelData
                             text: !row.modelData ? cell.modelData : cell.level == null ? "—" : cell.level + "%"
                         }
-                        Rectangle {
+                        LevelBar {
                             visible: !!row.modelData
                             Layout.fillWidth: true
                             implicitHeight: 3
-                            radius: 2
-                            color: Qt.alpha(K.Theme.textColor, 0.12)
-                            Rectangle {
-                                height: parent.height
-                                width: parent.width * (cell.level ?? 0) / 100
-                                radius: 2
-                                color: cell.level < 20 ? K.Theme.neutralTextColor : K.Theme.positiveTextColor
-                            }
+                            level: cell.level
                         }
                     }
                 }

@@ -11,4 +11,4 @@ Check the upstream experimental audio path and KDE Connect options, document con
 
 ## Comments
 
-See docs/microphone.md. The offline lab decodes 400 synthetic AAC-ELD frames and registers a virtual source with an isolated PipeWire daemon. A private D-Bus demo covers the commands for manual KDE Connect release and reconnect. Real speech, simultaneous listening and actual phone-side transfer remain unverified. Neither feature configures the live desktop.
+See docs/microphone.md. The offline lab decodes 400 synthetic AAC-ELD frames and checks simultaneous mono delivery and stereo playback with an isolated PipeWire daemon. A private D-Bus demo covers the commands for manual KDE Connect release and reconnect. Real speech, simultaneous listening and actual phone-side transfer remain unverified. Neither feature configures the live desktop.

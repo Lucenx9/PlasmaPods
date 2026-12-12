@@ -39,14 +39,11 @@ impl Profiles {
         let (id, app) = rule.split_once(':').context("Invalid value")?;
         let id = id.parse().ok().context("Invalid value")?;
         self.get(id)?;
-        let app = app.trim().trim_end_matches(".desktop");
-        ensure!(
-            app.len() <= 128
-                && app
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c)),
-            "Invalid application ID"
-        );
+        let app = if app.trim().is_empty() {
+            ""
+        } else {
+            plasmapods::audio::application_id(app).context("Invalid application ID")?
+        };
         let index = slot(id)?;
         ensure!(
             !self
@@ -80,4 +77,37 @@ pub fn applications(address: bluer::Address) -> impl futures_util::Stream<Item =
         Some((plasmapods::audio::active_app(address).await, address))
     })
     .filter_map(|result| std::future::ready(result.ok()))
+}
+
+#[derive(Default)]
+pub struct Trigger {
+    last: Option<String>,
+    manual: bool,
+}
+
+impl Trigger {
+    pub fn manual(&mut self) {
+        self.manual = true;
+    }
+
+    pub fn change(&mut self, current: Option<String>) -> Option<&str> {
+        let manual = std::mem::take(&mut self.manual);
+        let app = current?;
+        if self.last.as_ref() == Some(&app) {
+            return None;
+        }
+        self.last = Some(app);
+        self.last.as_deref().filter(|_| !manual)
+    }
+}
+
+#[test]
+fn manual_change_wins_over_first_poll_and_pause() {
+    let mut trigger = Trigger::default();
+    trigger.manual();
+    assert_eq!(trigger.change(Some("music".into())), None);
+    assert_eq!(trigger.change(None), None);
+    assert_eq!(trigger.change(Some("music".into())), None);
+    assert_eq!(trigger.change(Some("game".into())), Some("game"));
+    assert_eq!(trigger.change(Some("music".into())), Some("music"));
 }

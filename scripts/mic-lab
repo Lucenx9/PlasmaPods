@@ -3,8 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 runtime=$(mktemp -d)
+clients=()
 cleanup() {
-    for pid in "${source_pid:-}" "${server_pid:-}"; do
+    for pid in "${clients[@]}" "${server_pid:-}"; do
         if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
     done
     wait || true
@@ -23,13 +24,32 @@ for i in {1..100}; do
     [[ -S "$runtime/pipewire-0" ]] && break
     sleep .05
 done
-pw-cat -p --raw --rate=64000 --format=s16 --channels=1 --target=0 \
-    -P '{ media.class = Audio/Source node.name = PlasmaPodsLab node.virtual = true }' - \
-    <"$runtime/pcm" >"$runtime/pw" 2>&1 &
-source_pid=$!
+client() {
+    local direction=$1 rate=$2 channels=$3 props=$4
+    local ports='adapter.auto-port-config = { mode = dsp monitor = false position = preserve }'
+    pw-cat "$direction" --raw --rate="$rate" --format=s16 --channels="$channels" --target=0 \
+        -P "{ $ports $props }" - <&0 2>>"$runtime/pw" &
+    clients+=("$!")
+}
+client -p 64000 1 'media.class = Audio/Source node.name = LabMic node.virtual = true' <"$runtime/pcm"
+client -r 64000 1 'node.name = LabConsumer' >"$runtime/voice"
+client -p 48000 2 'node.name = LabPlayer' </dev/zero
+client -r 48000 2 'media.class = Audio/Sink node.virtual = true node.name = LabSink' >"$runtime/stereo"
 for i in {1..50}; do
-    if pw-dump | jq -e 'any(.[]; .info.props["node.name"] == "PlasmaPodsLab" and .info.props["media.class"] == "Audio/Source")' >/dev/null; then
-        echo "400 synthetic frames decoded to 192000 samples. Private PipeWire source registered."
+    if pw-link -o | grep -q 'LabMic:capture_MONO' && pw-link -i | grep -q 'LabSink:playback_FR' &&
+       pw-link -o | grep -q 'LabPlayer:output_FR' && pw-link -i | grep -q 'LabConsumer:input_MONO'; then
+        break
+    fi
+    sleep .05
+done
+pw-link LabPlayer:output_FL LabSink:playback_FL
+pw-link LabPlayer:output_FR LabSink:playback_FR
+pw-link LabMic:capture_MONO LabConsumer:input_MONO
+for i in {1..50}; do
+    if [[ -s "$runtime/voice" && -s "$runtime/stereo" ]] &&
+        pw-dump | jq -e '[.[] | select(.type == "PipeWire:Interface:Node" and .info.state == "running")
+            | .info.props["node.name"] | select(startswith("Lab"))] | length == 4' >/dev/null; then
+        echo "400 synthetic frames decoded. Concurrent mono input and stereo playback verified on private PipeWire."
         exit 0
     fi
     sleep .05

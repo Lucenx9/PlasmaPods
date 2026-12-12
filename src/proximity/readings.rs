@@ -95,8 +95,7 @@ fn record(
     sender.send_if_modified(|all| {
         let mut next = Snapshot::new(observation.reading);
         // BlueZ also returns its cached ManufacturerData when a scan starts.
-        let refresh = |previous: &Snapshot| observation.live && next.observe(previous, animate);
-        if !all.get(id).is_none_or(refresh) {
+        if !observation.live || all.get(id).is_some_and(|p| !next.observe(p, animate)) {
             return false;
         }
         all.insert(id.to_owned(), next);

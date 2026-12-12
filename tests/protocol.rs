@@ -217,6 +217,9 @@ fn runtime_requires_recent_discharge_on_the_same_component() {
         Some((20, 270))
     );
     assert!(device.receive(&[4, 0, 4, 0, 4, 0, 1, 4, 1, 80, 5, 0]));
+    let seconds = std::time::Duration::from_secs;
+    assert_eq!(discharge.next_expiry(seconds(900)), Some(seconds(1801)));
+    assert_eq!(discharge.next_expiry(seconds(1801)), None);
     discharge.record(&device, std::time::Duration::from_secs(1200));
     assert!(
         discharge

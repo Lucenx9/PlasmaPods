@@ -104,6 +104,7 @@ call Set ss mode 2
 call Set ss demoApp org.example.Music
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["device"]["settings"]["mode"]==3'
 call Set ss mode 2
+call Set ss demoApp ""
 call Set ss demoApp org.example.Music
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["device"]["settings"]["mode"]==2'
 call Set ss profileDelete 1
@@ -126,7 +127,15 @@ call Set ss proximity 1
 call Set ss proximity 0
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["proximity"] and not s["autoConnect"]'
 call Set ss restore 0
+call Set ss history 1
 "$cli" disconnect
+"$cli" history clear
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["history_enabled"] and not s["history"]["samples"]'
+"$cli" history off
+call Wait s '' | python3 -c 'import json,sys; assert not json.load(sys.stdin)["history_enabled"]'
 "$cli" connect
+call Set ss history 1
+"$cli" history erase-all
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["history_enabled"] and not s["history"]["samples"]'
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["restore"] and s["device"]["settings"]["level"]==42'
 TEST

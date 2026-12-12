@@ -4,6 +4,7 @@ use std::time::Duration;
 
 const SERVICE: &str = "io.github.Lucenx9.PlasmaPods";
 const USAGE: &str = "plasmapods-cli status | diagnostics | connect | disconnect
+plasmapods-cli history clear|off|erase-all
 plasmapods-cli mode off|anc|transparency|adaptive
 plasmapods-cli profile save|apply|delete music|work|travel|gaming
 plasmapods-cli rule music|work|travel|gaming APP_ID|-
@@ -37,6 +38,9 @@ fn command(args: &[&str]) -> Result<(&'static str, String)> {
             "profileRule",
             format!("{}:{}", slot(profile)?, if *app == "-" { "" } else { *app }),
         ),
+        ["history", "clear"] => ("clearHistory", "1".into()),
+        ["history", "off"] => ("history", "0".into()),
+        ["history", "erase-all"] => ("eraseAllHistory", "1".into()),
         ["connect"] => ("connect", "1".into()),
         ["disconnect"] => ("disconnect", "1".into()),
         ["output"] => ("output", "1".into()),
@@ -98,6 +102,10 @@ async fn run(args: &[&str]) -> Result<()> {
         );
     } else {
         let (key, value) = command(args)?;
+        if key == "eraseAllHistory" {
+            let _: String = api.call("Set", &(key, value)).await?;
+            return Ok(());
+        }
         let current = state["current"]
             .as_str()
             .context("Select a pair in PlasmaPods first")?;

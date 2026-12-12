@@ -25,6 +25,19 @@ pub struct View {
     consumption: [Option<u64>; 2],
     minutes: [Option<u64>; 2],
     unavailable: bool,
+    #[serde(skip)]
+    expiry: Option<std::time::Duration>,
+}
+
+impl View {
+    pub async fn expired(&self) {
+        if let Some(deadline) = self.expiry {
+            let at = std::time::Duration::from_secs(now());
+            tokio::time::sleep(deadline.saturating_sub(at)).await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -44,16 +57,19 @@ fn now() -> u64 {
         .as_secs()
 }
 
-fn path(key: &str) -> Result<PathBuf> {
-    let address: bluer::Address = key.parse()?;
+fn directory() -> Result<PathBuf> {
     let root = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")));
     Ok(root
         .context("Battery history unavailable")?
-        .join("plasmapods/history")
-        .join(format!("{address}.json")))
+        .join("plasmapods/history"))
+}
+
+fn path(key: &str) -> Result<PathBuf> {
+    let address: bluer::Address = key.parse()?;
+    Ok(directory()?.join(format!("{address}.json")))
 }
 
 fn load(key: &str) -> Result<VecDeque<Sample>> {
@@ -101,11 +117,11 @@ impl History {
 
     pub fn record(&mut self, key: &str, device: &Device, demo: bool) -> Result<()> {
         let log = self.log(key, demo);
-        ensure!(!log.unavailable, "Battery history unavailable");
         let at = now();
         log.discharge
             .record(device, std::time::Duration::from_secs(at));
-        if device.levels == [None; 3]
+        if log.unavailable
+            || device.levels == [None; 3]
             || log
                 .samples
                 .back()
@@ -129,7 +145,13 @@ impl History {
 
     pub fn view(&mut self, key: Option<&str>, enabled: bool, demo: bool) -> View {
         let Some(key) = key.filter(|_| enabled) else {
-            return View::default();
+            let unavailable = key
+                .and_then(|k| self.0.get(k))
+                .is_some_and(|log| log.unavailable);
+            return View {
+                unavailable,
+                ..View::default()
+            };
         };
         let log = self.log(key, demo);
         let at = now();
@@ -142,7 +164,18 @@ impl History {
             consumption: estimates.map(|e| e.map(|(rate, _)| rate)),
             minutes: estimates.map(|e| e.map(|(_, minutes)| minutes)),
             unavailable: log.unavailable,
+            expiry: log
+                .discharge
+                .next_expiry(std::time::Duration::from_secs(at)),
         }
+    }
+
+    pub fn erase_all(&mut self, demo: bool) -> Result<()> {
+        self.0.clear();
+        if demo {
+            return Ok(());
+        }
+        erase_files(&directory()?).context("Battery history unavailable")
     }
 
     pub fn clear(&mut self, key: &str, demo: bool) -> Result<()> {
@@ -150,10 +183,51 @@ impl History {
             match fs::remove_file(path(key)?) {
                 Ok(()) => (),
                 Err(error) if error.kind() == ErrorKind::NotFound => (),
-                Err(_) => anyhow::bail!("Battery history unavailable"),
+                Err(_) => {
+                    self.0.insert(
+                        key.to_owned(),
+                        Log {
+                            unavailable: true,
+                            ..Log::default()
+                        },
+                    );
+                    anyhow::bail!("Battery history unavailable");
+                }
             }
         }
         self.0.remove(key);
         Ok(())
     }
+}
+
+fn erase_files(dir: &std::path::Path) -> Result<()> {
+    let entries = match fs::read_dir(dir) {
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    };
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "json")
+            && path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.parse::<bluer::Address>().is_ok())
+        {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn erase_includes_unpaired_history_but_leaves_other_files() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let history = tmp.path().join("00:11:22:33:44:55.json");
+    let other = tmp.path().join("other.json");
+    fs::write(&history, "[]")?;
+    fs::write(&other, "[]")?;
+    erase_files(tmp.path())?;
+    erase_files(tmp.path())?;
+    assert!(!history.exists() && other.exists());
+    Ok(())
 }

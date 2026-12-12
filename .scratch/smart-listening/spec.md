@@ -1,5 +1,5 @@
 # Smart listening and charge
-Status: claimed
+Status: resolved
 
 ## Problem Statement
 Base 19d6c05. Missing optimized charging reports hide real battery levels. Users want to adapt playback to their surroundings, see the case status, and automate common actions from Plasma.

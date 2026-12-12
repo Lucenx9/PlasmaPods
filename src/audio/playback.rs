@@ -54,22 +54,36 @@ impl Player {
     }
 }
 
-async fn players(bus: &Connection) -> Result<BTreeMap<String, Player>> {
-    let proxy = DBusProxy::new(bus).await?;
+async fn media_owners(proxy: &DBusProxy<'_>) -> Result<BTreeMap<String, bool>> {
     let names = proxy.list_names().await?;
     let mut owners = BTreeMap::new();
     for name in names
         .iter()
         .filter(|n| n.starts_with("org.mpris.MediaPlayer2."))
     {
-        let owner = proxy.get_name_owner(name.as_ref()).await?.to_string();
+        let owner = match proxy.get_name_owner(name.as_ref()).await {
+            Ok(owner) => owner.to_string(),
+            Err(zbus::fdo::Error::NameHasNoOwner(_)) => continue,
+            Err(error) => return Err(error.into()),
+        };
         *owners.entry(owner).or_insert(false) |= remote_player(name.as_str());
     }
+    Ok(owners)
+}
+
+async fn players(bus: &Connection) -> Result<BTreeMap<String, Player>> {
+    let proxy = DBusProxy::new(bus).await?;
     let mut players = BTreeMap::new();
-    for (owner, remote) in owners {
-        if !remote {
-            let player = Player::lookup(bus, &proxy, &owner).await?;
-            players.insert(owner, player);
+    for (owner, remote) in media_owners(&proxy).await? {
+        if remote {
+            continue;
+        }
+        match Player::lookup(bus, &proxy, &owner).await {
+            Ok(player) => {
+                players.insert(owner, player);
+            }
+            Err(_) if !proxy.name_has_owner(owner.as_str().try_into()?).await? => continue,
+            Err(error) => return Err(error),
         }
     }
     Ok(players)
@@ -117,13 +131,36 @@ async fn playing(
     Ok((status == "Playing").then_some((owner, index)))
 }
 
+// A notification may overlap a player. Stem presses need a unique player, whereas
+// automatic pause and later resume also need a unique stream.
+async fn skip_target(bus: &Connection, sink: &Sink, streams: &[Value]) -> Result<Option<String>> {
+    let players = players(bus).await?;
+    let mut target = None;
+    for (owner, player) in &players {
+        let distinct = !players
+            .iter()
+            .any(|(id, other)| id != owner && other.desktop == player.desktop);
+        if !sink.routes_player(streams, player, distinct) {
+            continue;
+        }
+        let status: String = transport(bus, owner)
+            .await?
+            .get_property("PlaybackStatus")
+            .await?;
+        if status == "Playing" && target.replace(owner.clone()).is_some() {
+            return Ok(None);
+        }
+    }
+    Ok(target)
+}
+
 pub async fn skip_routed(
     bus: &Connection,
     sink: &Sink,
     streams: &[Value],
     press: crate::Press,
 ) -> Result<()> {
-    if let Some((owner, _)) = playing(bus, sink, streams).await? {
+    if let Some(owner) = skip_target(bus, sink, streams).await? {
         let method = match press {
             crate::Press::Double => "Next",
             crate::Press::Triple => "Previous",
@@ -136,7 +173,40 @@ pub async fn skip_routed(
     Ok(())
 }
 
+fn interrupted(message: &zbus::Message) -> bool {
+    use zbus::zvariant::Value;
+    let body = message.body();
+    let Ok((_, changed, invalidated)) =
+        body.deserialize::<(&str, BTreeMap<&str, Value>, Vec<&str>)>()
+    else {
+        return true;
+    };
+    invalidated.contains(&"PlaybackStatus")
+        || changed
+            .get("PlaybackStatus")
+            .is_some_and(|s| !matches!(s, Value::Str(value) if value.as_str() == "Paused"))
+}
+
+async fn monitor_pause(bus: &Connection, owner: &str) -> Result<tokio::task::JoinHandle<()>> {
+    use futures_util::StreamExt;
+    let properties = Proxy::new(bus, owner, MPRIS, "org.freedesktop.DBus.Properties").await?;
+    let mut changes = properties
+        .receive_signal_with_args("PropertiesChanged", &[(0, "org.mpris.MediaPlayer2.Player")])
+        .await?;
+    Ok(tokio::spawn(async move {
+        let _ = tokio::time::timeout(Duration::from_secs(30), async {
+            while let Some(message) = changes.next().await {
+                if interrupted(&message) {
+                    break;
+                }
+            }
+        })
+        .await;
+    }))
+}
+
 pub struct Paused {
+    monitor: tokio::task::JoinHandle<()>,
     owner: String,
     output: String,
     index: u64,
@@ -144,9 +214,16 @@ pub struct Paused {
     when: Instant,
 }
 
+impl Drop for Paused {
+    fn drop(&mut self) {
+        self.monitor.abort();
+    }
+}
+
 impl Paused {
     pub fn matches(&self, sink: &Sink, streams: &[Value]) -> bool {
-        self.when.elapsed() < Duration::from_secs(30)
+        !self.monitor.is_finished()
+            && self.when.elapsed() < Duration::from_secs(30)
             && self.output == sink.name
             && self.index == sink.index
             && streams.iter().all(|s| s["corked"] == true)
@@ -182,26 +259,33 @@ pub async fn pause_routed(
     let Some((owner, stream)) = playing(bus, sink, streams).await? else {
         return Ok(None);
     };
-    transport(bus, &owner)
-        .await?
-        .call::<_, _, ()>("Pause", &())
-        .await?;
-    // A successful method reply alone doesn't prove the player accepted Pause.
-    if transport(bus, &owner)
-        .await?
-        .get_property::<String>("PlaybackStatus")
-        .await?
-        != "Paused"
-    {
-        return Ok(None);
-    }
-    Ok(Some(Paused {
+    let ticket = Paused {
+        monitor: monitor_pause(bus, &owner).await?,
         owner,
         output: sink.name.clone(),
         index: sink.index,
         stream,
         when: Instant::now(),
-    }))
+    };
+    transport(bus, &ticket.owner)
+        .await?
+        .call::<_, _, ()>("Pause", &())
+        .await?;
+    // A successful method reply alone doesn't prove the player accepted Pause.
+    let player = transport(bus, &ticket.owner).await?;
+    let confirmed = async {
+        while player.get_property::<String>("PlaybackStatus").await? != "Paused" {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok::<(), zbus::Error>(())
+    };
+    match tokio::time::timeout(Duration::from_millis(500), confirmed).await {
+        Ok(result) => {
+            result?;
+            Ok(Some(ticket))
+        }
+        Err(_) => Ok(None),
+    }
 }
 
 #[derive(Default)]

@@ -9,7 +9,6 @@ pub struct Popup<'a> {
     pub language: u8,
     pub name: &'a str,
     pub auto_connect: bool,
-    pub lid_popup: bool,
 }
 
 #[derive(Default)]
@@ -30,7 +29,7 @@ impl History {
             .last_seen
             .replace(now)
             .is_none_or(|t| t.elapsed() >= Duration::from_secs(90));
-        if fresh && !popup.lid_popup {
+        if fresh {
             popup.show(reading).await;
         }
         fresh && reading.free && popup.auto_connect && self.reserve(addr, now)

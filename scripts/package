@@ -4,6 +4,6 @@ cd "$(dirname "$0")/.."
 cargo build --release --locked
 archive="target/plasmapods-linux-$(uname -m).tar.gz"
 # Package only project files and both executables. Exclude local build caches.
-git ls-files -z -- Cargo.toml Cargo.lock src examples tests scripts packaging plasmoid docs .scratch LICENSE NOTICE README.md README.it.md |
+git ls-files -z -- Cargo.toml Cargo.lock src examples tests scripts packaging plasmoid docs .scratch LICENSE NOTICE GLOSSARY.md README.md README.it.md |
     tar --transform='s,^,plasmapods/,' -czf "$archive" target/release/plasmapods target/release/plasmapods-cli --null -T -
 sha256sum "$archive"

@@ -23,7 +23,7 @@ ColumnLayout {
             ["Control channel", root.api.ready],
             ["Model identified", !!root.device?.model],
             ["Battery readings", root.device?.levels?.some(n => n !== null)],
-            ["Wear sensor", root.device?.positions != null],
+            ["Wear sensor", root.device?.worn != null],
             ["Audio output", root.api.state.volume != null, root.api.state.codec],
             ["Default output", root.api.state.default_output]
         ]

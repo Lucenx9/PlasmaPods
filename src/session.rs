@@ -1,3 +1,5 @@
+mod listening;
+
 use crate::{
     bluetooth::{self, Catalog, Link, Pair},
     ipc::{Published, Request},
@@ -193,7 +195,7 @@ pub async fn run(
         bus,
         last_notice: None,
         preferred: None,
-        last_app: None,
+        trigger: Default::default(),
         restore: Restore::default(),
         prefs: Preferences::default(),
         nearby: crate::proximity::Service::new(bus),
@@ -249,7 +251,7 @@ struct App<'a> {
     prefs: Preferences,
     nearby: crate::proximity::Service,
     preferred: Option<String>,
-    last_app: Option<String>,
+    trigger: crate::profiles::Trigger,
     restore: Restore,
     last_notice: Option<(bluer::Address, Instant)>,
 }
@@ -280,7 +282,7 @@ impl App<'_> {
         }
         self.history.disconnect();
         if self.state.demo || status == "radio" {
-            self.last_app = None;
+            self.trigger = Default::default();
         }
         self.playback = Default::default();
         self.conversation = None;
@@ -359,6 +361,12 @@ impl App<'_> {
     }
 
     fn history_command(&mut self, req: &Request) -> Result<()> {
+        if req.key == "eraseAllHistory" && req.value == 1 {
+            let mut next = self.prefs.clone();
+            next.disable_history();
+            self.commit_preferences(next)?;
+            return self.history.erase_all(self.state.demo);
+        }
         let key = self.preference_key().context("Device unavailable")?;
         match (req.key.as_str(), req.value) {
             ("clearHistory", 1) => self.history.clear(&key, self.state.demo),
@@ -366,7 +374,10 @@ impl App<'_> {
                 self.preference("history", 0)?;
                 self.history.clear(&key, self.state.demo)
             }
-            ("history", 1) => {
+            ("history", 1) if self.state.session.status == "ready" => {
+                if !self.state.history_enabled {
+                    self.history.clear(&key, self.state.demo)?;
+                }
                 self.preference("history", 1)?;
                 self.record_battery()
             }
@@ -416,66 +427,6 @@ impl App<'_> {
         self.apply_preferences();
         Ok(())
     }
-    async fn restore_listening(&mut self, link: Option<&Link>) {
-        let Some(preset) = self.prefs.get(self.preference_key().as_deref()).preset else {
-            return;
-        };
-        if self.apply_preset(preset, link).await.is_err() {
-            self.state.session.error = "Could not restore listening settings".into();
-        }
-    }
-
-    async fn apply_preset(
-        &mut self,
-        preset: crate::preferences::Preset,
-        link: Option<&Link>,
-    ) -> Result<()> {
-        let session = &self.state.session;
-        ensure!(
-            session.pending.is_none(),
-            "Listening mode change in progress"
-        );
-        ensure!(
-            session.device.settings.contains_key("mode")
-                && session.device.command("mode", preset.mode).is_some(),
-            "Listening mode unavailable"
-        );
-        for (key, value) in preset.changes(&session.device) {
-            self.control(key, value, link).await?;
-        }
-        Ok(())
-    }
-
-    fn edit_profile(&mut self, req: &Request) -> Result<()> {
-        let address = self.preference_key().context("Device unavailable")?;
-        let mut next = self.prefs.clone();
-        let profiles = next.profiles.entry(address).or_default();
-        match req.key.as_str() {
-            "profileSave" => profiles.save(req.value, &self.state.session)?,
-            "profileDelete" => profiles.remove(req.value)?,
-            "profileRule" => profiles.bind(req.text.as_deref().context("Invalid value")?)?,
-            _ => anyhow::bail!("Command unavailable"),
-        }
-        self.commit_preferences(next)
-    }
-
-    async fn on_application(&mut self, app: Option<String>, link: Option<&Link>) {
-        if app == self.last_app {
-            return;
-        }
-        self.last_app = app;
-        let Some(preset) = self
-            .last_app
-            .as_deref()
-            .and_then(|app| self.state.profiles.for_app(app))
-        else {
-            return;
-        };
-        if self.apply_preset(preset, link).await.is_err() {
-            self.state.session.error = "Could not apply listening profile".into();
-        }
-    }
-
     async fn show_demo(&mut self, id: Option<&str>) -> Result<()> {
         let pair = self.pair(id)?.clone();
         self.reset("ready");
@@ -517,6 +468,7 @@ impl App<'_> {
         self.check_target(req)?;
         match req.key.as_str() {
             "demoLid" => self.demo_lid(req.value),
+            "history" | "clearHistory" | "eraseAllHistory" => self.history_command(req),
             "forget" if self.state.session.status != "ready" => self.forget(req.text.as_deref()),
             "select" if self.state.already_selected(req) => Ok(()),
             "select" => self.show_demo(req.text.as_deref()).await,
@@ -643,7 +595,7 @@ impl App<'_> {
         // Preserve manual overrides across an AACP retry on the same Bluetooth link.
         let current = chosen.map(|p| p.id.clone());
         if active.is_none() || current != self.state.current {
-            self.last_app = None;
+            self.trigger = Default::default();
         }
         self.state.current = current;
         let name = chosen.map(|p| p.name.clone()).unwrap_or_default();
@@ -684,6 +636,10 @@ impl App<'_> {
     async fn idle_request(&mut self, req: &Request) -> Result<()> {
         self.check_target(req)?;
         match req.key.as_str() {
+            "history" | "clearHistory" | "eraseAllHistory" => {
+                self.history_command(req)?;
+                self.publish()
+            }
             "forget" => self.forget(req.text.as_deref()),
             "select" => self.select(req).await,
             "connect" if self.state.session.status == "offline" => {
@@ -794,6 +750,7 @@ impl App<'_> {
                     deadline = Instant::now() + Duration::from_secs(4);
                 }
                 _ = self.nearby.changed() => {},
+                _ = self.state.history.expired() => {},
                 unavailable = battery.unavailable() => self.state.battery_unavailable = unavailable,
                 result = sink.changed() => {
                     result.context("Audio monitor stopped")?;
@@ -878,6 +835,14 @@ impl App<'_> {
             return Ok(true);
         }
         self.apply(req, Some(link)).await?;
+        if self.state.profiles.automated()
+            && matches!(
+                req.key.as_str(),
+                "profileApply" | "mode" | "level" | "personal" | "conversation"
+            )
+        {
+            self.trigger.manual();
+        }
         Ok(req.key == "disconnect")
     }
 
@@ -1004,17 +969,24 @@ impl App<'_> {
         Ok(())
     }
     async fn apply(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
+        if matches!(
+            req.key.as_str(),
+            "history" | "clearHistory" | "eraseAllHistory"
+        ) {
+            return self.history_command(req);
+        }
         ensure!(
             self.state.session.status == "ready" || req.key == "disconnect",
             "Controls unavailable"
         );
         match (req.key.as_str(), link) {
-            ("history" | "clearHistory", _) => self.history_command(req),
             ("profileApply", _) => {
                 self.apply_preset(self.state.profiles.get(req.value)?, link)
                     .await
             }
-            ("profileSave" | "profileDelete" | "profileRule", _) => self.edit_profile(req),
+            ("profileSave" | "profileDelete" | "profileRule" | "profileDetect", _) => {
+                self.edit_profile(req, link).await
+            }
             ("forget", _) => self.forget(req.text.as_deref()),
             ("proximity", _) if req.value == 0 => self.forget(req.target.as_deref()),
             ("proximity", Some(link)) => {

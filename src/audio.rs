@@ -132,10 +132,14 @@ fn app_id(props: &Value) -> Option<&str> {
         .into_iter()
         .filter_map(|key| props[key].as_str())
         .filter(|id| !id.is_empty());
-    let app = ids.next()?.trim_end_matches(".desktop");
     if remote_stream(props) {
         return None;
     }
+    application_id(ids.next()?)
+}
+
+pub fn application_id(raw: &str) -> Option<&str> {
+    let app = raw.trim().trim_end_matches(".desktop");
     (!app.is_empty()
         && app.len() <= 128
         && app
@@ -145,7 +149,7 @@ fn app_id(props: &Value) -> Option<&str> {
 }
 
 /// Only an unambiguous active application on this pair can select a profile.
-/// Only verified silence rearms a manual override. Ignore inconclusive observations.
+/// Distinguish silence from inconclusive observations.
 pub async fn active_app(address: bluer::Address) -> Result<Option<String>> {
     let sink = Sink::find(address).await?;
     let streams = streams().await?;

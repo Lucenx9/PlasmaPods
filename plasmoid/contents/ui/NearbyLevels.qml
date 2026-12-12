@@ -15,7 +15,6 @@ RowLayout {
             required property int index
             required property string modelData
             readonly property var level: row.reading?.levels[index] ?? null
-            readonly property color ink: level !== null && level < 20 ? K.Theme.neutralTextColor : K.Theme.positiveTextColor
             Layout.fillWidth: true
             Layout.preferredWidth: 84
             spacing: 4
@@ -38,23 +37,16 @@ RowLayout {
                     visible: row.reading?.charging[slot.index] ?? false
                     source: Qt.resolvedUrl("../images/bolt.svg")
                     isMask: true
-                    color: slot.ink
+                    color: bar.ink
                     implicitWidth: 16
                     implicitHeight: 16
                     Accessible.name: row.api.translate("Charging")
                 }
             }
-            Rectangle {
-                implicitHeight: 4
+            LevelBar {
+                id: bar
                 Layout.fillWidth: true
-                color: Qt.alpha(K.Theme.textColor, 0.13)
-                radius: 2
-                Rectangle {
-                    width: parent.width * (slot.level ?? 0) / 100
-                    height: parent.height
-                    color: slot.ink
-                    radius: 2
-                }
+                level: slot.level
             }
         }
     }
