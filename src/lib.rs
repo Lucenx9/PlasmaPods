@@ -4,7 +4,7 @@ mod battery;
 mod control;
 mod models;
 pub use control::Session;
-pub use models::Model;
+pub use models::{Design, Model};
 use serde::Serialize;
 
 #[derive(Default, Debug, Serialize, PartialEq)]

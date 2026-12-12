@@ -163,3 +163,24 @@ fn the_primary_bud_can_change_within_a_family() {
     assert!(device.supports("mode"));
     assert!(!device.receive(&info("A3056")));
 }
+
+#[test]
+fn profiles_select_their_physical_design() {
+    for (numbers, design) in [
+        ("A1523 A2032", "classic"),
+        ("A2565", "third"),
+        ("A3053 A3056 A3531", "open"),
+        ("A2084 A3048", "pro"),
+        ("A3063", "pro3"),
+        ("A2096 A3454", "max"),
+    ] {
+        for number in numbers.split_whitespace() {
+            let model = plasmapods::Model::lookup(number).unwrap();
+            assert_eq!(
+                serde_json::to_value(model).unwrap()["design"],
+                design,
+                "{number}"
+            );
+        }
+    }
+}

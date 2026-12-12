@@ -126,6 +126,79 @@ TestCase {
             bridge.state = original
         }
     }
+    function test_popup_follows_visible_controls() {
+        const original = bridge.state
+        const base = { status:"ready", name:"AirPods Pro 2", modes:[1,2,3], volume:55 }
+        function show(design, controls, headphones) {
+            bridge.state = Object.assign({}, base, {device:{
+                model:{design, controls}, headphones, levels:[70,65,56], charging:[false,false,false]
+            }})
+            waitForRendering(panel, 250)
+        }
+        try {
+            show("classic", [], false)
+            compare(panel.implicitHeight, Math.ceil(panel.contentHeight))
+            const basic = panel.implicitHeight
+            verify(basic < 390)
+            // This test window also simulates a taller, fixed-size tray.
+            tryVerify(() => findChild(panel, "art0").height > 48)
+            const icon = findChild(panel, "preferences")
+            verify(icon.mapToItem(panel,0,0).y < 40)
+            show("max", ["mode"], true)
+            compare(panel.implicitHeight, Math.ceil(panel.contentHeight))
+            verify(panel.implicitHeight > basic && panel.implicitHeight < 500)
+            panel.preferences = true
+            waitForRendering(panel, 250)
+            verify(panel.implicitHeight <= 562)
+            bridge.state = original
+            waitForRendering(panel, 250)
+            compare(panel.implicitHeight, 562)
+            verify(panel.contentHeight > panel.implicitHeight)
+            panel.preferences = false
+            show("classic", [], false)
+            compare(panel.implicitHeight, basic)
+            compare(panel.contentY, 0)
+        } finally {
+            panel.preferences = false
+            bridge.state = original
+        }
+    }
+
+    function test_profile_art_data() {
+        return [
+            {tag:"long stem", design:"classic", bud:"classic", podCase:"case-tall"},
+            {tag:"third", design:"third", bud:"third", podCase:"case"},
+            {tag:"open", design:"open", bud:"open", podCase:"case-compact"},
+            {tag:"pro", design:"pro", bud:"bud", podCase:"case"},
+            {tag:"pro 3", design:"pro3", bud:"pro3", podCase:"case"},
+            {tag:"max", design:"max", bud:"max"}
+        ]
+    }
+    function test_profile_art(data) {
+        const original = bridge.state
+        try {
+            bridge.state = {status:"ready", name:"AirPods Pro 2", device:{
+                model:{design:data.design,controls:[]}, headphones:data.design === "max",
+                levels:[84,67,90],charging:[false,false,false]}}
+            function checkImage(id, file) {
+                const picture = findChild(panel, id)
+                verify(!!picture, id)
+                tryCompare(picture, "status", Image.Ready)
+                verify(picture.source.toString().endsWith("/"+file+".svg"), picture.source.toString())
+            }
+            checkImage("art0", data.bud)
+            if (data.podCase) {
+                checkImage("art2", data.podCase)
+                verify(findChild(panel, "art1").mirror)
+            }
+            panel.preferences = true
+            checkImage("settingsArt0", data.bud)
+        } finally {
+            panel.preferences = false
+            bridge.state = original
+        }
+    }
+
     function test_unknown_values() {
         const original = bridge.state
         try {

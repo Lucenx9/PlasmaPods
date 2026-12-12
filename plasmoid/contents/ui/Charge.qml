@@ -9,6 +9,8 @@ ColumnLayout {
     required property int slot
     required property var device
     property bool compact: false
+    readonly property int ringSize: 76
+    readonly property real extraRingSpace: Math.max(0, Math.min(width - 10, 124) - ringSize)
     readonly property var level: device?.levels[slot] ?? null
     readonly property bool charging: device?.charging[slot] ?? false
     readonly property color ink: level !== null && level < 20 ? K.Theme.neutralTextColor : K.Theme.positiveTextColor
@@ -16,20 +18,27 @@ ColumnLayout {
     spacing: 3
     Item {
         visible: !root.compact
-        Layout.preferredHeight: 76
-        Layout.preferredWidth: 76
+        Layout.fillHeight: true
+        Layout.fillWidth: true
+        Layout.preferredHeight: root.ringSize
+        Layout.preferredWidth: root.ringSize
         Layout.alignment: Qt.AlignHCenter
         Image {
+            objectName: root.compact ? "" : "art" + root.slot
             anchors.centerIn: parent
-            width: root.api.headphones || root.slot === 2 ? 48 : 36
-            height: 48
+            width: root.api.headphones || root.slot === 2 ? height : Math.round(height * 0.75)
+            height: Math.round(ring.width * 48 / root.ringSize)
+            sourceSize: Qt.size(width * 2, height * 2)
             fillMode: Image.PreserveAspectFit
             mirror: root.slot === 1
-            source: root.api.headphones ? "../images/max.svg" : root.slot === 2 ? "../images/case.svg" : "../images/bud.svg"
+            source: root.slot === 2 ? root.api.chargingCase : root.api.earpiece
         }
         Canvas {
             id: ring
-            anchors.fill: parent
+            anchors.centerIn: parent
+            width: Math.min(parent.width, parent.height)
+            height: width
+            onWidthChanged: requestPaint()
             property color ink: root.ink
             property color track: Qt.alpha(K.Theme.textColor, 0.13)
             property var level: root.level
@@ -39,16 +48,17 @@ ColumnLayout {
             onPaint: {
                 const c = getContext("2d")
                 c.clearRect(0,0,width,height)
+                const center = width / 2
                 c.lineWidth = 4
                 c.lineCap = "round"
                 c.strokeStyle = track
                 c.beginPath()
-                c.arc(38,38,35,0,Math.PI*2)
+                c.arc(center,center,center - 3,0,Math.PI*2)
                 c.stroke()
                 if (level > 0) {
                     c.strokeStyle = ink
                     c.beginPath()
-                    c.arc(38,38,35,-Math.PI/2,Math.PI*(level/50 - 0.5))
+                    c.arc(center,center,center - 3,-Math.PI/2,Math.PI*(level/50 - 0.5))
                     c.stroke()
                 }
             }
@@ -57,6 +67,7 @@ ColumnLayout {
     RowLayout {
         Layout.alignment: Qt.AlignHCenter
         Layout.fillWidth: root.compact
+        Layout.fillHeight: false
         spacing: 3
         QQC.Label { visible: root.compact; Layout.fillWidth: true; text: root.title }
         QQC.Label {

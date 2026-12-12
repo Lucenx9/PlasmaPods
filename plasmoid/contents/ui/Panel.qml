@@ -14,22 +14,31 @@ Flickable {
     readonly property string title: state.name || "PlasmaPods"
     readonly property string sub: (state.demo ? "Demo · " : "") + panel.api.translate("Connected") + (state.codec ? " · " + state.codec : "")
     implicitWidth: 402
-    implicitHeight: 562
+    implicitHeight: Math.min(562, Math.ceil(contentHeight))
+    Layout.minimumWidth: 335
+    Layout.minimumHeight: implicitHeight
+    Layout.maximumHeight: preferences ? Math.ceil(contentHeight) : implicitHeight
+    Layout.preferredWidth: implicitWidth
+    Layout.preferredHeight: implicitHeight
     contentWidth: width
     contentHeight: content.implicitHeight + 32
     boundsBehavior: Flickable.StopAtBounds
-    QQC.ScrollBar.vertical: QQC.ScrollBar { }
+    QQC.ScrollBar.vertical: QQC.ScrollBar { id: scrollBar }
     clip: true
     onPreferencesChanged: contentY = 0
     onReadyChanged: if (!ready) preferences = false
     ColumnLayout {
         id: content
         x: 16; y: 16
-        width: panel.width - 32
+        // Leave the desktop style's scrollbar clear of switches on the settings page.
+        width: panel.width - 32 - (panel.preferences ? Math.max(0, scrollBar.implicitWidth - 10) : 0)
+        // Plasma's shared tray can allocate a taller page than the standalone popup.
+        height: panel.ready && !panel.preferences ? Math.max(implicitHeight, panel.height - 32) : implicitHeight
         spacing: 9
         RowLayout {
             visible: panel.ready
             Layout.minimumHeight: 40
+            Layout.fillHeight: false
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 3
@@ -65,10 +74,12 @@ Flickable {
         }
         ColumnLayout {
             visible: panel.ready && !panel.preferences
+            Layout.fillHeight: true
             spacing: 13
             RowLayout {
                 Layout.fillWidth: true
                 visible: panel.api.batteryCount > 0
+                Layout.fillHeight: true
                 Layout.topMargin: 7
                 Layout.bottomMargin: 8
                 Repeater {
@@ -78,19 +89,27 @@ Flickable {
                         required property int index
                         Layout.fillWidth: true
                         Layout.preferredWidth: 100
+                        Layout.fillHeight: true
                         implicitHeight: gauge.implicitHeight
                         Charge {
-                            api: panel.api
                             id: gauge
+                            api: panel.api
                             objectName: "gauge" + column.index
-                            anchors.horizontalCenter: parent.horizontalCenter
                             slot: column.index
                             device: panel.device
+                            anchors.centerIn: parent
+                            width: column.width
+                            height: Math.min(column.height, implicitHeight + extraRingSpace)
                         }
                     }
                 }
             }
-            Listening { api: panel.api; visible: panel.api.supports("mode"); Layout.fillWidth: true }
+            Listening {
+                api: panel.api
+                visible: panel.api.supports("mode")
+                Layout.fillWidth: true
+                Layout.fillHeight: false
+            }
             K.Separator { Layout.fillWidth: true }
             Toggle {
                 api: panel.api
@@ -112,6 +131,7 @@ Flickable {
             }
             K.Separator { Layout.fillWidth: true }
             RowLayout {
+                Layout.fillHeight: false
                 enabled: panel.state.volume != null
                 QQC.ToolButton {
                     icon.name: panel.state.muted ? "audio-volume-muted" : "audio-volume-high"

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 84">
+ <defs>
+  <linearGradient id="stem"><stop stop-color="#98a1ad"/><stop offset=".23" stop-color="#fff"/><stop offset=".65" stop-color="#f0f3f6"/><stop offset="1" stop-color="#a4adb8"/></linearGradient>
+  <radialGradient id="shell" cx=".28" cy=".21" r=".82"><stop stop-color="#fff"/><stop offset=".54" stop-color="#f8f9fb"/><stop offset=".9" stop-color="#bdc5d0"/><stop offset="1" stop-color="#959da9"/></radialGradient>
+  <linearGradient id="silicone" x2=".4" y2="1"><stop stop-color="white"/><stop offset=".73" stop-color="#e1e6ed"/><stop offset="1" stop-color="#b2bbc6"/></linearGradient>
+ </defs>
+ <path d="M8 28h16l-3 49C21 83 4 82 5 75Z" fill="url(#stem)" stroke="#a2aab5" stroke-width=".7"/>
+ <path d="M7 43C6 27 9 10 23 5 39-1 52 11 51 24L44 43C35 52 30 48 24 42Q13 33 7 43Z" fill="url(#shell)" stroke="#a6aeb9" stroke-width=".75"/>
+ <path d="M12 19Q20 4 34 7" fill="none" stroke="white" stroke-width="2.8" stroke-linecap="round"/>
+ <path d="M14 26Q15 16 24 12Q30 11 27 16L19 28Q14 31 14 26" fill="#222831"/>
+ <ellipse cx="32" cy="33" rx="3" ry="3.9" transform="rotate(-32 32 33)" fill="#2b3038"/>
+ <g transform="rotate(32 48 39)">
+  <rect x="36" y="29" width="13" height="22" rx="5" fill="#b9c1cb"/>
+  <path d="M41 25Q59 22 60 34L59 46Q57 55 42 54Q46 40 41 25" fill="url(#silicone)" stroke="#aab1bb" stroke-width=".75"/>
+  <path d="M43 29Q54 26 57 33" stroke="white" stroke-width="2" fill="none"/>
+ </g>
+ <path d="M19 48L18 64" stroke="#a4adbb" stroke-width="1.8" stroke-linecap="round"/>
+ <path d="M6 74Q12 78 21 75" stroke="#909aa7" fill="none"/>
+ <ellipse cx="13" cy="78" rx="3.9" ry="1.55" fill="#303744"/>
+</svg>

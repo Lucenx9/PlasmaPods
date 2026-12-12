@@ -20,6 +20,12 @@ Adaptive includes ANC, Transparency, Adaptive Audio, Personalized Volume and Con
 
 The model list and Adaptive features follow Apple’s [model guide](https://support.apple.com/en-us/109525) and [listening feature guide](https://support.apple.com/en-us/104979). The exact Max controls, single-ear ANC on AirPods 4 ANC and 5, microphone selection and press duration on AirPods 3–5 are inferred. Older firmware may ignore commands. D-Bus rejects unavailable modes even if the last reported mode matches the request.
 
+## Appearance
+
+The expanded view and settings use the same illustrations. AirPods 1 and 2 share a long stem and tall case. AirPods 3 use a shorter stem. AirPods 4, 4 ANC and 5 share an open design and compact case. Pro 1 and 2 share a silicone tip illustration. Pro 3 have a separate illustration. Both Max generations use one headphone gauge. Case artwork follows the model family, even if a different case is in use.
+
+PlasmaPods requests the height of the visible content up to 562 logical pixels. The shared Plasma tray can impose its own page size. Larger pages give the battery rings more room. Longer settings pages scroll.
+
 ## Verify a model
 
 1. Pair and connect in Plasma. Compare the number in AirPods Settings to the physical model. Check readings after reconnecting.

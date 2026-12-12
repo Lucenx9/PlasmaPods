@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 
@@ -28,9 +27,5 @@ PlasmoidItem {
                 if (!root.expanded) popup.preferences = false
             }
         }
-        Layout.minimumWidth: 335
-        Layout.minimumHeight: 390
-        Layout.preferredWidth: 402
-        Layout.preferredHeight: 562
     }
 }

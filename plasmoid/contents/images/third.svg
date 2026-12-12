@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 84">
+ <defs>
+  <linearGradient id="stem"><stop stop-color="#969eac"/><stop offset=".25" stop-color="#f9fafc"/><stop offset=".46" stop-color="#fff"/><stop offset=".8" stop-color="#d9dde5"/><stop offset="1" stop-color="#9ca5b2"/></linearGradient>
+  <radialGradient id="shell" cx=".39" cy=".23" r=".78"><stop stop-color="#fff"/><stop offset=".53" stop-color="#f8f9fb"/><stop offset=".91" stop-color="#bcc4d0"/><stop offset="1" stop-color="#a1aab8"/></radialGradient>
+ </defs>
+ <g transform="rotate(6 28 45)">
+  <path d="M10 31H27V76C27 83 11 83 11 76Z" fill="url(#stem)" stroke="#a4acb5" stroke-width=".7"/>
+  <path d="M10 43C7 25 12 10 26 5 41 0 56 7 59 20 62 35 55 48 43 50 33 52 28 43 23 40Q15 35 10 43Z" fill="url(#shell)" stroke="#a5aebb" stroke-width=".8"/>
+  <path d="M17 16Q27 3 43 7" stroke="white" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <ellipse cx="51" cy="29" rx="8" ry="14" transform="rotate(9 51 29)" fill="#c4cbd5"/>
+  <ellipse cx="52" cy="29" rx="6" ry="12.2" transform="rotate(9 52 29)" fill="#1e222b"/>
+  <path d="M15 24Q17 15 23 13Q27 12 26 16L20 26Q15 29 15 24" fill="#242933"/>
+  <circle cx="34" cy="36" r="3" fill="#252933"/>
+  <path d="M24 49V63" stroke="#b3bac6" stroke-width="2" stroke-linecap="round"/>
+  <path d="M11 75Q19 78 27 75" stroke="#8d939d" fill="none"/>
+  <ellipse cx="19" cy="79" rx="4.2" ry="1.65" fill="#323942"/>
+ </g>
+</svg>

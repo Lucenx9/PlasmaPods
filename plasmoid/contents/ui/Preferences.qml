@@ -6,7 +6,7 @@ import org.kde.kirigami as K
 ColumnLayout {
     id: view
     required property Bridge api
-    spacing: 6
+    spacing: 5
     RowLayout {
         Layout.fillWidth: true
         spacing: 14
@@ -16,7 +16,8 @@ ColumnLayout {
                 model: view.api.headphones ? 1 : 2
                 Image {
                     required property int index
-                    source: view.api.headphones ? "../images/max.svg" : "../images/bud.svg"
+                    objectName: "settingsArt" + index
+                    source: view.api.earpiece
                     width: view.api.headphones ? 90 : 52
                     height: 74
                     fillMode: Image.PreserveAspectFit

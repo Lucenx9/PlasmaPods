@@ -14,6 +14,19 @@ QtObject {
         (!state.language && /^it($|[-_])/i.test(systemLanguage))
 
     readonly property bool headphones: state.device?.headphones ?? false
+    readonly property string design: headphones ? "max" : (state.device?.model?.design ?? "")
+    readonly property url earpiece: {
+        switch (design) {
+        case "classic": return Qt.resolvedUrl("../images/classic.svg")
+        case "third": return Qt.resolvedUrl("../images/third.svg")
+        case "open": return Qt.resolvedUrl("../images/open.svg")
+        case "pro3": return Qt.resolvedUrl("../images/pro3.svg")
+        case "max": return Qt.resolvedUrl("../images/max.svg")
+        default: return Qt.resolvedUrl("../images/bud.svg")
+        }
+    }
+    readonly property url chargingCase: design === "classic" ? Qt.resolvedUrl("../images/case-tall.svg")
+        : design === "open" ? Qt.resolvedUrl("../images/case-compact.svg") : Qt.resolvedUrl("../images/case.svg")
     readonly property int batteryCount: headphones ? 1 :
         (state.device?.model || state.device?.levels?.some(n => n != null)) ? 3 : 0
     function supports(key) {

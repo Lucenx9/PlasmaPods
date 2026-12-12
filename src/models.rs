@@ -1,11 +1,23 @@
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Design {
+    Classic,
+    Third,
+    Open,
+    Pro,
+    Pro3,
+    Max,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 pub struct Model {
     pub name: &'static str,
     pub number: &'static str,
     pub controls: &'static [&'static str],
     pub headphones: bool,
+    pub design: Design,
 }
 
 const BASIC: &[&str] = &["microphone"];
@@ -39,7 +51,7 @@ struct Family {
     name: &'static str,
     numbers: &'static [&'static str],
     controls: &'static [&'static str],
-    headphones: bool,
+    design: Design,
 }
 
 const FAMILIES: &[Family] = &[
@@ -47,67 +59,67 @@ const FAMILIES: &[Family] = &[
         name: "AirPods 1",
         numbers: &["A1523", "A1722"],
         controls: BASIC,
-        headphones: false,
+        design: Design::Classic,
     },
     Family {
         name: "AirPods 2",
         numbers: &["A2032", "A2031"],
         controls: BASIC,
-        headphones: false,
+        design: Design::Classic,
     },
     Family {
         name: "AirPods 3",
         numbers: &["A2565", "A2564"],
         controls: STEM,
-        headphones: false,
+        design: Design::Third,
     },
     Family {
         name: "AirPods 4",
         numbers: &["A3053", "A3050", "A3054"],
         controls: STEM,
-        headphones: false,
+        design: Design::Open,
     },
     Family {
         name: "AirPods 4 (ANC)",
         numbers: &["A3056", "A3055", "A3057"],
         controls: ADAPTIVE,
-        headphones: false,
+        design: Design::Open,
     },
     Family {
         name: "AirPods 5",
         numbers: &["A3531", "A3532", "A3533", "A3439", "A3440", "A3441"],
         controls: ADAPTIVE,
-        headphones: false,
+        design: Design::Open,
     },
     Family {
         name: "AirPods Pro 1",
         numbers: &["A2084", "A2083"],
         controls: PRO,
-        headphones: false,
+        design: Design::Pro,
     },
     Family {
         name: "AirPods Pro 2",
         numbers: &["A2931", "A2699", "A2698", "A3047", "A3048", "A3049"],
         controls: PRO_ADAPTIVE,
-        headphones: false,
+        design: Design::Pro,
     },
     Family {
         name: "AirPods Pro 3",
         numbers: &["A3063", "A3064", "A3065"],
         controls: PRO_ADAPTIVE,
-        headphones: false,
+        design: Design::Pro3,
     },
     Family {
         name: "AirPods Max 1",
         numbers: &["A2096", "A3184"],
         controls: MAX,
-        headphones: true,
+        design: Design::Max,
     },
     Family {
         name: "AirPods Max 2",
         numbers: &["A3454"],
         controls: MAX_ADAPTIVE,
-        headphones: true,
+        design: Design::Max,
     },
 ];
 
@@ -119,7 +131,8 @@ impl Model {
                 name: family.name,
                 number,
                 controls: family.controls,
-                headphones: family.headphones,
+                headphones: family.design == Design::Max,
+                design: family.design,
             })
         })
     }
