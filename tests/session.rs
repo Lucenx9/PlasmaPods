@@ -55,3 +55,24 @@ fn pause_only_on_removal_when_enabled() {
     session.report(both);
     assert!(!session.report(one).unwrap().pause);
 }
+
+#[test]
+fn low_charge_warns_once_per_threshold_and_ignores_charging_or_missing_parts() {
+    let mut session = Session::new("sync", false);
+    let mut sample = |id, level, status| {
+        session
+            .report(&[4, 0, 4, 0, 4, 0, 1, id, 1, level, status, 0])
+            .unwrap()
+            .low_charge
+    };
+    assert_eq!(sample(8, 8, 2), None);
+    assert_eq!(sample(4, 12, 1), None);
+    assert_eq!(sample(2, 20, 2), Some(20));
+    assert_eq!(sample(2, 255, 4), None);
+    assert_eq!(sample(2, 19, 2), None);
+    assert_eq!(sample(2, 9, 2), Some(9));
+    assert_eq!(sample(2, 11, 2), None);
+    assert_eq!(sample(2, 10, 2), None);
+    assert_eq!(sample(2, 77, 1), None);
+    assert_eq!(sample(2, 18, 2), Some(18));
+}

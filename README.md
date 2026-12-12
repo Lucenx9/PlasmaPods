@@ -57,7 +57,26 @@ Inspect service logs with `journalctl --user -u plasmapods.service -b`.
 - On AirPods 4 ANC, 5, Pro 2 and Pro 3 you can enable double and triple presses for next and previous track for the current connection. Enable only if native Bluetooth controls do not already skip tracks. PlasmaPods forwards presses to one unambiguous active MPRIS player.
 - AirPods Settings displays firmware when reported. Rename accepts 1–255 UTF-8 bytes and waits for device metadata to confirm. Serial numbers are hidden until requested and cleared from the display when leaving settings. Other processes on your session bus can explicitly request them. They are excluded from normal snapshots and diagnostics.
 - Right-click the panel icon for supported listening modes and Conversation Awareness. Enable the panel percentage in Preferences to replace the icon with the lowest available earbud charge or the Max battery level. The case is excluded. Without a reading, the icon returns.
-- Language and panel percentage are global. Pause, resume, conversation volume and connection alerts are saved per Bluetooth address in `$XDG_CONFIG_HOME/plasmapods/preferences.json`, normally under `~/.config`. Existing settings become defaults. Keep this file private. PlasmaPods leaves radio power, audio profiles and codecs to Plasma, BlueZ and WirePlumber. It does not collect proximity keys, switch devices automatically or track the case over BLE.
+- Language and panel percentage are global. Pause, resume, conversation volume and connection alerts are saved per Bluetooth address in `$XDG_CONFIG_HOME/plasmapods/preferences.json`, normally under `~/.config`. Existing settings become defaults. Keep this file private. PlasmaPods leaves radio power, audio profiles and codecs to Plasma, BlueZ and WirePlumber. Proximity and automatic connection are separate opt-ins per pair.
+
+## AirPods Settings
+
+- **AirPods controls** lists the actions for your model. Choose at least two listening modes for a long press, then press Apply. On Pro 2 and 3, Off needs a confirmed Allow Off Mode setting. Available controls include press timing, volume swipe and interval, tone volume, call gestures, sleep detection and the direction of the Digital Crown. Call gestures are headphone settings. The sleep switch does not provide a Linux sleep event or pause a player by itself.
+- **Audio and playback** can make the current pair the default output. This is a separate action from selecting a device. Your audio server decides what happens to existing streams. **Restore these settings on reconnect** saves a snapshot of the confirmed mode, adaptive level, personalized volume and conversation setting. On the next connection PlasmaPods waits one second after recognizing the model, then requests only supported changes for which a reading arrived. A manual command cancels the pending restore. Turn it off to clear the snapshot, then on again to replace it.
+- **Panel and notifications** can warn at 20% and 10% per discharging earbud or headset. A warning resets when charge rises more than three points above its threshold or a new connection starts. The case is excluded. Wear reports distinguish primary and secondary earbuds, whose roles can change. The widget shows their combined status without guessing the sides.
+- After installing, log out and back in. Open **System Settings → Keyboard → Shortcuts** and search for **PlasmaPods**. Assign keys for Noise Control Off, Noise Cancellation, Transparency or Adaptive. All four start unassigned. They use `busctl` to request a mode on the current pair through the running service. Device restrictions still apply. The widget can stay closed.
+- Enable **Show listening mode changes on screen** to use Plasma’s on-screen display while the widget is loaded. Changes from the widget, a shortcut or a stem appear after the AirPods report the new mode. The first reading on connection is silent.
+- **Share battery level with Plasma** is off by default. When enabled for a pair, PlasmaPods offers BlueZ the lowest available earbud percentage or the Max battery percentage on the system bus. This reading is available to other local clients. Display in Plasma’s battery monitor depends on BlueZ battery provider support and UPower. PlasmaPods leaves an existing battery provider alone and stops sharing if no reading is available or the connection closes. Individual percentages and case charge remain in PlasmaPods. The demo never registers a provider.
+
+## Proximity and connection
+
+Enable proximity for each pair of earbuds while connected. The service requests the identity and encryption keys through AACP. Permit access to the local KWallet 6 wallet. A desktop notification confirms storage. No keys go into preferences, the widget API, debug logs or a plaintext fallback. Disable proximity before unpairing to remove that pair’s entry from the PlasmaPods folder. If KWallet denies deletion or the service stops before confirmation, remove the entry manually. Loaded keys remain in service memory while the device is enabled and paired.
+
+When disconnected, PlasmaPods uses BlueZ Advertisement Monitor on the powered default adapter. It checks private addresses against the identity key and decrypts battery data in supported 27-byte Apple paired advertisements. Native Plasma notifications show available percentages and charging state. Repeated readings within 90 seconds of one another do not trigger another popup. These readings stay outside live AACP session state. The monitor registers again after logind reports resume. Missing BlueZ monitor support, missing keys or firmware that does not advertise this format can prevent detection.
+
+Automatic connection is a separate per-device opt-in. It requires a valid reading, an idle advertisement and no active paired AirPods in the catalog. Only the paired Classic Bluetooth device is a connection target. The service waits at least two minutes between attempts and remembers the last 64 attempted private addresses per device in memory. Disconnecting from PlasmaPods blocks automatic connection until a manual reconnect, disabling proximity or a daemon restart. Ordinary user connections still work. The BLE format has no message authentication tag or replay counter. A matching address and plausible readings are not proof of physical presence.
+
+Proximity is experimental and off by default. Opening the lid may produce an advertisement but is not a guaranteed trigger. Max is excluded. The demo simulates settings only.
 
 ## Verification
 
@@ -67,14 +86,15 @@ To verify on AirPods Pro 2 hardware, follow the [hardware checklist](.scratch/pl
 
 ## Uninstall
 
-Remove the widget and run `systemctl --user disable --now plasmapods.service`. Remove the following files and directory, then run `systemctl --user daemon-reload`.
+Disable proximity for each pair and wait for KWallet removal confirmation. Remove the widget and run `systemctl --user disable --now plasmapods.service`. Remove the following files and directory, then run `systemctl --user daemon-reload`.
 
 - `~/.local/bin/plasmapods`
+- `${XDG_DATA_HOME:-$HOME/.local/share}/kglobalaccel/io.github.Lucenx9.PlasmaPods.desktop`
 - `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/plasmapods.service`
 - `${XDG_DATA_HOME:-$HOME/.local/share}/plasma/plasmoids/io.github.Lucenx9.PlasmaPods`
 
 ## Architecture and license
 
-The Rust service owns the session bus name and interface `io.github.Lucenx9.PlasmaPods` at `/PlasmaPods`. Pass the previous JSON snapshot to `Wait(s)`, or an empty string on first use. It returns on change or after 18 seconds. `Set(ss)` takes a key and a decimal string, except for `rename` (a name) and `select` (an ID from `pairs` valid for the lifetime of the service). Pass `current` before the key and value to `SetFor(sss)` to reject a command after the active pair changes. `SerialNumbers()` returns a JSON array with device, left and right serials or null entries. For `language`, use `0` for System, `1` for English and `2` for Italian. The widget does not run shell commands.
+The Rust service owns the session bus name and interface `io.github.Lucenx9.PlasmaPods` at `/PlasmaPods`. Pass the previous JSON snapshot to `Wait(s)`, or an empty string on first use. It returns on change or after 18 seconds. `Set(ss)` takes a key and a decimal string, except for `rename` (a name) and `select` or offline `forget` (an ID from `pairs` valid for the lifetime of the service). Pass `current` before the key and value to `SetFor(sss)` to reject a command after the active pair changes. `SerialNumbers()` returns a JSON array with device, left and right serials or null entries. For `language`, use `0` for System, `1` for English and `2` for Italian. The widget does not run shell commands.
 
 See the [design decision](docs/adr/0001-plasma.md), [review notes](docs/review.md) and [protocol credits](NOTICE). Licensed under [AGPL-3.0-only](LICENSE).

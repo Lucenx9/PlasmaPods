@@ -1,0 +1,231 @@
+"""End-to-end BLE proximity on an isolated bus. No Bluetooth or wallet services are used."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import threading
+import time
+import dbus.service
+import dbus.lowlevel as wire
+from contextlib import contextmanager
+from gi.repository import GLib
+
+from bluez import Bluez, Node, adapter, device
+
+MANAGER = "org.bluez.AdvertisementMonitorManager1"
+MONITOR = "org.bluez.AdvertisementMonitor1"
+WALLET = "org.kde.KWallet"
+DESKTOP = "org.freedesktop.Notifications"
+LOGIN = "org.freedesktop.login1.Manager"
+APP = "io.github.Lucenx9.PlasmaPods"
+BLE = "/org/bluez/hci0/dev_51_52_53_6B_EC_81"
+PAIR = "00:11:22:33:44:00"
+
+
+class Radio(Node):
+    @dbus.service.method(MANAGER, in_signature="o", out_signature="", sender_keyword="sender")
+    def RegisterMonitor(self, path, sender=None):
+        self.monitors.append((sender, path))
+
+    @dbus.service.method(MANAGER, in_signature="o", out_signature="")
+    def UnregisterMonitor(self, path):
+        self.removed.append(path)
+
+
+class Buds(Node):
+    attempts = 0
+
+    @dbus.service.method(device, in_signature="", out_signature="")
+    def Connect(self):
+        self.attempts += 1
+
+
+class Wallet(dbus.service.Object):
+    present = True
+
+    @dbus.service.method(WALLET, in_signature="", out_signature="s")
+    def localWallet(self):
+        return "temporary"
+
+    @dbus.service.method(WALLET, in_signature="sxs", out_signature="i")
+    def open(self, name, window, app):
+        return 2
+
+    @dbus.service.method(WALLET, in_signature="isss", out_signature="ay")
+    def readEntry(self, handle, folder, key, app):
+        assert key == PAIR and folder == app == "PlasmaPods"
+        return dbus.ByteArray(bytes(range(1, 33)) if self.present else b"")
+
+    @dbus.service.method(WALLET, in_signature="isss", out_signature="b")
+    def hasEntry(self, handle, folder, key, app):
+        return self.present
+
+    @dbus.service.method(WALLET, in_signature="isss", out_signature="i")
+    def removeEntry(self, handle, folder, key, app):
+        assert key == PAIR
+        self.present = False
+        return 0
+
+    @dbus.service.method(WALLET, in_signature="ibs", out_signature="i")
+    def close(self, handle, force, app):
+        return 0
+
+
+class Popup:
+    def __init__(self, bus):
+        self.messages = []
+        bus.add_message_filter(self.receive)
+
+    def receive(self, bus, message):
+        if not message.is_method_call(DESKTOP, "Notify"):
+            return wire.HANDLER_RESULT_NOT_YET_HANDLED
+        assert message.get_signature() == "susssasa{sv}i"
+        self.messages.append(message.get_args_list()[4])
+        reply = wire.MethodReturnMessage(message)
+        reply.append(1, signature="u")
+        bus.send_message(reply)
+        return wire.HANDLER_RESULT_HANDLED
+
+
+class Login(dbus.service.Object):
+    @dbus.service.signal(LOGIN, signature="b")
+    def PrepareForSleep(self, state):
+        pass
+
+
+def wait(check, seconds=5):
+    deadline = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < deadline, "Timed out waiting for isolated proximity event"
+        time.sleep(0.01)
+
+
+def discovery(bus, radio, index):
+    wait(lambda: len(radio.monitors) > index)
+    sender, path = radio.monitors[index]
+    manager = bus.get_object(sender, path, introspect=False)
+
+    def registered():
+        nodes = manager.GetManagedObjects(dbus_interface="org.freedesktop.DBus.ObjectManager")
+        return [p for p, v in nodes.items() if MONITOR in v]
+
+    wait(registered)
+    target = bus.get_object(sender, registered()[0], introspect=False)
+    target.Activate(dbus_interface=MONITOR)
+    target.DeviceFound(dbus.ObjectPath(BLE), dbus_interface=MONITOR)
+    return path
+
+
+@contextmanager
+def daemon(env):
+    with subprocess.Popen(["target/debug/plasmapods"], env=env) as process:
+        try:
+            yield
+        finally:
+            process.terminate()
+
+
+class Sandbox:
+    def __init__(self, bus):
+        self.bus = bus
+        self._names = [
+            dbus.service.BusName(name, bus=bus, do_not_queue=True)
+            for name in ("org.freedesktop.login1", "org.bluez", "org.kde.kwalletd6", DESKTOP)
+        ]
+        self._root = Bluez(bus, "/")
+        self.radio = Radio(bus, "/org/bluez/hci0", adapter, Powered=True)
+        self.radio.monitors, self.radio.removed = [], []
+        self.buds = Buds(
+            bus,
+            "/org/bluez/hci0/dev_00_11_22_33_44_00",
+            device,
+            Alias="Pair Zero",
+            Paired=True,
+            Connected=False,
+            UUIDs=dbus.Array(["74ec2172-0bad-4d01-8f77-997b2be0722a"], signature="s"),
+        )
+        # Same synthetic AES test vector as src/proximity/wire.rs.
+        packet = bytes.fromhex(
+            "07 19 01 14 20 20 00 00 00 00 00 b6 b9 b5 d9 f7 99 1c 9b 29 b0 6d 3d 77 76 f4 1b"
+        )
+        self._ble = Node(
+            bus,
+            BLE,
+            device,
+            Paired=False,
+            AddressType="random",
+            ManufacturerData=dbus.Dictionary(
+                {dbus.UInt16(76): dbus.ByteArray(packet)}, signature="qv"
+            ),
+        )
+        self.wallet = Wallet(bus, "/modules/kwalletd6")
+
+        self.popup = Popup(bus)
+        self.login = Login(bus, "/org/freedesktop/login1")
+
+    def missing_keys(self, env):
+        self.wallet.present = False
+        with daemon(env):
+            wait(lambda: self.popup.messages)
+            assert "keys" in self.popup.messages[0]
+            assert not self.radio.monitors and not self.buds.attempts
+
+    def nearby(self, env):
+        self.wallet.present = True
+        self.popup.messages.clear()
+        with daemon(env):
+            discovery(self.bus, self.radio, 0)
+            wait(lambda: self.buds.attempts == 1 and self.popup.messages)
+            assert "47%" in self.popup.messages[0] and "90%" in self.popup.messages[0]
+            self.login.PrepareForSleep(False)
+            resumed = discovery(self.bus, self.radio, 1)
+            self.disable(resumed)
+
+    def disable(self, resumed):
+        app = self.bus.get_object(APP, "/PlasmaPods", introspect=False)
+        state = json.loads(app.Wait("", dbus_interface=APP))
+        assert state["device"]["levels"] == [None] * 3 and PAIR not in json.dumps(state)
+        app.Set("forget", state["current"], dbus_interface=APP)
+        wait(lambda: not self.wallet.present and resumed in self.radio.removed)
+        wait(lambda: len(self.popup.messages) >= 2)
+        assert "removed" in self.popup.messages[1] and self.buds.attempts == 1
+
+
+def exercise(bus, env):
+    sandbox = Sandbox(bus)
+    loop = GLib.MainLoop()
+    threading.Thread(target=loop.run, daemon=True).start()
+    try:
+        sandbox.missing_keys(env)
+        sandbox.nearby(env)
+        print(
+            "Verified isolated BLE monitor, KWallet, battery popup, auto-connect, wake and opt-out"
+        )
+    finally:
+        loop.quit()
+
+
+if __name__ == "__main__":
+    os.chdir(Path(__file__).resolve().parents[1])
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg = Path(tmp, "plasmapods", "preferences.json")
+        cfg.parent.mkdir()
+        opts = dict(pause=False, popup=True, proximity=True, auto_connect=True)
+        cfg.write_text(json.dumps(dict(pause=False, popup=True, language=1, devices={PAIR: opts})))
+        env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_DATA_HOME=tmp, XDG_DATA_DIRS=tmp)
+        with subprocess.Popen(
+            ["dbus-daemon", "--session", "--nofork", "--print-address=1"],
+            stdout=subprocess.PIPE,
+            text=True,
+            env=env,
+        ) as private:
+            try:
+                address = private.stdout.readline().strip()
+                if not address.startswith("unix:"):
+                    raise RuntimeError("Private D-Bus unavailable")
+                env.update(DBUS_SESSION_BUS_ADDRESS=address, DBUS_SYSTEM_BUS_ADDRESS=address)
+                exercise(dbus.bus.BusConnection(address), env)
+            finally:
+                private.terminate()

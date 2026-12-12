@@ -55,3 +55,35 @@ impl Device {
         true
     }
 }
+
+#[derive(Default)]
+pub(crate) struct Alerts {
+    warned: [[bool; 2]; 2],
+}
+
+impl Alerts {
+    pub fn update(&mut self, device: &Device) -> Option<u8> {
+        self.warned
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(slot, warnings)| {
+                let level = device.levels[slot]?;
+                let charging = device.charging[slot];
+                // Update both thresholds when one report crosses both.
+                let notify = Self::crossed(&mut warnings[0], 20, level, charging)
+                    | Self::crossed(&mut warnings[1], 10, level, charging);
+                notify.then_some(level)
+            })
+            .min()
+    }
+
+    fn crossed(warned: &mut bool, threshold: u8, level: u8, charging: bool) -> bool {
+        if level > threshold + 3 {
+            *warned = false;
+        }
+        if charging || level > threshold {
+            return false;
+        }
+        !std::mem::replace(warned, true)
+    }
+}

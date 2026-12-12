@@ -24,12 +24,20 @@ pub struct Sink {
     raw: Option<u32>,
     pub codec: String,
     pub muted: bool,
+    pub default_output: bool,
 }
 impl Sink {
     pub async fn find(address: bluer::Address) -> Result<Self> {
         let data = pactl(&["--format=json", "list", "sinks"]).await?;
         let list: Vec<Value> = serde_json::from_slice(&data)?;
         Self::select(&list, &address.to_string()).context("AirPods output unavailable")
+    }
+    pub async fn monitored(address: bluer::Address) -> Result<Self> {
+        let mut sink = Self::find(address).await?;
+        if let Ok(name) = pactl(&["get-default-sink"]).await {
+            sink.default_output = name.trim_ascii() == sink.name.as_bytes();
+        }
+        Ok(sink)
     }
     pub fn select(list: &[Value], address: &str) -> Option<Self> {
         let id = address.replace(':', "_").to_ascii_uppercase();
@@ -52,6 +60,7 @@ impl Sink {
             index: sink["index"].as_u64()?,
             name: sink["name"].as_str()?.into(),
             volume: volume.min(100) as u8,
+            default_output: false,
             muted: sink["mute"].as_bool()?,
             codec: props["api.bluez5.codec"]
                 .as_str()
@@ -65,6 +74,7 @@ impl Sink {
             "volume" if n <= 100 => {
                 pactl(&["set-sink-volume", &self.name, &format!("{n}%")]).await?
             }
+            "output" if n == 1 => pactl(&["set-default-sink", &self.name]).await?,
             "mute" if n <= 1 => pactl(&["set-sink-mute", &self.name, &n.to_string()]).await?,
             _ => anyhow::bail!("Invalid audio value"),
         };
@@ -90,7 +100,7 @@ pub use conversation::{Conversation, Fade};
 mod playback;
 pub use playback::{Paused, Playback, Player, Wear, pause_routed, skip_routed, streams};
 
-fn italian_session() -> bool {
+pub fn italian_session() -> bool {
     ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .filter_map(|key| std::env::var(key).ok())
@@ -98,8 +108,14 @@ fn italian_session() -> bool {
         .is_some_and(|value| value.split(['_', '-', '.', ':', '@']).next() == Some("it"))
 }
 
-pub async fn notify(language: u8) {
+pub async fn notify(language: u8, low_charge: Option<u8>) {
     let italian = language == 2 || (language == 0 && italian_session());
+    let message = match (italian, low_charge) {
+        (true, Some(level)) => format!("Batteria AirPods quasi scarica · {level}%"),
+        (false, Some(level)) => format!("AirPods battery low · {level}%"),
+        (true, None) => "AirPods connesse".into(),
+        (false, None) => "AirPods connected".into(),
+    };
     let _ = timeout(
         Duration::from_secs(3),
         Command::new("notify-send")
@@ -108,11 +124,7 @@ pub async fn notify(language: u8) {
                 "--app-name=PlasmaPods",
                 "--icon=audio-headphones",
                 "PlasmaPods",
-                if italian {
-                    "AirPods connesse"
-                } else {
-                    "AirPods connected"
-                },
+                &message,
             ])
             .status(),
     )
@@ -153,10 +165,13 @@ async fn listen(address: bluer::Address, tx: &watch::Sender<Option<Sink>>) -> Re
         .spawn()?;
     let output = child.stdout.take().context("No output from pactl")?;
     let mut events = BufReader::new(output).lines();
-    tx.send_replace(Sink::find(address).await.ok());
+    tx.send_replace(Sink::monitored(address).await.ok());
     while let Some(event) = events.next_line().await? {
-        if event.contains("on sink #") || event.contains("on card #") {
-            let current = Sink::find(address).await.ok();
+        if ["on sink #", "on card #", "on server"]
+            .iter()
+            .any(|kind| event.contains(kind))
+        {
+            let current = Sink::monitored(address).await.ok();
             tx.send_if_modified(|previous| {
                 if *previous == current {
                     return false;

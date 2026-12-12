@@ -1,6 +1,8 @@
+mod battery_provider;
 mod bluetooth;
 mod ipc;
 mod preferences;
+mod proximity;
 mod session;
 use anyhow::{Context, Result, bail};
 use plasmapods::Model;

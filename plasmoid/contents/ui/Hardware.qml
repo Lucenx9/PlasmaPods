@@ -1,0 +1,168 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as QQC
+import org.kde.kirigami as K
+
+ColumnLayout {
+    id: view
+    required property Bridge api
+    spacing: 8
+
+    ColumnLayout {
+        id: cycle
+        visible: view.api.supports("cycle")
+        Layout.fillWidth: true
+        readonly property string device: view.api.current
+        readonly property bool off: !view.api.supports("allowOff") ||
+            (view.api.state.device?.settings?.allowOff === 1 && view.api.sent.allowOff !== 0)
+        readonly property int available: 6 | (off ? 1 : 0) | (view.api.supports("level") ? 8 : 0)
+        readonly property int reported: view.api.settings.cycle ?? -1
+        property int draft: -1
+        readonly property int selection: Math.max(0, draft < 0 ? reported : draft) & available
+        onDeviceChanged: draft = -1
+        onVisibleChanged: draft = -1
+        onAvailableChanged: draft = -1
+        onReportedChanged: draft = -1
+
+        QQC.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            font.bold: true
+            text: view.api.label("cycle", view.api.translate("Listening mode cycle")) +
+                (cycle.reported < 0 ? " · —" : "")
+        }
+        GridLayout {
+            columns: 2
+            Layout.fillWidth: true
+            Repeater {
+                model: [[2,"ANC"], [4,"Transparency"], [8,"Adaptive"], [1,"Off"]]
+                QQC.CheckBox {
+                    required property var modelData
+                    readonly property int bit: modelData[0]
+                    objectName: "cycle" + bit
+                    Layout.fillWidth: true
+                    visible: (cycle.available & bit) !== 0
+                    text: view.api.translate(modelData[1])
+                    checked: (cycle.selection & bit) !== 0
+                    onClicked: cycle.draft = cycle.selection ^ bit
+                }
+            }
+        }
+        RowLayout {
+            QQC.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: view.api.translate("Select at least two modes.")
+            }
+            QQC.Button {
+                objectName: "applyCycle"
+                text: view.api.translate("Apply")
+                enabled: cycle.draft >= 0 && cycle.selection !== cycle.reported &&
+                    (cycle.selection & (cycle.selection - 1)) !== 0
+                onClicked: view.api.send("cycle", cycle.selection)
+            }
+        }
+        K.Separator { Layout.fillWidth: true }
+    }
+
+    Repeater {
+        model: [
+            ["swipe", "Swipe for volume", "audio-volume-high"],
+            ["crown", "Reverse Digital Crown direction", "object-rotate-right"],
+            ["sleep", "Sleep detection", "weather-clear-night"]
+        ]
+        Toggle {
+            required property var modelData
+            api: view.api
+            objectName: modelData[0]
+            visible: api.supports(objectName)
+            text: api.label(objectName, api.translate(modelData[1]))
+            symbol: modelData[2]
+            known: api.settings[objectName] !== undefined
+            enabledValue: api.settings[objectName] === 1
+            onChange: v => api.send(objectName, Number(v))
+        }
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: view.api.supports("chime")
+        RowLayout {
+            QQC.Label {
+                id: toneTitle
+                Layout.fillWidth: true
+                text: view.api.label("chime", view.api.translate("Tone volume"))
+            }
+            QQC.Label {
+                objectName: "chimePercent"
+                text: tone.known || tone.modified ? Math.round(tone.value) + "%" : "—"
+            }
+        }
+        QQC.Slider {
+            id: tone
+            objectName: "chime"
+            Layout.fillWidth: true
+            Accessible.name: toneTitle.text
+            Accessible.description: known ? "" : view.api.translate("Status unavailable")
+            from: 0
+            to: 100
+            stepSize: 0
+            Keys.onLeftPressed: view.api.send("chime", Math.max(0, Math.round(value) - 1))
+            Keys.onRightPressed: view.api.send("chime", Math.min(100, Math.round(value) + 1))
+            readonly property bool known: view.api.settings.chime !== undefined
+            property bool modified: false
+            opacity: known || modified ? 1 : 0.6
+            value: view.api.settings.chime ?? 0
+            function commit() {
+                modified = false
+                if (visible && view.api.ready && value !== view.api.settings.chime)
+                    view.api.send("chime", Math.round(value))
+            }
+            onMoved: {
+                modified = true
+                if (!pressed) commit()
+            }
+            onPressedChanged: if (!pressed && modified) commit()
+        }
+    }
+
+    Repeater {
+        model: [
+            ["swipeInterval", "Swipe interval", ["Standard", view.api.translate("Longer"), view.api.translate("Longest")], 1],
+            ["hold", "Press and Hold", ["Standard", view.api.translate("Short"), view.api.translate("Shorter")], 0],
+            ["press", "Press speed", ["Standard", view.api.translate("Slower"), view.api.translate("Slowest")], 0],
+            ["calls", "Single press on a call", [view.api.translate("Mute/unmute"), view.api.translate("End call")], 0]
+        ]
+        RowLayout {
+            id: row
+            required property var modelData
+            readonly property string key: modelData[0]
+            readonly property int first: modelData[3]
+            Layout.fillWidth: true
+            visible: view.api.supports(key)
+            QQC.Label {
+                id: title
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: view.api.label(row.key, view.api.translate(row.modelData[1]))
+            }
+            QQC.ComboBox {
+                objectName: row.key
+                Accessible.name: title.text
+                Layout.preferredWidth: Math.min(150, view.width / 2)
+                model: row.modelData[2]
+                currentIndex: (view.api.settings[row.key] ?? row.first - 1) - row.first
+                displayText: currentIndex < 0 ? "—" : currentText
+                onActivated: i => view.api.send(row.key, i + row.first)
+            }
+        }
+    }
+    QQC.Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        visible: view.api.supports("calls") && view.api.settings.calls !== undefined
+        text: view.api.settings.calls === 1 ? view.api.translate("Press twice to mute or unmute.") :
+            view.api.translate("Press twice to end the call.")
+    }
+}

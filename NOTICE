@@ -20,3 +20,11 @@ https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a
 AACP metadata field order and the single headset battery component
 https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/AAP%20Definitions.md
 https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/linux/battery.hpp
+
+Additional LibrePods protocol sources for controls and optional proximity
+https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md
+https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/android/app/src/main/java/me/kavishdevar/librepods/presentation/screens/AccessibilitySettingsScreen.kt
+https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/android/app/src/main/java/me/kavishdevar/librepods/presentation/screens/CallControlScreen.kt
+https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/android/app/src/main/java/me/kavishdevar/librepods/presentation/navigation/AppNavGraph.kt
+https://github.com/librepods-org/librepods/tree/linux/rust/linux-rust/src/bluetooth
+https://github.com/librepods-org/librepods/blob/linux/rust/linux-rust/src/utils.rs

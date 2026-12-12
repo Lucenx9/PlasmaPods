@@ -1,0 +1,56 @@
+import QtQuick
+import QtTest
+import "../../plasmoid/contents/ui" as Pods
+
+TestCase {
+    name: "ListeningModeOsd"
+
+    Pods.Bridge { id: bridge }
+    Pods.ModeOsd { id: osd; api: bridge }
+    SignalSpy { id: messages; target: osd; signalName: "show" }
+
+    function initTestCase() {
+        tryCompare(bridge, "ready", true)
+        verify(bridge.state.demo)
+    }
+
+    function report(mode, updates = {}) {
+        bridge.state = Object.assign({
+            current: "buds", status: "ready", osd: true, language: 1,
+            device: {settings: {mode: mode}}
+        }, updates)
+    }
+
+    function test_confirmed_changes() {
+        report(4)
+        report(4, {pending: 3})
+        report(4, {device: {settings: {mode: 4}, sent: {mode: 3}}})
+        compare(messages.count, 0)
+        report(3)
+        report(3)
+        tryCompare(messages, "count", 1)
+        compare(messages.signalArguments[0][0], "Transparency")
+        // A change from the stem has no pending request.
+        report(2, {language: 2})
+        tryCompare(messages, "count", 2)
+        compare(messages.signalArguments[1][0], "Riduzione del rumore")
+    }
+    function init() {
+        bridge.state = {}
+        messages.clear()
+    }
+
+    function test_no_osd_on_connect_or_when_disabled() {
+        report(3)
+        report(1, {osd: false})
+        report(1)
+        report(4, {current: "max"})
+        report(2)
+        report(0, {status: "offline"})
+        report(4)
+        report(undefined)
+        report(1)
+        wait(10)
+        compare(messages.count, 0)
+    }
+}

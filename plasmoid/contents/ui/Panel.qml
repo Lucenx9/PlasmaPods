@@ -12,7 +12,19 @@ Flickable {
     readonly property var values: api.settings
     readonly property bool ready: api.ready
     readonly property string title: state.name || "PlasmaPods"
-    readonly property string sub: (state.demo ? "Demo · " : "") + panel.api.translate("Connected") + (state.codec ? " · " + state.codec : "")
+    readonly property string sub: [state.demo ? "Demo" : "", placement(), state.codec].filter(Boolean).join(" · ")
+    function placement() {
+        const pair = device?.positions
+        if (!pair || api.headphones) return api.translate("Connected")
+        const worn = pair.filter(n => n === 0).length
+        const stored = pair.filter(n => n === 2).length
+        if (worn === 2) return api.translate("Both in ear")
+        if (stored === 2) return api.translate("Both in case")
+        if (worn && stored) return api.translate("One in ear, one in case")
+        if (worn) return api.translate("One in ear")
+        if (stored) return api.translate("One in case")
+        return api.translate(pair.includes(1) ? "Not worn" : "Connected")
+    }
     implicitWidth: 402
     implicitHeight: Math.min(562, Math.ceil(contentHeight))
     Layout.minimumWidth: 335
@@ -51,14 +63,14 @@ Flickable {
                     visible: panel.preferences || !panel.api.multiple
                     Layout.fillWidth: true
                     font.pixelSize: 17; font.bold: true
-                    text: panel.preferences ? panel.api.translate("AirPods Settings") : panel.title
+                    text: panel.preferences ? settingsView.title : panel.title
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                 }
                 RowLayout {
                     visible: !panel.preferences
                     Rectangle { implicitWidth: 7; implicitHeight: 7; radius: 4; color: K.Theme.positiveTextColor }
-                    QQC.Label { text: panel.sub; font.pixelSize: 12; opacity: 0.85 }
+                    QQC.Label { text: panel.sub; font.pixelSize: 12; opacity: 0.85; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText }
                 }
             }
             QQC.ToolButton {
@@ -67,7 +79,10 @@ Flickable {
                 Layout.minimumHeight: 32
                 icon.name: panel.preferences ? "go-previous" : "configure"
                 Accessible.name: panel.preferences ? panel.api.translate("Back") : panel.api.translate("AirPods Settings")
-                onClicked: panel.preferences = !panel.preferences
+                onClicked: {
+                    if (settingsView.page) settingsView.page = ""
+                    else panel.preferences = !panel.preferences
+                }
             }
         }
         QQC.Label {
@@ -156,7 +171,13 @@ Flickable {
                 QQC.Label { text: panel.state.volume == null ? panel.api.translate("Output unavailable") : panel.state.volume+"%" }
             }
         }
-        Preferences { visible: panel.ready && panel.preferences; api: panel.api; Layout.fillWidth: true }
+        Preferences {
+            id: settingsView
+            visible: panel.ready && panel.preferences
+            api: panel.api
+            Layout.fillWidth: true
+            onPageChanged: panel.contentY = 0
+        }
         ColumnLayout {
             visible: !panel.ready
             Layout.fillWidth: true
@@ -190,6 +211,17 @@ Flickable {
                 objectName: "offlinePicker"
                 visible: panel.api.multiple && ["offline","multiple","unavailable"].includes(panel.state.status)
                 Layout.fillWidth: true
+            }
+            Repeater {
+                model: ["offline","unavailable","multiple"].includes(panel.state.status) ?
+                       (panel.state.pairs ?? []).filter(pair => panel.state.nearby_ids?.includes(pair.id)) : []
+                QQC.Button {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    icon.name: "network-bluetooth"
+                    text: panel.api.translate("Disable proximity") + " · " + modelData.name
+                    onClicked: panel.api.send("forget", modelData.id)
+                }
             }
             LanguagePicker {
                 api: panel.api

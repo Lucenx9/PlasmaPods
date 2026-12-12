@@ -9,7 +9,8 @@ All profiles are **experimental**. The checks use synthetic packets, including e
 | AirPods 3 | A2565 A2564 | None | Simulated |
 | AirPods 4 | A3053 A3050 A3054 | None | Simulated |
 | AirPods 4 ANC | A3056 A3055 A3057 | Adaptive | Simulated |
-| AirPods 5 | A3531 A3532 A3533 A3439 A3440 A3441 | Adaptive | Simulated |
+| AirPods 5 | A3531 A3532 A3533 | Adaptive | Simulated |
+| AirPods 5 with Wireless Charging Case | A3439 A3440 A3441 | Adaptive | Simulated |
 | AirPods Pro 1 | A2084 A2083 | ANC and Transparency | Simulated |
 | AirPods Pro 2 | A2931 A2699 A2698 A3047 A3048 A3049 | Adaptive | Simulated |
 | AirPods Pro 3 | A3063 A3064 A3065 | Adaptive | Simulated |
@@ -19,6 +20,12 @@ All profiles are **experimental**. The checks use synthetic packets, including e
 Adaptive includes ANC, Transparency, Adaptive Audio, Personalized Volume and Conversation Awareness. Max uses a single battery gauge. An unknown device retains available readings and host audio controls. Device settings stay hidden until the service receives a recognized model number. The Bluetooth name never selects a profile. Support requires BlueZ to advertise AACP and the headphones to answer the handshake.
 
 The model list and Adaptive features follow Apple’s [model guide](https://support.apple.com/en-us/109525) and [listening feature guide](https://support.apple.com/en-us/104979). The exact Max controls, single-ear ANC on AirPods 4 ANC and 5, microphone selection and press duration on AirPods 3–5 are inferred. Older firmware may ignore commands. D-Bus rejects unavailable modes even if the last reported mode matches the request.
+
+## Hardware controls
+
+AirPods 1 and 2 have no stem settings. Profiles for AirPods 3 and newer, Pro and Max include tone volume, press speed and call controls. The listening mode cycle requires noise control. Volume swipe is enabled for Pro 2, Pro 3 and the wireless charging case variant of AirPods 5. Max uses a crown direction setting. Sleep detection is offered on AirPods 4 and 5, Pro 2 and 3, and Max 2. A firmware setting alone cannot confirm a player responds to sleep on Linux.
+
+The [LibrePods feature list](https://github.com/librepods-org/librepods#feature-availability) distinguishes Android support from Linux support. Head gestures need motion events and an action target. Spatial audio needs motion tracking and an audio renderer. Multipoint and transparency tuning may require host identity changes. PlasmaPods does not change the Bluetooth identity, replace the system audio pipeline or offer those experimental features.
 
 ## Appearance
 
@@ -33,3 +40,9 @@ PlasmaPods requests the height of the visible content up to 562 logical pixels. 
 3. Compare the visible controls to the table. Try a supported mode and verify that changing it on the device updates Plasma. Check that the selected output and audio profile stay unchanged.
 4. Run `./scripts/diagnostics` and inspect the JSON before sharing it. It reports the model number and availability of readings. It omits the alias, Bluetooth address, serial numbers, keys and packet contents. It does not upload anything. If the headphones are connected but `"model": null` persists after a few seconds, report it. Controls depend on the 0x1d information packet.
 5. [Report results](https://github.com/Lucenx9/PlasmaPods/issues/new) with your Plasma, BlueZ and firmware versions and which steps passed. Include no personal identifiers. Hardware confirmation applies only to the model and features tested.
+
+## Integration references
+
+[BlueZ battery provider registration](https://github.com/bluez/bluez/blob/5.82/src/battery.c), [UPower’s BlueZ backend](https://cgit.freedesktop.org/upower/commit/?id=ccb1b0ed96baf5937d1bc36d5b4b0c65eb873964), [PowerDevil’s UPower client](https://github.com/KDE/powerdevil/blob/Plasma/6.3/daemon/controllers/batterycontroller.cpp), [Plasma OSD](https://github.com/KDE/plasma-workspace/blob/Plasma/6.3/shell/osd.h), [KGlobalAccel action handling](https://github.com/KDE/kglobalacceld/blob/Plasma/6.3/src/kserviceactioncomponent.cpp).
+
+[LibrePods BLE](https://github.com/librepods-org/librepods/blob/linux/rust/linux-rust/src/bluetooth/le.rs), [AACP](https://github.com/librepods-org/librepods/blob/linux/rust/linux-rust/src/bluetooth/aacp.rs), [Bluetooth ah](https://github.com/librepods-org/librepods/blob/linux/rust/linux-rust/src/utils.rs), [KWallet D-Bus](https://github.com/KDE/kwallet/blob/master/src/api/KWallet/org.kde.KWallet.xml), [paired BLE packets](https://github.com/fischejo/airpods-notify/blob/master/doc/proximity_protocol.md).

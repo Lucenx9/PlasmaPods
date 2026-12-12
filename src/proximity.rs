@@ -1,0 +1,265 @@
+//! Optional BLE proximity. Never publish keys, addresses or advertisements through widget IPC.
+mod monitor;
+mod notice;
+#[cfg(test)]
+mod tests;
+mod wallet;
+mod wire;
+
+use crate::{bluetooth::Pair, preferences::Preferences};
+use bluer::Address;
+use std::collections::{BTreeMap, HashSet};
+use tokio::sync::{mpsc, watch};
+use wallet::Operation;
+use wire::Keys;
+pub use wire::REQUEST;
+use zbus::Connection;
+
+#[derive(Clone)]
+struct Target {
+    pair: Pair,
+    enrollment: u64,
+    auto_connect: bool,
+}
+impl PartialEq for Target {
+    fn eq(&self, other: &Self) -> bool {
+        self.auto_connect == other.auto_connect
+            && self.pair.name == other.pair.name
+            && self.pair.connected == other.pair.connected
+            && self.pair.device.as_ref().map(bluer::Device::adapter_name)
+                == other.pair.device.as_ref().map(bluer::Device::adapter_name)
+    }
+}
+
+#[derive(Default, Clone, PartialEq)]
+struct Settings {
+    language: u8,
+    targets: BTreeMap<Address, Target>,
+}
+
+pub struct Service {
+    settings: watch::Sender<Settings>,
+    generation: u64,
+    save: mpsc::Sender<(Address, Keys, u64)>,
+    delete: mpsc::UnboundedSender<(Address, u8)>,
+    inhibited: HashSet<Address>,
+}
+impl Service {
+    pub fn new(bus: &Connection) -> Self {
+        let (settings, mut changed) = watch::channel(Settings::default());
+        let (save, mut responses) = mpsc::channel(8);
+        let (delete, mut forget) = mpsc::unbounded_channel();
+        let mut worker = Worker {
+            bus: bus.clone(),
+            loaded: BTreeMap::new(),
+            waiting: HashSet::new(),
+        };
+        tokio::spawn(async move {
+            let mut active = Settings::default();
+            let mut history = BTreeMap::new();
+            loop {
+                tokio::select! {
+                    biased;
+                    Some((addr,language))=forget.recv()=>{history.remove(&addr);worker.remove(addr,language).await;},
+                    event=changed.changed()=>{
+                        if event.is_err(){break}
+                        active=changed.borrow_and_update().clone();
+                        worker.refresh(&active).await;
+                    }
+                    _=worker.monitor(&active,&mut history)=>{},
+                    _=worker.missing(&active), if !worker.waiting.is_empty()=>{worker.waiting.clear();},
+                    Some((addr,keys,enrollment))=responses.recv()=>{
+                        if active.targets.get(&addr).is_some_and(|target|target.enrollment==enrollment){
+                            worker.enroll(addr,keys,active.language).await;
+                        }
+                    }
+                }
+            }
+        });
+        Self {
+            generation: 0,
+            settings,
+            save,
+            delete,
+            inhibited: HashSet::new(),
+        }
+    }
+
+    pub fn configure(&mut self, pairs: &[Pair], prefs: &Preferences) {
+        let busy = pairs.iter().any(|pair| pair.connected);
+        let next = Settings {
+            language: prefs.language,
+            targets: pairs
+                .iter()
+                .filter_map(|pair| self.target(pair, prefs, busy))
+                .collect(),
+        };
+        self.settings.send_if_modified(|previous| {
+            if *previous == next {
+                return false;
+            }
+            *previous = next;
+            true
+        });
+    }
+
+    fn target(
+        &mut self,
+        pair: &Pair,
+        prefs: &Preferences,
+        busy: bool,
+    ) -> Option<(Address, Target)> {
+        let addr = pair.device.as_ref()?.address();
+        let opts = prefs.get(Some(&addr.to_string()));
+        if !opts.proximity {
+            return None;
+        }
+        let current = self.settings.borrow();
+        let previous = current.targets.get(&addr);
+        let was_connected = previous.is_some_and(|old| old.pair.connected);
+        let enrollment = previous.map_or(self.generation, |old| old.enrollment);
+        if pair.connected && !was_connected {
+            self.inhibited.remove(&addr);
+        }
+        let auto_connect = opts.auto_connect && !busy && !self.inhibited.contains(&addr);
+        Some((
+            addr,
+            Target {
+                pair: pair.clone(),
+                enrollment,
+                auto_connect,
+            },
+        ))
+    }
+
+    pub fn receive(&self, addr: Address, frame: &[u8]) {
+        if let Some(target) = self.settings.borrow().targets.get(&addr)
+            && let Some(keys) = Keys::from_response(frame)
+        {
+            let _ = self.save.try_send((addr, keys, target.enrollment));
+        }
+    }
+
+    pub fn inhibit(&mut self, addr: Address) {
+        self.inhibited.insert(addr);
+        self.settings.send_modify(|current| {
+            if let Some(target) = current.targets.get_mut(&addr) {
+                target.auto_connect = false
+            }
+        });
+    }
+
+    pub fn forget(&mut self, addr: Address, language: u8) {
+        // An older queued key response must remain invalid even if the user re-enables quickly.
+        self.generation = self.generation.wrapping_add(1);
+        self.inhibited.remove(&addr);
+        self.settings.send_modify(|current| {
+            current.targets.remove(&addr);
+        });
+        let _ = self.delete.send((addr, language));
+    }
+}
+
+struct Worker {
+    bus: Connection,
+    loaded: BTreeMap<Address, Option<Keys>>,
+    waiting: HashSet<Address>,
+}
+impl Worker {
+    async fn remove(&mut self, addr: Address, language: u8) {
+        self.loaded.remove(&addr);
+        self.waiting.remove(&addr);
+        if wallet::access(&self.bus, addr, Operation::Delete)
+            .await
+            .is_ok()
+        {
+            notice::status(
+                &self.bus,
+                language,
+                "Proximity keys removed from KWallet.",
+                "Chiavi di prossimità rimosse da KWallet.",
+            )
+            .await;
+        } else {
+            notice::status(
+                &self.bus,
+                language,
+                "Proximity disabled. Remove the entry in KWallet manually.",
+                "Prossimità disattivata. Rimuovi la voce in KWallet manualmente.",
+            )
+            .await;
+        }
+    }
+
+    async fn refresh(&mut self, settings: &Settings) {
+        self.waiting
+            .retain(|addr| settings.targets.contains_key(addr));
+        self.loaded
+            .retain(|addr, _| settings.targets.contains_key(addr));
+        for &addr in settings.targets.keys() {
+            if self.loaded.contains_key(&addr) {
+                continue;
+            }
+            let keys = wallet::access(&self.bus, addr, Operation::Load).await;
+            match keys {
+                Err(_) => self.wallet_error(settings.language).await,
+                Ok(None) => {
+                    self.waiting.insert(addr);
+                }
+                Ok(Some(_)) => {}
+            }
+            self.loaded.insert(addr, keys.ok().flatten());
+        }
+    }
+
+    async fn missing(&self, settings: &Settings) {
+        // Allow a connected pair to deliver its first response before reporting missing keys.
+        if self
+            .waiting
+            .iter()
+            .all(|addr| settings.targets[addr].pair.connected)
+        {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        }
+        notice::status(
+            &self.bus,
+            settings.language,
+            "No proximity keys. Reconnect your AirPods to request them.",
+            "Chiavi di prossimità mancanti. Riconnetti le AirPods per richiederle.",
+        )
+        .await;
+    }
+
+    async fn enroll(&mut self, addr: Address, keys: Keys, language: u8) {
+        self.waiting.remove(&addr);
+        if self.loaded.get(&addr).and_then(Option::as_ref) == Some(&keys) {
+            return;
+        }
+        if wallet::access(&self.bus, addr, Operation::Save(&keys))
+            .await
+            .is_err()
+        {
+            self.loaded.insert(addr, None);
+            self.wallet_error(language).await;
+            return;
+        }
+        self.loaded.insert(addr, Some(keys));
+        notice::status(
+            &self.bus,
+            language,
+            "Proximity keys saved in KWallet.",
+            "Chiavi di prossimità salvate in KWallet.",
+        )
+        .await;
+    }
+
+    async fn wallet_error(&self, language: u8) {
+        notice::status(
+            &self.bus,
+            language,
+            "Proximity unavailable. Unlock KWallet and reconnect.",
+            "Prossimità non disponibile. Sblocca KWallet e riconnetti le AirPods.",
+        )
+        .await;
+    }
+}

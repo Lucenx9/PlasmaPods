@@ -1,0 +1,107 @@
+import QtQuick
+import QtTest
+import "../../plasmoid/contents/ui" as Pods
+
+TestCase {
+    name: "Hardware"
+    visible: true
+    when: windowShown
+    width: 295
+    height: 640
+    Pods.Bridge { id: bridge }
+    Pods.Hardware { id: page; api: bridge; width: parent.width }
+
+    function init() {
+        tryCompare(bridge, "ready", true)
+        verify(bridge.state.demo === true, "This test requires the demo service")
+    }
+
+    function test_cycle_requires_an_explicit_choice_of_two_modes() {
+        const original = bridge.state
+        const apply = findChild(page, "applyCycle")
+        try {
+            bridge.state = Object.assign({}, original, {
+                device: Object.assign({}, original.device, { settings: { allowOff: 0 } })
+            })
+            tryVerify(() => !findChild(page, "cycle1").visible)
+            verify(!apply.enabled)
+            waitForRendering(page, 250)
+            mouseClick(findChild(page, "cycle2"))
+            verify(!apply.enabled)
+            mouseClick(findChild(page, "cycle8"))
+            verify(apply.enabled)
+            verify(bridge.settings.cycle === undefined)
+        } finally {
+            bridge.state = original
+        }
+        bridge.send("cycle", 6)
+        tryVerify(() => bridge.settings.cycle === 6)
+        waitForRendering(page, 100)
+        mouseClick(findChild(page, "cycle8"))
+        verify(apply.enabled)
+        mouseClick(apply)
+        tryVerify(() => bridge.settings.cycle === 14)
+        tryCompare(apply, "enabled", false)
+        bridge.send("cycle", 6)
+        tryVerify(() => bridge.settings.cycle === 6)
+    }
+
+    function test_settings_show_unknown_and_unconfirmed_values() {
+        const original = bridge.state
+        try {
+            for (const language of [1, 2]) {
+                bridge.state = Object.assign({}, original, {
+                    language, device: Object.assign({}, original.device, {
+                        settings: {}, sent: {swipe: 1, swipeInterval: 3}
+                    })
+                })
+                waitForRendering(page, 100)
+                const swipe = findChild(page, "swipe")
+                verify(swipe.enabledValue)
+                verify(swipe.text.endsWith(bridge.translate("sent")))
+                compare(findChild(page, "swipeInterval").currentIndex, 2)
+                for (const key of ["press", "calls"]) {
+                    const field = findChild(page, key)
+                    compare(field.displayText, "—")
+                    verify(field.mapToItem(page, field.width, 0).x <= page.width + 1)
+                }
+                compare(findChild(page, "chimePercent").text, "—")
+                verify(!findChild(page, "crown").visible)
+            }
+        } finally {
+            bridge.state = original
+        }
+        findChild(page, "swipeInterval").activated(1)
+        tryVerify(() => bridge.settings.swipeInterval === 2)
+        findChild(page, "calls").activated(1)
+        tryVerify(() => bridge.settings.calls === 1)
+        findChild(page, "swipeInterval").activated(0)
+        tryVerify(() => bridge.settings.swipeInterval === 1)
+        findChild(page, "calls").activated(0)
+        tryVerify(() => bridge.settings.calls === 0)
+    }
+
+    function test_tone_volume_uses_one_commit_per_drag_and_supports_the_keyboard() {
+        bridge.send("chime", 50)
+        tryVerify(() => bridge.settings.chime === 50)
+        const slider = findChild(page, "chime")
+        const percent = findChild(page, "chimePercent")
+        tryCompare(percent, "text", "50%")
+        waitForRendering(page, 100)
+        const y = slider.height / 2
+        mousePress(slider, slider.width / 2, y)
+        mouseMove(slider, slider.width * 0.65, y)
+        mouseMove(slider, slider.width * 0.85, y)
+        verify(slider.value > 60)
+        compare(bridge.settings.chime, 50)
+        mouseRelease(slider, slider.width * 0.85, y)
+        tryVerify(() => bridge.settings.chime > 60)
+        const level = bridge.settings.chime
+        slider.forceActiveFocus()
+        keyClick(Qt.Key_Left)
+        tryVerify(() => bridge.settings.chime === level - 1)
+        compare(percent.text, (level - 1) + "%")
+        bridge.send("chime", 75)
+        tryVerify(() => bridge.settings.chime === 75)
+    }
+}

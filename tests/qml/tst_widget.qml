@@ -15,6 +15,23 @@ TestCase {
     Pods.QuickAction { id: adaptive; api: bridge; mode: 4; title: "Adaptive" }
     Pods.QuickAction { id: conversation; api: bridge; mode: 0; title: "Conversation Awareness" }
 
+    function test_proximity_choices() {
+        panel.preferences = true
+        try {
+            mouseClick(findChild(panel, "openNearby"))
+            const enable = findChild(panel, "proximity")
+            const automatic = findChild(panel, "autoConnect")
+            tryVerify(() => enable.visible && !automatic.enabled)
+            enable.change(true)
+            tryVerify(() => automatic.enabled)
+            automatic.change(true)
+            tryVerify(() => automatic.enabledValue)
+            enable.change(false)
+            tryVerify(() => !automatic.enabled && !automatic.enabledValue)
+        } finally {
+            panel.preferences = false
+        }
+    }
     function test_switch_pairs() {
         const picker = findChild(panel, "pairPicker")
         verify(picker.visible)
@@ -25,6 +42,9 @@ TestCase {
         tryCompare(picker, "currentIndex", 1)
         tryCompare(picker, "switching", false)
         verify(!adaptive.visible && !conversation.visible)
+        panel.preferences = true
+        verify(!findChild(panel, "openNearby").visible)
+        panel.preferences = false
         picker.activated(0)
         tryVerify(() => !bridge.headphones && adaptive.visible)
         tryCompare(picker, "currentIndex", 0)
@@ -84,11 +104,37 @@ TestCase {
             compare(details.serials.length, 0)
         }
     }
+    function test_status_and_settings_navigation() {
+        const original = bridge.state
+        try {
+            bridge.state = Object.assign({}, original, {device:Object.assign({}, original.device, {positions:[0,2]})})
+            verify(panel.sub.includes(italian ? "custodia" : "case"))
+            verify(!panel.sub.includes(italian ? "Sinistro" : "Left"))
+            bridge.state = original
+            panel.preferences = true
+            const entry = findChild(panel, "openDesktop")
+            verify(entry.visible)
+            mouseClick(entry)
+            tryVerify(() => findChild(panel, "alerts").visible)
+            findChild(panel,"alerts").change(true)
+            tryVerify(() => bridge.state.alerts)
+            mouseClick(findChild(panel, "preferences"))
+            tryVerify(() => entry.visible)
+            verify(panel.preferences)
+            mouseClick(findChild(panel,"openAudio"))
+            tryVerify(() => findChild(panel,"output").visible)
+            mouseClick(findChild(panel,"output"))
+            tryVerify(() => bridge.state.default_output)
+        } finally {
+            panel.preferences = false
+        }
+    }
     function test_media_settings() {
         bridge.send("pause", 1)
         tryVerify(() => bridge.state.pause)
         panel.preferences = true
         try {
+            mouseClick(findChild(panel, "openAudio"))
             const resume = findChild(panel, "resume")
             verify(resume.visible)
             resume.change(true)
@@ -181,6 +227,8 @@ TestCase {
             compare(findChild(panel, "gauge0").level,81)
             tryVerify(() => !findChild(panel, "gauge1"))
             mouseClick(findChild(panel, "preferences"))
+            mouseClick(findChild(panel, "openAudio"))
+            tryVerify(() => findChild(panel, "output").visible)
             verify(!findChild(panel, "microphone").visible)
             verify(!findChild(panel, "one").visible)
         } finally {
@@ -214,8 +262,8 @@ TestCase {
             verify(panel.implicitHeight <= 562)
             bridge.state = original
             waitForRendering(panel, 250)
-            compare(panel.implicitHeight, 562)
-            verify(panel.contentHeight > panel.implicitHeight)
+            verify(panel.implicitHeight <= 562)
+            compare(panel.implicitHeight, Math.min(562, Math.ceil(panel.contentHeight)))
             panel.preferences = false
             show("classic", [], false)
             compare(panel.implicitHeight, basic)
@@ -289,7 +337,8 @@ TestCase {
         tryCompare(bridge, "ready", true)
         mouseClick(findChild(panel, "preferences"))
         tryCompare(panel, "preferences", true)
-        tryVerify(() => panel.contentHeight > panel.height)
+        tryVerify(() => findChild(panel,"openAudio").visible)
+        verify(panel.implicitHeight <= 562)
         waitForRendering(panel, 250)
         mouseClick(findChild(panel, "preferences"))
         tryCompare(panel, "preferences", false)

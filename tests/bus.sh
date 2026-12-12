@@ -70,14 +70,33 @@ call Set ss language 2
 call Set ss pause 0
 call Set ss popup 0
 call Set ss duck 40
+if busctl --user call "$name" /PlasmaPods "$name" Set ss autoConnect 1 2>/dev/null; then exit 1; fi
+call Set ss proximity 1
+call Set ss autoConnect 1
+call Set ss exportBattery 1
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["proximity"] and s["autoConnect"] and s["exportBattery"]'
+call Set ss alerts 1
+call Set ss osd 1
+call Set ss output 1
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["alerts"] and s["osd"] and s["default_output"]'
 first=$(call Wait s '' | python3 -c 'import json,sys; print(json.load(sys.stdin)["current"])')
 second=$(call Wait s '' | python3 -c 'import json,sys; print(json.load(sys.stdin)["pairs"][1]["id"])')
+call Set ss mode 3
+call Set ss level 12
+call Set ss restore 1
+call Set ss mode 2
 call Set ss volume 41
 call SetFor sss "$first" select "$first"
 call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["volume"] == 41'
 call Set ss select "$second"
 if busctl --user call "$name" /PlasmaPods "$name" SetFor sss "$first" pause 0 2>/dev/null; then exit 1; fi
-call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["indicator"] and s["language"]==2 and s["pause"] and s["popup"] and not s["duck"] and s["device"]["headphones"]'
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["restore"] and not s["proximity"] and not s["autoConnect"] and not s["exportBattery"] and not s["alerts"] and not s["osd"] and not s["default_output"] and s["indicator"] and s["language"]==2 and s["pause"] and s["popup"] and not s["duck"] and s["device"]["headphones"]'
 call Set ss select "$first"
-call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["pause"] and not s["popup"] and s["duck"]==40 and not s["device"]["headphones"]'
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["restore"] and s["device"]["settings"]["mode"]==3 and s["device"]["settings"]["level"]==12 and not s["pause"] and not s["popup"] and s["duck"]==40 and not s["device"]["headphones"]'
+call Set ss proximity 0
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["proximity"] and not s["autoConnect"]'
+call Set ss restore 0
+call Set ss disconnect 1
+call Set ss connect 1
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["restore"] and s["device"]["settings"]["level"]==42'
 TEST

@@ -21,31 +21,82 @@ pub struct Model {
 }
 
 const BASIC: &[&str] = &["microphone"];
-const STEM: &[&str] = &["microphone", "hold"];
-const PRO: &[&str] = &["microphone", "hold", "one", "mode"];
-const ADAPTIVE: &[&str] = &[
+const STEM: &[&str] = &["microphone", "press", "hold", "calls", "chime"];
+const OPEN: &[&str] = &["microphone", "press", "hold", "calls", "chime", "sleep"];
+const PRO: &[&str] = &[
     "microphone",
+    "press",
     "hold",
+    "calls",
+    "chime",
     "one",
     "mode",
+    "cycle",
+];
+const ADAPTIVE: &[&str] = &[
+    "microphone",
+    "press",
+    "hold",
+    "calls",
+    "chime",
+    "sleep",
+    "one",
+    "mode",
+    "cycle",
     "level",
     "conversation",
     "personal",
     "stem",
+];
+const ADAPTIVE_SWIPE: &[&str] = &[
+    "microphone",
+    "press",
+    "hold",
+    "calls",
+    "chime",
+    "sleep",
+    "one",
+    "mode",
+    "cycle",
+    "level",
+    "conversation",
+    "personal",
+    "stem",
+    "swipe",
+    "swipeInterval",
 ];
 const PRO_ADAPTIVE: &[&str] = &[
     "microphone",
+    "press",
     "hold",
+    "calls",
+    "chime",
+    "sleep",
     "one",
     "mode",
+    "cycle",
     "level",
     "conversation",
     "personal",
     "stem",
+    "swipe",
+    "swipeInterval",
     "allowOff",
 ];
-const MAX: &[&str] = &["mode"];
-const MAX_ADAPTIVE: &[&str] = &["mode", "level", "conversation", "personal"];
+const MAX: &[&str] = &["press", "hold", "calls", "chime", "crown", "mode", "cycle"];
+const MAX_ADAPTIVE: &[&str] = &[
+    "press",
+    "hold",
+    "calls",
+    "chime",
+    "crown",
+    "mode",
+    "cycle",
+    "level",
+    "conversation",
+    "personal",
+    "sleep",
+];
 
 struct Family {
     name: &'static str,
@@ -76,7 +127,7 @@ const FAMILIES: &[Family] = &[
     Family {
         name: "AirPods 4",
         numbers: &["A3053", "A3050", "A3054"],
-        controls: STEM,
+        controls: OPEN,
         design: Design::Open,
     },
     Family {
@@ -87,8 +138,14 @@ const FAMILIES: &[Family] = &[
     },
     Family {
         name: "AirPods 5",
-        numbers: &["A3531", "A3532", "A3533", "A3439", "A3440", "A3441"],
+        numbers: &["A3531", "A3532", "A3533"],
         controls: ADAPTIVE,
+        design: Design::Open,
+    },
+    Family {
+        name: "AirPods 5 with Wireless Charging Case",
+        numbers: &["A3439", "A3440", "A3441"],
+        controls: ADAPTIVE_SWIPE,
         design: Design::Open,
     },
     Family {
@@ -185,6 +242,13 @@ impl crate::Device {
         frame.extend_from_slice(name.as_bytes());
         Some(frame)
     }
+    pub(crate) fn supports_cycle(&self, mask: u8) -> bool {
+        let supported = if self.supports("level") { 0xf } else { 0x7 };
+        let off = !self.supports("allowOff")
+            || (self.settings.get("allowOff") == Some(&1) && self.sent.get("allowOff") != Some(&0));
+        mask & !supported == 0 && (mask & 1 == 0 || off)
+    }
+
     pub fn available_modes(&self) -> Vec<u8> {
         if !self.supports("mode") {
             return Vec::new();

@@ -16,6 +16,7 @@ if [[ -L "$dest" ]]; then
 fi
 install -Dm755 target/release/plasmapods "$HOME/.local/bin/plasmapods"
 install -Dm644 packaging/plasmapods.service "$config/systemd/user/plasmapods.service"
+install -Dm644 "packaging/$id.desktop" "$data/kglobalaccel/$id.desktop"
 mkdir -p "$dest"
 cp -R plasmoid/. "$dest/"
 echo "PlasmaPods installed. Run the following commands to start it."

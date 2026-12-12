@@ -12,7 +12,7 @@ diff -r plasmoid "$XDG_DATA_HOME/plasma/plasmoids/io.github.Lucenx9.PlasmaPods"
 diff -r src "$tmp/plasmapods/src"
 dbus-run-session -- bash -euo pipefail -s <<'TEST'
 name=io.github.Lucenx9.PlasmaPods
-"$HOME/.local/bin/plasmapods" --demo A2096 &
+"$HOME/.local/bin/plasmapods" --demo A2096 A3048 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for _ in {1..60}; do
@@ -24,4 +24,31 @@ busctl --user --json=short call "$name" /PlasmaPods "$name" Wait s '' |
     python3 -c 'import json,sys
 s=json.loads(json.load(sys.stdin)["data"][0])
 assert s["demo"] and s["device"]["headphones"] and s["device"]["model"]["number"]=="A2096"'
+python3 - <<'PY'
+import configparser, json, os, shlex, subprocess
+
+service = "io.github.Lucenx9.PlasmaPods"
+bus = ["busctl", "--user", "--json=short", "call", service, "/PlasmaPods", service]
+
+def snapshot():
+    return json.loads(json.loads(subprocess.check_output(bus + ["Wait", "s", ""]))["data"][0])
+
+shortcuts = configparser.ConfigParser(interpolation=None)
+with open(os.path.join(os.environ["XDG_DATA_HOME"], "kglobalaccel", service + ".desktop")) as f:
+    shortcuts.read_file(f)
+
+def activate(action):
+    assert action in shortcuts["Desktop Entry"]["Actions"].split(";")
+    command = shortcuts["Desktop Action " + action]["Exec"]
+    subprocess.run(shlex.split(command), check=True, stdout=subprocess.DEVNULL)
+    return snapshot()["device"]["settings"]["mode"]
+
+assert activate("Off") == 1
+assert activate("NoiseCancellation") == 2
+assert activate("Transparency") == 3
+pro = snapshot()["pairs"][1]["id"]
+subprocess.run(bus + ["Set", "ss", "select", pro], check=True, stdout=subprocess.DEVNULL)
+assert activate("Transparency") == 3
+assert activate("Adaptive") == 4
+PY
 TEST

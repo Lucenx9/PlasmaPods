@@ -9,11 +9,14 @@ pub struct Session {
     pub device: Device,
     pub pending: Option<u8>,
     pub error: String,
+    #[serde(skip)]
+    alerts: crate::battery::Alerts,
 }
 
 pub struct Event {
     pub pause: bool,
     pub connected: bool,
+    pub low_charge: Option<u8>,
 }
 
 impl Session {
@@ -54,7 +57,13 @@ impl Session {
                 self.error = "AirPods selected a different listening mode".into();
             }
         }
+        let low_charge = if frame.starts_with(&[4, 0, 4, 0, 4, 0]) {
+            self.alerts.update(&self.device)
+        } else {
+            None
+        };
         Some(Event {
+            low_charge,
             connected,
             pause: self.pause && before > self.device.worn,
         })

@@ -5,6 +5,7 @@ import org.kde.plasma.core as PlasmaCore
 PlasmoidItem {
     id: root
     Bridge { id: bridge }
+    ModeOsd { api: bridge }
     Plasmoid.status: bridge.ready ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.PassiveStatus
     Plasmoid.icon: Qt.resolvedUrl("../images/coppia.svg")
     Plasmoid.contextualActions: [

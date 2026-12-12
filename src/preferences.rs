@@ -16,9 +16,68 @@ pub struct DevicePrefs {
     pub pause: bool,
     pub popup: bool,
     #[serde(default)]
+    pub alerts: bool,
+    #[serde(default)]
+    pub osd: bool,
+    #[serde(default)]
+    pub proximity: bool,
+    #[serde(default)]
+    pub auto_connect: bool,
+    #[serde(default)]
+    pub export_battery: bool,
+    #[serde(default)]
     pub resume: bool,
     #[serde(default)]
     pub duck: u8,
+    #[serde(default)]
+    pub preset: Option<Preset>,
+}
+
+/// Only the listening settings explicitly confirmed by a device are saved.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct Preset {
+    mode: u8,
+    level: Option<u8>,
+    personal: Option<u8>,
+    conversation: Option<u8>,
+}
+
+impl Preset {
+    pub fn capture(session: &plasmapods::Session) -> Result<Self> {
+        let device = &session.device;
+        let confirmed = |key| {
+            if !device.supports(key) || device.sent.contains_key(key) {
+                return None;
+            }
+            device.settings.get(key).copied()
+        };
+        ensure!(
+            session.pending.is_none(),
+            "Listening mode change in progress"
+        );
+        Ok(Self {
+            mode: confirmed("mode").context("Listening mode unavailable")?,
+            level: confirmed("level"),
+            personal: confirmed("personal"),
+            conversation: confirmed("conversation"),
+        })
+    }
+
+    pub fn changes(self, device: &plasmapods::Device) -> Vec<(&'static str, u8)> {
+        [
+            ("personal", self.personal),
+            ("conversation", self.conversation),
+            ("level", self.level),
+            ("mode", Some(self.mode)),
+        ]
+        .into_iter()
+        .filter_map(|(key, desired)| {
+            let value = desired?;
+            let actual = device.settings.get(key)?;
+            (*actual != value && device.command(key, value).is_some()).then_some((key, value))
+        })
+        .collect()
+    }
 }
 
 impl Default for DevicePrefs {
@@ -26,8 +85,14 @@ impl Default for DevicePrefs {
         Self {
             pause: false,
             popup: true,
+            alerts: false,
+            osd: false,
+            proximity: false,
+            auto_connect: false,
+            export_battery: false,
             resume: false,
             duck: 0,
+            preset: None,
         }
     }
 }
@@ -84,6 +149,9 @@ impl Preferences {
         }
         Ok(())
     }
+    pub fn set_preset(&mut self, device: String, preset: Option<Preset>) {
+        self.devices.entry(device).or_insert(self.defaults).preset = preset;
+    }
     pub fn save(&self) -> Result<()> {
         use std::io::Write;
         let path = config()?;
@@ -99,17 +167,35 @@ impl Preferences {
 
 impl DevicePrefs {
     fn update(&mut self, key: &str, v: u8) -> Result<()> {
+        if key == "duck" {
+            ensure!(v < 100, "Invalid value");
+            self.duck = v;
+            return Ok(());
+        }
+        ensure!(v <= 1, "Invalid value");
+        let enabled = v == 1;
         match key {
-            "pause" if v <= 1 => {
-                self.pause = v == 1;
-                self.resume &= self.pause;
+            "pause" => {
+                self.pause = enabled;
+                self.resume &= enabled;
             }
-            "resume" if v <= 1 => {
-                ensure!(self.pause, "Invalid value");
-                self.resume = v == 1;
+            "resume" if self.pause => self.resume = enabled,
+            "proximity" => {
+                self.proximity = enabled;
+                self.auto_connect &= enabled;
             }
-            "duck" if v < 100 => self.duck = v,
-            "popup" if v <= 1 => self.popup = v == 1,
+            "autoConnect" if self.proximity => self.auto_connect = enabled,
+            _ => self.notification(key, enabled)?,
+        }
+        Ok(())
+    }
+
+    fn notification(&mut self, key: &str, enabled: bool) -> Result<()> {
+        match key {
+            "exportBattery" => self.export_battery = enabled,
+            "osd" => self.osd = enabled,
+            "alerts" => self.alerts = enabled,
+            "popup" => self.popup = enabled,
             _ => anyhow::bail!("Invalid value"),
         }
         Ok(())

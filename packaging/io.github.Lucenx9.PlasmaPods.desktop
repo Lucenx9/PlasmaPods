@@ -1,0 +1,27 @@
+[Desktop Entry]
+Type=Application
+Name=PlasmaPods
+Icon=audio-headphones
+StartupNotify=false
+X-KDE-GlobalShortcutType=Service
+Actions=Off;NoiseCancellation;Transparency;Adaptive;
+
+[Desktop Action Off]
+Name=Noise Control Off
+Name[it]=Controllo rumore disattivato
+Exec=busctl --user call io.github.Lucenx9.PlasmaPods /PlasmaPods io.github.Lucenx9.PlasmaPods Set ss mode 1
+
+[Desktop Action NoiseCancellation]
+Name=Noise Cancellation
+Name[it]=Riduzione del rumore
+Exec=busctl --user call io.github.Lucenx9.PlasmaPods /PlasmaPods io.github.Lucenx9.PlasmaPods Set ss mode 2
+
+[Desktop Action Transparency]
+Name=Transparency
+Name[it]=Trasparenza
+Exec=busctl --user call io.github.Lucenx9.PlasmaPods /PlasmaPods io.github.Lucenx9.PlasmaPods Set ss mode 3
+
+[Desktop Action Adaptive]
+Name=Adaptive
+Name[it]=Adattiva
+Exec=busctl --user call io.github.Lucenx9.PlasmaPods /PlasmaPods io.github.Lucenx9.PlasmaPods Set ss mode 4
