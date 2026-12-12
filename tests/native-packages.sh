@@ -39,6 +39,10 @@ check_payload "$tmp/rpm"
 
 # Exercise the makepkg packaging step against the local checkout without network or fakeroot.
 (
+    # The temporary HOME has no runner configuration. Trust only this checkout
+    # for pkgver when the container and the host use different user IDs.
+    export GIT_CONFIG_GLOBAL="$tmp/gitconfig"
+    git config --file "$GIT_CONFIG_GLOBAL" --add safe.directory "$(pwd -P)"
     srcdir=$tmp
     pkgdir=$tmp/arch
     ln -s "$PWD" "$srcdir/PlasmaPods"

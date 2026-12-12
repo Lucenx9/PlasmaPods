@@ -1,7 +1,7 @@
 # PlasmaPods
 
 Compile with `cargo build --locked`. Run `./scripts/check` before committing.
-Use the CodeScene MCP pre-commit safeguard on staged Rust changes and review flagged functions.
+Before committing Rust, run the CodeScene MCP tool `pre_commit_code_health_safeguard` on the staged changes in this repository. Review every flagged function and resolve regressions before committing. The CLI hook is an additional check.
 Never exercise device writes against a real user's headphones during automated tests.
 Use an isolated session bus and the demo adapter. Run the protocol tests against byte fixtures.
 

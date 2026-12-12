@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 ./scripts/version check
 python3 tests/repository.py
 python3 tests/agent.py
+bash tests/claim.sh
 python3 tests/translations.py
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
