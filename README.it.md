@@ -58,7 +58,7 @@ Nelle impostazioni del widget scegli **Sistema**, **English** o **Italiano**. Co
 
 ## Requisiti
 
-La configurazione di sviluppo usa Debian 13, Plasma 6.3, Qt 6.8 e Rust 1.94.0. Servono Cargo, compilatore e linker C, pkg-config e i file di sviluppo di libdbus. La demo richiede anche `plasmawindowed`. Per le verifiche serve Python 3.11 o successivo. A runtime occorrono Plasma 6.3 o successivo con Kirigami, Qt Quick Controls e il modulo QML workspace DBus, BlueZ, systemd utente e D-Bus di sessione. Per il volume occorrono PipeWire Pulse e `pactl` con supporto JSON. Gli avvisi usano `notify-send`.
+La configurazione di sviluppo usa Debian 13, Plasma 6.3, Qt 6.8 e Rust 1.94.0. Servono Cargo, compilatore e linker C, pkg-config e i file di sviluppo di libdbus. La demo richiede anche `plasmawindowed`. Per le verifiche serve Python 3.11 o successivo. A runtime occorrono Plasma 6.3 o successivo con Kirigami, Qt Quick Controls, il plugin Qt SVG e il modulo QML workspace DBus, BlueZ, systemd utente e D-Bus di sessione. Per il volume occorrono PipeWire Pulse e `pactl` con supporto JSON. Gli avvisi usano `notify-send`.
 
 Su Debian, partendo da un desktop KDE con Rust disponibile, i pacchetti aggiuntivi per sviluppo e verifica includono
 

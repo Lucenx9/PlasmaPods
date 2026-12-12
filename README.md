@@ -58,7 +58,7 @@ Choose **System**, **English** or **Italiano** in AirPods Settings. System follo
 
 ## Requirements
 
-Development uses Debian 13, Plasma 6.3, Qt 6.8 and Rust 1.94.0. Building requires Cargo, a C compiler and linker, pkg-config and libdbus headers. The demo also needs `plasmawindowed`. The checks require Python 3.11 or later. The widget needs Plasma 6.3 or later with Kirigami, Qt Quick Controls and the Plasma workspace D-Bus QML module. The service uses BlueZ, the session bus and the systemd user manager. Volume control requires PipeWire Pulse and a version of `pactl` with JSON support. Connection alerts use `notify-send`.
+Development uses Debian 13, Plasma 6.3, Qt 6.8 and Rust 1.94.0. Building requires Cargo, a C compiler and linker, pkg-config and libdbus headers. The demo also needs `plasmawindowed`. The checks require Python 3.11 or later. The widget needs Plasma 6.3 or later with Kirigami, Qt Quick Controls, the Qt SVG plugin and the Plasma workspace D-Bus QML module. The service uses BlueZ, the session bus and the systemd user manager. Volume control requires PipeWire Pulse and a version of `pactl` with JSON support. Connection alerts use `notify-send`.
 
 On Debian with KDE and Rust already installed, add the development and test dependencies with
 

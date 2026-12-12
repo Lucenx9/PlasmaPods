@@ -1,5 +1,5 @@
 # Automated checks and distribution
-Status: claimed
+Status: resolved
 
 Base dcf2a3e. Prepare Lucenx9/PlasmaPods for multiple autonomous bug fixers, on integration branch automation/agent-checks. Preserve bilingual Plasma 6 UX and the reference Pro 2. Agents take scoped issues, submit small pull requests with regression evidence and wait for automated checks. Never grant a PR write credentials, auto-run arbitrary issue text, start agents on issue submission or publish a beta during setup. Keep manual release tags and admin recovery.
 

@@ -42,9 +42,13 @@ with tempfile.TemporaryDirectory() as tmp:
     check(True)
     check(False, "agents/issue-13")
     check(False, "agents/typo")
+    check(False, "AGENTS/issue-12")
     approval = issue.read_text()
     issue.write_text(json.dumps({"number": 12, "state": "open", "labels": [
         {"name": "ready-for-agent"}, {"name": "hardware"}]}))
+    check(False)
+    issue.write_text(json.dumps({"number": 12, "state": "open", "labels": [
+        {"name": "ready-for-agent"}, {"name": "area:ci"}]}))
     check(False)
     issue.write_text(approval)
     add(".github/workflows/check.yml")

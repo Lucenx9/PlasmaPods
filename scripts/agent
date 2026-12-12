@@ -28,7 +28,7 @@ def ready(issue, number):
     labels = {item["name"] for item in issue.get("labels", [])}
     return ("pull_request" not in issue and issue.get("number") == number
             and issue.get("state") == "open" and "ready-for-agent" in labels
-            and not labels.intersection({"needs-triage", "needs-info", "ready-for-human", "wontfix", "hardware", "security"}))
+            and not labels.intersection({"needs-triage", "needs-info", "ready-for-human", "wontfix", "hardware", "security", "area:ci", "area:packaging", "dependencies"}))
 
 
 def fetch_main():
@@ -47,6 +47,7 @@ def claim(number):
     branch = PREFIX + str(number)
     require(not run("git", "branch", "--list", branch), "Local branch already exists")
     require(ready(api(f"issues/{number}"), number), "Issue is not ready for an agent")
+    subprocess.run(["./scripts/agent-hooks"], check=True)
     # POST only creates new refs. A second agent racing for this issue gets HTTP 422.
     api("git/refs", "-f", "ref=refs/heads/" + branch, "-f", "sha=" + sha)
     run("git", "switch", "-c", branch, sha)
@@ -54,7 +55,7 @@ def claim(number):
 
 
 def policy(base, branch, fixture=None):
-    if not branch.startswith("agents/"):
+    if not branch.lower().startswith("agents/"):
         return
     match = re.fullmatch(re.escape(PREFIX) + r"([1-9][0-9]*)", branch)
     require(match, "Expected agents/issue-N")
@@ -98,6 +99,7 @@ def verify():
     subprocess.run(["./scripts/check"], check=True)
     subprocess.run(["./scripts/codescene", base, "HEAD"], check=True)
     require(not run("git", "status", "--porcelain"), "The checks changed the checkout")
+    require(branch == run("git", "branch", "--show-current"), "Branch changed during verification")
     require(head == run("git", "rev-parse", "HEAD"), "HEAD changed during verification")
     Path(run("git", "rev-parse", "--git-path", "plasmapods-verified")).write_text(f"refs/heads/{branch} {head}\n")
 

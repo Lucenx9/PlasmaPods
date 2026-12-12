@@ -29,3 +29,24 @@ with tempfile.TemporaryDirectory() as tmp:
     metadata.write_text(metadata.read_text().replace("1.2.3-beta.1", "1.2.4"))
     invoke("check", ok=False)
 print("Synchronized version and tag guards passed")
+
+# Partial uploads and high-severity alerts must fail even when CodeQL itself succeeds.
+with tempfile.TemporaryDirectory() as tmp:
+    def report(language, score):
+        rule = {"id": "test", "properties": {"security-severity": score}}
+        data = {"tool": {"driver": {}, "extensions": [{"rules": [rule]}]},
+                "results": [{"ruleId": "test"}]}
+        Path(tmp, language + ".sarif").write_text(json.dumps({"runs": [data]}))
+
+    def scan(ok):
+        result = subprocess.run(["scripts/check-sarif", tmp], capture_output=True, text=True)
+        assert result.returncode == (0 if ok else 1), result
+
+    report("actions", "1.0")
+    report("python", "6.9")
+    scan(False)
+    report("rust", "7.0")
+    scan(False)
+    report("rust", "0")
+    scan(True)
+print("CodeQL completeness and severity guards passed")
