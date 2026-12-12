@@ -1,7 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cargo build --release --locked
+case "${1:-}" in
+    "") cargo build --release --locked ;;
+    --prebuilt) test -x target/release/plasmapods || { echo "Missing prebuilt binary" >&2; exit 1; } ;;
+    *) echo "Usage: scripts/install [--prebuilt]" >&2; exit 2 ;;
+esac
 data=${XDG_DATA_HOME:-"$HOME/.local/share"}
 config=${XDG_CONFIG_HOME:-"$HOME/.config"}
 id=io.github.Lucenx9.PlasmaPods

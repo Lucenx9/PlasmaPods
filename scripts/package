@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo build --release --locked
+archive="target/plasmapods-linux-$(uname -m).tar.gz"
+# Package only project files and the one executable. Exclude local build caches.
+git ls-files -z -- Cargo.toml Cargo.lock src tests scripts packaging plasmoid docs .scratch LICENSE NOTICE README.md README.it.md |
+    tar --transform='s,^,plasmapods/,' -czf "$archive" target/release/plasmapods --null -T -
+sha256sum "$archive"

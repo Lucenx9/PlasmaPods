@@ -32,6 +32,8 @@ sudo apt install build-essential pkg-config libdbus-1-dev bluez pulseaudio-utils
 
 ## Install or update
 
+Run `./scripts/package` to build an archive locally. The GitHub Actions workflow builds it after checks on Debian 13 x86-64. Extract the archive from a trusted build and substitute `./scripts/install --prebuilt` for `./scripts/install` to install without Rust. The archive includes the source. The desktop and audio requirements above still apply.
+
 Pair your AirPods in Plasma’s Bluetooth settings. Close LibrePods and any other program using the AirPods control channel. The installer writes to your user profile.
 
 ```sh
