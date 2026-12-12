@@ -1,19 +1,56 @@
-# PlasmaPods
+# ![PlasmaPods](docs/branding/banner.svg)
 
-English · [Italiano](README.it.md)
+**English** · [Italiano](README.it.md) · [Demo](#try-it-without-installing) · [Install or update](#install-or-update) · [Compatibility](#compatibility) · [Uninstall](#uninstall) · [Contribute](CONTRIBUTING.md)
 
-Check AirPods battery levels, change listening modes and adjust the volume from the KDE Plasma 6 panel. PlasmaPods uses a Rust service and a native QML widget.
+[![Automated checks](https://github.com/Lucenx9/PlasmaPods/actions/workflows/check.yml/badge.svg)](https://github.com/Lucenx9/PlasmaPods/actions/workflows/check.yml)
+[![KDE Plasma 6.3+](docs/branding/plasma.svg)](#requirements)
+[![AGPL-3.0-only](docs/branding/license.svg)](LICENSE)
 
-**Experimental.** The widget, D-Bus service and simulated devices have passed automated tests. Bluetooth compatibility still needs hardware verification. AirPods Pro 2 are the reference model.
+Check the charge in each AirPod and the case. Switch listening modes, adjust volume and open device settings from the **KDE Plasma 6 panel**. A Rust service connects the native QML widget to your AirPods.
 
-![PlasmaPods controls in demo mode](docs/images/panel.png)
-![AirPods settings in demo mode](docs/images/settings.png)
+**Experimental.** AirPods Pro 2 are the reference model. The screenshots and tests use simulated devices. No model has passed the full hardware checklist yet.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/panel.png">
+    <img width="340" src="docs/images/demo-en.gif" alt="AirPods Pro 2 demo switching between Adaptive, ANC and Transparency, then lowering the volume">
+  </picture>
+  <img width="330" src="docs/images/settings.png" alt="AirPods Settings with individual battery levels, listening profiles and device controls">
+</p>
 
 ## Try it without installing
 
-From a graphical KDE session, run `./scripts/demo`. For Breeze Dark, run `PLASMAPODS_DARK=1 ./scripts/demo`. The demo starts the real widget and Rust service with simulated data on a private session bus. Closing the window stops the demo. It does not open Bluetooth, change system volume or save preferences.
+From a graphical KDE session with the [build requirements](#requirements), run
 
-The default demo uses AirPods Pro 2. Run `./scripts/demo A3048 A2096` to switch between two simulated pairs. Try `./scripts/demo A3053` for AirPods 4 or `./scripts/demo A2096` for AirPods Max. See [model profiles and verification](docs/compatibility.md). All profiles have simulated coverage. Run `./scripts/diagnostics` to print a local report without the Bluetooth name, address or serial numbers.
+```sh
+git clone https://github.com/Lucenx9/PlasmaPods.git
+cd PlasmaPods
+./scripts/demo
+```
+
+Select **ANC**, then **Adaptive** to reveal the noise slider. Use the settings button at the top right to change the language. The demo runs the real widget and service on a private session bus, without Bluetooth or changes to system volume. Closing the window discards the demo preferences.
+
+Use `PLASMAPODS_DARK=1 ./scripts/demo` for Breeze Dark as shown above. Run `./scripts/demo A3048 A2096` to switch between two simulated pairs from the name menu.
+
+## Compatibility
+
+| Simulated profile | Try it | What to look for |
+| --- | --- | --- |
+| AirPods Pro 2 | `./scripts/demo A3048` | Three battery rings and Adaptive Audio |
+| AirPods 4 | `./scripts/demo A3053` | Earbud and case readings, no noise controls |
+| AirPods Max 1 | `./scripts/demo A2096` | One battery ring, Transparency and ANC |
+
+<details>
+<summary>Compare AirPods 4 and AirPods Max in the demo</summary>
+
+<p align="center">
+  <img width="335" src="docs/images/airpods-4-en.png" alt="AirPods 4 with three battery rings, Auto Pause and volume">
+  <img width="335" src="docs/images/max-en.png" alt="AirPods Max with one battery ring and three listening modes">
+</p>
+
+</details>
+
+Check the [full model list and verification steps](docs/compatibility.md). To [report hardware results](https://github.com/Lucenx9/PlasmaPods/issues/new?template=hardware.yml), include the model number, firmware, Plasma and BlueZ versions and what worked. Run `./scripts/diagnostics` with the installed service running and review the local report before sharing. Omit Bluetooth names, addresses, serial numbers and keys. Report [security issues privately](SECURITY.md).
 
 ## Language
 
@@ -21,29 +58,31 @@ Choose **System**, **English** or **Italiano** in AirPods Settings. System follo
 
 ## Requirements
 
-Development uses Debian 13, Plasma 6.3, Qt 6.8 and Rust 1.94. Building requires Cargo, a C linker, pkg-config and libdbus headers. The widget needs Plasma 6.3 or later with Kirigami, Qt Quick Controls and the Plasma workspace D-Bus QML module. The service uses BlueZ, the session bus and the systemd user manager. Volume control requires PipeWire Pulse and a version of `pactl` with JSON support. Connection alerts use `notify-send`.
+Development uses Debian 13, Plasma 6.3, Qt 6.8 and Rust 1.94.0. Building requires Cargo, a C compiler and linker, pkg-config and libdbus headers. The demo also needs `plasmawindowed`. The checks require Python 3.11 or later. The widget needs Plasma 6.3 or later with Kirigami, Qt Quick Controls and the Plasma workspace D-Bus QML module. The service uses BlueZ, the session bus and the systemd user manager. Volume control requires PipeWire Pulse and a version of `pactl` with JSON support. Connection alerts use `notify-send`.
 
 On Debian with KDE and Rust already installed, add the development and test dependencies with
 
 ```sh
-sudo apt install build-essential pkg-config libdbus-1-dev bluez pulseaudio-utils libnotify-bin \
+sudo apt install git build-essential pkg-config libdbus-1-dev bluez pulseaudio-utils libnotify-bin \
   dbus-daemon python3 python3-dbus python3-gi qt6-declarative-dev-tools qml6-module-qttest
 ```
 
 ## Install or update
 
-Run `./scripts/package` to build an archive locally. The GitHub Actions workflow builds it after checks on Debian 13 x86-64. Extract the archive from a trusted build and substitute `./scripts/install --prebuilt` for `./scripts/install` to install without Rust. The archive includes the source. The desktop and audio requirements above still apply.
-
-Pair your AirPods in Plasma’s Bluetooth settings. Close LibrePods and any other program using the AirPods control channel. The installer writes to your user profile.
+**From source** · In the project directory, run `./scripts/doctor` to check dependencies. Pair the AirPods in Plasma’s Bluetooth settings and close other apps using their control channel, including LibrePods. Run the following as your regular user to install in your home directory.
 
 ```sh
-./scripts/install
-systemctl --user daemon-reload
-systemctl --user reenable plasmapods.service
+./scripts/install &&
+systemctl --user daemon-reload &&
+systemctl --user reenable plasmapods.service &&
 systemctl --user restart plasmapods.service
 ```
 
-Add **PlasmaPods** from System Tray Settings or Add Widgets. Choose one location. The paired earbuds icon uses 22 logical pixels when space permits. Run the same commands to update. The `reenable` step moves older installations to `graphical-session.target` so the service starts at each graphical login. You may need to log out and back in to reload QML changes.
+Add **PlasmaPods** in **System Tray Settings** or **Add Widgets**. Choose one location. The Coppia icon uses 22 logical pixels when space permits. To update, repeat the commands from the new source tree. The service starts at each graphical login. Log out and back in if Plasma still shows the previous widget.
+
+**From an archive** · Run `./scripts/package` to build one locally. For a build from [GitHub Releases](https://github.com/Lucenx9/PlasmaPods/releases), check the published SHA-256 checksum before extracting it. To install without Rust, use `./scripts/doctor --prebuilt` and `./scripts/install --prebuilt` in place of the two scripts above. Keep the same systemd commands.
+
+**System packages** · See the [packaging guide](docs/packaging.md) for Debian, Fedora and Arch. Use one installation method at a time. For a system installation, use `plasmapods-cli` in place of `~/.local/bin/plasmapods-cli` in the examples below.
 
 Inspect service logs with `journalctl --user -u plasmapods.service -b`.
 
@@ -101,22 +140,28 @@ Proximity is experimental and off by default. Opening the lid may produce an adv
 
 ## Verification
 
-Run `./scripts/check` for formatting, Clippy, Rust tests, private D-Bus tests with simulated BlueZ and MPRIS devices, startup without Bluetooth and Qt Quick tests in both languages.
+Run `./scripts/check` to verify version consistency, agent workflows with local fixtures, translations, formatting, Clippy and Rust tests. The checks also cover simulated BlueZ and MPRIS devices on private buses, demo resource use, startup without Bluetooth and Qt Quick in both languages.
 
 To verify on AirPods Pro 2 hardware, follow the [hardware checklist](.scratch/plasma/issues/01-airpods-pro-2.md). Use anonymized examples for any new protocol fixtures.
 
 ## Uninstall
 
-Disable proximity for each pair and wait for KWallet removal confirmation. Remove the widget and run `systemctl --user disable --now plasmapods.service`. Remove the following files and directory, then run `systemctl --user daemon-reload`.
+Disable proximity for each pair and wait for KWallet removal confirmation. Remove the widget from Plasma. For a user installation, run these commands from the source or extracted archive.
 
-- `~/.local/bin/plasmapods` and `~/.local/bin/plasmapods-cli`
-- To erase stored preferences and history, also remove `${XDG_CONFIG_HOME:-$HOME/.config}/plasmapods` and `${XDG_STATE_HOME:-$HOME/.local/state}/plasmapods/history`.
-- `${XDG_DATA_HOME:-$HOME/.local/share}/kglobalaccel/io.github.Lucenx9.PlasmaPods.desktop`
-- `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/plasmapods.service`
-- `${XDG_DATA_HOME:-$HOME/.local/share}/plasma/plasmoids/io.github.Lucenx9.PlasmaPods`
+```sh
+systemctl --user disable --now plasmapods.service &&
+./scripts/uninstall &&
+systemctl --user daemon-reload
+```
+
+The script keeps preferences and battery history. To erase these too, remove `${XDG_CONFIG_HOME:-$HOME/.config}/plasmapods` and `${XDG_STATE_HOME:-$HOME/.local/state}/plasmapods/history`. For [system packages](docs/packaging.md), use your package manager.
 
 ## Architecture and license
 
 The Rust service owns the session bus name and interface `io.github.Lucenx9.PlasmaPods` at `/PlasmaPods`. Pass the previous JSON snapshot to `Wait(s)`, or an empty string on first use. It returns on change or after 18 seconds. `Set(ss)` takes a key and a decimal string, except for `profileRule` (slot 1–4 followed by a colon and an optional application ID), `rename` (a name) and `select` or `forget` (an ID from `pairs` valid for the lifetime of the service). Pass `current` before the key and value to `SetFor(sss)` to reject a command after the active pair changes. `SerialNumbers()` returns a JSON array with device, left and right serials or null entries. For `language`, use `0` for System, `1` for English and `2` for Italian. The widget does not run shell commands.
 
 See the [design decision](docs/adr/0001-plasma.md), [review notes](docs/review.md), [integration review](.scratch/integration/review.md) and [protocol credits](NOTICE). Licensed under [AGPL-3.0-only](LICENSE).
+
+[PlasmaPods logo](docs/branding/logo.svg) · [Social preview](docs/branding/social-preview.png)
+
+AirPods is a trademark of Apple Inc. PlasmaPods is independent of Apple and KDE.

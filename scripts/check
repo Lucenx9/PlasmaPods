@@ -1,12 +1,17 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+./scripts/version check
+python3 tests/repository.py
+python3 tests/agent.py
+python3 tests/translations.py
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --locked --example mic_frames
 cargo build --locked
 bash tests/bus.sh
+python3 tests/resources.py
 bash tests/no-radio.sh
 /usr/bin/python3 tests/bluez.py
 /usr/bin/python3 -B tests/proximity.py

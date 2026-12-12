@@ -151,6 +151,7 @@ TestCase {
             verify(panel.preferences)
             mouseClick(findChild(panel,"openAudio"))
             tryVerify(() => findChild(panel,"output").visible)
+            waitForRendering(panel, 250)
             mouseClick(findChild(panel,"output"))
             tryVerify(() => bridge.state.default_output)
         } finally {
@@ -300,6 +301,48 @@ TestCase {
             panel.preferences = false
             bridge.state = original
         }
+    }
+
+    function test_rendered_battery_rings() {
+        const original = bridge.state
+        const levels = [25, 50, 75]
+        const device = Object.assign({}, original.device, {levels})
+        let english
+        try {
+            for (const language of [1, 2]) {
+                bridge.state = Object.assign({}, original, {language, device})
+                const titles = language === 1 ? ["Left", "Right", "Case"] : ["Sinistro", "Destro", "Custodia"]
+                waitForRendering(panel, 250)
+                const image = grabImage(panel)
+                if (language === 1) english = image
+                for (let i = 0; i < levels.length; i++) {
+                    const gauge = findChild(panel, "gauge" + i)
+                    const art = findChild(panel, "art" + i)
+                    tryCompare(art, "status", Image.Ready)
+                    compare(gauge.title, titles[i])
+                    if (language === 2) {
+                        const bottom = gauge.mapToItem(panel, 0, gauge.height)
+                        let changed = 0
+                        for (let y = bottom.y - 14; y < bottom.y; y++)
+                            for (let x = bottom.x; x < bottom.x + gauge.width; x++)
+                                if (!Qt.colorEqual(image.pixel(x, y), english.pixel(x, y))) changed++
+                        verify(changed > 20, titles[i] + " label did not repaint")
+                    }
+
+                    // Sample the painted arc away from its rounded ends and the SVG.
+                    const center = art.mapToItem(panel, art.width / 2, art.height / 2)
+                    const radius = Math.min(art.parent.width, art.parent.height) / 2 - 3
+                    verify(radius >= 32)
+                    for (let step = 0; step < 12; step++) {
+                        const angle = (step + 0.5) * Math.PI / 6
+                        const x = Math.floor(center.x + radius * Math.sin(angle))
+                        const y = Math.floor(center.y - radius * Math.cos(angle))
+                        compare(Qt.colorEqual(image.pixel(x, y), gauge.ink), step < 3 * (i + 1),
+                                titles[i] + " ring at step " + step + ", got " + image.pixel(x, y))
+                    }
+                }
+            }
+        } finally { bridge.state = original }
     }
 
     function test_profile_art_data() {

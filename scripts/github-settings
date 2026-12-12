@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Reconcile managed GitHub labels and branch rules. Defaults to a read-only preview."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--apply", action="store_true")
+parser.add_argument("--labels-only", action="store_true")
+args = parser.parse_args()
+repo = "repos/Lucenx9/PlasmaPods"
+
+
+def request(path, method="GET", body=None):
+    if method != "GET" and not args.apply:
+        print(method, path, body)
+        return None
+    cmd = ["gh", "api", "-X", method, repo + ("/" + path if path else "")]
+    if body is not None:
+        cmd.extend(["--input", "-"])
+    result = subprocess.run(cmd, input=json.dumps(body), text=True, capture_output=True)
+    if result.returncode:
+        raise SystemExit(result.stderr + result.stdout)
+    return json.loads(result.stdout) if result.stdout else None
+
+
+def labels():
+    existing = {item["name"]: item for item in request("labels?per_page=100")}
+    for name, (color, description) in json.loads(Path(".github/labels.json").read_text()).items():
+        fields = {"color": color, "description": description}
+        if name not in existing:
+            request("labels", "POST", {"name": name, **fields})
+        elif not fields.items() <= existing[name].items():
+            request("labels/" + name, "PATCH", fields)
+
+
+def rules():
+    current = {rule["name"]: rule["id"] for rule in request("rulesets?includes_parents=false")}
+    for definition in json.loads(Path(".github/rulesets.json").read_text()):
+        ident = current.get(definition["name"])
+        if ident:
+            request(f"rulesets/{ident}", "PUT", definition)
+        else:
+            request("rulesets", "POST", definition)
+
+
+if request("")["full_name"] != "Lucenx9/PlasmaPods":
+    raise SystemExit("Unexpected repository")
+labels()
+if not args.labels_only:
+    rules()

@@ -1,0 +1,16 @@
+name: Feature request
+description: Describe the problem and the expected outcome.
+labels: [enhancement, needs-triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would success look like?
+    validations:
+      required: true

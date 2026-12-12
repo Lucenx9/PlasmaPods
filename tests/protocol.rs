@@ -237,3 +237,57 @@ fn runtime_requires_recent_discharge_on_the_same_component() {
             .is_none()
     );
 }
+
+#[test]
+fn malformed_reports_leave_the_entire_device_unchanged() {
+    fn paired() -> Device {
+        let mut device = Device {
+            model: Model::lookup("A3048"),
+            ..Device::default()
+        };
+        assert!(device.receive(&[4, 0, 4, 0, 4, 0, 1, 4, 1, 86, 2, 0]));
+        assert!(device.receive(&[4, 0, 4, 0, 6, 0, 0, 0]));
+        device.mark_sent("level", 42);
+        device
+    }
+
+    let original = paired();
+    let mut device = paired();
+    let mut reject = |frame: &[u8]| {
+        assert!(!device.receive(frame), "accepted {frame:?}");
+        assert_eq!(device, original, "partial update from {frame:?}");
+    };
+
+    let battery = [4, 0, 4, 0, 4, 0, 2, 4, 1, 10, 1, 0, 8, 1, 64, 2, 0];
+    let position = [4, 0, 4, 0, 6, 0, 1, 2];
+    let level = [4, 0, 4, 0, 9, 0, 0x2e, 55, 0, 0, 0];
+
+    for frame in [&battery[..], &position, &level] {
+        assert!(paired().receive(frame));
+        for end in 0..frame.len() {
+            reject(&frame[..end]);
+        }
+    }
+
+    // Exhaust the byte domain without relying on a random seed.
+    for value in (0..=u8::MAX).filter(|v| *v != 2) {
+        let mut wrong_count = battery;
+        wrong_count[6] = value;
+        reject(&wrong_count);
+    }
+    for value in (0..=u8::MAX).filter(|v| !matches!(v, 2 | 4 | 8)) {
+        let mut unknown_case = battery;
+        unknown_case[12] = value;
+        reject(&unknown_case);
+    }
+    for value in 4..=u8::MAX {
+        let mut invalid_position = position;
+        invalid_position[7] = value;
+        reject(&invalid_position);
+    }
+    for value in 101..=u8::MAX {
+        let mut invalid_level = level;
+        invalid_level[7] = value;
+        reject(&invalid_level);
+    }
+}

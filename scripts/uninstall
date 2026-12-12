@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if (( $# )); then echo "Usage: scripts/uninstall" >&2; exit 2; fi
+# shellcheck source=packaging/user-paths.sh
+source packaging/user-paths.sh
+rm -f -- "$bin"/plasmapods{,-cli} "$unit" "$shortcut"
+rm -rf -- "$dest"
+echo "PlasmaPods removed. Preferences and history retained. Run systemctl --user daemon-reload."

@@ -20,7 +20,7 @@ ffmpeg -v error -f flv -i "$runtime/stream.flv" -af asetrate=64000 -f s16le "$ru
 test "$(stat -c %s "$runtime/pcm")" = 384000
 pipewire >"$runtime/log" 2>&1 &
 server_pid=$!
-for i in {1..100}; do
+for _ in {1..100}; do
     [[ -S "$runtime/pipewire-0" ]] && break
     sleep .05
 done
@@ -35,7 +35,7 @@ client -p 64000 1 'media.class = Audio/Source node.name = LabMic node.virtual = 
 client -r 64000 1 'node.name = LabConsumer' >"$runtime/voice"
 client -p 48000 2 'node.name = LabPlayer' </dev/zero
 client -r 48000 2 'media.class = Audio/Sink node.virtual = true node.name = LabSink' >"$runtime/stereo"
-for i in {1..50}; do
+for _ in {1..50}; do
     if pw-link -o | grep -q 'LabMic:capture_MONO' && pw-link -i | grep -q 'LabSink:playback_FR' &&
        pw-link -o | grep -q 'LabPlayer:output_FR' && pw-link -i | grep -q 'LabConsumer:input_MONO'; then
         break
@@ -45,7 +45,7 @@ done
 pw-link LabPlayer:output_FL LabSink:playback_FL
 pw-link LabPlayer:output_FR LabSink:playback_FR
 pw-link LabMic:capture_MONO LabConsumer:input_MONO
-for i in {1..50}; do
+for _ in {1..50}; do
     if [[ -s "$runtime/voice" && -s "$runtime/stereo" ]] &&
         pw-dump | jq -e '[.[] | select(.type == "PipeWire:Interface:Node" and .info.state == "running")
             | .info.props["node.name"] | select(startswith("Lab"))] | length == 4' >/dev/null; then

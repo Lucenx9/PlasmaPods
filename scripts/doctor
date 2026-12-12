@@ -1,0 +1,57 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if (( $# > 1 )) || [[ $# == 1 && $1 != --prebuilt ]]; then
+    echo "Usage: scripts/doctor [--prebuilt]" >&2
+    exit 2
+fi
+
+failed=0
+require() {
+    if ! command -v "$1" >/dev/null; then
+        echo "Missing $1 ($2)" >&2
+        failed=1
+    fi
+}
+for file in plasmoid/metadata.json plasmoid/contents/ui/main.qml packaging/plasmapods.service \
+    packaging/io.github.Lucenx9.PlasmaPods.desktop; do
+    if [[ ! -s "$file" || ! -r "$file" ]]; then
+        echo "Missing or unreadable installation file $file" >&2
+        failed=1
+    fi
+done
+require grep grep
+require plasmashell 'KDE Plasma 6.3+'
+require systemctl 'systemd user manager'
+require busctl 'systemd D-Bus tools'
+for tool in install mkdir cp mv mktemp rm; do require "$tool" coreutils; done
+
+if [[ $# == 0 ]]; then
+    require cargo 'Rust toolchain'
+    require rustc 'Rust toolchain'
+    require cc 'C compiler and linker'
+    require pkg-config 'pkg-config or pkgconf'
+    if ! pkg-config --exists dbus-1 2>/dev/null; then
+        echo "Missing D-Bus headers (libdbus-1-dev or dbus-devel)" >&2
+        failed=1
+    fi
+else
+    require ldd glibc
+    for bin in target/release/plasmapods{,-cli}; do
+        if [[ ! -x "$bin" || ! -f "$bin" ]]; then
+            echo "Missing executable $bin. Extract the complete release archive." >&2
+            failed=1
+        elif ! libs=$(LC_ALL=C ldd "$bin" 2>&1) || [[ $libs == *'not found'* ]]; then
+            echo "Cannot load $bin ($libs)" >&2
+            failed=1
+        fi
+    done
+fi
+
+for tool in bluetoothctl pactl notify-send; do
+    if ! command -v "$tool" >/dev/null; then
+        echo "Warning: $tool unavailable. Check BlueZ, PulseAudio utilities and libnotify." >&2
+    fi
+done
+if (( failed )); then exit 1; fi
+echo "Required tools found. Verify Plasma 6.3+, QML modules and BlueZ in your desktop session."

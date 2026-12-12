@@ -1,0 +1,43 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034,SC2154 # makepkg supplies paths and consumes metadata.
+pkgname=plasmapods-git
+pkgver=0.r0
+pkgrel=1
+pkgdesc='AirPods controls for KDE Plasma 6'
+arch=('x86_64')
+url='https://github.com/Lucenx9/PlasmaPods'
+license=('AGPL-3.0-only')
+depends=('plasma-workspace>=6.3' 'kirigami' 'qt6-declarative' 'bluez' 'dbus' 'systemd' 'gcc-libs' 'glibc')
+makedepends=('git' 'rust' 'pkgconf')
+optdepends=('libpulse: volume controls' 'libnotify: connection alerts')
+provides=('plasmapods')
+conflicts=('plasmapods')
+source=("git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "$srcdir/PlasmaPods" || return 1
+    local version
+    version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+    printf '%s.r%s.g%s' "${version//-/}" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+    cd "$srcdir/PlasmaPods" || return 1
+    cargo fetch --locked
+}
+
+build() {
+    cd "$srcdir/PlasmaPods" || return 1
+    cargo build --release --frozen
+}
+
+check() {
+    cd "$srcdir/PlasmaPods" || return 1
+    cargo test --release --frozen --test protocol
+}
+
+package() {
+    cd "$srcdir/PlasmaPods" || return 1
+    packaging/install-system "$pkgdir"
+}

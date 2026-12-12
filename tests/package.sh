@@ -4,8 +4,44 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 tar -xzf "target/plasmapods-linux-$(uname -m).tar.gz" -C "$tmp"
-export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data"
-"$tmp/plasmapods/scripts/install" --prebuilt
+test ! -e "$tmp/plasmapods/.scratch"
+for file in Cargo.toml Cargo.lock LICENSE NOTICE; do
+    cmp "$file" "$tmp/plasmapods/$file"
+done
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_STATE_HOME="$tmp/state"
+export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system" DBUS_SESSION_BUS_ADDRESS="unix:path=$tmp/no-session"
+scripts="$tmp/plasmapods/scripts"
+mkdir "$tmp/limited"
+for tool in dirname install cp mkdir; do
+    ln -s "$(command -v "$tool")" "$tmp/limited/$tool"
+done
+if PATH="$tmp/limited" "$scripts/install" --prebuilt >"$tmp/report" 2>&1; then
+    echo "Install succeeded without busctl" >&2
+    exit 1
+fi
+grep -q busctl "$tmp/report"
+test ! -e "$HOME/.local"
+"$scripts/doctor" --prebuilt
+"$scripts/install" --prebuilt
+id=io.github.Lucenx9.PlasmaPods
+widget="$XDG_DATA_HOME/plasma/plasmoids/$id"
+mkdir -p "$XDG_CONFIG_HOME/plasmapods" "$XDG_STATE_HOME/plasmapods"
+prefs="$XDG_CONFIG_HOME/plasmapods/preferences.json"
+history="$XDG_STATE_HOME/plasmapods/history"
+echo retained > "$prefs"
+echo retained > "$history"
+# An incomplete update must leave the working widget intact.
+mv "$tmp/plasmapods/plasmoid/metadata.json" "$tmp/metadata.json"
+if "$scripts/install" --prebuilt >"$tmp/report" 2>&1; then
+    echo "Install succeeded with an incomplete widget" >&2
+    exit 1
+fi
+cmp "$tmp/metadata.json" "$widget/metadata.json"
+mv "$tmp/metadata.json" "$tmp/plasmapods/plasmoid/metadata.json"
+echo stale > "$widget/obsolete.qml"
+ln -s "$prefs" "$widget/dangling"
+"$scripts/install" --prebuilt
+grep -qx retained "$prefs"
 cmp target/release/plasmapods "$HOME/.local/bin/plasmapods"
 cmp target/release/plasmapods-cli "$HOME/.local/bin/plasmapods-cli"
 cmp packaging/plasmapods.service "$XDG_CONFIG_HOME/systemd/user/plasmapods.service"
@@ -96,3 +132,28 @@ remote("connect")
 assert snapshot()["status"] == "ready" and snapshot()["current"] == pro
 PY
 TEST
+
+# A symlink in the path must not redirect either operation into another profile.
+mv "$XDG_DATA_HOME/plasma" "$tmp/other"
+ln -s "$tmp/other" "$XDG_DATA_HOME/plasma"
+for action in install uninstall; do
+    args=()
+    if [[ $action == install ]]; then args=(--prebuilt); fi
+    if "$scripts/$action" "${args[@]}" > "$tmp/report" 2>&1; then
+        echo "Unsafe $action through a symlink" >&2
+        exit 1
+    fi
+    grep -q 'Unsafe' "$tmp/report"
+done
+test -x "$HOME/.local/bin/plasmapods"
+test -f "$widget/metadata.json"
+rm "$XDG_DATA_HOME/plasma"
+mv "$tmp/other" "$XDG_DATA_HOME/plasma"
+"$scripts/uninstall"
+"$scripts/uninstall"
+for file in "$HOME"/.local/bin/plasmapods{,-cli} "$widget" \
+    "$XDG_DATA_HOME/kglobalaccel/$id.desktop" "$XDG_CONFIG_HOME/systemd/user/plasmapods.service"; do
+    test ! -e "$file"
+done
+grep -qx retained "$prefs"
+grep -qx retained "$history"

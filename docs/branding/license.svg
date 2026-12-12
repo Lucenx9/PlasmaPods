@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="145" height="20" viewBox="0 0 145 20">
+  <title>SPDX AGPL-3.0-only</title>
+  <rect width="145" height="20" rx="4" fill="#304452"/>
+  <path d="M48 0h93q4 0 4 4v12q0 4-4 4H48Z" fill="#5ce6c1"/>
+  <g font-family="DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">
+    <text x="24" y="14" fill="#fff">SPDX</text>
+    <text x="96.5" y="14" fill="#102430">AGPL-3.0-only</text>
+  </g>
+</svg>

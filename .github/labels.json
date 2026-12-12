@@ -1,0 +1,15 @@
+{
+  "needs-triage": ["e4e669", "Incoming report awaiting classification"],
+  "needs-info": ["fef2c0", "More information needed for a reliable reproduction"],
+  "ready-for-agent": ["0e8a16", "Maintainer approved a scoped task for a coding agent"],
+  "ready-for-human": ["d93f0b", "Requires human judgment, hardware or sensitive changes"],
+  "hardware": ["006b75", "Physical device verification"],
+  "compatibility": ["1d76db", "Model and firmware support"],
+  "dependencies": ["0366d6", "Dependency update"],
+  "area:ci": ["5319e7", "Builds, security and continuous integration"],
+  "area:bluetooth": ["0052cc", "BlueZ, pairing and BLE proximity"],
+  "area:audio": ["bfdadc", "Audio routing, playback and conversations"],
+  "area:widget": ["fbca04", "KDE Plasma UI and translations"],
+  "area:protocol": ["5319e7", "AACP parsing, commands and battery readings"],
+  "area:packaging": ["c5def5", "Installation, packaging and releases"]
+}

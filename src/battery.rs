@@ -51,7 +51,9 @@ impl Device {
         let components: &[u8] = if headphones { &[1] } else { &[4, 2, 8] };
         // A bad component invalidates the entire report, including any shape change.
         let readings: Option<Vec<_>> = data
-            .chunks_exact(5)
+            .as_chunks::<5>()
+            .0
+            .iter()
             .map(|entry| Reading::parse(entry, components))
             .collect();
         let Some(readings) = readings else {

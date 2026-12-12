@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+tar -xzf "${2:-target/plasmapods-linux-x86_64.tar.gz}" -C "$tmp" --strip-components=3 \
+    plasmapods/target/release/plasmapods plasmapods/target/release/plasmapods-cli
+cp tests/distro.sh "$tmp"
+case $1 in
+    fedora) image=fedora:44
+        setup='dnf -y --setopt=install_weak_deps=False install dbus-daemon dbus-libs libgcc' ;;
+    arch) image=archlinux:base
+        setup='command -v dbus-run-session' ;;
+    *) exit 2 ;;
+esac
+docker run --rm --volume "$tmp:/opt/test:ro" --entrypoint /bin/bash "$image" \
+    -ec "$setup && exec bash /opt/test/distro.sh"

@@ -1,0 +1,12 @@
+changelog:
+  categories:
+    - title: Fixes
+      labels: [bug]
+    - title: Device support
+      labels: [hardware, compatibility]
+    - title: Improvements
+      labels: [enhancement]
+    - title: Maintenance
+      labels: [dependencies, documentation, "area:ci", "area:packaging"]
+    - title: Other changes
+      labels: ["*"]

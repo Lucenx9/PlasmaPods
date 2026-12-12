@@ -186,16 +186,14 @@ class Sandbox:
         self.wallet.present = True
         self.popup.messages.clear()
         with daemon(env):
-            discovery(self.bus, self.radio, 1)
+            active = discovery(self.bus, self.radio, 1)
             wait(lambda: self.buds.attempts == 1)
             assert len(self.popup.messages) == 1
             self.popup.messages.clear()
-            self.check_lid()
-            self.login.PrepareForSleep(False)
-            resumed = discovery(self.bus, self.radio, 2)
+            resumed = self.check_lid_and_resume(active)
             self.disable(resumed)
 
-    def check_lid(self):
+    def check_lid_and_resume(self, active):
         app = self.bus.get_object(APP, "/PlasmaPods", introspect=False)
 
         def snapshot():
@@ -231,6 +229,27 @@ class Sandbox:
         wait(lambda: snapshot()["levels"] == [90, 47, None])
         assert snapshot()["openedAt"] == opened["openedAt"]
         assert not self.popup.messages
+
+        # Wake twice to check that login1 and BLE subscriptions are both renewed.
+        for index in (2, 3):
+            self.login.PrepareForSleep(True)
+            report(1)
+            wait(lambda: snapshot()["levels"] == [47, 90, None])
+            assert len(self.radio.monitors) == index and active not in self.radio.removed
+
+            self.login.PrepareForSleep(False)
+            wait(lambda: active in self.radio.removed)
+            active = discovery(self.bus, self.radio, index)
+
+            # DeviceFound returns before BlueZ has installed its signal listener.
+            def fresh_reading():
+                report(1, flip=True)
+                return snapshot()["levels"] == [90, 47, None]
+
+            wait(fresh_reading)
+            assert snapshot()["openedAt"] == opened["openedAt"]
+            assert not self.popup.messages and self.buds.attempts == 1
+        return active
 
     def disable(self, resumed):
         app = self.bus.get_object(APP, "/PlasmaPods", introspect=False)

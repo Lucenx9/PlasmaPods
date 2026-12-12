@@ -1,0 +1,40 @@
+name: Bug report
+description: Report a reproducible problem. English and Italian are welcome.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For security issues use [private reporting](https://github.com/Lucenx9/PlasmaPods/security/advisories/new).
+        Never attach keys, Bluetooth addresses, names, serials, raw Bluetooth data or full logs.
+  - type: input
+    id: version
+    attributes:
+      label: PlasmaPods version or commit and installation method
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Distribution, Plasma version, BlueZ version and headphone model
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include whether the problem occurs in the demo.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Optional redacted diagnostics
+      description: Inspect the output of plasmapods-cli diagnostics before sharing.
+      render: json

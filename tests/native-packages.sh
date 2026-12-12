@@ -1,0 +1,50 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export HOME="$tmp/home"
+mkdir "$HOME"
+id=io.github.Lucenx9.PlasmaPods
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+version=${version/-/\~}
+
+check_payload() {
+    local root=$1
+    test -x "$root/usr/bin/plasmapods"
+    test -x "$root/usr/bin/plasmapods-cli"
+    grep -qx 'ExecStart=/usr/bin/plasmapods' "$root/usr/lib/systemd/user/plasmapods.service"
+    cmp "packaging/$id.desktop" "$root/usr/share/kglobalaccel/$id.desktop"
+    diff -r plasmoid "$root/usr/share/plasma/plasmoids/$id"
+    cmp LICENSE "$root/usr/share/licenses/plasmapods/LICENSE"
+    cmp NOTICE "$root/usr/share/licenses/plasmapods/NOTICE"
+    test ! -e "$root/home"
+    test ! -e "$root/etc"
+}
+
+deb="target/plasmapods_${version}-1_amd64.deb"
+test "$(dpkg-deb -f "$deb" Package)" = plasmapods
+test "$(dpkg-deb -f "$deb" Version)" = "$version-1"
+test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+dpkg-deb -f "$deb" Depends | grep -q 'plasma-workspace'
+dpkg-deb -x "$deb" "$tmp/deb"
+check_payload "$tmp/deb"
+
+rpm_file="target/plasmapods-$version-1.x86_64.rpm"
+test "$(rpm --dbpath "$tmp/rpmdb" -qp --qf '%{NAME} %{VERSION} %{ARCH}' "$rpm_file")" = "plasmapods $version x86_64"
+rpm --dbpath "$tmp/rpmdb" -qp --requires "$rpm_file" | grep 'plasma-workspace' >/dev/null
+mkdir "$tmp/rpm"
+rpm2cpio "$rpm_file" | (cd "$tmp/rpm" && cpio -idm --quiet --no-absolute-filenames)
+check_payload "$tmp/rpm"
+
+# Exercise the makepkg packaging step against the local checkout without network or fakeroot.
+(
+    srcdir=$tmp
+    pkgdir=$tmp/arch
+    ln -s "$PWD" "$srcdir/PlasmaPods"
+    # shellcheck source=packaging/arch/PKGBUILD
+    source packaging/arch/PKGBUILD
+    [[ $(pkgver) == "${version/\~/}"'.r'* ]]
+    package
+)
+check_payload "$tmp/arch"

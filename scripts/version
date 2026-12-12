@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Check or update the three package versions. Does not create tags or releases."""
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+import tomllib
+
+manifest, lock, plugin = map(Path, ("Cargo.toml", "Cargo.lock", "plasmoid/metadata.json"))
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("action", choices=("check", "set"))
+parser.add_argument("value", nargs="?")
+args = parser.parse_args()
+name = tomllib.loads(manifest.read_text())["package"]["name"]
+current = tomllib.loads(manifest.read_text())["package"]["version"]
+versions = [p["version"] for p in tomllib.loads(lock.read_text())["package"] if p["name"] == name]
+if versions != [current] or json.loads(plugin.read_text())["KPlugin"]["Version"] != current:
+    sys.exit("Cargo.toml, Cargo.lock and plasmoid/metadata.json disagree")
+version = args.value if args.action == "set" else current
+number = r"(?:0|[1-9][0-9]*)"
+if not version or not re.fullmatch(rf"{number}\.{number}\.{number}(?:-beta\.{number})?", version):
+    sys.exit("Expected X.Y.Z or X.Y.Z-beta.N")
+if args.action == "check":
+    if args.value is not None and args.value != "v" + version:
+        sys.exit(f"Release tag must be v{version}")
+else:
+    replacements = {}
+    for path, key in [(manifest, '[package]\nname = "' + name + '"\nversion = '),
+                      (lock, '[[package]]\nname = "' + name + '"\nversion = '),
+                      (plugin, '"Version": ')]:
+        text = path.read_text()
+        old = key + json.dumps(current)
+        if text.count(old) != 1:
+            sys.exit(f"Cannot safely update {path}")
+        replacements[path] = text.replace(old, key + json.dumps(version))
+    for path, text in replacements.items():
+        path.write_text(text)
+print(version)

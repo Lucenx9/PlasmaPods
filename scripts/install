@@ -1,25 +1,26 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-case "${1:-}" in
-    "") cargo build --release --locked ;;
-    --prebuilt) test -x target/release/plasmapods && test -x target/release/plasmapods-cli || { echo "Missing prebuilt binary" >&2; exit 1; } ;;
-    *) echo "Usage: scripts/install [--prebuilt]" >&2; exit 2 ;;
-esac
-data=${XDG_DATA_HOME:-"$HOME/.local/share"}
-config=${XDG_CONFIG_HOME:-"$HOME/.config"}
-id=io.github.Lucenx9.PlasmaPods
-dest="$data/plasma/plasmoids/$id"
-if [[ -L "$dest" ]]; then
-    echo "The widget is a symbolic link. Installation stopped." >&2
-    exit 1
-fi
-install -Dm755 target/release/plasmapods "$HOME/.local/bin/plasmapods"
-install -Dm755 target/release/plasmapods-cli "$HOME/.local/bin/plasmapods-cli"
-install -Dm644 packaging/plasmapods.service "$config/systemd/user/plasmapods.service"
-install -Dm644 "packaging/$id.desktop" "$data/kglobalaccel/$id.desktop"
-mkdir -p "$dest"
-cp -R plasmoid/. "$dest/"
+./scripts/doctor "$@"
+# shellcheck source=packaging/user-paths.sh
+source packaging/user-paths.sh
+if [[ $# == 0 ]]; then cargo build --release --locked; fi
+mkdir -p "${dest%/*}"
+stage=$(mktemp -d "${dest%/*}/.plasmapods.XXXXXXXX")
+cleanup() {
+    if [[ -d "$stage/previous" && ! -e "$dest" ]]; then
+        mv -T "$stage/previous" "$dest" || return 1
+    fi
+    rm -rf -- "$stage"
+}
+trap cleanup EXIT
+cp -R plasmoid "$stage/widget"
+install -DTm755 target/release/plasmapods "$bin/plasmapods"
+install -DTm755 target/release/plasmapods-cli "$bin/plasmapods-cli"
+install -DTm644 packaging/plasmapods.service "$unit"
+install -DTm644 "packaging/$id.desktop" "$shortcut"
+if [[ -d "$dest" ]]; then mv -T "$dest" "$stage/previous"; fi
+mv -T "$stage/widget" "$dest"
 echo "PlasmaPods installed. Run the following commands to start it."
 echo 'systemctl --user daemon-reload && systemctl --user reenable plasmapods.service && systemctl --user restart plasmapods.service'
 echo "Then add PlasmaPods from the Plasma widget menu."

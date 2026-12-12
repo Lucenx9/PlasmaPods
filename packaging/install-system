@@ -1,0 +1,14 @@
+#!/bin/bash
+# Called from the project root by the Debian, RPM and Arch recipes.
+set -euo pipefail
+root=${1:?Expected an absolute staging directory}
+[[ $root == /* && $root =~ [^/] ]] || exit 2
+id=io.github.Lucenx9.PlasmaPods
+install -Dm755 -t "$root/usr/bin" target/release/plasmapods{,-cli}
+install -Dm644 packaging/plasmapods.service "$root/usr/lib/systemd/user/plasmapods.service"
+sed -i 's|^ExecStart=%h/.local/bin/|ExecStart=/usr/bin/|' "$root/usr/lib/systemd/user/plasmapods.service"
+install -Dm644 "packaging/$id.desktop" "$root/usr/share/kglobalaccel/$id.desktop"
+install -Dm644 -t "$root/usr/share/licenses/plasmapods" LICENSE NOTICE
+git ls-files -z -- plasmoid | while IFS= read -r -d '' file; do
+    install -Dm644 "$file" "$root/usr/share/plasma/plasmoids/$id/${file#plasmoid/}"
+done

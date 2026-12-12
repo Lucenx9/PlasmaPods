@@ -1,0 +1,20 @@
+#!/bin/bash
+# Linux x86_64 CI runner tools. No tokens or mutable installer scripts.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+fetch() {
+    curl -fsSL --retry 3 "$1" -o "$tmp/tool.tgz"
+    echo "$2  $tmp/tool.tgz" | sha256sum --check
+    tar -C "$tmp" -xzf "$tmp/tool.tgz" --strip-components="$3" "$4"
+}
+fetch https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+    8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 0 actionlint
+"$tmp/actionlint"
+for path in .githooks/* scripts/* tests/*.sh packaging/install-system packaging/user-paths.sh packaging/arch/PKGBUILD; do
+    if head -1 "$path" | grep -Eq 'bash|shellcheck'; then shellcheck -x -S warning "$path"; fi
+done
+fetch https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.22.1/cargo-audit-x86_64-unknown-linux-gnu-v0.22.1.tgz \
+    1890badd5f15831a9af4b074399fcd21e6f7c0fe42c84e9254cdffc9f813765c 1 cargo-audit-x86_64-unknown-linux-gnu-v0.22.1/cargo-audit
+"$tmp/cargo-audit" audit

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="20" viewBox="0 0 124 20">
+  <title>KDE Plasma 6.3+</title>
+  <rect width="124" height="20" rx="4" fill="#304452"/>
+  <path d="M81 0h39q4 0 4 4v12q0 4-4 4H81Z" fill="#77d1ff"/>
+  <g font-family="DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">
+    <text x="40.5" y="14" fill="#fff">KDE Plasma</text>
+    <text x="102.5" y="14" fill="#102430">6.3+</text>
+  </g>
+</svg>

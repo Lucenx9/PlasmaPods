@@ -1,43 +1,166 @@
 name: PlasmaPods
 on:
   push:
+    branches: [main, 'automation/**']
+    tags: ['v*']
   pull_request:
+    branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '26 6 * * 2'
 
 permissions:
   contents: read
 
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate metadata and release ancestry
+        run: |
+          ./scripts/version check
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            git merge-base --is-ancestor HEAD origin/main
+            ./scripts/version check "$GITHUB_REF_NAME"
+          fi
+      - name: Verify the agent patch against the trusted base policy
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          git show "$BASE:scripts/agent" > "$RUNNER_TEMP/policy.py"
+          python3 "$RUNNER_TEMP/policy.py" policy "$BASE" "$BRANCH"
+          git diff --check "$BASE"...HEAD
+      - name: Lint automation and audit locked dependencies
+        run: ./scripts/audit
+      - name: CodeScene Rust delta
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE=origin/main; fi
+          ./scripts/codescene "$BASE" HEAD
+
   check:
     runs-on: ubuntu-latest
-    container: rust:1-trixie
-    timeout-minutes: 30
+    container: rust:1.94.0-trixie
+    timeout-minutes: 35
     env:
       DEBIAN_FRONTEND: noninteractive
       LANG: C.UTF-8
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Install build and offscreen Qt dependencies
+      - name: Install build, packaging and offscreen Qt dependencies
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           apt-get update
           apt-get install -y --no-install-recommends build-essential pkg-config libdbus-1-dev \
-            dbus-daemon systemd python3 python3-dbus python3-gi fonts-dejavu-core \
+            dbus-daemon systemd python3 python3-dbus python3-gi fonts-dejavu-core git \
             qt6-declarative-dev-tools qml6-module-qttest qml6-module-qtquick \
             qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window \
             qml6-module-qtquick-templates qml6-module-qtqml-workerscript \
-            qml6-module-org-kde-kirigami plasma-workspace kglobalacceld xvfb xauth
+            qml6-module-org-kde-kirigami plasma-workspace kglobalacceld xvfb xauth \
+            dpkg-dev rpm rpm2cpio cpio binutils bluez pulseaudio-utils libnotify-bin
           rustup component add clippy rustfmt
-      - name: Verify Rust, D-Bus and Qt Quick
+      - name: Verify Rust, private D-Bus, widget and agent scenarios
         run: ./scripts/check
-      - name: Build and verify user installation in a temporary home
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          ./scripts/package
-          bash tests/package.sh
-      - uses: actions/upload-artifact@v6
+      - name: Package and verify upgrades and removal
+        run: ./scripts/distribute
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: plasmapods-linux-x86_64
-          path: target/plasmapods-linux-x86_64.tar.gz
+          path: target/dist/
           if-no-files-found: error
+          retention-days: 14
+
+  smoke:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [fedora, arch]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: plasmapods-linux-x86_64
+          path: target
+      - run: ./scripts/distro-check "${{ matrix.distro }}"
+
+  codeql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          languages: actions,python,rust,javascript-typescript
+          build-mode: none
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+
+  gate:
+    name: PlasmaPods gate
+    if: always()
+    needs: [policy, check, smoke, codeql]
+    timeout-minutes: 2
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require every job to succeed
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<<"$JOBS"
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'Lucenx9/PlasmaPods'
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: plasmapods-linux-x86_64
+          path: dist
+      - run: cd dist && sha256sum --check SHA256SUMS
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: 'dist/*'
+      - name: Publish the tested files and generated notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-beta.* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes "${flags[@]}" dist/*
