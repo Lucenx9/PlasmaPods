@@ -1,6 +1,10 @@
 .pragma library
 
 const italian = {
+    "Resume when worn again": "Riprendi quando le indossi di nuovo",
+    "Double press for next, triple for previous": "Due pressioni per il brano successivo, tre per il precedente",
+    "Volume during conversations": "Volume durante le conversazioni",
+    "Unchanged": "Invariato",
     "Rename": "Rinomina",
     "AirPods name": "Nome delle AirPods",
     "Invalid AirPods name": "Nome delle AirPods non valido",

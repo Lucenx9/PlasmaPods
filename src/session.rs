@@ -16,6 +16,8 @@ struct State {
     volume: Option<u8>,
     codec: String,
     popup: bool,
+    resume: bool,
+    duck: u8,
     language: u8,
 }
 
@@ -102,6 +104,8 @@ pub async fn run(
         rx,
         bus,
         last_notice: None,
+        playback: Default::default(),
+        conversation: None,
     };
     if let Some(model) = demo {
         return app.demo(model).await;
@@ -122,6 +126,8 @@ struct App<'a> {
     tx: watch::Sender<Published>,
     rx: mpsc::Receiver<Request>,
     bus: &'a zbus::Connection,
+    playback: audio::Playback,
+    conversation: Option<audio::Conversation>,
     last_notice: Option<(bluer::Address, Instant)>,
 }
 impl App<'_> {
@@ -129,11 +135,15 @@ impl App<'_> {
         self.state.publish(&self.tx)
     }
     fn reset(&mut self, status: &'static str) {
+        self.playback = Default::default();
+        self.conversation = None;
         self.state = State {
             demo: self.state.demo,
             session: Session::new(status, self.state.session.pause),
             popup: self.state.popup,
             language: self.state.language,
+            resume: self.state.resume,
+            duck: self.state.duck,
             ..Default::default()
         };
     }
@@ -311,6 +321,7 @@ impl App<'_> {
         mut disconnected: impl Future<Output = ()> + Unpin,
     ) -> Result<()> {
         let mut frame = [0; 4096];
+        self.conversation = Some(audio::Conversation::new(link.device.address()));
         let mut sink = audio::monitor(link.device.address());
         let mut deadline = Instant::now() + Duration::from_secs(12);
         let mut subscribed = false;
@@ -352,6 +363,14 @@ impl App<'_> {
         }
         let was_pending = self.state.session.pending.is_some();
         let result = self.apply(&req, Some(link)).await;
+        if result.is_ok()
+            && matches!(
+                (req.key.as_str(), req.value),
+                ("duck", _) | ("conversation", 0)
+            )
+        {
+            self.restore_volume().await;
+        }
         let quit = result.is_ok() && req.key == "disconnect";
         if !was_pending && self.state.session.pending.is_some() {
             *deadline = Instant::now() + Duration::from_secs(4);
@@ -361,7 +380,41 @@ impl App<'_> {
         Ok(quit)
     }
 
+    async fn restore_volume(&self) {
+        if let Some(worker) = &self.conversation {
+            worker.limit(100, false).await
+        }
+    }
+
+    async fn conversation_event(&self, frame: &[u8]) {
+        if let Some(limit) = self
+            .state
+            .session
+            .device
+            .conversation(frame, self.state.duck)
+            && let Some(worker) = &self.conversation
+        {
+            worker.limit(limit, frame.last() == Some(&1)).await;
+            return;
+        }
+        if matches!(frame, [4, 0, 4, 0, 9, 0, 0x28, 2, _, _, _]) {
+            self.restore_volume().await
+        }
+    }
+
     async fn report(&mut self, link: &Link, frame: &[u8]) {
+        let device = &self.state.session.device;
+        let address = link.device.address();
+        let before = device.worn;
+        self.conversation_event(frame).await;
+        if let Some(press) = device.press(frame) {
+            let _ = timeout(
+                Duration::from_secs(2),
+                self.playback.skip(self.bus, address, press),
+            )
+            .await;
+            return;
+        }
         let Some(event) = self.state.session.report(frame) else {
             return;
         };
@@ -373,8 +426,10 @@ impl App<'_> {
         if event.connected && self.state.popup {
             self.notify_once(link.device.address());
         }
-        if event.pause {
-            let _ = timeout(Duration::from_secs(2), self.pause_if_active(link)).await;
+        let worn = self.state.session.device.worn;
+        if let Some(change) = audio::Wear::change(before, worn, event.pause, self.state.resume) {
+            let action = self.playback.wear(self.bus, address, change);
+            let _ = timeout(Duration::from_secs(2), action).await;
         }
     }
     fn notify_once(&mut self, address: bluer::Address) {
@@ -387,32 +442,35 @@ impl App<'_> {
         tokio::spawn(audio::notify(self.state.language));
     }
 
-    async fn pause_if_active(&self, link: &Link) -> Result<()> {
-        let sink = Sink::find(link.device.address()).await?;
-        audio::pause(self.bus, &sink).await
-    }
     fn sync_audio(&mut self, sink: Option<&Sink>) {
         self.state.volume = sink.map(|s| s.volume);
         self.state.muted = sink.is_some_and(|s| s.muted);
         self.state.codec = sink.map(|s| s.codec.clone()).unwrap_or_default();
     }
 
+    async fn change_audio(&mut self, req: &Request, link: &Link) -> Result<()> {
+        let address = link.device.address();
+        if let ("volume", 0..=100, Some(worker)) = (req.key.as_str(), req.value, &self.conversation)
+        {
+            worker.manual().await?;
+        }
+        Sink::find(address).await?.set(&req.key, req.value).await?;
+        self.sync_audio(Sink::find(address).await.ok().as_ref());
+        Ok(())
+    }
     async fn apply(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
         ensure!(
             self.state.session.status == "ready" || req.key == "disconnect",
             "Controls unavailable"
         );
         match (req.key.as_str(), link) {
-            ("pause" | "popup" | "language", _) => self.preference(&req.key, req.value),
+            ("pause" | "popup" | "language" | "resume" | "duck", _) => {
+                self.preference(&req.key, req.value)
+            }
             ("disconnect", Some(link)) => timeout(Duration::from_secs(7), link.device.disconnect())
                 .await?
                 .context("Could not disconnect"),
-            ("volume" | "mute", Some(link)) => {
-                let address = link.device.address();
-                Sink::find(address).await?.set(&req.key, req.value).await?;
-                self.sync_audio(Sink::find(address).await.ok().as_ref());
-                Ok(())
-            }
+            ("volume" | "mute", Some(link)) => self.change_audio(req, link).await,
             ("rename", _) => {
                 let name = req.name.as_deref().context("Invalid value")?;
                 let packet = self
@@ -452,6 +510,8 @@ impl App<'_> {
         }
         if let Some(link) = link {
             link.send(&frame).await.context("Could not send command")?;
+        }
+        if link.is_some() || key == "stem" {
             self.state.session.sent(key, req.value);
         } else {
             self.state.session.report(&frame);
@@ -475,6 +535,10 @@ struct Preferences {
     popup: bool,
     #[serde(default)]
     language: u8,
+    #[serde(default)]
+    resume: bool,
+    #[serde(default)]
+    duck: u8,
 }
 
 impl App<'_> {
@@ -482,6 +546,11 @@ impl App<'_> {
         self.state.session.pause = prefs.pause;
         self.state.popup = prefs.popup;
         self.state.language = prefs.language;
+        self.state.resume = prefs.resume && prefs.pause;
+        if !self.state.resume {
+            self.playback.cancel_resume()
+        }
+        self.state.duck = prefs.duck.min(99);
     }
 
     fn load_preferences(&mut self) {
@@ -495,13 +564,16 @@ impl App<'_> {
             pause: self.state.session.pause,
             popup: self.state.popup,
             language: self.state.language,
+            resume: self.state.resume,
+            duck: self.state.duck,
         };
-        match key {
-            "language" if v <= 2 => prefs.language = v,
-            "pause" if v <= 1 => prefs.pause = v == 1,
-            "popup" if v <= 1 => prefs.popup = v == 1,
-            _ => anyhow::bail!("Invalid value"),
+        if key == "duck" {
+            ensure!(
+                self.state.session.device.supports("conversation"),
+                "Command unavailable"
+            );
         }
+        prefs.update(key, v)?;
         if !self.state.demo {
             prefs.save().context("Could not save settings")?;
         }
@@ -511,6 +583,20 @@ impl App<'_> {
 }
 
 impl Preferences {
+    fn update(&mut self, key: &str, v: u8) -> Result<()> {
+        match key {
+            "language" if v <= 2 => self.language = v,
+            "pause" if v <= 1 => {
+                self.pause = v == 1;
+                self.resume &= self.pause;
+            }
+            "resume" if v <= 1 && self.pause => self.resume = v == 1,
+            "duck" if v < 100 => self.duck = v,
+            "popup" if v <= 1 => self.popup = v == 1,
+            _ => anyhow::bail!("Invalid value"),
+        }
+        Ok(())
+    }
     fn load() -> Result<Self> {
         let data = std::fs::read(config()?)?;
         let mut prefs: Self = serde_json::from_slice(&data)?;

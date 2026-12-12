@@ -99,6 +99,43 @@ ColumnLayout {
             }
         }
     }
+    K.Separator { Layout.fillWidth: true }
+    Toggle {
+        api: view.api
+        objectName: "resume"
+        visible: view.api.state.pause ?? false
+        symbol: "media-playback-start"
+        text: view.api.translate("Resume when worn again")
+        enabledValue: view.api.state.resume ?? false
+        onChange: v => view.api.send("resume", Number(v))
+    }
+    Toggle {
+        api: view.api
+        objectName: "stem"
+        visible: view.api.supports("stem")
+        symbol: "media-skip-forward"
+        text: view.api.translate("Double press for next, triple for previous")
+        enabledValue: view.api.state.device?.stem ?? false
+        onChange: v => view.api.send("stem", Number(v))
+    }
+    RowLayout {
+        visible: view.api.supports("conversation")
+        QQC.Label {
+            id: limitTitle
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: view.api.translate("Volume during conversations")
+        }
+        QQC.ComboBox {
+            objectName: "duck"
+            Accessible.name: limitTitle.text
+            readonly property var limits: [0,15,25,40,60]
+            model: [view.api.translate("Unchanged"),"15%","25%","40%","60%"]
+            currentIndex: limits.indexOf(view.api.state.duck ?? 0)
+            displayText: currentIndex < 0 ? view.api.state.duck + "%" : currentText
+            onActivated: i => view.api.send("duck", limits[i])
+        }
+    }
     LanguagePicker { api: view.api; Layout.fillWidth: true }
     QQC.Button {
         text: view.api.translate("Disconnect AirPods")

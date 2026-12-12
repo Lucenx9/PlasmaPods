@@ -22,7 +22,7 @@ TestCase {
         const details = findChild(panel, "details")
         try {
             verify(details.visible)
-            waitForRendering(details)
+            waitForRendering(details, 250)
             verify(!bridge.previous.includes("DEMO123"))
             mouseClick(findChild(panel, "serialToggle"))
             tryVerify(() => details.serials[0] === "DEMO123")
@@ -33,6 +33,25 @@ TestCase {
         } finally {
             panel.preferences = false
             compare(details.serials.length, 0)
+        }
+    }
+    function test_media_settings() {
+        bridge.send("pause", 1)
+        tryVerify(() => bridge.state.pause)
+        panel.preferences = true
+        try {
+            const resume = findChild(panel, "resume")
+            verify(resume.visible)
+            resume.change(true)
+            tryVerify(() => bridge.state.resume)
+            findChild(panel, "stem").change(true)
+            tryVerify(() => bridge.state.device.stem)
+            findChild(panel, "duck").activated(2)
+            tryVerify(() => bridge.state.duck === 25)
+            bridge.send("pause", 0)
+            tryVerify(() => !bridge.state.resume && !resume.visible)
+        } finally {
+            panel.preferences = false
         }
     }
     function test_language() {
@@ -64,7 +83,7 @@ TestCase {
         try {
             bridge.state = {status:"offline",name:title,demo:true}
             tryCompare(panel,"ready",false)
-            waitForRendering(panel)
+            waitForRendering(panel, 250)
             const label = findChild(panel, "offlineTitle")
             const button = findChild(panel, "reconnect")
             verify(button.visible)
@@ -135,9 +154,14 @@ TestCase {
         tryCompare(bridge, "ready", true)
         mouseClick(findChild(panel, "preferences"))
         tryCompare(panel, "preferences", true)
+        tryVerify(() => panel.contentHeight > panel.height)
+        waitForRendering(panel, 250)
         mouseClick(findChild(panel, "preferences"))
+        tryCompare(panel, "preferences", false)
+        waitForRendering(panel, 250)
         mouseClick(findChild(panel, "mode2"))
         tryVerify(() => bridge.settings.mode === 2)
+        waitForRendering(panel, 250)
         mouseClick(findChild(panel, "pause"))
         tryVerify(() => !bridge.state.pause)
     }

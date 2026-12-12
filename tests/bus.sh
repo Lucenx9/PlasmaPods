@@ -20,7 +20,12 @@ call Wait s "$before" | python3 -c 'import sys,json; assert json.load(sys.stdin)
 if timeout 2 target/debug/plasmapods --demo >/dev/null 2>&1; then exit 1; else test "$?" -ne 124; fi
 if busctl --user call "$name" /PlasmaPods "$name" Set ss mode 99 2>/dev/null; then exit 1; fi
 call Set ss volume 23
+call Set ss resume 1
+call Set ss duck 25
+call Set ss stem 1
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["resume"] and s["duck"]==25 and s["device"]["stem"]'
 call Set ss pause 0
+if busctl --user call "$name" /PlasmaPods "$name" Set ss resume 1 2>/dev/null; then exit 1; fi
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["volume"]==23 and not s["pause"]'
 call Set ss language 2
 if busctl --user call "$name" /PlasmaPods "$name" Set ss language 3 2>/dev/null; then exit 1; fi
@@ -28,7 +33,7 @@ call Set ss disconnect 1
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["device"]["levels"]==[None]*3 and s["status"]=="offline"'
 if busctl --user call "$name" /PlasmaPods "$name" Set ss volume 45 2>/dev/null; then exit 1; fi
 call Set ss connect 1
-call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["status"]=="ready" and not s["pause"] and s["language"]==2'
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["status"]=="ready" and not s["pause"] and not s["resume"] and not s["device"]["stem"] and s["duck"]==25 and s["language"]==2'
 for model in A3053 A2096 A3454; do
     kill "$pid"
     wait "$pid" || test "$?" -eq 143
@@ -46,6 +51,7 @@ report=json.load(sys.stdin)
 assert report["model"]==sys.argv[1] and report["demo"]
 assert report["battery_readings"]==[True]*(1 if report["headphones"] else 3)
 assert "name" not in report and "device" not in report' "$model"
+    if busctl --user call "$name" /PlasmaPods "$name" Set ss stem 1 2>/dev/null; then exit 1; fi
     if [[ $model != A3454 ]]; then
         if busctl --user call "$name" /PlasmaPods "$name" Set ss conversation 1 2>/dev/null; then exit 1; fi
     fi

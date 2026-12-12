@@ -20,6 +20,7 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     QQC.ScrollBar.vertical: QQC.ScrollBar { }
     clip: true
+    onPreferencesChanged: contentY = 0
     onReadyChanged: if (!ready) preferences = false
     ColumnLayout {
         id: content
@@ -28,6 +29,7 @@ Flickable {
         spacing: 9
         RowLayout {
             visible: panel.ready
+            Layout.minimumHeight: 40
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 3
@@ -46,6 +48,8 @@ Flickable {
             }
             QQC.ToolButton {
                 objectName: "preferences"
+                Layout.minimumWidth: 32
+                Layout.minimumHeight: 32
                 icon.name: panel.preferences ? "go-previous" : "configure"
                 Accessible.name: panel.preferences ? panel.api.translate("Back") : panel.api.translate("AirPods Settings")
                 onClicked: panel.preferences = !panel.preferences

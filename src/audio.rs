@@ -1,11 +1,10 @@
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
-use std::collections::BTreeMap;
+
 use tokio::{
     process::Command,
     time::{Duration, timeout},
 };
-use zbus::{Connection, Proxy, fdo::DBusProxy};
 
 async fn pactl(args: &[&str]) -> Result<Vec<u8>> {
     let out = timeout(
@@ -22,6 +21,7 @@ pub struct Sink {
     name: String,
     index: u64,
     pub volume: u8,
+    raw: Option<u32>,
     pub codec: String,
     pub muted: bool,
 }
@@ -42,10 +42,13 @@ impl Sink {
                         .is_some_and(|mac| mac.eq_ignore_ascii_case(&id))
             })
         })?;
-        let channel = sink["volume"].as_object()?.values().next()?;
-        let volume = (channel["value"].as_u64()? * 100 + 32768) / 65536;
+        let channels = sink["volume"].as_object()?;
+        let raw = channels.values().next()?["value"].as_u64()?;
+        let volume = (raw.min(65536) * 100 + 32768) / 65536;
+        let balanced = channels.values().all(|c| c["value"] == raw);
         let props = &sink["properties"];
         Some(Self {
+            raw: (balanced && raw <= 65536).then_some(raw as u32),
             index: sink["index"].as_u64()?,
             name: sink["name"].as_str()?.into(),
             volume: volume.min(100) as u8,
@@ -82,91 +85,10 @@ impl Sink {
     }
 }
 
-pub struct Player {
-    pub pid: u32,
-    pub desktop: String,
-}
-
-const MPRIS: &str = "/org/mpris/MediaPlayer2";
-
-impl Player {
-    fn matches(&self, props: &Value, unique: bool) -> bool {
-        let app = self.desktop.trim_end_matches(".desktop");
-        let fallback = unique && !app.is_empty();
-        // A sandbox PID may refer to a different process on the host.
-        if let Some(id) = props["pipewire.access.portal.app_id"]
-            .as_str()
-            .filter(|id| !id.is_empty())
-        {
-            return fallback && id == app;
-        }
-        let pid = props["application.process.id"]
-            .as_str()
-            .and_then(|id| id.parse().ok());
-        if pid == Some(self.pid) {
-            return true;
-        }
-        let Some(binary) = props["application.process.binary"].as_str() else {
-            return false;
-        };
-        fallback && (app == binary || app == format!("{binary}_{binary}"))
-    }
-
-    async fn lookup(bus: &Connection, dbus: &DBusProxy<'_>, name: &str) -> Result<(Self, String)> {
-        let owner = dbus.get_name_owner(name.try_into()?).await?.to_string();
-        let pid = dbus
-            .get_connection_unix_process_id(owner.as_str().try_into()?)
-            .await?;
-        let root = Proxy::new(bus, owner.as_str(), MPRIS, "org.mpris.MediaPlayer2").await?;
-        let desktop = root
-            .get_property::<String>("DesktopEntry")
-            .await
-            .unwrap_or_default();
-        Ok((Self { pid, desktop }, owner))
-    }
-}
-
-async fn pause_playing(bus: &Connection, owner: &str) -> Result<()> {
-    let player = Proxy::new(bus, owner, MPRIS, "org.mpris.MediaPlayer2.Player").await?;
-    if player.get_property::<String>("PlaybackStatus").await? == "Playing" {
-        player.call_noreply("Pause", &()).await?;
-    }
-    Ok(())
-}
-
-pub async fn pause(bus: &Connection, sink: &Sink) -> Result<()> {
-    let data = pactl(&["--format=json", "list", "sink-inputs"]).await?;
-    let streams: Vec<Value> = serde_json::from_slice(&data)?;
-    pause_routed(bus, sink, &streams).await
-}
-
-async fn players(bus: &Connection) -> Result<BTreeMap<String, Player>> {
-    let proxy = DBusProxy::new(bus).await?;
-    let names = proxy.list_names().await?;
-    let mut players = BTreeMap::new();
-    for name in names
-        .iter()
-        .filter(|n| n.starts_with("org.mpris.MediaPlayer2."))
-    {
-        if let Ok((player, owner)) = Player::lookup(bus, &proxy, name.as_str()).await {
-            players.insert(owner, player);
-        }
-    }
-    Ok(players)
-}
-
-pub async fn pause_routed(bus: &Connection, sink: &Sink, streams: &[Value]) -> Result<()> {
-    let players = players(bus).await?;
-    for (owner, player) in &players {
-        let unique = !players
-            .iter()
-            .any(|(id, other)| id != owner && other.desktop == player.desktop);
-        if sink.routes_player(streams, player, unique) {
-            let _ = pause_playing(bus, owner).await;
-        }
-    }
-    Ok(())
-}
+mod conversation;
+pub use conversation::{Conversation, Fade};
+mod playback;
+pub use playback::{Paused, Playback, Player, Wear, pause_routed, skip_routed, streams};
 
 fn italian_session() -> bool {
     ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]

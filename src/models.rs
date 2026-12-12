@@ -19,6 +19,7 @@ const ADAPTIVE: &[&str] = &[
     "level",
     "conversation",
     "personal",
+    "stem",
 ];
 const PRO_ADAPTIVE: &[&str] = &[
     "microphone",
@@ -28,6 +29,7 @@ const PRO_ADAPTIVE: &[&str] = &[
     "level",
     "conversation",
     "personal",
+    "stem",
     "allowOff",
 ];
 const MAX: &[&str] = &["mode"];

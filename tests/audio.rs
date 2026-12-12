@@ -53,3 +53,25 @@ fn identify_sandboxed_players_without_pausing_ambiguous_routes() {
     assert!(!out.routes_player(&[child, speakers], &browser, true));
     assert!(!out.routes_player(&[flatpak], &browser, true));
 }
+
+#[test]
+fn conversation_restores_only_the_original_unchanged_output() {
+    use plasmapods::audio::Fade;
+    let sink = |index, raw| {
+        Sink::select(&[json!({"index":index,"name":"bluez_output.00_11_22_33_44_55.1","volume":{"left":{"value":raw}},"mute":false})],"00:11:22:33:44:55").unwrap()
+    };
+    let mut fade = Fade::start(&sink(42, 40000), 25).unwrap();
+    let mut level = 40000;
+    for _ in 0..4 {
+        level = fade.step(&sink(42, level)).unwrap();
+    }
+    assert_eq!(level, 16384);
+    fade.target(100);
+    assert_eq!(fade.step(&sink(43, level)), None);
+    assert_eq!(fade.step(&sink(42, 14000)), None);
+    for _ in 0..4 {
+        level = fade.step(&sink(42, level)).unwrap();
+    }
+    assert_eq!(level, 40000);
+    assert!(Fade::start(&sink(42, 70000), 25).is_none());
+}

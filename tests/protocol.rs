@@ -79,7 +79,60 @@ fn sent_settings_never_override_a_report_from_the_device() {
     device.mark_sent("conversation", 1);
     assert!(!device.settings.contains_key("conversation"));
     assert_eq!(device.sent["conversation"], 1);
+}
+
+#[test]
+fn confirmation_replaces_an_unconfirmed_setting() {
+    let mut device = Device::default();
+    device.mark_sent("conversation", 1);
     assert!(device.receive(&[4, 0, 4, 0, 9, 0, 40, 2, 0, 0, 0]));
     assert_eq!(device.settings["conversation"], 0);
     assert!(device.sent.is_empty());
+}
+
+#[test]
+fn stem_controls_require_a_compatible_profile_and_explicit_opt_in() {
+    let mut device = Device {
+        model: Model::lookup("A3048"),
+        ..Default::default()
+    };
+    let press = [4, 0, 4, 0, 0x19, 0, 6, 1];
+    assert_eq!(device.press(&press), None);
+    let frame = device.command("stem", 1).unwrap();
+    assert_eq!(frame, [4, 0, 4, 0, 9, 0, 0x39, 6, 0, 0, 0]);
+    device.mark_sent("stem", 1);
+    assert_eq!(device.press(&press), Some(Press::Double));
+    assert_eq!(
+        device.press(&[4, 0, 4, 0, 0x19, 0, 7, 2]),
+        Some(Press::Triple)
+    );
+    assert_eq!(device.press(&[4, 0, 4, 0, 0x19, 0, 7, 0]), None);
+}
+
+#[test]
+fn headphones_never_accept_stem_controls() {
+    let device = Device {
+        model: Model::lookup("A3454"),
+        stem: true,
+        ..Default::default()
+    };
+    let press = [4, 0, 4, 0, 0x19, 0, 6, 1];
+    assert_eq!(device.press(&press), None);
+    assert!(device.command("stem", 1).is_none());
+}
+
+#[test]
+fn conversation_events_are_bounded_and_only_for_adaptive_models() {
+    let mut d = Device {
+        model: Model::lookup("A3048"),
+        ..Default::default()
+    };
+    let packet = |status| [4, 0, 4, 0, 0x4b, 0, 1, 1, 0, status];
+    for (status, limit) in [(1, 25), (2, 15), (3, 25), (4, 100), (6, 100), (7, 100)] {
+        assert_eq!(d.conversation(&packet(status), 25), Some(limit));
+    }
+    assert_eq!(d.conversation(&packet(1), 0), None);
+    assert_eq!(d.conversation(&packet(1)[..9], 25), None);
+    d.model = Model::lookup("A2096");
+    assert_eq!(d.conversation(&packet(1), 25), None);
 }
