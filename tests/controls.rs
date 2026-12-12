@@ -35,29 +35,29 @@ fn cycle_requires_two_supported_modes_even_while_wearing_one_bud() {
 }
 
 #[test]
-fn press_swipe_sleep_and_crown_follow_the_physical_controls() {
+fn press_swipe_and_crown_follow_the_physical_controls() {
     for (model, expected) in [
-        ("A1523", [false, false, false, false]),
-        ("A2032", [false, false, false, false]),
-        ("A2565", [true, false, false, false]),
-        ("A3053", [true, false, true, false]),
-        ("A3056", [true, false, true, false]),
-        ("A3531", [true, false, true, false]),
-        ("A3439", [true, true, true, false]),
-        ("A2084", [true, false, false, false]),
-        ("A3048", [true, true, true, false]),
-        ("A3063", [true, true, true, false]),
-        ("A2096", [true, false, false, true]),
-        ("A3454", [true, false, true, true]),
+        ("A1523", [false, false, false]),
+        ("A2032", [false, false, false]),
+        ("A2565", [true, false, false]),
+        ("A3053", [true, false, false]),
+        ("A3056", [true, false, false]),
+        ("A3531", [true, false, false]),
+        ("A3439", [true, true, false]),
+        ("A2084", [true, false, false]),
+        ("A3048", [true, true, false]),
+        ("A3063", [true, true, false]),
+        ("A2096", [true, false, true]),
+        ("A3454", [true, false, true]),
     ] {
         let mut d = device(model);
-        let [press, swipe, sleep, crown] = expected;
+        let [press, swipe, crown] = expected;
         for (supported, key, value, code, byte, invalid) in [
             (press, "press", 2, 0x17, 2, 3),
             (swipe, "swipe", 0, 0x25, 2, 2),
             (swipe, "swipeInterval", 3, 0x23, 3, 0),
             (swipe, "swipeInterval", 1, 0x23, 1, 4),
-            (sleep, "sleep", 1, 0x35, 1, 2),
+            (false, "sleep", 1, 0x35, 1, 2),
             (crown, "crown", 0, 0x1c, 2, 2),
         ] {
             let frame = [4, 0, 4, 0, 9, 0, code, byte, 0, 0, 0];
@@ -116,4 +116,12 @@ fn multi_byte_controls_wait_for_a_valid_report_before_replacing_a_sent_value() {
     }
     assert!(device("A2032").command("calls", 1).is_none());
     assert!(Device::default().command("chime", 0).is_none());
+}
+
+#[test]
+fn single_byte_controls_ignore_reserved_tail_bytes() {
+    let mut pro = device("A3048");
+    assert!(pro.receive(&[4, 0, 4, 0, 9, 0, 13, 3, 0, 1, 2]));
+    assert_eq!(pro.settings["mode"], 3);
+    assert!(!pro.receive(&[4, 0, 4, 0, 9, 0, 13, 5, 0, 1, 2]));
 }

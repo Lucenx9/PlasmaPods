@@ -14,23 +14,21 @@ ColumnLayout {
         visible: view.api.supports("cycle")
         Layout.fillWidth: true
         readonly property string device: view.api.current
-        readonly property bool off: !view.api.supports("allowOff") ||
-            (view.api.state.device?.settings?.allowOff === 1 && view.api.sent.allowOff !== 0)
-        readonly property int available: 6 | (off ? 1 : 0) | (view.api.supports("level") ? 8 : 0)
-        readonly property int reported: view.api.settings.cycle ?? -1
+        readonly property int available: view.api.state.cycle_mask ?? 0
+        readonly property int effectiveCycle: view.api.settings.cycle ?? -1
         property int draft: -1
-        readonly property int selection: Math.max(0, draft < 0 ? reported : draft) & available
+        readonly property int selection: Math.max(0, draft < 0 ? effectiveCycle : draft) & available
         onDeviceChanged: draft = -1
         onVisibleChanged: draft = -1
         onAvailableChanged: draft = -1
-        onReportedChanged: draft = -1
+        onEffectiveCycleChanged: draft = -1
 
         QQC.Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             font.bold: true
             text: view.api.label("cycle", view.api.translate("Listening mode cycle")) +
-                (cycle.reported < 0 ? " · —" : "")
+                (cycle.effectiveCycle < 0 ? " · —" : "")
         }
         GridLayout {
             columns: 2
@@ -58,7 +56,7 @@ ColumnLayout {
             QQC.Button {
                 objectName: "applyCycle"
                 text: view.api.translate("Apply")
-                enabled: cycle.draft >= 0 && cycle.selection !== cycle.reported &&
+                enabled: cycle.draft >= 0 && cycle.selection !== cycle.effectiveCycle &&
                     (cycle.selection & (cycle.selection - 1)) !== 0
                 onClicked: view.api.send("cycle", cycle.selection)
             }
@@ -69,8 +67,7 @@ ColumnLayout {
     Repeater {
         model: [
             ["swipe", "Swipe for volume", "audio-volume-high"],
-            ["crown", "Reverse Digital Crown direction", "object-rotate-right"],
-            ["sleep", "Sleep detection", "weather-clear-night"]
+            ["crown", "Reverse Digital Crown direction", "object-rotate-right"]
         ]
         Toggle {
             required property var modelData

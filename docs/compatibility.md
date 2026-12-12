@@ -23,9 +23,9 @@ The model list and Adaptive features follow Apple’s [model guide](https://supp
 
 ## Hardware controls
 
-AirPods 1 and 2 have no stem settings. Profiles for AirPods 3 and newer, Pro and Max include tone volume, press speed and call controls. The listening mode cycle requires noise control. Volume swipe is enabled for Pro 2, Pro 3 and the wireless charging case variant of AirPods 5. Max uses a crown direction setting. Sleep detection is offered on AirPods 4 and 5, Pro 2 and 3, and Max 2. A firmware setting alone cannot confirm a player responds to sleep on Linux.
+AirPods 1 and 2 have no stem settings. Profiles for AirPods 3 and newer, Pro and Max include tone volume, press speed and call controls. The listening mode cycle requires noise control. Volume swipe is enabled for Pro 2, Pro 3 and the wireless charging case variant of AirPods 5. Max uses a crown direction setting.
 
-The [LibrePods feature list](https://github.com/librepods-org/librepods#feature-availability) distinguishes Android support from Linux support. Head gestures need motion events and an action target. Spatial audio needs motion tracking and an audio renderer. Multipoint and transparency tuning may require host identity changes. PlasmaPods does not change the Bluetooth identity, replace the system audio pipeline or offer those experimental features.
+The [LibrePods feature list](https://github.com/librepods-org/librepods#feature-availability) distinguishes Android support from Linux support. Sleep detection remains experimental until a reliable event and playback response can be verified on Linux. Head gestures need motion events and an action target. Spatial audio needs motion tracking and an audio renderer. Multipoint and transparency tuning may require host identity changes. PlasmaPods does not change the Bluetooth identity, replace the system audio pipeline or offer those experimental features.
 
 ## Appearance
 

@@ -10,7 +10,8 @@ pub struct Session {
     pub pending: Option<u8>,
     pub error: String,
     #[serde(skip)]
-    alerts: crate::battery::Alerts,
+    thresholds: crate::battery::Alerts,
+    pub alerts: bool,
 }
 
 pub struct Event {
@@ -25,6 +26,13 @@ impl Session {
             status,
             pause,
             ..Default::default()
+        }
+    }
+
+    pub fn set_alerts(&mut self, enabled: bool) {
+        if enabled != self.alerts {
+            self.thresholds = Default::default();
+            self.alerts = enabled;
         }
     }
 
@@ -57,8 +65,8 @@ impl Session {
                 self.error = "AirPods selected a different listening mode".into();
             }
         }
-        let low_charge = if frame.starts_with(&[4, 0, 4, 0, 4, 0]) {
-            self.alerts.update(&self.device)
+        let low_charge = if self.alerts && frame.starts_with(&[4, 0, 4, 0, 4, 0]) {
+            self.thresholds.update(&self.device)
         } else {
             None
         };

@@ -25,7 +25,7 @@ ColumnLayout {
         readonly property Bridge api: settings.api
         visible: settings.page === ""
         Layout.fillWidth: true
-        spacing: 5
+        spacing: 3
         RowLayout {
             Layout.fillWidth: true
             spacing: 14
@@ -86,7 +86,7 @@ ColumnLayout {
                 required property var modelData
                 objectName: "open" + modelData[0]
                 Layout.fillWidth: true
-                Layout.minimumHeight: 40
+                Layout.minimumHeight: 38
                 visible: (modelData[0] !== "Hardware" || settings.api.supports("press")) &&
                          (modelData[0] !== "Nearby" || (settings.api.state.device?.model != null && !settings.api.headphones))
                 icon.name: modelData[2]

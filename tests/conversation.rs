@@ -1,5 +1,5 @@
 use anyhow::Result;
-use plasmapods::audio::Conversation;
+use plasmapods::audio::{Conversation, Sink};
 use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
 use tokio::time::{Duration, sleep, timeout};
 
@@ -21,6 +21,12 @@ case "$1" in
 --format=json)
     read -r level <volume
     printf '[{"index":42,"name":"bluez_output.00_11_22_33_44_55.1","volume":{"left":{"value":%s}},"mute":false}]' "$level";;
+get-default-sink)
+    read -r name <default
+    printf '%s\n' "$name";;
+set-default-sink)
+    test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
+    printf '%s\n' "$2" >default;;
 set-sink-volume)
     test "$2" = 42 || exit 1
     printf '%s\n' "$3" >volume;;
@@ -52,7 +58,16 @@ async fn wait_for(level: &str) -> Result<()> {
 #[tokio::main(flavor = "current_thread")]
 async fn exercise() -> Result<()> {
     fs::write("volume", "40000\n")?;
-    let worker = Conversation::new("00:11:22:33:44:55".parse()?);
+    let pair = "00:11:22:33:44:55".parse()?;
+    fs::write("default", "alsa_output.builtin\n")?;
+    let sink = Sink::monitored(pair).await?;
+    assert!(!sink.default_output);
+    assert!(sink.set("output", 0).await.is_err());
+    assert!(Sink::find("00:11:22:33:44:56".parse()?).await.is_err());
+    assert_eq!(fs::read_to_string("default")?, "alsa_output.builtin\n");
+    sink.set("output", 1).await?;
+    assert!(Sink::monitored(pair).await?.default_output);
+    let worker = Conversation::new(pair);
     worker.limit(25, true).await;
     wait_for("16384").await?;
     worker.limit(15, false).await;

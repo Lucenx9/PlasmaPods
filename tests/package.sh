@@ -10,6 +10,36 @@ cmp target/release/plasmapods "$HOME/.local/bin/plasmapods"
 cmp packaging/plasmapods.service "$XDG_CONFIG_HOME/systemd/user/plasmapods.service"
 diff -r plasmoid "$XDG_DATA_HOME/plasma/plasmoids/io.github.Lucenx9.PlasmaPods"
 diff -r src "$tmp/plasmapods/src"
+# Exercise actual desktop action discovery with a temporary home, display and private buses.
+accel=$(command -v kglobalacceld || true)
+for candidate in /usr/lib{,/*}/libexec/kglobalacceld; do
+    if [[ -x "$candidate" ]]; then accel=$candidate; break; fi
+done
+if [[ -n "$accel" ]] && command -v xvfb-run >/dev/null && command -v xauth >/dev/null; then
+    export XDG_RUNTIME_DIR="$tmp/run" XDG_CACHE_HOME="$tmp/cache"
+    mkdir -m700 "$XDG_RUNTIME_DIR"
+    XDG_DATA_DIRS="$XDG_DATA_HOME" QT_NO_XDG_DESKTOP_PORTAL=1 QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11 \
+        dbus-run-session -- xvfb-run -a bash -euo pipefail -s "$accel" <<'SHORTCUTS'
+unset WAYLAND_DISPLAY
+export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS
+"$1" &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+for _ in {1..100}; do
+    if busctl --user status org.kde.kglobalaccel >/dev/null 2>&1; then break; fi
+    kill -0 "$pid"
+    sleep .05
+done
+busctl --user --json=short call org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel \
+    allActionsForComponent as 1 io.github.Lucenx9.PlasmaPods.desktop |
+    python3 -c 'import json, sys
+actions = json.load(sys.stdin)["data"][0]
+assert {row[1] for row in actions} == {"Off", "NoiseCancellation", "Transparency", "Adaptive"}, actions
+print("KGlobalAccel registered all four listening shortcuts")'
+SHORTCUTS
+else
+    echo "Skipping KGlobalAccel registration check (requires kglobalacceld, xvfb-run and xauth)"
+fi
 dbus-run-session -- bash -euo pipefail -s <<'TEST'
 name=io.github.Lucenx9.PlasmaPods
 "$HOME/.local/bin/plasmapods" --demo A2096 A3048 &

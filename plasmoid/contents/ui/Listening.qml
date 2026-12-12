@@ -14,7 +14,7 @@ ColumnLayout {
         spacing: 3
         Repeater {
             model: [
-                [1, "Off", "off"],
+                [1, root.api.translate("Off"), "off"],
                 [3, root.api.translate("Transparency"), "trans"],
                 [4, root.api.translate("Adaptive"), "adaptive"],
                 [2, root.api.translate("ANC"), "anc"]

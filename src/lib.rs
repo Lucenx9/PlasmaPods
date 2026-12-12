@@ -7,6 +7,27 @@ pub use control::Session;
 pub use models::{Design, Model};
 use serde::Serialize;
 
+#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Position {
+    InEar,
+    OutOfEar,
+    InCase,
+    Disconnected,
+}
+
+impl Position {
+    fn parse(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::InEar),
+            1 => Some(Self::OutOfEar),
+            2 => Some(Self::InCase),
+            3 => Some(Self::Disconnected),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Default, Debug, Serialize, PartialEq)]
 pub struct Device {
     pub model: Option<Model>,
@@ -19,7 +40,7 @@ pub struct Device {
     pub stem: bool,
     pub worn: Option<u8>,
     /// AACP reports primary and secondary. Their physical sides can swap.
-    pub positions: Option<[u8; 2]>,
+    pub positions: Option<[Position; 2]>,
     pub levels: [Option<u8>; 3],
     pub charging: [bool; 3],
 }
@@ -28,12 +49,18 @@ impl Device {
     pub fn receive(&mut self, frame: &[u8]) -> bool {
         match frame {
             [4, 0, 4, 0, 0x1d, 0, _, _, _, _, _, data @ ..] => self.identify(data),
-            [4, 0, 4, 0, 6, 0, a, b, ..] if *a <= 3 && *b <= 3 => {
-                self.positions = Some([*a, *b]);
-                self.worn = Some(u8::from(*a == 0) + u8::from(*b == 0));
+            [4, 0, 4, 0, 6, 0, a, b, ..] => {
+                let (Some(primary), Some(secondary)) = (Position::parse(*a), Position::parse(*b))
+                else {
+                    return false;
+                };
+                self.positions = Some([primary, secondary]);
+                self.worn = Some(
+                    u8::from(primary == Position::InEar) + u8::from(secondary == Position::InEar),
+                );
                 true
             }
-            [4, 0, 4, 0, 9, 0, id, a, b, 0, 0] => self.update(*id, [*a, *b]),
+            [4, 0, 4, 0, 9, 0, id, a, b, _, _] => self.update(*id, [*a, *b]),
             [4, 0, 4, 0, 4, 0, count, data @ ..] => self.batteries(*count, data),
             _ => false,
         }
@@ -78,7 +105,6 @@ const CONTROLS: &[(&str, u8, Format)] = &[
     ("conversation", 0x28, Flag),
     ("level", 0x2e, Number(0, 100)),
     ("allowOff", 0x34, Flag),
-    ("sleep", 0x35, Flag),
     ("stem", 0x39, Stem),
 ];
 
@@ -123,7 +149,7 @@ impl Device {
         if key == "mode" && !self.available_modes().contains(&value) {
             return None;
         }
-        if key == "cycle" && !self.supports_cycle(value) {
+        if key == "cycle" && value & !self.cycle_mask() != 0 {
             return None;
         }
         let (_, id, format) = CONTROLS.iter().find(|c| c.0 == key)?;

@@ -149,6 +149,30 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
         name: "<AirPods>",
         auto_connect: true,
     };
+    let pair = Pair::simulated(0, plasmapods::Model::lookup("A3048").unwrap());
+    let mut active = Settings::default();
+    active.targets.insert(
+        address,
+        Target {
+            pair,
+            enrollment: 1,
+            auto_connect: false,
+        },
+    );
+    let mut offline = active.clone();
+    let target = offline.targets.get_mut(&address).unwrap();
+    target.pair.connected = false;
+    target.auto_connect = true;
+    let mut recent = BTreeMap::new();
+    active.transition(offline, &mut recent);
+    let interrupted = recent.entry(address).or_default();
+    assert!(!interrupted.nearby(&popup, address, &reading).await);
+    assert!(
+        !interrupted
+            .nearby(&popup, bluer::Address([2; 6]), &reading)
+            .await
+    );
+    assert!(rx.try_recv().is_err());
     assert!(history.nearby(&popup, address, &reading).await);
     let (title, body) = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
         .await

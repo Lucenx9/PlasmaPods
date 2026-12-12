@@ -17,9 +17,12 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as data:
         services = Path(data, "dbus-1", "services")
         services.mkdir(parents=True)
-        (services / "org.bluez.service").write_text(
-            f"[D-BUS Service]\nName=org.bluez\nExec={sys.executable} -B -c 'from bluez import activate; activate()'\n")
         for startup in (True, False):
+            service = services / "org.bluez.service"
+            service.write_text(
+                f"[D-BUS Service]\nName=org.bluez\nExec={sys.executable} -B -c 'from bluez import activate; activate()'\n")
+            if not startup:
+                service.rename(service.with_suffix(".disabled"))
             subprocess.run(["dbus-run-session", "--", sys.executable, "-B", "-c",
                             f"from bluez import run; run({startup})"],
                            env=dict(os.environ, XDG_DATA_HOME=data, PYTHONPATH=os.getcwd()), check=True)
@@ -99,6 +102,18 @@ def activate():
     GLib.MainLoop().run()
 
 
+def verify_retry(bus, command):
+    # Make activation possible only now. An in-flight query during daemon
+    # replacement must not race the mock owner or satisfy the Retry test.
+    service = Path(os.environ["XDG_DATA_HOME"], "dbus-1", "services", "org.bluez.service")
+    service.with_suffix(".disabled").rename(service)
+    bus.call_blocking("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                      "org.freedesktop.DBus", "ReloadConfig", "", ())
+    assert not bus.name_has_owner("org.bluez")
+    subprocess.run(command + ["refresh", "1"], check=True, capture_output=True, timeout=2)
+    expect("unpaired")
+
+
 def run(startup):
     os.chdir("..")
     bus = dbus.SessionBus()
@@ -159,8 +174,7 @@ def run(startup):
                 assert len(owners) == 1, owners
                 replacement.release_name("org.bluez")
                 expect("radio")
-                subprocess.run(command + ["refresh", "1"], check=True, capture_output=True, timeout=2)
-                expect("unpaired")
+                verify_retry(bus, command)
                 print("Verified BlueZ events, daemon restart, device selection and activation on Retry")
             finally:
                 daemon.terminate()

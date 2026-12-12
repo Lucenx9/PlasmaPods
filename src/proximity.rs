@@ -37,6 +37,17 @@ struct Settings {
     targets: BTreeMap<Address, Target>,
 }
 
+impl Settings {
+    fn transition(&mut self, next: Self, history: &mut BTreeMap<Address, notice::History>) {
+        for (&addr, target) in &self.targets {
+            if target.pair.connected && next.targets.get(&addr).is_some_and(|t| !t.pair.connected) {
+                history.entry(addr).or_default().disconnected();
+            }
+        }
+        *self = next;
+    }
+}
+
 pub struct Service {
     settings: watch::Sender<Settings>,
     generation: u64,
@@ -57,16 +68,17 @@ impl Service {
         tokio::spawn(async move {
             let mut active = Settings::default();
             let mut history = BTreeMap::new();
+            let mut warned = false;
             loop {
                 tokio::select! {
                     biased;
                     Some((addr,language))=forget.recv()=>{history.remove(&addr);worker.remove(addr,language).await;},
                     event=changed.changed()=>{
                         if event.is_err(){break}
-                        active=changed.borrow_and_update().clone();
+                        active.transition(changed.borrow_and_update().clone(), &mut history);
                         worker.refresh(&active).await;
                     }
-                    _=worker.monitor(&active,&mut history)=>{},
+                    _=worker.monitor(&active,&mut history,&mut warned)=>{},
                     _=worker.missing(&active), if !worker.waiting.is_empty()=>{worker.waiting.clear();},
                     Some((addr,keys,enrollment))=responses.recv()=>{
                         if active.targets.get(&addr).is_some_and(|target|target.enrollment==enrollment){
@@ -142,10 +154,11 @@ impl Service {
 
     pub fn inhibit(&mut self, addr: Address) {
         self.inhibited.insert(addr);
-        self.settings.send_modify(|current| {
-            if let Some(target) = current.targets.get_mut(&addr) {
-                target.auto_connect = false
-            }
+        self.settings.send_if_modified(|current| {
+            current
+                .targets
+                .get_mut(&addr)
+                .is_some_and(|target| std::mem::take(&mut target.auto_connect))
         });
     }
 

@@ -141,7 +141,10 @@ fn conversation_events_are_bounded_and_only_for_adaptive_models() {
 fn ear_reports_keep_primary_and_secondary_positions_without_guessing_sides() {
     let mut device = Device::default();
     device.receive(&[4, 0, 4, 0, 6, 0, 0, 2]);
-    assert_eq!((device.positions, device.worn), (Some([0, 2]), Some(1)));
+    assert_eq!(
+        (device.positions, device.worn),
+        (Some([Position::InEar, Position::InCase]), Some(1))
+    );
     device.receive(&[4, 0, 4, 0, 6, 0, 2, 4]);
-    assert_eq!(device.positions, Some([0, 2]));
+    assert_eq!(device.positions, Some([Position::InEar, Position::InCase]));
 }

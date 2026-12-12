@@ -19,16 +19,20 @@ pub struct History {
 }
 
 impl History {
+    pub fn disconnected(&mut self) {
+        self.last_seen = Some(Instant::now());
+    }
+
     pub async fn nearby(&mut self, popup: &Popup<'_>, addr: Address, reading: &Reading) -> bool {
         let now = Instant::now();
-        if self
+        let fresh = self
             .last_seen
             .replace(now)
-            .is_none_or(|t| t.elapsed() >= Duration::from_secs(90))
-        {
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(90));
+        if fresh {
             popup.show(reading).await;
         }
-        reading.free && popup.auto_connect && self.reserve(addr, now)
+        fresh && reading.free && popup.auto_connect && self.reserve(addr, now)
     }
 
     fn reserve(&mut self, addr: Address, now: Instant) -> bool {

@@ -59,6 +59,15 @@ fn pause_only_on_removal_when_enabled() {
 #[test]
 fn low_charge_warns_once_per_threshold_and_ignores_charging_or_missing_parts() {
     let mut session = Session::new("sync", false);
+    let low = [4, 0, 4, 0, 4, 0, 1, 2, 1, 20, 2, 0];
+    assert_eq!(session.report(&low).unwrap().low_charge, None);
+    session.set_alerts(true);
+    assert_eq!(session.report(&low).unwrap().low_charge, Some(20));
+    session.set_alerts(false);
+    session.set_alerts(true);
+    assert_eq!(session.report(&low).unwrap().low_charge, Some(20));
+    let mut session = Session::new("ready", false);
+    session.set_alerts(true);
     let mut sample = |id, level, status| {
         session
             .report(&[4, 0, 4, 0, 4, 0, 1, id, 1, level, status, 0])

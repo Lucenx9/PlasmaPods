@@ -16,14 +16,14 @@ Flickable {
     function placement() {
         const pair = device?.positions
         if (!pair || api.headphones) return api.translate("Connected")
-        const worn = pair.filter(n => n === 0).length
-        const stored = pair.filter(n => n === 2).length
+        const worn = pair.filter(n => n === "inEar").length
+        const stored = pair.filter(n => n === "inCase").length
         if (worn === 2) return api.translate("Both in ear")
         if (stored === 2) return api.translate("Both in case")
         if (worn && stored) return api.translate("One in ear, one in case")
         if (worn) return api.translate("One in ear")
         if (stored) return api.translate("One in case")
-        return api.translate(pair.includes(1) ? "Not worn" : "Connected")
+        return api.translate(pair.includes("outOfEar") ? "Not worn" : "Connected")
     }
     implicitWidth: 402
     implicitHeight: Math.min(562, Math.ceil(contentHeight))

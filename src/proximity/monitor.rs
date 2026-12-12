@@ -48,7 +48,12 @@ async fn wake() {
 }
 
 impl Worker {
-    pub async fn monitor(&self, settings: &Settings, history: &mut BTreeMap<Address, History>) {
+    pub async fn monitor(
+        &self,
+        settings: &Settings,
+        history: &mut BTreeMap<Address, History>,
+        warned: &mut bool,
+    ) {
         let eligible: Targets = settings
             .targets
             .iter()
@@ -58,7 +63,6 @@ impl Worker {
         if eligible.is_empty() {
             return std::future::pending().await;
         }
-        let mut warned = false;
         loop {
             let session = Scan {
                 bus: &self.bus,
@@ -67,10 +71,10 @@ impl Worker {
             };
             tokio::select! {
                 _=wake()=>continue,
-                _=session.listen(history)=>{}
+                _=session.listen(history, warned)=>{}
             }
-            if !warned {
-                warned = true;
+            if !*warned {
+                *warned = true;
                 notice::status(
                     &self.bus,
                     settings.language,
@@ -91,7 +95,11 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
-    async fn listen(&self, history: &mut BTreeMap<Address, History>) -> Result<()> {
+    async fn listen(
+        &self,
+        history: &mut BTreeMap<Address, History>,
+        warned: &mut bool,
+    ) -> Result<()> {
         let session = bluer::Session::new().await?;
         let adapter = session.default_adapter().await?;
         ensure!(adapter.is_powered().await?);
@@ -101,6 +109,7 @@ impl Scan<'_> {
             ..Monitor::default()
         };
         let mut monitor = timeout(Duration::from_secs(10), manager.register(options)).await??;
+        *warned = false;
         let mut reports = Reports::new();
         loop {
             tokio::select! {

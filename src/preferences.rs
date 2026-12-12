@@ -123,6 +123,11 @@ impl Preferences {
             });
         }
         let mut prefs: Self = serde_json::from_slice(data)?;
+        // Legacy defaults apply to every pair. Sharing, proximity and writes require a device opt-in.
+        prefs.defaults.proximity = false;
+        prefs.defaults.auto_connect = false;
+        prefs.defaults.export_battery = false;
+        prefs.defaults.preset = None;
         if prefs.language > 2 {
             prefs.language = 0
         }
@@ -205,6 +210,17 @@ impl DevicePrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_pairs_never_inherit_proximity_sharing_or_automatic_writes() {
+        let data = br#"{"pause":true,"popup":false,"proximity":true,"auto_connect":true,
+            "export_battery":true,"preset":{"mode":3}}"#;
+        let prefs = Preferences::parse(data).unwrap();
+        let other = prefs.get(Some("other"));
+        assert!(!other.proximity && !other.auto_connect && !other.export_battery);
+        assert!(other.preset.is_none());
+        assert!(other.pause && !other.popup);
+    }
 
     #[test]
     fn legacy_defaults_survive_per_device_updates_and_reload() {

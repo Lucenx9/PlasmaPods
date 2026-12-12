@@ -22,7 +22,6 @@ pub struct Model {
 
 const BASIC: &[&str] = &["microphone"];
 const STEM: &[&str] = &["microphone", "press", "hold", "calls", "chime"];
-const OPEN: &[&str] = &["microphone", "press", "hold", "calls", "chime", "sleep"];
 const PRO: &[&str] = &[
     "microphone",
     "press",
@@ -33,56 +32,15 @@ const PRO: &[&str] = &[
     "mode",
     "cycle",
 ];
-const ADAPTIVE: &[&str] = &[
-    "microphone",
-    "press",
-    "hold",
-    "calls",
-    "chime",
-    "sleep",
-    "one",
-    "mode",
-    "cycle",
-    "level",
-    "conversation",
-    "personal",
-    "stem",
-];
-const ADAPTIVE_SWIPE: &[&str] = &[
-    "microphone",
-    "press",
-    "hold",
-    "calls",
-    "chime",
-    "sleep",
-    "one",
-    "mode",
-    "cycle",
-    "level",
-    "conversation",
-    "personal",
-    "stem",
-    "swipe",
-    "swipeInterval",
-];
-const PRO_ADAPTIVE: &[&str] = &[
-    "microphone",
-    "press",
-    "hold",
-    "calls",
-    "chime",
-    "sleep",
-    "one",
-    "mode",
-    "cycle",
-    "level",
-    "conversation",
-    "personal",
-    "stem",
-    "swipe",
-    "swipeInterval",
-    "allowOff",
-];
+macro_rules! adaptive_controls {
+    ($($extra:literal),*) => {
+        &["microphone", "press", "hold", "calls", "chime", "one", "mode", "cycle",
+          "level", "conversation", "personal", "stem", $($extra),*]
+    };
+}
+const ADAPTIVE: &[&str] = adaptive_controls!();
+const ADAPTIVE_SWIPE: &[&str] = adaptive_controls!("swipe", "swipeInterval");
+const PRO_ADAPTIVE: &[&str] = adaptive_controls!("swipe", "swipeInterval", "allowOff");
 const MAX: &[&str] = &["press", "hold", "calls", "chime", "crown", "mode", "cycle"];
 const MAX_ADAPTIVE: &[&str] = &[
     "press",
@@ -95,7 +53,6 @@ const MAX_ADAPTIVE: &[&str] = &[
     "level",
     "conversation",
     "personal",
-    "sleep",
 ];
 
 struct Family {
@@ -127,7 +84,7 @@ const FAMILIES: &[Family] = &[
     Family {
         name: "AirPods 4",
         numbers: &["A3053", "A3050", "A3054"],
-        controls: OPEN,
+        controls: STEM,
         design: Design::Open,
     },
     Family {
@@ -242,11 +199,14 @@ impl crate::Device {
         frame.extend_from_slice(name.as_bytes());
         Some(frame)
     }
-    pub(crate) fn supports_cycle(&self, mask: u8) -> bool {
+    pub fn cycle_mask(&self) -> u8 {
+        if !self.supports("cycle") {
+            return 0;
+        }
         let supported = if self.supports("level") { 0xf } else { 0x7 };
         let off = !self.supports("allowOff")
             || (self.settings.get("allowOff") == Some(&1) && self.sent.get("allowOff") != Some(&0));
-        mask & !supported == 0 && (mask & 1 == 0 || off)
+        if off { supported } else { supported & !1 }
     }
 
     pub fn available_modes(&self) -> Vec<u8> {

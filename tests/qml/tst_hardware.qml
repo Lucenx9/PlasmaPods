@@ -21,7 +21,7 @@ TestCase {
         const apply = findChild(page, "applyCycle")
         try {
             bridge.state = Object.assign({}, original, {
-                device: Object.assign({}, original.device, { settings: { allowOff: 0 } })
+                cycle_mask: 14, device: Object.assign({}, original.device, { settings: { allowOff: 0 } })
             })
             tryVerify(() => !findChild(page, "cycle1").visible)
             verify(!apply.enabled)

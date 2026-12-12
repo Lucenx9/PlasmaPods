@@ -20,6 +20,21 @@ ColumnLayout {
         target: details.api
         function onCurrentChanged() { details.clear() }
     }
+    QQC.Label {
+        objectName: "earPositions"
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        readonly property var positions: details.api.state.device?.positions
+        visible: !!positions && !details.api.headphones
+        readonly property var labels: ({
+            inEar: "in ear", outOfEar: "out of ear", inCase: "in case", disconnected: "disconnected"
+        })
+        text: !visible ? "" : positions.map((position, index) =>
+            details.api.translate(index ? "Secondary" : "Primary") + " · " +
+            details.api.translate(labels[position])).join("    ")
+        font.pixelSize: 12
+        opacity: 0.85
+    }
     RowLayout {
         QQC.Label {
             Layout.fillWidth: true

@@ -107,11 +107,18 @@ TestCase {
     function test_status_and_settings_navigation() {
         const original = bridge.state
         try {
-            bridge.state = Object.assign({}, original, {device:Object.assign({}, original.device, {positions:[0,2]})})
+            bridge.state = Object.assign({}, original, {device:Object.assign({}, original.device, {positions:["inEar","inCase"]})})
             verify(panel.sub.includes(italian ? "custodia" : "case"))
             verify(!panel.sub.includes(italian ? "Sinistro" : "Left"))
-            bridge.state = original
             panel.preferences = true
+            const positions = findChild(panel, "earPositions")
+            verify(positions.text.includes(italian ? "Secondario · nella custodia" : "Secondary · in case"))
+            for (const [status, label] of [["outOfEar", italian ? "non indossato" : "out of ear"],
+                                          ["disconnected", italian ? "disconnesso" : "disconnected"]]) {
+                bridge.state = Object.assign({}, original, {device:Object.assign({}, original.device, {positions:["inEar",status]})})
+                verify(positions.text.endsWith(label))
+            }
+            bridge.state = original
             const entry = findChild(panel, "openDesktop")
             verify(entry.visible)
             mouseClick(entry)
