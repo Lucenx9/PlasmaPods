@@ -14,6 +14,11 @@ unsafe() {
 }
 for path in "$HOME" "$config" "$data"; do
     [[ $path == /* && $path =~ [^/] && "$path/" != */../* ]] || unsafe "$path"
+    ancestor=$path
+    while [[ -n $ancestor ]]; do
+        [[ ! -L "$ancestor" ]] || unsafe "$ancestor"
+        ancestor=${ancestor%/*}
+    done
 done
 for path in "$HOME/.local" "$bin" "$config" "$config/systemd" "$config/systemd/user" \
     "$data" "$data/kglobalaccel" "$data/plasma" "$data/plasma/plasmoids" "$dest"; do

@@ -33,10 +33,20 @@ with tempfile.TemporaryDirectory() as tmp:
 
     add("src/battery.rs")
     check(False)
+    (root / "tests").mkdir()
+    (root / "tests/comment.rs").write_text("// no test here\n")
+    git("add", "tests")
+    git("commit", "-qm", "comment")
+    check(False)
     add("tests/protocol.rs")
     check(True)
     check(False, "agents/issue-13")
     check(False, "agents/typo")
+    approval = issue.read_text()
+    issue.write_text(json.dumps({"number": 12, "state": "open", "labels": [
+        {"name": "ready-for-agent"}, {"name": "hardware"}]}))
+    check(False)
+    issue.write_text(approval)
     add(".github/workflows/check.yml")
     check(False)
     git("revert", "--no-edit", "HEAD")
@@ -50,6 +60,16 @@ with tempfile.TemporaryDirectory() as tmp:
     # Run the reviewed local hook against synthetic push destinations.
     hook = script.parent.parent / ".githooks/pre-push"
     if hook.exists():
+        installer = script.parent / "agent-hooks"
+        local = root / ".git/hooks/pre-commit"
+        local.write_text("owner hook")
+        assert subprocess.run([installer], cwd=root, capture_output=True).returncode != 0
+        assert local.read_text() == "owner hook" and not local.with_name("pre-push").exists()
+        local.unlink()
+        for _ in range(2):
+            subprocess.run([installer], cwd=root, check=True)
+        assert local.read_bytes() == hook.with_name("pre-commit").read_bytes()
+        hook = root / ".git/hooks/pre-push"
         head = git("rev-parse", "HEAD")
         branch = "refs/heads/agents/issue-12"
         def push(target, ok):
@@ -58,7 +78,9 @@ with tempfile.TemporaryDirectory() as tmp:
             assert result.returncode == (0 if ok else 1), result
 
         push("agents/issue-12", False)
-        (root / ".git/plasmapods-verified").write_text(head)
+        (root / ".git/plasmapods-verified").write_text("refs/heads/agents/issue-13 " + head)
+        push("agents/issue-12", False)
+        (root / ".git/plasmapods-verified").write_text(branch + " " + head)
         push("agents/issue-12", True)
         push("main", False)
         push("agents/issue-13", False)

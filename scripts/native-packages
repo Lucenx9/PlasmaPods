@@ -34,7 +34,7 @@ Version: $version-1
 Architecture: amd64
 Maintainer: Lucenx9 <Lucenx9@users.noreply.github.com>
 Homepage: https://github.com/Lucenx9/PlasmaPods
-Depends: ${deps#shlibs:Depends=}, plasma-workspace (>= 4:6.3), qml6-module-org-kde-kirigami, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, bluez, systemd
+Depends: ${deps#shlibs:Depends=}, plasma-workspace (>= 4:6.3), qml6-module-org-kde-kirigami, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qt6-svg-plugins, bluez, systemd
 Recommends: pulseaudio-utils, libnotify-bin
 Description: AirPods controls for KDE Plasma 6
  Native widget, user service and CLI for battery levels and listening modes.

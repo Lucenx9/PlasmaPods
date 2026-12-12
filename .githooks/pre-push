@@ -4,7 +4,7 @@ set -euo pipefail
 branch=$(git symbolic-ref --quiet HEAD || true)
 while read -r local_ref local_sha remote_ref remote_sha; do
     if [[ $branch == refs/heads/agents/* || $local_ref == refs/heads/agents/* || $remote_ref == refs/heads/agents/* ]]; then
-        if [[ $branch != refs/heads/agents/issue-* || $branch != "$remote_ref" || $local_sha != "$(git rev-parse HEAD)" ]]; then
+        if [[ ! $branch =~ ^refs/heads/agents/issue-[1-9][0-9]*$ || $branch != "$remote_ref" || $local_sha != "$(git rev-parse HEAD)" ]]; then
             echo "Push an agent fix only to its matching remote branch." >&2
             exit 1
         fi
@@ -12,7 +12,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             git merge-base --is-ancestor "$remote_sha" "$local_sha" || exit 1
         fi
         stamp=$(git rev-parse --git-path plasmapods-verified)
-        if [[ ! -f $stamp || $(cat "$stamp") != "$local_sha" ]]; then
+        if [[ ! -f $stamp || $(cat "$stamp") != "$branch $local_sha" ]]; then
             echo "Run ./scripts/agent verify for this commit before pushing." >&2
             exit 1
         fi

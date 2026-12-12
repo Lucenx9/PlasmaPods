@@ -4,7 +4,7 @@ Choose one installation method. A copy in your home directory can shadow the sys
 
 ## User installation
 
-Follow the [English](../README.md#install-or-update) or [Italian](../README.it.md) guide. Run the scripts as your desktop user. For a downloaded tarball, verify its checksum against the trusted release before extracting it. Run `./scripts/doctor --prebuilt` inside the extracted folder. For a source build, run `./scripts/doctor`. The installer runs the same checks automatically.
+Follow the [English](../README.md#install-or-update) or [Italian](../README.it.md) guide. Run the scripts as your desktop user. For a downloaded tarball, [verify its checksum and build provenance](../CONTRIBUTING.md#releases) before extracting it. Run `./scripts/doctor --prebuilt` inside the extracted folder. For a source build, run `./scripts/doctor`. The installer runs the same checks automatically.
 
 The checks cover the installation files, required commands and either build dependencies or shared libraries for the two executables. They do not connect to your session, Bluetooth or audio server. Check the QML modules and Plasma version listed in the README separately.
 

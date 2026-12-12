@@ -133,6 +133,19 @@ assert snapshot()["status"] == "ready" and snapshot()["current"] == pro
 PY
 TEST
 
+# A custom XDG root can have a symlink further up its path.
+ln -s "$tmp" "$tmp/alias"
+for action in install uninstall; do
+    args=()
+    if [[ $action == install ]]; then args=(--prebuilt); fi
+    if XDG_DATA_HOME="$tmp/alias/data" "$scripts/$action" "${args[@]}" >"$tmp/report" 2>&1; then
+        echo "Unsafe $action through an XDG ancestor" >&2
+        exit 1
+    fi
+    grep -q Unsafe "$tmp/report"
+done
+test -f "$widget/metadata.json"
+
 # A symlink in the path must not redirect either operation into another profile.
 mv "$XDG_DATA_HOME/plasma" "$tmp/other"
 ln -s "$tmp/other" "$XDG_DATA_HOME/plasma"

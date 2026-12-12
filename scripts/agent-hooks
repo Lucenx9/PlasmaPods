@@ -1,0 +1,23 @@
+#!/bin/bash
+# Install local copies only after checking both destinations.
+set -euo pipefail
+src=$(cd "$(dirname "$0")/../.githooks" && pwd)
+if git config --get core.hooksPath >/dev/null; then
+    echo "Custom core.hooksPath configured. Review hooks manually." >&2
+    exit 1
+fi
+dest=$(git rev-parse --git-path hooks)
+mkdir -p "$dest"
+for name in pre-commit pre-push; do
+    if [[ -L $dest/$name ]] || { [[ -e $dest/$name ]] && ! cmp -s "$src/$name" "$dest/$name"; }; then
+        echo "Existing hook at $dest/$name. No hooks changed." >&2
+        exit 1
+    fi
+done
+for name in pre-commit pre-push; do
+    if [[ ! -e $dest/$name ]]; then
+        (set -o noclobber; cat "$src/$name" > "$dest/$name")
+    fi
+    chmod u+x "$dest/$name"
+done
+echo "Agent checks installed at $dest"

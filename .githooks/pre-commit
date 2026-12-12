@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+if [[ $(git branch --show-current) == agents/* ]]; then
+    ./scripts/codescene --staged
+fi

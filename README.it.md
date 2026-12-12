@@ -80,7 +80,7 @@ systemctl --user restart plasmapods.service
 
 Cerca **PlasmaPods** nella configurazione del vassoio di sistema o in **Aggiungi oggetti**. Scegli una sola posizione. L’icona Coppia occupa 22 pixel logici se c’è spazio. Per aggiornare ripeti i comandi dalla nuova cartella dei sorgenti. Il servizio si avvia a ogni accesso grafico. Se Plasma mostra ancora il vecchio widget, esci dalla sessione e rientra.
 
-**Da archivio** · Puoi crearne uno con `./scripts/package`. Per un archivio scaricato da [GitHub Releases](https://github.com/Lucenx9/PlasmaPods/releases), verifica la somma SHA-256 pubblicata prima di estrarlo. Per installare senza Rust usa `./scripts/doctor --prebuilt` e `./scripts/install --prebuilt` al posto dei due script indicati sopra. I comandi di systemd restano gli stessi.
+**Da archivio** · Puoi crearne uno con `./scripts/package`. Per un archivio scaricato da [GitHub Releases](https://github.com/Lucenx9/PlasmaPods/releases), [verifica la somma SHA-256 e la provenienza della build](CONTRIBUTING.md#releases) prima di estrarlo. Per installare senza Rust usa `./scripts/doctor --prebuilt` e `./scripts/install --prebuilt` al posto dei due script indicati sopra. I comandi di systemd restano gli stessi.
 
 **Pacchetti di sistema** · Consulta la [guida ai pacchetti](docs/packaging.md) per Debian, Fedora e Arch. Usa un solo metodo di installazione alla volta. Se usi un pacchetto di sistema, sostituisci `~/.local/bin/plasmapods-cli` con `plasmapods-cli` negli esempi.
 

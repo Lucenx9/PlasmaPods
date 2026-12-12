@@ -1,11 +1,18 @@
 #!/bin/bash
 # Compare committed Rust changes against their common ancestor.
 set -euo pipefail
-base=$(git merge-base "$1" "${2:-HEAD}")
-head=$(git rev-parse --verify "${2:-HEAD}^{commit}")
+if [[ $1 == --staged ]]; then
+    diff=(--cached)
+    compare=(--staged)
+else
+    base=$(git merge-base "$1" "${2:-HEAD}")
+    head=$(git rev-parse --verify "${2:-HEAD}^{commit}")
+    diff=("$base" "$head")
+    compare=("$base" "$head")
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-git diff --name-only --diff-filter=ACMR -z "$base" "$head" -- '*.rs' >"$tmp/files"
+git diff --name-only --diff-filter=ACMR -z "${diff[@]}" -- '*.rs' >"$tmp/files"
 if [[ ! -s "$tmp/files" ]]; then echo "No changed Rust files"; exit 0; fi
 if [[ $(uname -sm) != 'Linux x86_64' ]]; then
     cli=cs
@@ -16,7 +23,7 @@ else
     cli=$tmp/cs
     chmod u+x "$cli"
 fi
-"$cli" delta --file-list "$tmp/files" --null --error-on-warnings --output-format json --include-metadata "$base" "$head" >"$tmp/report" || {
+"$cli" delta --file-list "$tmp/files" --null --error-on-warnings --output-format json --include-metadata "${compare[@]}" >"$tmp/report" || {
     cat "$tmp/report"
     exit 1
 }

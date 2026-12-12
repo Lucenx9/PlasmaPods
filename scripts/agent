@@ -28,7 +28,12 @@ def ready(issue, number):
     labels = {item["name"] for item in issue.get("labels", [])}
     return ("pull_request" not in issue and issue.get("number") == number
             and issue.get("state") == "open" and "ready-for-agent" in labels
-            and not labels.intersection({"needs-triage", "needs-info", "ready-for-human", "wontfix"}))
+            and not labels.intersection({"needs-triage", "needs-info", "ready-for-human", "wontfix", "hardware", "security"}))
+
+
+def fetch_main():
+    run("git", "fetch", "origin", "refs/heads/main:refs/remotes/origin/main")
+    return run("git", "rev-parse", "origin/main")
 
 
 def claim(number):
@@ -37,8 +42,7 @@ def claim(number):
     origin = run("git", "remote", "get-url", "origin").removesuffix(".git")
     require(origin in ("git@github.com:" + REPO, "https://github.com/" + REPO),
             "This command requires the canonical origin")
-    run("git", "fetch", "origin", "refs/heads/main:refs/remotes/origin/main")
-    sha = run("git", "rev-parse", "origin/main")
+    sha = fetch_main()
     require(run("git", "rev-parse", "HEAD") == sha, "Start at current origin/main")
     branch = PREFIX + str(number)
     require(not run("git", "branch", "--list", branch), "Local branch already exists")
@@ -52,14 +56,14 @@ def claim(number):
 def policy(base, branch, fixture=None):
     if not branch.startswith("agents/"):
         return
-    match = re.fullmatch(r"agents/issue-([1-9][0-9]*)", branch)
+    match = re.fullmatch(re.escape(PREFIX) + r"([1-9][0-9]*)", branch)
     require(match, "Expected agents/issue-N")
     number = int(match[1])
     issue = json.loads(Path(fixture).read_text()) if fixture else api(f"issues/{number}")
     require(ready(issue, number), "Issue is no longer open and ready for an agent")
     require(re.fullmatch(r"[a-f0-9]{40}", base), "Base must be a full Git SHA")
     changes = run("git", "diff", "--no-renames", "--numstat", "-z", base + "...HEAD")
-    paths = []
+    has_regression_candidate = False
     lines = 0
     for entry in changes.split("\0"):
         if not entry:
@@ -72,16 +76,19 @@ def policy(base, branch, fixture=None):
                 and not path.startswith("docs/agents/"), f"Outside bug-fix scope: {path!r}")
         require(not Path(path).is_symlink(), "Symlinks need human review")
         if int(added) and path.startswith("tests/") and path.endswith((".rs", ".qml", ".py", ".sh")):
-            paths.append(path)
+            patch = run("git", "diff", "-U0", base + "...HEAD", "--", path)
+            additions = [line[1:].strip() for line in patch.splitlines()
+                         if line.startswith("+") and not line.startswith("+++")]
+            if any(line and not line.startswith(("#", "//", "/*", "*")) for line in additions):
+                has_regression_candidate = True
     require(lines <= 500, "Split a large change or request maintainer review")
-    require(paths, "Include a regression test under tests/")
+    require(has_regression_candidate, "Include a regression test under tests/")
     print(f"Verified issue #{number} and patch scope. Review test quality separately.")
 
 
 def verify():
     require(not run("git", "status", "--porcelain"), "Commit the patch before verifying")
-    run("git", "fetch", "origin", "refs/heads/main:refs/remotes/origin/main")
-    base = run("git", "rev-parse", "origin/main")
+    base = fetch_main()
     head = run("git", "rev-parse", "HEAD")
     subprocess.run(["git", "merge-base", "--is-ancestor", base, head], check=True)
     branch = run("git", "branch", "--show-current")
@@ -92,7 +99,7 @@ def verify():
     subprocess.run(["./scripts/codescene", base, "HEAD"], check=True)
     require(not run("git", "status", "--porcelain"), "The checks changed the checkout")
     require(head == run("git", "rev-parse", "HEAD"), "HEAD changed during verification")
-    Path(run("git", "rev-parse", "--git-path", "plasmapods-verified")).write_text(head + "\n")
+    Path(run("git", "rev-parse", "--git-path", "plasmapods-verified")).write_text(f"refs/heads/{branch} {head}\n")
 
 
 def main():

@@ -80,7 +80,7 @@ systemctl --user restart plasmapods.service
 
 Add **PlasmaPods** in **System Tray Settings** or **Add Widgets**. Choose one location. The Coppia icon uses 22 logical pixels when space permits. To update, repeat the commands from the new source tree. The service starts at each graphical login. Log out and back in if Plasma still shows the previous widget.
 
-**From an archive** · Run `./scripts/package` to build one locally. For a build from [GitHub Releases](https://github.com/Lucenx9/PlasmaPods/releases), check the published SHA-256 checksum before extracting it. To install without Rust, use `./scripts/doctor --prebuilt` and `./scripts/install --prebuilt` in place of the two scripts above. Keep the same systemd commands.
+**From an archive** · Run `./scripts/package` to build one locally. For a build from [GitHub Releases](https://github.com/Lucenx9/PlasmaPods/releases), [verify the SHA-256 checksum and build provenance](CONTRIBUTING.md#releases) before extracting it. To install without Rust, use `./scripts/doctor --prebuilt` and `./scripts/install --prebuilt` in place of the two scripts above. Keep the same systemd commands.
 
 **System packages** · See the [packaging guide](docs/packaging.md) for Debian, Fedora and Arch. Use one installation method at a time. For a system installation, use `plasmapods-cli` in place of `~/.local/bin/plasmapods-cli` in the examples below.
 
