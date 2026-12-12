@@ -206,6 +206,7 @@ Flickable {
                     unavailable:panel.api.translate("AirPods controls unavailable. Retrying…")
                 })[panel.state.status] ?? panel.api.translate("Start the plasmapods user service.")
             }
+            NearbyReadings { api: panel.api }
             PairPicker {
                 api: panel.api
                 objectName: "offlinePicker"

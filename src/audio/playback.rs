@@ -1,4 +1,4 @@
-use super::{Sink, pactl};
+use super::{Sink, pactl, remote_player};
 use anyhow::Result;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -13,6 +13,9 @@ const MPRIS: &str = "/org/mpris/MediaPlayer2";
 
 impl Player {
     pub(super) fn matches(&self, props: &Value, unique: bool) -> bool {
+        if remote_player(&self.desktop) || super::remote_stream(props) {
+            return false;
+        }
         let app = self.desktop.trim_end_matches(".desktop");
         let fallback = unique && !app.is_empty();
         // A sandbox PID may refer to a different process on the host.
@@ -22,6 +25,10 @@ impl Player {
         {
             return fallback && id == app;
         }
+        self.matches_native(props, fallback, app)
+    }
+
+    fn matches_native(&self, props: &Value, fallback: bool, app: &str) -> bool {
         let pid = props["application.process.id"]
             .as_str()
             .and_then(|id| id.parse().ok());
@@ -34,29 +41,34 @@ impl Player {
         fallback && (app == binary || app == format!("{binary}_{binary}"))
     }
 
-    async fn lookup(bus: &Connection, dbus: &DBusProxy<'_>, name: &str) -> Result<(Self, String)> {
-        let owner = dbus.get_name_owner(name.try_into()?).await?.to_string();
+    async fn lookup(bus: &Connection, dbus: &DBusProxy<'_>, owner: &str) -> Result<Self> {
         let pid = dbus
-            .get_connection_unix_process_id(owner.as_str().try_into()?)
+            .get_connection_unix_process_id(owner.try_into()?)
             .await?;
-        let root = Proxy::new(bus, owner.as_str(), MPRIS, "org.mpris.MediaPlayer2").await?;
+        let root = Proxy::new(bus, owner, MPRIS, "org.mpris.MediaPlayer2").await?;
         let desktop = root
             .get_property::<String>("DesktopEntry")
             .await
             .unwrap_or_default();
-        Ok((Self { pid, desktop }, owner))
+        Ok(Self { pid, desktop })
     }
 }
 
 async fn players(bus: &Connection) -> Result<BTreeMap<String, Player>> {
     let proxy = DBusProxy::new(bus).await?;
     let names = proxy.list_names().await?;
-    let mut players = BTreeMap::new();
+    let mut owners = BTreeMap::new();
     for name in names
         .iter()
         .filter(|n| n.starts_with("org.mpris.MediaPlayer2."))
     {
-        if let Ok((player, owner)) = Player::lookup(bus, &proxy, name.as_str()).await {
+        let owner = proxy.get_name_owner(name.as_ref()).await?.to_string();
+        *owners.entry(owner).or_insert(false) |= remote_player(name.as_str());
+    }
+    let mut players = BTreeMap::new();
+    for (owner, remote) in owners {
+        if !remote {
+            let player = Player::lookup(bus, &proxy, &owner).await?;
             players.insert(owner, player);
         }
     }
@@ -73,45 +85,36 @@ async fn transport<'a>(bus: &'a Connection, owner: &'a str) -> zbus::Result<Prox
     Proxy::new(bus, owner, MPRIS, "org.mpris.MediaPlayer2.Player").await
 }
 
-fn unique(players: &BTreeMap<String, Player>, owner: &str, player: &Player) -> bool {
-    !players
+fn owner_of(players: &BTreeMap<String, Player>, stream: &Value) -> Option<String> {
+    let mut matched = players
         .iter()
-        .any(|(id, other)| id != owner && other.desktop == player.desktop)
+        .filter(|(_, player)| player.matches(&stream["properties"], true));
+    let (owner, _) = matched.next()?;
+    matched.next().is_none().then(|| owner.clone())
 }
 
 async fn playing(
     bus: &Connection,
     sink: &Sink,
     streams: &[Value],
-) -> Result<Vec<(String, Option<u64>)>> {
+) -> Result<Option<(String, u64)>> {
+    let inputs = sink.active_inputs(streams).unwrap_or_default();
+    let [stream] = inputs.as_slice() else {
+        return Ok(None);
+    };
+    let Some(index) = stream["index"].as_u64() else {
+        return Ok(None);
+    };
     let players = players(bus).await?;
-    let mut targets = Vec::new();
-    for (owner, player) in &players {
-        let distinct = unique(&players, owner, player);
-        if !sink.routes_player(streams, player, distinct) {
-            continue;
-        }
-        let Ok(proxy) = transport(bus, owner).await else {
-            continue;
-        };
-        if proxy
-            .get_property::<String>("PlaybackStatus")
-            .await
-            .as_deref()
-            != Ok("Playing")
-        {
-            continue;
-        }
-        let mut active = streams
-            .iter()
-            .filter(|s| s["corked"] == false && player.matches(&s["properties"], distinct));
-        let index = active
-            .next()
-            .and_then(|s| s["index"].as_u64())
-            .filter(|_| active.next().is_none());
-        targets.push((owner.clone(), index));
+    let Some(owner) = owner_of(&players, stream) else {
+        return Ok(None);
+    };
+    if !sink.routes_player(streams, &players[&owner], true) {
+        return Ok(None);
     }
-    Ok(targets)
+    let proxy = transport(bus, &owner).await?;
+    let status = proxy.get_property::<String>("PlaybackStatus").await?;
+    Ok((status == "Playing").then_some((owner, index)))
 }
 
 pub async fn skip_routed(
@@ -120,13 +123,12 @@ pub async fn skip_routed(
     streams: &[Value],
     press: crate::Press,
 ) -> Result<()> {
-    let targets = playing(bus, sink, streams).await?;
-    if let [(owner, _)] = targets.as_slice() {
+    if let Some((owner, _)) = playing(bus, sink, streams).await? {
         let method = match press {
             crate::Press::Double => "Next",
             crate::Press::Triple => "Previous",
         };
-        transport(bus, owner)
+        transport(bus, &owner)
             .await?
             .call_noreply(method, &())
             .await?;
@@ -158,14 +160,8 @@ impl Paused {
             return Ok(());
         }
         let players = players(bus).await?;
-        let Some(player) = players.get(&self.owner) else {
-            return Ok(());
-        };
-        let distinct = unique(&players, &self.owner, player);
-        if !streams
-            .iter()
-            .any(|s| s["index"] == self.stream && player.matches(&s["properties"], distinct))
-        {
+        let stream = streams.iter().find(|s| s["index"] == self.stream);
+        if stream.and_then(|s| owner_of(&players, s)).as_ref() != Some(&self.owner) {
             return Ok(());
         }
         let proxy = transport(bus, &self.owner).await?;
@@ -183,27 +179,51 @@ pub async fn pause_routed(
     sink: &Sink,
     streams: &[Value],
 ) -> Result<Option<Paused>> {
-    let targets = playing(bus, sink, streams).await?;
-    let mut paused = None;
-    for (owner, stream) in &targets {
-        let proxy = transport(bus, owner).await?;
-        if proxy.call::<_, _, ()>("Pause", &()).await.is_ok() && targets.len() == 1 {
-            paused = stream.map(|stream| Paused {
-                owner: owner.clone(),
-                output: sink.name.clone(),
-                index: sink.index,
-                stream,
-                when: Instant::now(),
-            });
-        }
+    let Some((owner, stream)) = playing(bus, sink, streams).await? else {
+        return Ok(None);
+    };
+    transport(bus, &owner)
+        .await?
+        .call::<_, _, ()>("Pause", &())
+        .await?;
+    // A successful method reply alone doesn't prove the player accepted Pause.
+    if transport(bus, &owner)
+        .await?
+        .get_property::<String>("PlaybackStatus")
+        .await?
+        != "Paused"
+    {
+        return Ok(None);
     }
-    Ok(paused)
+    Ok(Some(Paused {
+        owner,
+        output: sink.name.clone(),
+        index: sink.index,
+        stream,
+        when: Instant::now(),
+    }))
 }
 
 #[derive(Default)]
 pub struct Playback {
     recent: Option<(u8, Paused)>,
+    speech: Option<(Instant, Option<Paused>)>,
     last_press: Option<(crate::Press, Instant)>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Speech {
+    pub mode: u8,
+    pub limit: u8,
+    pub start: bool,
+    pub resume: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct PausePolicy {
+    pub enabled: bool,
+    pub resume: bool,
+    pub last_only: bool,
 }
 
 pub enum Wear {
@@ -211,6 +231,15 @@ pub enum Wear {
     Reinserted(u8),
 }
 impl Wear {
+    pub fn with_policy(before: Option<u8>, after: Option<u8>, policy: PausePolicy) -> Option<Self> {
+        Self::change(
+            before,
+            after,
+            policy.enabled && (!policy.last_only || after == Some(0)),
+            policy.resume,
+        )
+    }
+
     pub fn change(
         before: Option<u8>,
         after: Option<u8>,
@@ -229,6 +258,64 @@ impl Wear {
 impl Playback {
     pub fn cancel_resume(&mut self) {
         self.recent = None
+    }
+
+    pub fn cancel_conversation(&mut self) {
+        self.speech = None;
+    }
+
+    pub async fn conversation(
+        &mut self,
+        bus: &Connection,
+        worker: &super::Conversation,
+        speech: Speech,
+    ) -> Result<()> {
+        let Speech {
+            mode,
+            limit,
+            start,
+            resume,
+        } = speech;
+        match mode {
+            0 => worker.limit(limit, start).await,
+            1 => worker.relative(limit, start).await,
+            2 if limit == 100 => {
+                if let Some((_, Some(ticket))) = self.speech.take()
+                    && resume
+                {
+                    let sink = Sink::find(worker.address).await?;
+                    ticket.resume(bus, &sink, &streams().await?).await?;
+                }
+            }
+            2 if start => self.pause_speech(bus, worker.address, resume).await?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    async fn pause_speech(
+        &mut self,
+        bus: &Connection,
+        address: bluer::Address,
+        resume: bool,
+    ) -> Result<()> {
+        // Ignore repeated starts, including after a manual Play or an inconclusive pause.
+        if self
+            .speech
+            .as_ref()
+            .is_some_and(|(when, _)| when.elapsed() < Duration::from_secs(60))
+        {
+            return Ok(());
+        }
+        self.cancel_resume();
+        let now = Instant::now();
+        self.speech = Some((now, None));
+        let sink = Sink::find(address).await?;
+        let paused = pause_routed(bus, &sink, &streams().await?).await?;
+        if resume {
+            self.speech = Some((now, paused));
+        }
+        Ok(())
     }
 
     pub async fn wear(
@@ -272,6 +359,7 @@ impl Playback {
         }
         self.last_press = Some((press, Instant::now()));
         self.cancel_resume();
+        self.cancel_conversation();
         let sink = Sink::find(address).await?;
         skip_routed(bus, &sink, &streams().await?, press).await
     }

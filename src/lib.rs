@@ -3,6 +3,7 @@ pub mod audio;
 mod battery;
 mod control;
 mod models;
+pub use battery::Discharge;
 pub use control::Session;
 pub use models::{Design, Model};
 use serde::Serialize;
@@ -32,6 +33,7 @@ impl Position {
 pub struct Device {
     pub model: Option<Model>,
     pub firmware: Option<String>,
+    pub extra_firmware: [Option<String>; 3],
     #[serde(skip)]
     pub details: models::Details,
     pub headphones: bool,
@@ -43,6 +45,10 @@ pub struct Device {
     pub positions: Option<[Position; 2]>,
     pub levels: [Option<u8>; 3],
     pub charging: [bool; 3],
+    pub optimized: [bool; 3],
+    /// Components in the most recent report, excluding cached readings.
+    #[serde(skip)]
+    pub reported: [bool; 3],
 }
 
 impl Device {
@@ -106,6 +112,7 @@ const CONTROLS: &[(&str, u8, Format)] = &[
     ("level", 0x2e, Number(0, 100)),
     ("allowOff", 0x34, Flag),
     ("stem", 0x39, Stem),
+    ("optimized", 0x3b, Flag),
 ];
 
 impl Device {
@@ -144,6 +151,9 @@ impl Device {
 
     pub fn command(&self, key: &str, value: u8) -> Option<[u8; 11]> {
         if !self.supports(key) {
+            return None;
+        }
+        if key == "optimized" && !self.settings.contains_key(key) {
             return None;
         }
         if key == "mode" && !self.available_modes().contains(&value) {

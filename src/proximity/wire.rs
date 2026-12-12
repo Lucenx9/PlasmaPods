@@ -11,6 +11,7 @@ use bluer::Address;
 pub struct Reading {
     pub levels: [Option<(u8, bool)>; 3],
     pub free: bool,
+    pub lid_open: bool,
 }
 
 impl Keys {
@@ -29,7 +30,7 @@ impl Keys {
     }
 
     pub fn read(&self, addr: Address, data: &[u8]) -> Option<Reading> {
-        let [7, 25, 1, _, _, flags, _, _, _, _, state, ciphertext @ ..] = data else {
+        let [7, 25, 1, _, _, flags, _, _, lid, _, state, ciphertext @ ..] = data else {
             return None;
         };
         if !self.resolves(addr) {
@@ -56,6 +57,8 @@ impl Keys {
         levels.iter().any(Option::is_some).then_some(Reading {
             levels,
             free: *state == 0,
+            // LibrePods BLEManager, manufacturer payload without company ID.
+            lid_open: lid & 0x08 == 0,
         })
     }
 }
@@ -131,6 +134,11 @@ pub(super) mod tests {
         let reading = keys.read(addr, &data).unwrap();
         assert_eq!(reading.levels, [Some((47, false)), Some((90, true)), None]);
         assert!(reading.free);
+        assert!(reading.lid_open);
+        data[8] = 0xff;
+        assert!(!keys.read(addr, &data).unwrap().lid_open);
+        data[8] = 0xf7;
+        assert!(keys.read(addr, &data).unwrap().lid_open);
         assert!(keys.read(addr, &data[..26]).is_none());
         let mut unknown = addr;
         unknown[3] ^= 1;

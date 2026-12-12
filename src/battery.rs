@@ -1,29 +1,39 @@
+mod discharge;
 use crate::Device;
+pub use discharge::Discharge;
 
 struct Reading {
     slot: usize,
     level: Option<u8>,
     charging: bool,
+    optimized: bool,
 }
 
 impl Reading {
     fn parse(entry: &[u8], components: &[u8]) -> Option<Self> {
         let slot = components.iter().position(|&id| id == entry[0])?;
-        let valid = matches!(entry[3], 1 | 2) && entry[2] <= 100;
+        let valid = matches!(entry[3], 1 | 2 | 5) && entry[2] <= 100;
         Some(Self {
             slot,
             level: valid.then_some(entry[2]),
             charging: valid && entry[3] == 1,
+            optimized: valid && entry[3] == 5,
         })
     }
 }
 
 impl Device {
+    fn on_power(&self, slot: usize) -> bool {
+        self.charging[slot] || self.optimized[slot]
+    }
+
     pub(crate) fn set_shape(&mut self, headphones: bool) {
         if self.headphones != headphones {
             self.headphones = headphones;
             self.levels = [None; 3];
             self.charging = [false; 3];
+            self.optimized = [false; 3];
+            self.reported = [false; 3];
         }
     }
 
@@ -48,9 +58,12 @@ impl Device {
             return false;
         };
         self.set_shape(headphones);
+        self.reported = [false; 3];
         for reading in readings {
+            self.reported[reading.slot] = true;
             self.levels[reading.slot] = reading.level;
             self.charging[reading.slot] = reading.charging;
+            self.optimized[reading.slot] = reading.optimized;
         }
         true
     }
@@ -68,7 +81,7 @@ impl Alerts {
             .enumerate()
             .filter_map(|(slot, warnings)| {
                 let level = device.levels[slot]?;
-                let charging = device.charging[slot];
+                let charging = device.on_power(slot);
                 // Update both thresholds when one report crosses both.
                 let notify = Self::crossed(&mut warnings[0], 20, level, charging)
                     | Self::crossed(&mut warnings[1], 10, level, charging);

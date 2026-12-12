@@ -7,6 +7,7 @@ ColumnLayout {
     id: view
     required property Bridge api
     spacing: 5
+    readonly property int duckMode: api.state.duckMode ?? 0
     QQC.Button {
         objectName: "output"
         Layout.fillWidth: true
@@ -52,6 +53,15 @@ ColumnLayout {
     K.Separator { Layout.fillWidth: true; visible: view.api.supports("microphone") }
     Toggle {
         api: view.api
+        objectName: "pauseLast"
+        visible: !view.api.headphones && !!view.api.state.pause
+        symbol: "media-playback-pause"
+        text: view.api.translate("Pause only when the last AirPod is removed")
+        enabledValue: view.api.state.pauseLast ?? false
+        onChange: v => view.api.send("pauseLast", Number(v))
+    }
+    Toggle {
+        api: view.api
         objectName: "resume"
         visible: view.api.state.pause ?? false
         symbol: "media-playback-start"
@@ -71,10 +81,36 @@ ColumnLayout {
     RowLayout {
         visible: view.api.supports("conversation")
         QQC.Label {
+            id: modeTitle
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: view.api.translate("During conversations")
+        }
+        QQC.ComboBox {
+            objectName: "duckMode"
+            Accessible.name: modeTitle.text
+            implicitContentWidthPolicy: QQC.ComboBox.WidestText
+            model: ["Volume cap", "Relative volume", "Pause playback"].map(label => view.api.translate(label))
+            currentIndex: view.duckMode
+            onActivated: i => view.api.send("duckMode", i)
+        }
+    }
+    Toggle {
+        api: view.api
+        objectName: "duckResume"
+        visible: view.api.supports("conversation") && view.duckMode === 2
+        symbol: "media-playback-start"
+        text: view.api.translate("Resume after conversations")
+        enabledValue: view.api.state.duckResume ?? false
+        onChange: v => view.api.send("duckResume", Number(v))
+    }
+    RowLayout {
+        visible: view.api.supports("conversation") && view.duckMode !== 2
+        QQC.Label {
             id: limitTitle
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: view.api.translate("Volume during conversations")
+            text: view.api.translate(view.duckMode === 1 ? "Share of original volume" : "Volume during conversations")
         }
         QQC.ComboBox {
             objectName: "duck"

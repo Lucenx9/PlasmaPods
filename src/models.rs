@@ -41,6 +41,7 @@ macro_rules! adaptive_controls {
 const ADAPTIVE: &[&str] = adaptive_controls!();
 const ADAPTIVE_SWIPE: &[&str] = adaptive_controls!("swipe", "swipeInterval");
 const PRO_ADAPTIVE: &[&str] = adaptive_controls!("swipe", "swipeInterval", "allowOff");
+const PRO_3: &[&str] = adaptive_controls!("swipe", "swipeInterval", "allowOff", "optimized");
 const MAX: &[&str] = &["press", "hold", "calls", "chime", "crown", "mode", "cycle"];
 const MAX_ADAPTIVE: &[&str] = &[
     "press",
@@ -120,7 +121,7 @@ const FAMILIES: &[Family] = &[
     Family {
         name: "AirPods Pro 3",
         numbers: &["A3063", "A3064", "A3065"],
-        controls: PRO_ADAPTIVE,
+        controls: PRO_3,
         design: Design::Pro3,
     },
     Family {
@@ -171,7 +172,7 @@ fn field(bytes: &[u8]) -> Option<&str> {
 
 impl crate::Device {
     pub(crate) fn identify(&mut self, data: &[u8]) -> bool {
-        let fields: Vec<_> = data.split_inclusive(|b| *b == 0).take(10).collect();
+        let fields: Vec<_> = data.split_inclusive(|b| *b == 0).take(11).collect();
         let read = |i: usize| field(fields.get(i)?);
         let (Some(number), Some(_)) = (read(1), read(2)) else {
             return false;
@@ -187,6 +188,10 @@ impl crate::Device {
         self.details.alias = read(0).map(str::to_owned);
         self.details.serials = [3, 8, 9].map(|i| read(i).map(str::to_owned));
         self.firmware = read(4).map(str::to_owned);
+        // Keep the updater and serial slots private. LibrePods reports the numeric
+        // field after both bud serials as version 3.
+        let version3 = read(10).filter(|s| s.bytes().all(|b| b.is_ascii_digit()));
+        self.extra_firmware = [read(5), read(6), version3].map(|s| s.map(str::to_owned));
         true
     }
 

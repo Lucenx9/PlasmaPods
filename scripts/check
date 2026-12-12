@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+cargo test --locked --example mic_frames
 cargo build --locked
 bash tests/bus.sh
 bash tests/no-radio.sh

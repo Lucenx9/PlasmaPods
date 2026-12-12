@@ -1,71 +1,21 @@
-use anyhow::{Context, Result};
+#[path = "common/mpris.rs"]
+mod mpris;
+use anyhow::Result;
 use plasmapods::audio::{Sink, pause_routed};
 use serde_json::json;
-use std::process::Stdio;
-use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    process::Command,
-    sync::mpsc,
-    time::{Duration, timeout},
-};
-use zbus::connection::Builder;
+use tokio::time::{Duration, timeout};
 
-struct Desktop;
-#[zbus::interface(name = "org.mpris.MediaPlayer2")]
-impl Desktop {
-    #[zbus(property)]
-    fn desktop_entry(&self) -> &str {
-        "com.example.Music"
-    }
-}
-
-struct Transport(mpsc::Sender<&'static str>, bool);
-#[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
-impl Transport {
-    #[zbus(property)]
-    fn playback_status(&self) -> &str {
-        if self.1 { "Playing" } else { "Paused" }
-    }
-    async fn pause(&mut self) {
-        self.1 = false;
-        self.0.send("Pause").await.unwrap();
-    }
-    async fn play(&mut self) {
-        self.1 = true;
-        self.0.send("Play").await.unwrap();
-    }
-    async fn next(&self) {
-        self.0.send("Next").await.unwrap();
-    }
+fn route() -> (Sink, serde_json::Value) {
+    let data = json!({"index":42,"name":"bluez_output.00_11_22_33_44_55.1","volume":{"left":{"value":0}},"mute":false});
+    let sink = Sink::select(&[data], "00:11:22:33:44:55").unwrap();
+    let stream = json!({"index":7,"sink":42,"corked":false,"properties":{"pipewire.access.portal.app_id":"com.example.Music"}});
+    (sink, stream)
 }
 
 #[tokio::test]
 async fn pause_a_player_once_even_when_it_has_two_mpris_names() -> Result<()> {
-    let mut daemon = Command::new("dbus-daemon")
-        .args(["--session", "--nofork", "--print-address=1"])
-        .stdout(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
-    let address = BufReader::new(daemon.stdout.take().unwrap())
-        .lines()
-        .next_line()
-        .await?
-        .context("bus")?;
-    let path = "/org/mpris/MediaPlayer2";
-    let (tx, mut rx) = mpsc::channel(1);
-    let player = Builder::address(address.as_str())?
-        .name("org.mpris.MediaPlayer2.Example")?
-        .serve_at(path, Desktop)?
-        .serve_at(path, Transport(tx, true))?
-        .build()
-        .await?;
-    player
-        .request_name("org.mpris.MediaPlayer2.Example.instance1")
-        .await?;
-    let client = Builder::address(address.as_str())?.build().await?;
-    let data = json!({"index":42,"name":"bluez_output.00_11_22_33_44_55.1","volume":{"left":{"value":0}},"mute":false});
-    let sink = Sink::select(&[data], "00:11:22:33:44:55").unwrap();
-    let stream = json!({"index":7,"sink":42,"corked":false,"properties":{"pipewire.access.portal.app_id":"com.example.Music"}});
+    let (mut daemon, _player, client, mut rx) = mpris::setup(true).await?;
+    let (sink, stream) = route();
     let ticket = pause_routed(&client, &sink, std::slice::from_ref(&stream))
         .await?
         .unwrap();
@@ -100,6 +50,63 @@ async fn pause_a_player_once_even_when_it_has_two_mpris_names() -> Result<()> {
         timeout(Duration::from_secs(2), rx.recv()).await?,
         Some("Next")
     );
+    daemon.kill().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn kde_connect_player_is_never_controlled_even_under_another_alias() -> Result<()> {
+    let (mut daemon, player, client, mut calls) = mpris::setup(true).await?;
+    player
+        .request_name("org.mpris.MediaPlayer2.kdeconnect.Phone")
+        .await?;
+    let (sink, stream) = route();
+    plasmapods::audio::skip_routed(
+        &client,
+        &sink,
+        std::slice::from_ref(&stream),
+        plasmapods::Press::Double,
+    )
+    .await?;
+    assert!(
+        timeout(Duration::from_millis(100), calls.recv())
+            .await
+            .is_err()
+    );
+    assert!(pause_routed(&client, &sink, &[stream]).await?.is_none());
+    assert!(calls.try_recv().is_err());
+    daemon.kill().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn mixed_application_audio_does_not_authorize_transport_commands() -> Result<()> {
+    let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
+    let (sink, stream) = route();
+    let mut inputs = [
+        stream,
+        json!({"index":8,"sink":42,"corked":false,"properties":{"application.process.binary":"other"}}),
+    ];
+    assert!(pause_routed(&client, &sink, &inputs).await?.is_none());
+    plasmapods::audio::skip_routed(&client, &sink, &inputs, plasmapods::Press::Double).await?;
+    inputs[1]["sink"] = serde_json::Value::Null;
+    assert!(pause_routed(&client, &sink, &inputs).await?.is_none());
+    assert!(
+        timeout(Duration::from_millis(100), calls.recv())
+            .await
+            .is_err()
+    );
+    daemon.kill().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn successful_pause_call_without_a_paused_player_never_allows_resume() -> Result<()> {
+    let (mut daemon, _player, client, mut calls) = mpris::setup(false).await?;
+    let (sink, stream) = route();
+    let ticket = pause_routed(&client, &sink, &[stream]).await?;
+    assert_eq!(calls.try_recv()?, "Pause");
+    assert!(ticket.is_none());
     daemon.kill().await?;
     Ok(())
 }

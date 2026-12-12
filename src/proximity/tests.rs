@@ -141,6 +141,7 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
     let reading = wire::Reading {
         levels: [Some((47, false)), Some((90, true)), None],
         free: true,
+        lid_open: true,
     };
     let address = bluer::Address([0x51, 0x52, 0x53, 0x6b, 0xec, 0x81]);
     let popup = notice::Popup {
@@ -148,6 +149,7 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
         language: 2,
         name: "<AirPods>",
         auto_connect: true,
+        lid_popup: false,
     };
     let pair = Pair::simulated(0, plasmapods::Model::lookup("A3048").unwrap());
     let mut active = Settings::default();
@@ -157,6 +159,7 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
             pair,
             enrollment: 1,
             auto_connect: false,
+            lid_popup: false,
         },
     );
     let mut offline = active.clone();

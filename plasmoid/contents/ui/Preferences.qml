@@ -10,9 +10,12 @@ ColumnLayout {
     property string page: ""
     readonly property var pages: [
         ["Audio", "Audio and playback", "audio-volume-high"],
+        ["Profiles", "Listening profiles", "view-media-playlist"],
         ["Hardware", "AirPods controls", "audio-headphones"],
         ["Desktop", "Panel and notifications", "preferences-desktop-notification"],
-        ["Nearby", "Proximity and connection", "network-bluetooth"]
+        ["Nearby", "Proximity and connection", "network-bluetooth"],
+        ["History", "Battery history", "office-chart-line"],
+        ["Diagnostics", "Device and diagnostics", "help-about"]
     ]
     readonly property string title: api.translate(pages.find(item => item[0] === page)?.[1] ?? "AirPods Settings")
     onVisibleChanged: if (!visible) page = ""
@@ -73,11 +76,6 @@ ColumnLayout {
                 }
             }
         }
-        DeviceDetails {
-            api: view.api
-            visible: !!view.api.state.device?.model
-            Layout.fillWidth: true
-        }
         K.Separator { Layout.fillWidth: true }
         Repeater {
             model: settings.pages
@@ -86,8 +84,9 @@ ColumnLayout {
                 required property var modelData
                 objectName: "open" + modelData[0]
                 Layout.fillWidth: true
-                Layout.minimumHeight: 38
-                visible: (modelData[0] !== "Hardware" || settings.api.supports("press")) &&
+                Layout.minimumHeight: 35
+                visible: (modelData[0] !== "Profiles" || settings.api.supports("mode")) &&
+                         (modelData[0] !== "Hardware" || settings.api.supports("press")) &&
                          (modelData[0] !== "Nearby" || (settings.api.state.device?.model != null && !settings.api.headphones))
                 icon.name: modelData[2]
                 text: settings.api.translate(modelData[1])
@@ -113,6 +112,9 @@ ColumnLayout {
         }
     }
     Playback { api: settings.api; visible: settings.page === "Audio"; Layout.fillWidth: true }
+    Profiles { api: settings.api; visible: settings.page === "Profiles"; Layout.fillWidth: true }
+    Diagnostics { api: settings.api; visible: settings.page === "Diagnostics"; Layout.fillWidth: true }
+    History { api: settings.api; visible: settings.page === "History"; Layout.fillWidth: true }
     Hardware { api: settings.api; visible: settings.page === "Hardware"; Layout.fillWidth: true }
     Desktop { api: settings.api; visible: settings.page === "Desktop"; Layout.fillWidth: true }
     Nearby { api: settings.api; visible: settings.page === "Nearby"; Layout.fillWidth: true }

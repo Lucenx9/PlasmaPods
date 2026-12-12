@@ -1,0 +1,69 @@
+use crate::Device;
+use std::time::Duration;
+
+const MAX_GAP: u64 = 15 * 60;
+
+#[derive(Default)]
+pub struct Discharge([Trend; 2]);
+
+impl Discharge {
+    pub fn record(&mut self, device: &Device, now: Duration) {
+        for (slot, trend) in self.0.iter_mut().enumerate() {
+            if device.reported[slot] {
+                let level = device.levels[slot].filter(|_| !device.on_power(slot));
+                trend.observe(now, level);
+            }
+        }
+    }
+
+    /// Percentage points per hour and minutes remaining, using up to one hour.
+    pub fn estimate(&self, slot: usize, now: Duration) -> Option<(u64, u64)> {
+        self.0.get(slot)?.estimate(now)
+    }
+}
+
+#[derive(Default)]
+struct Trend {
+    samples: std::collections::VecDeque<(Duration, u8)>,
+}
+
+impl Trend {
+    fn interval(&self, now: Duration, level: u8) -> Option<Duration> {
+        let &(time, previous) = self.samples.back()?;
+        if level > previous {
+            return None;
+        }
+        now.checked_sub(time)
+    }
+
+    fn observe(&mut self, now: Duration, level: Option<u8>) {
+        let Some(level) = level else {
+            self.samples.clear();
+            return;
+        };
+        match self.interval(now, level).map(|d| d.as_secs()) {
+            Some(0..60) => return,
+            Some(60..=MAX_GAP) => self
+                .samples
+                .retain(|(time, _)| now - *time <= Duration::from_secs(3600)),
+            _ => self.samples.clear(),
+        }
+        self.samples.push_back((now, level));
+    }
+
+    fn estimate(&self, now: Duration) -> Option<(u64, u64)> {
+        let &(end, level) = self.samples.back()?;
+        if self.samples.len() < 3 || now.checked_sub(end)?.as_secs() > MAX_GAP {
+            return None;
+        }
+        let &(start, initial) = self.samples.front()?;
+        let elapsed = (end - start).as_secs();
+        let drop = u64::from(initial - level);
+        if elapsed < 900 || drop < 3 {
+            return None;
+        }
+        let rate = (drop * 3600 + elapsed / 2) / elapsed;
+        let minutes = u64::from(level) * elapsed / (60 * drop);
+        Some((rate, minutes))
+    }
+}

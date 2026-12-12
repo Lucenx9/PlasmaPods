@@ -19,6 +19,11 @@ fn conversation_uses_only_the_matching_sink() -> Result<()> {
 set -eu
 case "$1" in
 --format=json)
+    if test "$3" = sink-inputs; then
+        read -r streams <streams
+        printf '%s\n' "$streams"
+        exit 0
+    fi
     read -r level <volume
     printf '[{"index":42,"name":"bluez_output.00_11_22_33_44_55.1","volume":{"left":{"value":%s}},"mute":false}]' "$level";;
 get-default-sink)
@@ -67,7 +72,17 @@ async fn exercise() -> Result<()> {
     assert_eq!(fs::read_to_string("default")?, "alsa_output.builtin\n");
     sink.set("output", 1).await?;
     assert!(Sink::monitored(pair).await?.default_output);
+    check_active_app(pair).await?;
     let worker = Conversation::new(pair);
+    check_speech_pause(&worker).await?;
+    worker.relative(25, true).await;
+    wait_for("10000").await?;
+    worker.relative(15, false).await;
+    wait_for("6000").await?;
+    // A settings change ends the fade. Late updates from that speech must be ignored.
+    worker.limit(100, false).await;
+    worker.limit(15, false).await;
+    wait_for("40000").await?;
     worker.limit(25, true).await;
     wait_for("16384").await?;
     worker.limit(15, false).await;
@@ -84,4 +99,95 @@ async fn exercise() -> Result<()> {
     wait_for("9830").await?;
     drop(worker);
     wait_for("12500").await
+}
+
+async fn check_active_app(pair: bluer::Address) -> Result<()> {
+    use plasmapods::audio::active_app;
+    use serde_json::json;
+    let music = json!({"sink":42,"corked":false,"properties":{
+        "pipewire.access.portal.app_id":"org.example.Music.desktop",
+        "application.process.binary":"sandbox"
+    }});
+    let game = json!({"sink":42,"corked":false,"properties":{"application.process.binary":"game"}});
+    let other =
+        json!({"sink":19,"corked":false,"properties":{"application.process.binary":"movie"}});
+    let idle = json!({"sink":42,"corked":true});
+    let unknown = json!({"sink":42,"corked":false,"properties":{"application.name":"Movie"}});
+    let remote =
+        json!({"sink":42,"corked":false,"properties":{"application.process.binary":"kdeconnectd"}});
+    for (streams, expected) in [
+        (
+            json!([music, other, idle, music]),
+            Some("org.example.Music"),
+        ),
+        (json!([game]), Some("game")),
+        (json!([music, game]), None),
+        (json!([game, unknown]), None),
+        (json!([game, {"corked":false}]), None),
+        (json!([idle, other]), None),
+        (json!([remote]), None),
+    ] {
+        fs::write("streams", format!("{streams}\n"))?;
+        let observed = active_app(pair).await;
+        if streams == json!([idle, other]) || expected.is_some() {
+            assert_eq!(observed?.as_deref(), expected);
+        } else {
+            assert!(observed.is_err(), "ambiguous audio must not rearm the rule");
+        }
+    }
+    Ok(())
+}
+
+#[path = "common/mpris.rs"]
+mod mpris;
+
+async fn check_speech_pause(worker: &Conversation) -> Result<()> {
+    use plasmapods::audio::{Playback, Speech};
+    use serde_json::json;
+    let (mut daemon, _player, bus, mut calls) = mpris::setup(true).await?;
+    let mut playback = Playback::default();
+    let start = Speech {
+        mode: 2,
+        limit: 1,
+        start: true,
+        resume: true,
+    };
+    let update = Speech {
+        start: false,
+        ..start
+    };
+    let end = Speech {
+        limit: 100,
+        ..update
+    };
+    let route = |paused| {
+        let input = json!([{"index":7,"sink":42,"corked":paused,"properties":{"pipewire.access.portal.app_id":"com.example.Music"}}]);
+        fs::write("streams", format!("{input}\n"))
+    };
+    route(false)?;
+    playback.conversation(&bus, worker, update).await?;
+    assert!(calls.try_recv().is_err());
+    playback.conversation(&bus, worker, start).await?;
+    assert_eq!(calls.try_recv()?, "Pause");
+    route(true)?;
+    playback.conversation(&bus, worker, start).await?;
+    playback.conversation(&bus, worker, end).await?;
+    assert_eq!(
+        timeout(Duration::from_secs(2), calls.recv()).await?,
+        Some("Play")
+    );
+    route(false)?;
+    playback.conversation(&bus, worker, start).await?;
+    assert_eq!(calls.try_recv()?, "Pause");
+    route(true)?;
+    playback.cancel_conversation();
+    playback.conversation(&bus, worker, end).await?;
+    assert!(
+        timeout(Duration::from_millis(150), calls.recv())
+            .await
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string("volume")?, "40000\n");
+    daemon.kill().await?;
+    Ok(())
 }

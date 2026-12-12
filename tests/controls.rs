@@ -125,3 +125,28 @@ fn single_byte_controls_ignore_reserved_tail_bytes() {
     assert_eq!(pro.settings["mode"], 3);
     assert!(!pro.receive(&[4, 0, 4, 0, 9, 0, 13, 5, 0, 1, 2]));
 }
+
+#[test]
+fn charge_limit_requires_a_pro_three_and_a_confirmed_setting() {
+    let report = |value| [4, 0, 4, 0, 9, 0, 0x3b, value, 0, 0, 0];
+    let mut pro = device("A3063");
+    assert!(pro.command("optimized", 1).is_none());
+    assert!(!pro.receive(&report(3)));
+    assert!(pro.command("optimized", 1).is_none());
+    assert!(pro.receive(&report(1)));
+    assert_eq!(pro.command("optimized", 0), Some(report(2)));
+    pro.mark_sent("optimized", 0);
+    assert!(!pro.receive(&report(0)));
+    assert_eq!(pro.settings["optimized"], 1);
+    assert_eq!(pro.sent["optimized"], 0);
+    assert!(pro.receive(&report(2)));
+    assert_eq!(pro.settings["optimized"], 0);
+    assert_eq!(pro.command("optimized", 1), Some(report(1)));
+    assert!(pro.sent.is_empty());
+    assert!(pro.command("optimized", 2).is_none());
+    for model in ["A3048", "A2096", "A3053", "A9999"] {
+        let mut other = device(model);
+        other.receive(&report(1));
+        assert!(other.command("optimized", 0).is_none());
+    }
+}

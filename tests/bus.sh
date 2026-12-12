@@ -69,6 +69,12 @@ call Set ss indicator 1
 call Set ss language 2
 call Set ss pause 0
 call Set ss popup 0
+call Set ss pauseLast 1
+call Set ss duckMode 2
+call Set ss duckResume 1
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["pauseLast"] and s["duckMode"] == 2 and s["duckResume"]'
+call Set ss duckMode 1
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["duckResume"]'
 call Set ss duck 40
 if busctl --user call "$name" /PlasmaPods "$name" Set ss autoConnect 1 2>/dev/null; then exit 1; fi
 call Set ss proximity 1
@@ -81,6 +87,27 @@ call Set ss output 1
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["alerts"] and s["osd"] and s["default_output"]'
 first=$(call Wait s '' | python3 -c 'import json,sys; print(json.load(sys.stdin)["current"])')
 second=$(call Wait s '' | python3 -c 'import json,sys; print(json.load(sys.stdin)["pairs"][1]["id"])')
+call Set ss mode 3
+cli=target/debug/plasmapods-cli
+"$cli" status | python3 -c 'import json,sys;s=json.load(sys.stdin);assert s["mode"]==3 and s["model"]=="A3048"'
+"$cli" diagnostics | python3 -c 'import json,sys;s=json.load(sys.stdin);assert s["wear_sensor_seen"] and "DEMO123" not in str(s) and "pairs" not in s'
+"$cli" profile save music
+"$cli" mode anc
+"$cli" profile apply music
+if "$cli" mode unknown 2>/dev/null; then exit 1; fi
+call Set ss profileSave 1
+call Set ss mode 2
+call Set ss profileApply 1
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["device"]["settings"]["mode"]==3 and s["profiles"][0]["settings"]["mode"]==3'
+call Set ss profileRule "1:org.example.Music"
+call Set ss mode 2
+call Set ss demoApp org.example.Music
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["device"]["settings"]["mode"]==3'
+call Set ss mode 2
+call Set ss demoApp org.example.Music
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["device"]["settings"]["mode"]==2'
+call Set ss profileDelete 1
+if busctl --user call "$name" /PlasmaPods "$name" Set ss profileApply 1 2>/dev/null; then exit 1; fi
 call Set ss mode 3
 call Set ss level 12
 call Set ss restore 1
@@ -99,7 +126,7 @@ call Set ss proximity 1
 call Set ss proximity 0
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["proximity"] and not s["autoConnect"]'
 call Set ss restore 0
-call Set ss disconnect 1
-call Set ss connect 1
+"$cli" disconnect
+"$cli" connect
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["restore"] and s["device"]["settings"]["level"]==42'
 TEST

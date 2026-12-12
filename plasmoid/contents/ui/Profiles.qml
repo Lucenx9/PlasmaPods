@@ -1,0 +1,95 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as QQC
+import org.kde.kirigami as K
+
+ColumnLayout {
+    id: root
+    required property Bridge api
+    spacing: 10
+    readonly property var profile: api.state.profiles?.[selector.currentIndex]
+    readonly property var saved: profile?.settings
+    readonly property string bindingId: profile?.app ?? ""
+    readonly property int slot: selector.currentIndex + 1
+    readonly property var labels: ["", "Off", "Noise Cancellation", "Transparency", "Adaptive"]
+    onBindingIdChanged: rule.text = bindingId
+    onSlotChanged: rule.text = bindingId
+    onVisibleChanged: rule.text = bindingId
+
+    QQC.ComboBox {
+        id: selector
+        Layout.fillWidth: true
+        Accessible.name: root.api.translate("Listening profiles")
+        model: ["Music", "Work", "Travel", "Gaming"].map(s => root.api.translate(s))
+    }
+    QQC.Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: root.saved ? root.api.translate(root.labels[root.saved.mode]) : root.api.translate("No saved settings")
+        font.bold: true
+    }
+    QQC.Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: root.api.translate("Save your current mode, adaptive level, personalized volume and conversation setting. Only confirmed values are saved.")
+    }
+    RowLayout {
+        QQC.Button {
+            objectName: "saveProfile"
+            Layout.fillWidth: true
+            enabled: !!root.api.state.device?.settings?.mode && !root.api.state.pending
+            text: root.api.translate(root.saved ? "Replace" : "Save")
+            onClicked: root.api.send("profileSave", root.slot)
+        }
+        QQC.Button {
+            objectName: "applyProfile"
+            Layout.fillWidth: true
+            enabled: !!root.saved && !root.api.state.pending && (root.api.state.modes ?? []).includes(root.saved.mode)
+            text: root.api.translate("Apply")
+            onClicked: root.api.send("profileApply", root.slot)
+        }
+        QQC.ToolButton {
+            objectName: "deleteProfile"
+            enabled: !!root.saved
+            icon.name: "edit-delete"
+            Accessible.name: root.api.translate("Delete profile")
+            onClicked: root.api.send("profileDelete", root.slot)
+        }
+    }
+    K.Separator { Layout.fillWidth: true }
+    QQC.Label {
+        font.bold: true
+        text: root.api.translate("Application rule")
+    }
+    QQC.Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: root.api.translate("Apply this profile when one app plays on these AirPods. Enter its desktop ID or executable name.")
+    }
+    QQC.TextField {
+        id: rule
+        objectName: "appRule"
+        Layout.fillWidth: true
+        enabled: !!root.saved
+        maximumLength: 136
+        Accessible.name: root.api.translate("Application ID")
+        placeholderText: "com.spotify.Client"
+        onAccepted: if (saveRule.enabled) saveRule.clicked()
+    }
+    RowLayout {
+        QQC.Button {
+            id: saveRule
+            objectName: "saveRule"
+            Layout.fillWidth: true
+            text: root.api.translate("Save rule")
+            enabled: !!root.saved && rule.text.trim() !== "" && root.bindingId !== rule.text.trim()
+            onClicked: root.api.send("profileRule", root.slot + ":" + rule.text.trim())
+        }
+        QQC.Button {
+            Layout.fillWidth: true
+            enabled: !!root.bindingId
+            text: root.api.translate("Remove rule")
+            onClicked: root.api.send("profileRule", root.slot + ":")
+        }
+    }
+}

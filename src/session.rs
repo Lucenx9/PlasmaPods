@@ -18,8 +18,20 @@ struct State {
     osd: bool,
     default_output: bool,
     restore: bool,
+    profiles: crate::profiles::Profiles,
+    history_enabled: bool,
+    history: crate::history::View,
     proximity: bool,
     nearby_ids: Vec<String>,
+    nearby: crate::proximity::Snapshots,
+    #[serde(rename = "lidPopup")]
+    lid_popup: bool,
+    #[serde(rename = "pauseLast")]
+    pause_last: bool,
+    #[serde(rename = "duckMode")]
+    duck_mode: u8,
+    #[serde(rename = "duckResume")]
+    duck_resume: bool,
     #[serde(rename = "autoConnect")]
     auto_connect: bool,
     #[serde(rename = "exportBattery")]
@@ -107,7 +119,17 @@ impl State {
             ..Default::default()
         };
         self.session.device.firmware = Some("DEMO".into());
+        self.session.device.extra_firmware = [
+            Some("DEMO2".into()),
+            Some("1.0.0".into()),
+            Some("9441861".into()),
+        ];
         self.session.device.details.serials[0] = Some("DEMO123".into());
+        if self.session.device.supports("optimized") {
+            self.session
+                .device
+                .receive(&[4, 0, 4, 0, 9, 0, 0x3b, 1, 0, 0, 0]);
+        }
         self.volume = Some(62);
         self.codec = "AAC".into();
         let battery: &[u8] = if model.headphones {
@@ -171,10 +193,12 @@ pub async fn run(
         bus,
         last_notice: None,
         preferred: None,
+        last_app: None,
         restore: Restore::default(),
         prefs: Preferences::default(),
         nearby: crate::proximity::Service::new(bus),
         playback: Default::default(),
+        history: Default::default(),
         conversation: None,
     };
     if let Some(model) = demo {
@@ -219,11 +243,13 @@ struct App<'a> {
     tx: watch::Sender<Published>,
     rx: mpsc::Receiver<Request>,
     bus: &'a zbus::Connection,
+    history: crate::history::History,
     playback: audio::Playback,
     conversation: Option<audio::Conversation>,
     prefs: Preferences,
     nearby: crate::proximity::Service,
     preferred: Option<String>,
+    last_app: Option<String>,
     restore: Restore,
     last_notice: Option<(bluer::Address, Instant)>,
 }
@@ -239,12 +265,22 @@ impl App<'_> {
             .filter(|pair| self.prefs.get(Some(&pair.preference_key())).proximity)
             .map(|pair| pair.id.clone())
             .collect();
+        self.state.nearby = self.nearby.snapshots(&self.state.nearby_ids);
+        self.state.history = self.history.view(
+            self.preference_key().as_deref(),
+            self.state.history_enabled,
+            self.state.demo,
+        );
         self.state.publish(&self.tx)
     }
     fn reset(&mut self, status: &'static str) {
         if status == "radio" {
             self.state.pairs.clear();
             self.state.current = None;
+        }
+        self.history.disconnect();
+        if self.state.demo || status == "radio" {
+            self.last_app = None;
         }
         self.playback = Default::default();
         self.conversation = None;
@@ -274,11 +310,20 @@ impl App<'_> {
         self.state.session.pause = prefs.pause;
         self.state.resume = prefs.pause && prefs.resume;
         self.state.duck = prefs.duck.min(99);
+        self.state.history_enabled = prefs.history && self.state.current.is_some();
         self.state.popup = prefs.popup;
         self.state.session.set_alerts(prefs.alerts);
         self.state.restore = prefs.preset.is_some();
+        self.state.profiles = self
+            .preference_key()
+            .and_then(|id| self.prefs.profiles.get(&id).cloned())
+            .unwrap_or_default();
         self.state.osd = prefs.osd;
         self.state.proximity = prefs.proximity;
+        self.state.lid_popup = prefs.proximity && prefs.lid_popup;
+        self.state.pause_last = prefs.pause_last;
+        self.state.duck_mode = prefs.duck_mode.min(2);
+        self.state.duck_resume = prefs.duck_mode == 2 && prefs.duck_resume;
         self.state.auto_connect = prefs.proximity && prefs.auto_connect;
         self.state.export_battery = prefs.export_battery;
         self.state.language = self.prefs.language;
@@ -290,6 +335,7 @@ impl App<'_> {
     fn forget(&mut self, id: Option<&str>) -> Result<()> {
         let pair = self.pair(id)?;
         let key = pair.preference_key();
+        let pair_id = pair.id.clone();
         ensure!(self.prefs.get(Some(&key)).proximity, "Command unavailable");
         let mut next = self.prefs.clone();
         next.update(Some(key), "proximity", 0)?;
@@ -297,9 +343,35 @@ impl App<'_> {
             next.save().context("Could not save settings")?;
             self.nearby.forget(device.address(), self.state.language);
         }
+        self.nearby.clear(&pair_id);
         self.prefs = next;
         self.apply_preferences();
+        self.publish()
+    }
+
+    fn record_battery(&mut self) -> Result<()> {
+        if self.state.history_enabled {
+            let key = self.preference_key().context("Device unavailable")?;
+            self.history
+                .record(&key, &self.state.session.device, self.state.demo)?;
+        }
         Ok(())
+    }
+
+    fn history_command(&mut self, req: &Request) -> Result<()> {
+        let key = self.preference_key().context("Device unavailable")?;
+        match (req.key.as_str(), req.value) {
+            ("clearHistory", 1) => self.history.clear(&key, self.state.demo),
+            ("history", 0) => {
+                self.preference("history", 0)?;
+                self.history.clear(&key, self.state.demo)
+            }
+            ("history", 1) => {
+                self.preference("history", 1)?;
+                self.record_battery()
+            }
+            _ => anyhow::bail!("Invalid value"),
+        }
     }
 
     fn check_proximity(&self, value: u8) -> Result<()> {
@@ -315,7 +387,7 @@ impl App<'_> {
         if key == "proximity" {
             self.check_proximity(v)?;
         }
-        if key == "duck" {
+        if matches!(key, "duck" | "duckMode" | "duckResume") {
             ensure!(
                 self.state.session.device.supports("conversation"),
                 "Command unavailable"
@@ -333,6 +405,10 @@ impl App<'_> {
         } else {
             next.update(self.preference_key(), key, v)?;
         }
+        self.commit_preferences(next)
+    }
+
+    fn commit_preferences(&mut self, next: Preferences) -> Result<()> {
         if !self.state.demo {
             next.save().context("Could not save settings")?
         }
@@ -344,11 +420,59 @@ impl App<'_> {
         let Some(preset) = self.prefs.get(self.preference_key().as_deref()).preset else {
             return;
         };
-        for (key, value) in preset.changes(&self.state.session.device) {
-            if self.control(key, value, link).await.is_err() {
-                self.state.session.error = "Could not restore listening settings".into();
-                break;
-            }
+        if self.apply_preset(preset, link).await.is_err() {
+            self.state.session.error = "Could not restore listening settings".into();
+        }
+    }
+
+    async fn apply_preset(
+        &mut self,
+        preset: crate::preferences::Preset,
+        link: Option<&Link>,
+    ) -> Result<()> {
+        let session = &self.state.session;
+        ensure!(
+            session.pending.is_none(),
+            "Listening mode change in progress"
+        );
+        ensure!(
+            session.device.settings.contains_key("mode")
+                && session.device.command("mode", preset.mode).is_some(),
+            "Listening mode unavailable"
+        );
+        for (key, value) in preset.changes(&session.device) {
+            self.control(key, value, link).await?;
+        }
+        Ok(())
+    }
+
+    fn edit_profile(&mut self, req: &Request) -> Result<()> {
+        let address = self.preference_key().context("Device unavailable")?;
+        let mut next = self.prefs.clone();
+        let profiles = next.profiles.entry(address).or_default();
+        match req.key.as_str() {
+            "profileSave" => profiles.save(req.value, &self.state.session)?,
+            "profileDelete" => profiles.remove(req.value)?,
+            "profileRule" => profiles.bind(req.text.as_deref().context("Invalid value")?)?,
+            _ => anyhow::bail!("Command unavailable"),
+        }
+        self.commit_preferences(next)
+    }
+
+    async fn on_application(&mut self, app: Option<String>, link: Option<&Link>) {
+        if app == self.last_app {
+            return;
+        }
+        self.last_app = app;
+        let Some(preset) = self
+            .last_app
+            .as_deref()
+            .and_then(|app| self.state.profiles.for_app(app))
+        else {
+            return;
+        };
+        if self.apply_preset(preset, link).await.is_err() {
+            self.state.session.error = "Could not apply listening profile".into();
         }
     }
 
@@ -375,7 +499,11 @@ impl App<'_> {
             .collect();
         self.show_demo(Some("demo-0")).await?;
         self.publish()?;
-        while let Some(req) = self.rx.recv().await {
+        loop {
+            let req = tokio::select! {
+                _ = self.nearby.changed() => { self.publish()?; continue; }
+                req = self.rx.recv() => match req { Some(req) => req, None => break },
+            };
             if req.reply.is_closed() {
                 continue;
             }
@@ -388,12 +516,18 @@ impl App<'_> {
     async fn demo_request(&mut self, req: &Request) -> Result<()> {
         self.check_target(req)?;
         match req.key.as_str() {
+            "demoLid" => self.demo_lid(req.value),
             "forget" if self.state.session.status != "ready" => self.forget(req.text.as_deref()),
             "select" if self.state.already_selected(req) => Ok(()),
             "select" => self.show_demo(req.text.as_deref()).await,
             "connect" => self.show_demo(req.target.as_deref()).await,
             "language" | "indicator" => self.preference(&req.key, req.value),
             _ if self.state.session.status != "ready" => anyhow::bail!("AirPods disconnected"),
+            "demoApp" => {
+                self.on_application(req.text.clone().filter(|s| !s.is_empty()), None)
+                    .await;
+                Ok(())
+            }
             "disconnect" => {
                 self.reset("offline");
                 for pair in &mut self.state.pairs {
@@ -403,6 +537,22 @@ impl App<'_> {
             }
             _ => self.apply(req, None).await,
         }
+    }
+
+    fn demo_lid(&self, value: u8) -> Result<()> {
+        ensure!(
+            self.state.session.status == "offline" && self.state.proximity && value <= 1,
+            "Command unavailable"
+        );
+        self.nearby.demo_lid(
+            self.state
+                .current
+                .as_deref()
+                .context("Device unavailable")?,
+            value == 1,
+            self.state.lid_popup,
+        );
+        Ok(())
     }
 
     fn check_target(&self, req: &Request) -> Result<()> {
@@ -463,9 +613,12 @@ impl App<'_> {
                 continue;
             }
             self.publish()?;
-            tokio::select! {
-                _=catalog.changed()=>{},
-                req=self.rx.recv()=>self.idle(req.context("Bus closed")?).await,
+            loop {
+                tokio::select! {
+                    _=catalog.changed()=>break,
+                    _=self.nearby.changed()=>self.publish()?,
+                    req=self.rx.recv()=>{ self.idle(req.context("Bus closed")?).await; break; },
+                }
             }
         }
     }
@@ -487,7 +640,12 @@ impl App<'_> {
         let active = chosen
             .filter(|p| p.connected)
             .and_then(|p| p.device.clone());
-        self.state.current = chosen.map(|p| p.id.clone());
+        // Preserve manual overrides across an AACP retry on the same Bluetooth link.
+        let current = chosen.map(|p| p.id.clone());
+        if active.is_none() || current != self.state.current {
+            self.last_app = None;
+        }
+        self.state.current = current;
         let name = chosen.map(|p| p.name.clone()).unwrap_or_default();
         let status = match (powered, self.state.pairs.len()) {
             (false, _) => "radio",
@@ -577,6 +735,18 @@ impl App<'_> {
         self.run_link(link, disconnected, catalog).await
     }
 
+    fn startup(&mut self) -> Result<Startup> {
+        let id = self
+            .state
+            .current
+            .as_deref()
+            .context("Device unavailable")?;
+        Ok(Startup {
+            allow_restore: self.restore.claim(id) && self.state.restore,
+            ..Startup::default()
+        })
+    }
+
     async fn run_link(
         &mut self,
         link: Link,
@@ -590,16 +760,10 @@ impl App<'_> {
         self.conversation = Some(audio::Conversation::new(link.device.address()));
         let mut battery = crate::battery_provider::Provider::new(&link.device);
         let mut sink = audio::monitor(link.device.address());
+        let applications = crate::profiles::applications(link.device.address());
+        futures_util::pin_mut!(applications);
         let mut deadline = Instant::now() + Duration::from_secs(12);
-        let mut startup = Startup {
-            allow_restore: self.restore.claim(
-                self.state
-                    .current
-                    .as_deref()
-                    .context("Device unavailable")?,
-            ) && self.state.restore,
-            ..Startup::default()
-        };
+        let mut startup = self.startup()?;
         loop {
             tokio::select! {
                 n = link.receive(&mut frame) => {
@@ -625,6 +789,11 @@ impl App<'_> {
                         return Ok(());
                     }
                 }
+                Some(app) = applications.next(), if self.rules_enabled() => {
+                    self.on_application(app, Some(&link)).await;
+                    deadline = Instant::now() + Duration::from_secs(4);
+                }
+                _ = self.nearby.changed() => {},
                 unavailable = battery.unavailable() => self.state.battery_unavailable = unavailable,
                 result = sink.changed() => {
                     result.context("Audio monitor stopped")?;
@@ -661,6 +830,13 @@ impl App<'_> {
         Ok(())
     }
 
+    fn rules_enabled(&self) -> bool {
+        self.state.profiles.automated()
+            && self.state.session.device.settings.contains_key("mode")
+            && self.state.session.device.supports("mode")
+            && !self.waiting()
+    }
+
     fn waiting(&self) -> bool {
         self.state.session.pending.is_some() || self.state.session.status == "sync"
     }
@@ -676,10 +852,13 @@ impl App<'_> {
         if result.is_ok()
             && matches!(
                 (req.key.as_str(), req.value),
-                ("duck", _) | ("conversation", 0)
+                ("duck" | "duckMode" | "duckResume", _) | ("conversation", 0)
             )
         {
             self.restore_volume().await;
+        }
+        if result.is_ok() && req.key == "pauseLast" {
+            self.playback.cancel_resume();
         }
         if !was_pending && self.state.session.pending.is_some() {
             *deadline = Instant::now() + Duration::from_secs(4);
@@ -702,21 +881,30 @@ impl App<'_> {
         Ok(req.key == "disconnect")
     }
 
-    async fn restore_volume(&self) {
+    async fn restore_volume(&mut self) {
+        self.playback.cancel_conversation();
         if let Some(worker) = &self.conversation {
             worker.limit(100, false).await
         }
     }
 
-    async fn conversation_event(&self, frame: &[u8]) {
-        if let Some(limit) = self
-            .state
-            .session
-            .device
-            .conversation(frame, self.state.duck)
+    async fn conversation_event(&mut self, frame: &[u8]) {
+        let mode = self.state.duck_mode;
+        let level = if mode == 2 { 1 } else { self.state.duck };
+        if let Some(limit) = self.state.session.device.conversation(frame, level)
             && let Some(worker) = &self.conversation
         {
-            worker.limit(limit, frame.last() == Some(&1)).await;
+            let action = self.playback.conversation(
+                self.bus,
+                worker,
+                audio::Speech {
+                    mode,
+                    limit,
+                    start: frame.last() == Some(&1),
+                    resume: self.state.duck_resume,
+                },
+            );
+            let _ = timeout(Duration::from_secs(2), action).await;
             return;
         }
         if matches!(frame, [4, 0, 4, 0, 9, 0, 0x28, 2, _, _, _]) {
@@ -729,7 +917,7 @@ impl App<'_> {
         let address = link.device.address();
         let before = device.worn;
         self.conversation_event(frame).await;
-        if let Some(press) = device.press(frame) {
+        if let Some(press) = self.state.session.device.press(frame) {
             let _ = timeout(
                 Duration::from_secs(2),
                 self.playback.skip(self.bus, address, press),
@@ -740,19 +928,41 @@ impl App<'_> {
         let Some(event) = self.state.session.report(frame) else {
             return;
         };
-        if frame.starts_with(&[4, 0, 4, 0, 0x1d, 0])
-            && let Some(alias) = &self.state.session.device.details.alias
-        {
-            self.state.name.clone_from(alias);
-        }
+        self.update_readings(frame);
         if event.connected {
             self.on_ready(link).await;
         }
         if let Some(level) = event.low_charge {
             tokio::spawn(audio::notify(self.state.language, Some(level)));
         }
+        self.wear_change(address, before, event.pause).await;
+    }
+
+    fn update_readings(&mut self, frame: &[u8]) {
+        if frame.starts_with(&[4, 0, 4, 0, 0x1d, 0])
+            && let Some(alias) = &self.state.session.device.details.alias
+        {
+            self.state.name.clone_from(alias);
+        }
+        if frame.starts_with(&[4, 0, 4, 0, 4, 0]) && self.record_battery().is_err() {
+            self.state.session.error = "Battery history unavailable".into();
+        }
+    }
+
+    async fn wear_change(&mut self, address: bluer::Address, before: Option<u8>, pause: bool) {
         let worn = self.state.session.device.worn;
-        if let Some(change) = audio::Wear::change(before, worn, event.pause, self.state.resume) {
+        if before != worn {
+            self.playback.cancel_conversation();
+        }
+        if let Some(change) = audio::Wear::with_policy(
+            before,
+            worn,
+            audio::PausePolicy {
+                enabled: pause,
+                resume: self.state.resume,
+                last_only: self.state.pause_last,
+            },
+        ) {
             let action = self.playback.wear(self.bus, address, change);
             let _ = timeout(Duration::from_secs(2), action).await;
         }
@@ -799,6 +1009,12 @@ impl App<'_> {
             "Controls unavailable"
         );
         match (req.key.as_str(), link) {
+            ("history" | "clearHistory", _) => self.history_command(req),
+            ("profileApply", _) => {
+                self.apply_preset(self.state.profiles.get(req.value)?, link)
+                    .await
+            }
+            ("profileSave" | "profileDelete" | "profileRule", _) => self.edit_profile(req),
             ("forget", _) => self.forget(req.text.as_deref()),
             ("proximity", _) if req.value == 0 => self.forget(req.target.as_deref()),
             ("proximity", Some(link)) => {
@@ -811,7 +1027,8 @@ impl App<'_> {
             }
             (
                 "pause" | "popup" | "alerts" | "osd" | "exportBattery" | "proximity"
-                | "autoConnect" | "restore" | "language" | "resume" | "duck" | "indicator",
+                | "autoConnect" | "lidPopup" | "pauseLast" | "duckMode" | "duckResume" | "restore"
+                | "language" | "resume" | "duck" | "indicator",
                 _,
             ) => self.preference(&req.key, req.value),
             ("disconnect", Some(link)) => {

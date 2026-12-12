@@ -1,0 +1,81 @@
+use anyhow::{Context, Result};
+use std::process::Stdio;
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    process::Command,
+    sync::mpsc,
+};
+use zbus::connection::Builder;
+
+struct Desktop;
+#[zbus::interface(name = "org.mpris.MediaPlayer2")]
+impl Desktop {
+    #[zbus(property)]
+    fn desktop_entry(&self) -> &str {
+        "com.example.Music"
+    }
+}
+
+struct Transport {
+    calls: mpsc::Sender<&'static str>,
+    playing: bool,
+    accepts_pause: bool,
+}
+#[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
+impl Transport {
+    #[zbus(property)]
+    fn playback_status(&self) -> &str {
+        if self.playing { "Playing" } else { "Paused" }
+    }
+    async fn pause(&mut self) {
+        self.playing = !self.accepts_pause;
+        self.calls.send("Pause").await.unwrap();
+    }
+    async fn play(&mut self) {
+        self.playing = true;
+        self.calls.send("Play").await.unwrap();
+    }
+    async fn next(&self) {
+        self.calls.send("Next").await.unwrap();
+    }
+}
+
+pub async fn setup(
+    accepts_pause: bool,
+) -> Result<(
+    tokio::process::Child,
+    zbus::Connection,
+    zbus::Connection,
+    mpsc::Receiver<&'static str>,
+)> {
+    let mut daemon = Command::new("/usr/bin/dbus-daemon")
+        .args(["--session", "--nofork", "--print-address=1"])
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let address = BufReader::new(daemon.stdout.take().unwrap())
+        .lines()
+        .next_line()
+        .await?
+        .context("bus")?;
+    let path = "/org/mpris/MediaPlayer2";
+    let (tx, rx) = mpsc::channel(1);
+    let player = Builder::address(address.as_str())?
+        .name("org.mpris.MediaPlayer2.Example")?
+        .serve_at(path, Desktop)?
+        .serve_at(
+            path,
+            Transport {
+                calls: tx,
+                playing: true,
+                accepts_pause,
+            },
+        )?
+        .build()
+        .await?;
+    player
+        .request_name("org.mpris.MediaPlayer2.Example.instance1")
+        .await?;
+    let client = Builder::address(address.as_str())?.build().await?;
+    Ok((daemon, player, client, rx))
+}

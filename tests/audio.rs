@@ -75,3 +75,59 @@ fn conversation_restores_only_the_original_unchanged_output() {
     assert_eq!(level, 40000);
     assert!(Fade::start(&sink(42, 70000), 25).is_none());
 }
+
+#[test]
+fn last_removal_pauses_only_when_no_airpod_remains_in_ear() {
+    use plasmapods::audio::{PausePolicy, Wear};
+    let policy = PausePolicy {
+        enabled: true,
+        resume: true,
+        last_only: true,
+    };
+    let last = |before, after| Wear::with_policy(before, after, policy);
+    assert!(last(None, Some(0)).is_none());
+    assert!(last(Some(1), None).is_none());
+    assert!(last(Some(2), Some(1)).is_none());
+    assert!(matches!(
+        last(Some(1), Some(0)),
+        Some(Wear::Removed {
+            before: 1,
+            resume: true
+        })
+    ));
+    assert!(matches!(
+        last(Some(2), Some(0)),
+        Some(Wear::Removed {
+            before: 2,
+            resume: true
+        })
+    ));
+    assert!(matches!(last(Some(0), Some(1)), Some(Wear::Reinserted(1))));
+    assert!(matches!(
+        Wear::with_policy(
+            Some(2),
+            Some(1),
+            PausePolicy {
+                enabled: true,
+                resume: false,
+                last_only: false
+            }
+        ),
+        Some(Wear::Removed {
+            before: 2,
+            resume: false
+        })
+    ));
+    assert!(
+        Wear::with_policy(
+            Some(1),
+            Some(0),
+            PausePolicy {
+                enabled: false,
+                resume: false,
+                last_only: true
+            }
+        )
+        .is_none()
+    );
+}

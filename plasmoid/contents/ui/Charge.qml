@@ -13,6 +13,7 @@ ColumnLayout {
     readonly property real extraRingSpace: Math.max(0, Math.min(width - 10, 124) - ringSize)
     readonly property var level: device?.levels[slot] ?? null
     readonly property bool charging: device?.charging[slot] ?? false
+    readonly property bool optimized: device?.optimized?.[slot] ?? false
     readonly property color ink: level !== null && level < 20 ? K.Theme.neutralTextColor : K.Theme.positiveTextColor
     readonly property string title: api.headphones ? api.translate("Headphones") : [root.api.translate("Left"), root.api.translate("Right"), root.api.translate("Case")][slot]
     spacing: 3
@@ -71,6 +72,12 @@ ColumnLayout {
         spacing: 3
         QQC.Label { visible: root.compact; Layout.fillWidth: true; text: root.title }
         QQC.Label {
+            visible: root.compact && root.optimized
+            text: status.text
+            color: root.ink
+            font.pixelSize: 12
+        }
+        QQC.Label {
             text: root.level === null ? "—" : root.level + "%"
             font.bold: !root.compact
             font.pixelSize: root.compact ? 13 : 16
@@ -97,6 +104,15 @@ ColumnLayout {
             radius: 2
             color: root.ink
         }
+    }
+    QQC.Label {
+        id: status
+        objectName: "optimizedStatus"
+        visible: root.optimized && !root.compact
+        text: root.api.translate("Optimized")
+        color: root.ink
+        font.pixelSize: 12
+        Layout.alignment: Qt.AlignHCenter
     }
     QQC.Label { visible: !root.compact; text: root.title; Layout.alignment: Qt.AlignHCenter; opacity: 0.82; font.pixelSize: 12 }
 }

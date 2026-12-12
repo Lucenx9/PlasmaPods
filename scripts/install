@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-}" in
     "") cargo build --release --locked ;;
-    --prebuilt) test -x target/release/plasmapods || { echo "Missing prebuilt binary" >&2; exit 1; } ;;
+    --prebuilt) test -x target/release/plasmapods && test -x target/release/plasmapods-cli || { echo "Missing prebuilt binary" >&2; exit 1; } ;;
     *) echo "Usage: scripts/install [--prebuilt]" >&2; exit 2 ;;
 esac
 data=${XDG_DATA_HOME:-"$HOME/.local/share"}
@@ -15,6 +15,7 @@ if [[ -L "$dest" ]]; then
     exit 1
 fi
 install -Dm755 target/release/plasmapods "$HOME/.local/bin/plasmapods"
+install -Dm755 target/release/plasmapods-cli "$HOME/.local/bin/plasmapods-cli"
 install -Dm644 packaging/plasmapods.service "$config/systemd/user/plasmapods.service"
 install -Dm644 "packaging/$id.desktop" "$data/kglobalaccel/$id.desktop"
 mkdir -p "$dest"

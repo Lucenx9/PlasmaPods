@@ -35,28 +35,32 @@ ColumnLayout {
         font.pixelSize: 12
         opacity: 0.85
     }
-    RowLayout {
-        QQC.Label {
-            Layout.fillWidth: true
-            textFormat: Text.PlainText
-            text: "Firmware  " + (details.api.state.device?.firmware || "—")
-            elide: Text.ElideRight
+    QQC.Label {
+        objectName: "versions"
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        wrapMode: Text.WrapAnywhere
+        text: {
+            const device = details.api.state.device
+            const values = [device?.firmware || "—", ...(device?.extra_firmware ?? [])]
+            const labels = ["Firmware", "Firmware 2", "Software", details.api.translate("Version 3")]
+            return values.map((value, i) => value ? labels[i] + "  " + value : "").filter(Boolean).join("\n")
         }
-        QQC.Button {
-            objectName: "serialToggle"
-            flat: true
-            text: details.api.translate(details.serials.length ? "Hide serial numbers" : "Show serial numbers")
-            onClicked: {
-                const id = ++details.requestId
-                if (details.serials.length) {
-                    details.serials = []
-                    return
-                }
-                details.api.call("SerialNumbers", [], reply => {
-                    if (details.requestId !== id || !details.visible) return
-                    details.serials = reply.isError ? [null] : JSON.parse(reply.value)
-                })
+    }
+    QQC.Button {
+        objectName: "serialToggle"
+        flat: true
+        text: details.api.translate(details.serials.length ? "Hide serial numbers" : "Show serial numbers")
+        onClicked: {
+            const id = ++details.requestId
+            if (details.serials.length) {
+                details.serials = []
+                return
             }
+            details.api.call("SerialNumbers", [], reply => {
+                if (details.requestId !== id || !details.visible) return
+                details.serials = reply.isError ? [null] : JSON.parse(reply.value)
+            })
         }
     }
     QQC.Label {

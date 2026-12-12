@@ -86,8 +86,25 @@ TestCase {
         verify(bridge.state.demo === true, "This test requires the demo service")
     }
     readonly property bool italian: Qt.locale().name.startsWith("it")
+    function test_listening_profiles() {
+        panel.preferences = true
+        try {
+            mouseClick(findChild(panel, "openProfiles"))
+            const save = findChild(panel, "saveProfile")
+            tryVerify(() => save.visible && save.enabled)
+            mouseClick(save)
+            tryVerify(() => !!bridge.state.profiles[0].settings)
+            const rule = findChild(panel,"appRule")
+            rule.text = "org.example.Audio"
+            mouseClick(findChild(panel, "saveRule"))
+            tryVerify(() => bridge.state.profiles[0].app === "org.example.Audio")
+            mouseClick(findChild(panel, "deleteProfile"))
+            tryVerify(() => !bridge.state.profiles[0].settings && !bridge.state.profiles[0].app)
+        } finally { panel.preferences = false }
+    }
     function test_device_details() {
         panel.preferences = true
+        mouseClick(findChild(panel,"openDiagnostics"))
         const details = findChild(panel, "details")
         try {
             verify(details.visible)
@@ -111,6 +128,7 @@ TestCase {
             verify(panel.sub.includes(italian ? "custodia" : "case"))
             verify(!panel.sub.includes(italian ? "Sinistro" : "Left"))
             panel.preferences = true
+            mouseClick(findChild(panel,"openDiagnostics"))
             const positions = findChild(panel, "earPositions")
             verify(positions.text.includes(italian ? "Secondario · nella custodia" : "Secondary · in case"))
             for (const [status, label] of [["outOfEar", italian ? "non indossato" : "out of ear"],
@@ -119,6 +137,7 @@ TestCase {
                 verify(positions.text.endsWith(label))
             }
             bridge.state = original
+            mouseClick(findChild(panel,"preferences"))
             const entry = findChild(panel, "openDesktop")
             verify(entry.visible)
             mouseClick(entry)

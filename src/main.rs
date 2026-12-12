@@ -1,7 +1,9 @@
 mod battery_provider;
 mod bluetooth;
+mod history;
 mod ipc;
 mod preferences;
+mod profiles;
 mod proximity;
 mod session;
 use anyhow::{Context, Result, bail};

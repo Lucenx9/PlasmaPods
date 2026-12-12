@@ -5,6 +5,12 @@ use tokio::{
     time::{Duration, Instant, sleep_until},
 };
 
+#[derive(Clone, Copy)]
+enum Level {
+    Cap(u8),
+    Relative(u8),
+}
+
 pub struct Fade {
     original: Sink,
     expected: u32,
@@ -14,6 +20,9 @@ pub struct Fade {
 
 impl Fade {
     pub fn start(sink: &Sink, limit: u8) -> Option<Self> {
+        Self::begin(sink, Level::Cap(limit))
+    }
+    fn begin(sink: &Sink, level: Level) -> Option<Self> {
         let expected = sink.raw?;
         let mut fade = Self {
             original: sink.clone(),
@@ -21,15 +30,18 @@ impl Fade {
             target: expected,
             steps: 0,
         };
-        fade.target(limit);
+        fade.adjust(level);
         Some(fade)
     }
     pub fn target(&mut self, limit: u8) {
-        self.target = self
-            .original
-            .raw
-            .unwrap_or_default()
-            .min(u32::from(limit) * 65536 / 100);
+        self.adjust(Level::Cap(limit))
+    }
+    fn adjust(&mut self, level: Level) {
+        let original = self.original.raw.unwrap_or_default();
+        self.target = match level {
+            Level::Cap(limit) => original.min(u32::from(limit) * 65536 / 100),
+            Level::Relative(percent) => original * u32::from(percent.min(100)) / 100,
+        };
         self.steps = 4;
     }
     fn owns(&self, sink: &Sink) -> bool {
@@ -66,24 +78,39 @@ impl Fade {
 }
 
 enum Update {
-    Limit(u8, bool),
+    Limit(Level, bool),
     Manual(oneshot::Sender<()>),
 }
 
-pub struct Conversation(mpsc::Sender<Update>);
+pub struct Conversation {
+    pub(super) address: bluer::Address,
+    updates: mpsc::Sender<Update>,
+}
 impl Conversation {
     pub fn new(address: bluer::Address) -> Self {
         let (tx, rx) = mpsc::channel(8);
         tokio::spawn(run(address, rx));
-        Self(tx)
+        Self {
+            address,
+            updates: tx,
+        }
     }
     pub async fn limit(&self, limit: u8, start: bool) {
-        let _ = self.0.send(Update::Limit(limit, start)).await;
+        let _ = self
+            .updates
+            .send(Update::Limit(Level::Cap(limit), start))
+            .await;
+    }
+    pub async fn relative(&self, percent: u8, start: bool) {
+        let _ = self
+            .updates
+            .send(Update::Limit(Level::Relative(percent), start))
+            .await;
     }
     // Serialize a slider change after any in-flight pactl request.
     pub async fn manual(&self) -> Result<()> {
         let (tx, rx) = oneshot::channel();
-        self.0
+        self.updates
             .send(Update::Manual(tx))
             .await
             .context("Audio output unavailable")?;
@@ -109,16 +136,16 @@ impl Transition {
         }
     }
 
-    fn set_limit(&mut self, limit: u8) {
-        self.fade.target(limit);
-        self.restoring = limit == 100;
+    fn set_limit(&mut self, level: Level) {
+        self.fade.adjust(level);
+        self.restoring = matches!(level, Level::Cap(100) | Level::Relative(100));
         self.next = Instant::now();
         self.deadline = self.next + Duration::from_secs(60);
     }
 
     async fn advance(&mut self, address: bluer::Address) -> bool {
         if self.next >= self.deadline {
-            self.set_limit(100)
+            self.set_limit(Level::Cap(100))
         }
         if self.fade.advance(address).await.is_err() {
             return false;
@@ -140,9 +167,11 @@ async fn update(active: &mut Option<Transition>, address: bluer::Address, change
         }
         Update::Limit(limit, start) => {
             if let Some(current) = active {
-                current.set_limit(limit)
+                if start || !current.restoring {
+                    current.set_limit(limit)
+                }
             } else if start && let Ok(sink) = Sink::find(address).await {
-                *active = Fade::start(&sink, limit).map(Transition::new);
+                *active = Fade::begin(&sink, limit).map(Transition::new);
             }
         }
     }

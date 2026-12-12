@@ -20,6 +20,22 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: view.api.translate("Uses Bluetooth LE and saves this pair’s proximity keys in KWallet to show available battery readings. Turning it off requests key removal.")
     }
+    QQC.Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        opacity: 0.8
+        text: view.api.translate("Nearby readings stay in memory for 15 minutes.")
+    }
+    K.Separator { Layout.fillWidth: true }
+    Toggle {
+        api: view.api
+        objectName: "lidPopup"
+        symbol: "notifications"
+        text: view.api.translate("Show battery popup when the case opens")
+        enabled: !!view.api.state.proximity
+        enabledValue: view.api.state.lidPopup ?? false
+        onChange: v => view.api.send("lidPopup", Number(v))
+    }
     K.Separator { Layout.fillWidth: true }
     Toggle {
         api: view.api

@@ -1,6 +1,8 @@
 //! Optional BLE proximity. Never publish keys, addresses or advertisements through widget IPC.
 mod monitor;
 mod notice;
+mod readings;
+pub use readings::Snapshots;
 #[cfg(test)]
 mod tests;
 mod wallet;
@@ -20,10 +22,13 @@ struct Target {
     pair: Pair,
     enrollment: u64,
     auto_connect: bool,
+    lid_popup: bool,
 }
 impl PartialEq for Target {
     fn eq(&self, other: &Self) -> bool {
-        self.auto_connect == other.auto_connect
+        self.enrollment == other.enrollment
+            && self.lid_popup == other.lid_popup
+            && self.auto_connect == other.auto_connect
             && self.pair.name == other.pair.name
             && self.pair.connected == other.pair.connected
             && self.pair.device.as_ref().map(bluer::Device::adapter_name)
@@ -50,6 +55,8 @@ impl Settings {
 
 pub struct Service {
     settings: watch::Sender<Settings>,
+    sender: watch::Sender<Snapshots>,
+    readings: watch::Receiver<Snapshots>,
     generation: u64,
     save: mpsc::Sender<(Address, Keys, u64)>,
     delete: mpsc::UnboundedSender<(Address, u8)>,
@@ -60,7 +67,12 @@ impl Service {
         let (settings, mut changed) = watch::channel(Settings::default());
         let (save, mut responses) = mpsc::channel(8);
         let (delete, mut forget) = mpsc::unbounded_channel();
+        let (sender, readings) = watch::channel(Snapshots::new());
         let mut worker = Worker {
+            publisher: readings::Publisher {
+                current: changed.clone(),
+                sender: sender.clone(),
+            },
             bus: bus.clone(),
             loaded: BTreeMap::new(),
             waiting: HashSet::new(),
@@ -90,6 +102,8 @@ impl Service {
         });
         Self {
             generation: 0,
+            sender,
+            readings,
             settings,
             save,
             delete,
@@ -140,6 +154,7 @@ impl Service {
                 pair: pair.clone(),
                 enrollment,
                 auto_connect,
+                lid_popup: opts.lid_popup,
             },
         ))
     }
@@ -174,6 +189,7 @@ impl Service {
 }
 
 struct Worker {
+    publisher: readings::Publisher,
     bus: Connection,
     loaded: BTreeMap<Address, Option<Keys>>,
     waiting: HashSet<Address>,

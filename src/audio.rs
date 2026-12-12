@@ -41,7 +41,7 @@ impl Sink {
     }
     pub fn select(list: &[Value], address: &str) -> Option<Self> {
         let id = address.replace(':', "_").to_ascii_uppercase();
-        let sink = list.iter().find(|x| {
+        let mut matching = list.iter().filter(|x| {
             x["name"].as_str().is_some_and(|name| {
                 name.starts_with("bluez_output.")
                     && name
@@ -49,7 +49,11 @@ impl Sink {
                         .nth(1)
                         .is_some_and(|mac| mac.eq_ignore_ascii_case(&id))
             })
-        })?;
+        });
+        let sink = matching.next()?;
+        if matching.next().is_some() {
+            return None;
+        }
         let channels = sink["volume"].as_object()?;
         let raw = channels.values().next()?["value"].as_u64()?;
         let volume = (raw.min(65536) * 100 + 32768) / 65536;
@@ -80,6 +84,15 @@ impl Sink {
         };
         Ok(())
     }
+    fn active_inputs<'a>(&self, streams: &'a [Value]) -> Option<Vec<&'a Value>> {
+        let mut inputs = Vec::new();
+        for stream in streams {
+            if stream["sink"].as_u64()? == self.index && !stream["corked"].as_bool()? {
+                inputs.push(stream);
+            }
+        }
+        Some(inputs)
+    }
     pub fn routes_player(&self, streams: &[Value], player: &Player, unique: bool) -> bool {
         let mut active = false;
         for stream in streams {
@@ -95,10 +108,71 @@ impl Sink {
     }
 }
 
+fn remote_player(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["kdeconnect", "playerctld", "mpris-proxy", "mpris2proxy"]
+        .iter()
+        .any(|proxy| name.contains(proxy))
+}
+
+const APP_KEYS: [&str; 3] = [
+    "pipewire.access.portal.app_id",
+    "application.id",
+    "application.process.binary",
+];
+
+fn remote_stream(props: &Value) -> bool {
+    APP_KEYS
+        .into_iter()
+        .any(|key| props[key].as_str().is_some_and(remote_player))
+}
+
+fn app_id(props: &Value) -> Option<&str> {
+    let mut ids = APP_KEYS
+        .into_iter()
+        .filter_map(|key| props[key].as_str())
+        .filter(|id| !id.is_empty());
+    let app = ids.next()?.trim_end_matches(".desktop");
+    if remote_stream(props) {
+        return None;
+    }
+    (!app.is_empty()
+        && app.len() <= 128
+        && app
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c)))
+    .then_some(app)
+}
+
+/// Only an unambiguous active application on this pair can select a profile.
+/// Only verified silence rearms a manual override. Ignore inconclusive observations.
+pub async fn active_app(address: bluer::Address) -> Result<Option<String>> {
+    let sink = Sink::find(address).await?;
+    let streams = streams().await?;
+    let mut active = None;
+    for stream in sink
+        .active_inputs(&streams)
+        .context("Unknown audio route")?
+    {
+        if stream["mute"] == true {
+            continue;
+        }
+        let app = app_id(&stream["properties"]).context("Unknown audio application")?;
+        ensure!(
+            active.is_none_or(|previous| previous == app),
+            "Ambiguous audio"
+        );
+        active = Some(app);
+    }
+    Ok(active.map(str::to_owned))
+}
+
 mod conversation;
 pub use conversation::{Conversation, Fade};
 mod playback;
-pub use playback::{Paused, Playback, Player, Wear, pause_routed, skip_routed, streams};
+pub use playback::{
+    PausePolicy, Paused, Playback, Player, Speech, Wear, pause_routed, skip_routed, streams,
+};
 
 pub fn italian_session() -> bool {
     ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]

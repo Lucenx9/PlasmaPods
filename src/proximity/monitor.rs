@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 use tokio::time::{Duration, sleep, timeout};
 use tokio_stream::StreamMap;
 
-type Reports = StreamMap<Address, BoxStream<'static, Vec<u8>>>;
+type Advertisement = (Vec<u8>, bool);
+type Reports = StreamMap<Address, BoxStream<'static, Advertisement>>;
 type Targets<'a> = BTreeMap<Address, (&'a Target, &'a Keys)>;
 
 pub async fn resume(system: &Connection) -> Result<()> {
@@ -67,10 +68,15 @@ impl Worker {
             let session = Scan {
                 bus: &self.bus,
                 targets: &eligible,
+                publisher: &self.publisher,
                 language: settings.language,
             };
             tokio::select! {
-                _=wake()=>continue,
+                _=wake()=>{
+                    // Expire pre-suspend readings even if no new reports arrive.
+                    self.publisher.sender.send_modify(|_| {});
+                    continue;
+                },
                 _=session.listen(history, warned)=>{}
             }
             if !*warned {
@@ -90,6 +96,7 @@ impl Worker {
 
 struct Scan<'a> {
     bus: &'a Connection,
+    publisher: &'a super::readings::Publisher,
     targets: &'a Targets<'a>,
     language: u8,
 }
@@ -114,8 +121,8 @@ impl Scan<'_> {
         loop {
             tokio::select! {
                 event=monitor.next()=>self.track(&adapter,&mut reports,event.context("Monitor stopped")?).await,
-                Some((rpa,data))=reports.next(), if !reports.is_empty()=>{
-                    self.advertisement(history,rpa,&data).await;
+                Some((rpa,advertisement))=reports.next(), if !reports.is_empty()=>{
+                    self.advertisement(history,rpa,advertisement).await;
                 }
             }
         }
@@ -157,12 +164,12 @@ impl Scan<'_> {
         &self,
         history: &mut BTreeMap<Address, History>,
         rpa: Address,
-        data: &[u8],
+        (data, live): Advertisement,
     ) {
         let Some((addr, target, keys)) = self.resolve(rpa) else {
             return;
         };
-        let Some(reading) = keys.read(rpa, data) else {
+        let Some(reading) = keys.read(rpa, &data) else {
             return;
         };
         let Some(device) = target.pair.device.as_ref() else {
@@ -173,11 +180,19 @@ impl Scan<'_> {
         {
             return;
         }
+        let observation = super::readings::Observation {
+            reading: &reading,
+            live,
+        };
+        if !self.publisher.report(addr, target, observation) {
+            return;
+        }
         let popup = Popup {
             bus: self.bus,
             language: self.language,
             name: &target.pair.name,
             auto_connect: target.auto_connect,
+            lid_popup: target.lid_popup,
         };
         if history
             .entry(addr)
@@ -191,7 +206,7 @@ impl Scan<'_> {
     }
 }
 
-async fn subscribe(device: Device) -> Result<BoxStream<'static, Vec<u8>>> {
+async fn subscribe(device: Device) -> Result<BoxStream<'static, Advertisement>> {
     ensure!(device.address_type().await? == AddressType::LeRandom);
     let events = device.events().await?;
     let initial = device
@@ -206,5 +221,8 @@ async fn subscribe(device: Device) -> Result<BoxStream<'static, Vec<u8>>> {
             _ => None,
         }
     });
-    Ok(stream::iter(initial).chain(updates).boxed())
+    Ok(stream::iter(initial)
+        .map(|data| (data, false))
+        .chain(updates.map(|data| (data, true)))
+        .boxed())
 }

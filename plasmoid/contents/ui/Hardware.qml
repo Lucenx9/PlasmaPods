@@ -9,6 +9,17 @@ ColumnLayout {
     required property Bridge api
     spacing: 8
 
+    Toggle {
+        objectName: "optimized"
+        api: view.api
+        readonly property var confirmed: api.state.device?.settings?.optimized
+        visible: api.supports("optimized") && confirmed !== undefined
+        text: api.label("optimized", api.translate("Optimized charge limit"))
+        symbol: "battery-good-charging"
+        enabledValue: confirmed === 1
+        onChange: v => api.send("optimized", Number(v))
+    }
+
     ColumnLayout {
         id: cycle
         visible: view.api.supports("cycle")

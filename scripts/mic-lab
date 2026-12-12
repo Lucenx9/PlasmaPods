@@ -1,0 +1,38 @@
+#!/bin/bash
+# Synthetic silence only, on a private PipeWire server without a session manager.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+runtime=$(mktemp -d)
+cleanup() {
+    for pid in "${source_pid:-}" "${server_pid:-}"; do
+        if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
+    done
+    wait || true
+    rm -rf -- "$runtime"
+}
+trap cleanup EXIT
+cargo run --locked --example mic_frames >"$runtime/stream.flv"
+export XDG_RUNTIME_DIR="$runtime" PIPEWIRE_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$runtime" HOME="$runtime"
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path="$runtime/no-radio" DBUS_SESSION_BUS_ADDRESS=unix:path="$runtime/no-bus"
+export PIPEWIRE_REMOTE=pipewire-0
+ffmpeg -v error -f flv -i "$runtime/stream.flv" -af asetrate=64000 -f s16le "$runtime/pcm"
+test "$(stat -c %s "$runtime/pcm")" = 384000
+pipewire >"$runtime/log" 2>&1 &
+server_pid=$!
+for i in {1..100}; do
+    [[ -S "$runtime/pipewire-0" ]] && break
+    sleep .05
+done
+pw-cat -p --raw --rate=64000 --format=s16 --channels=1 --target=0 \
+    -P '{ media.class = Audio/Source node.name = PlasmaPodsLab node.virtual = true }' - \
+    <"$runtime/pcm" >"$runtime/pw" 2>&1 &
+source_pid=$!
+for i in {1..50}; do
+    if pw-dump | jq -e 'any(.[]; .info.props["node.name"] == "PlasmaPodsLab" and .info.props["media.class"] == "Audio/Source")' >/dev/null; then
+        echo "400 synthetic frames decoded to 192000 samples. Private PipeWire source registered."
+        exit 0
+    fi
+    sleep .05
+done
+cat "$runtime/log" "$runtime/pw" >&2
+exit 1

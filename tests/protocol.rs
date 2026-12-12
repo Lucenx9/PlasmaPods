@@ -148,3 +148,89 @@ fn ear_reports_keep_primary_and_secondary_positions_without_guessing_sides() {
     device.receive(&[4, 0, 4, 0, 6, 0, 2, 4]);
     assert_eq!(device.positions, Some([Position::InEar, Position::InCase]));
 }
+
+#[test]
+fn optimized_charge_holds_the_level_without_a_low_charge_warning() {
+    let mut session = Session::new("sync", false);
+    session.set_alerts(true);
+    let status = |component, value, state| [4, 0, 4, 0, 4, 0, 1, component, 1, value, state, 0];
+    let event = session.report(&status(4, 19, 5)).unwrap();
+    assert_eq!(session.device.levels[0], Some(19));
+    assert_eq!(event.low_charge, None);
+    session.report(&status(8, 80, 5)).unwrap();
+    let state = serde_json::to_value(&session.device).unwrap();
+    assert_eq!(state["optimized"], serde_json::json!([true, false, true]));
+    let event = session.report(&status(4, 19, 2)).unwrap();
+    assert_eq!(event.low_charge, Some(19));
+    session.report(&status(8, 101, 5)).unwrap();
+    assert_eq!(session.device.levels[2], None);
+    let state = serde_json::to_value(&session.device).unwrap();
+    assert_eq!(state["optimized"], serde_json::json!([false, false, false]));
+}
+
+#[test]
+fn secondary_versions_are_public_but_serials_and_updater_are_private() {
+    let mut device = Device::default();
+    let mut frame = vec![4, 0, 4, 0, 0x1d, 0, 2, 0xd5, 0, 4, 0];
+    frame.extend(b"Pods\0A3063\0Apple\0SECRET\0FW1\0FW2\0v1.0\0UPDATER\0LEFT\0RIGHT\0");
+    let end = frame.len();
+    frame.extend(b"9441861\0");
+    assert!(device.receive(&frame));
+    let state = serde_json::to_value(&device).unwrap();
+    assert_eq!(state["firmware"], "FW1");
+    assert_eq!(
+        state["extra_firmware"],
+        serde_json::json!(["FW2", "v1.0", "9441861"])
+    );
+    for private in ["SECRET", "LEFT", "RIGHT", "UPDATER"] {
+        assert!(!state.to_string().contains(private));
+        assert!(!format!("{device:?}").contains(private));
+    }
+    assert!(device.receive(&frame[..end]));
+    assert_eq!(
+        serde_json::to_value(&device).unwrap()["extra_firmware"][2],
+        serde_json::Value::Null
+    );
+}
+
+#[test]
+fn runtime_requires_recent_discharge_on_the_same_component() {
+    let mut device = Device::default();
+    let mut discharge = Discharge::default();
+    for (time, left, right) in [(0, 85, 95), (300, 82, 94), (900, 80, 90)] {
+        assert!(device.receive(&[4, 0, 4, 0, 4, 0, 2, 4, 1, left, 2, 0, 2, 1, right, 2, 0]));
+        discharge.record(&device, std::time::Duration::from_secs(time));
+        if time < 900 {
+            assert!(
+                discharge
+                    .estimate(0, std::time::Duration::from_secs(time))
+                    .is_none()
+            );
+        }
+    }
+    assert_eq!(
+        discharge.estimate(0, std::time::Duration::from_secs(900)),
+        Some((20, 240))
+    );
+    assert_eq!(
+        discharge.estimate(1, std::time::Duration::from_secs(900)),
+        Some((20, 270))
+    );
+    assert!(device.receive(&[4, 0, 4, 0, 4, 0, 1, 4, 1, 80, 5, 0]));
+    discharge.record(&device, std::time::Duration::from_secs(1200));
+    assert!(
+        discharge
+            .estimate(0, std::time::Duration::from_secs(1200))
+            .is_none()
+    );
+    assert!(
+        discharge
+            .estimate(1, std::time::Duration::from_secs(1200))
+            .is_some()
+    );
+    assert!(
+        discharge
+            .estimate(1, std::time::Duration::from_secs(1801))
+            .is_none()
+    );
+}

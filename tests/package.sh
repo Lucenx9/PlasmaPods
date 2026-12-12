@@ -7,6 +7,7 @@ tar -xzf "target/plasmapods-linux-$(uname -m).tar.gz" -C "$tmp"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data"
 "$tmp/plasmapods/scripts/install" --prebuilt
 cmp target/release/plasmapods "$HOME/.local/bin/plasmapods"
+cmp target/release/plasmapods-cli "$HOME/.local/bin/plasmapods-cli"
 cmp packaging/plasmapods.service "$XDG_CONFIG_HOME/systemd/user/plasmapods.service"
 diff -r plasmoid "$XDG_DATA_HOME/plasma/plasmoids/io.github.Lucenx9.PlasmaPods"
 diff -r src "$tmp/plasmapods/src"
@@ -80,5 +81,8 @@ pro = snapshot()["pairs"][1]["id"]
 subprocess.run(bus + ["Set", "ss", "select", pro], check=True, stdout=subprocess.DEVNULL)
 assert activate("Transparency") == 3
 assert activate("Adaptive") == 4
+cli = os.path.expanduser("~/.local/bin/plasmapods-cli")
+subprocess.run([cli, "mode", "anc"], check=True)
+assert json.loads(subprocess.check_output([cli, "status"]))["mode"] == 2
 PY
 TEST

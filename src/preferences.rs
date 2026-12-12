@@ -24,6 +24,16 @@ pub struct DevicePrefs {
     #[serde(default)]
     pub auto_connect: bool,
     #[serde(default)]
+    pub lid_popup: bool,
+    #[serde(default)]
+    pub pause_last: bool,
+    #[serde(default)]
+    pub duck_mode: u8,
+    #[serde(default)]
+    pub duck_resume: bool,
+    #[serde(default)]
+    pub history: bool,
+    #[serde(default)]
     pub export_battery: bool,
     #[serde(default)]
     pub resume: bool,
@@ -36,7 +46,7 @@ pub struct DevicePrefs {
 /// Only the listening settings explicitly confirmed by a device are saved.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct Preset {
-    mode: u8,
+    pub mode: u8,
     level: Option<u8>,
     personal: Option<u8>,
     conversation: Option<u8>,
@@ -89,6 +99,11 @@ impl Default for DevicePrefs {
             osd: false,
             proximity: false,
             auto_connect: false,
+            lid_popup: false,
+            pause_last: false,
+            duck_mode: 0,
+            duck_resume: false,
+            history: false,
             export_battery: false,
             resume: false,
             duck: 0,
@@ -107,6 +122,8 @@ pub struct Preferences {
     pub indicator: bool,
     #[serde(default)]
     devices: BTreeMap<String, DevicePrefs>,
+    #[serde(default)]
+    pub profiles: BTreeMap<String, crate::profiles::Profiles>,
 }
 
 impl Preferences {
@@ -124,6 +141,10 @@ impl Preferences {
         }
         let mut prefs: Self = serde_json::from_slice(data)?;
         // Legacy defaults apply to every pair. Sharing, proximity and writes require a device opt-in.
+        prefs.defaults.lid_popup = false;
+        prefs.defaults.history = false;
+        prefs.defaults.duck_mode = 0;
+        prefs.defaults.duck_resume = false;
         prefs.defaults.proximity = false;
         prefs.defaults.auto_connect = false;
         prefs.defaults.export_battery = false;
@@ -172,6 +193,12 @@ impl Preferences {
 
 impl DevicePrefs {
     fn update(&mut self, key: &str, v: u8) -> Result<()> {
+        if key == "duckMode" {
+            ensure!(v < 3, "Invalid value");
+            self.duck_mode = v;
+            self.duck_resume &= v == 2;
+            return Ok(());
+        }
         if key == "duck" {
             ensure!(v < 100, "Invalid value");
             self.duck = v;
@@ -188,8 +215,13 @@ impl DevicePrefs {
             "proximity" => {
                 self.proximity = enabled;
                 self.auto_connect &= enabled;
+                self.lid_popup &= enabled;
             }
             "autoConnect" if self.proximity => self.auto_connect = enabled,
+            "lidPopup" if self.proximity => self.lid_popup = enabled,
+            "history" => self.history = enabled,
+            "pauseLast" => self.pause_last = enabled,
+            "duckResume" if self.duck_mode == 2 => self.duck_resume = enabled,
             _ => self.notification(key, enabled)?,
         }
         Ok(())

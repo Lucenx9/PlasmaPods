@@ -2,6 +2,7 @@
 name = "plasmapods"
 version = "0.1.0"
 edition = "2024"
+default-run = "plasmapods"
 license = "AGPL-3.0-only"
 description = "AirPods controls for KDE Plasma 6"
 

@@ -150,6 +150,7 @@ class Sandbox:
         packet = bytes.fromhex(
             "07 19 01 14 20 20 00 00 00 00 00 b6 b9 b5 d9 f7 99 1c 9b 29 b0 6d 3d 77 76 f4 1b"
         )
+        self.packet = packet
         self._ble = Node(
             bus,
             BLE,
@@ -172,25 +173,71 @@ class Sandbox:
             assert "keys" in self.popup.messages[0]
             assert not self.radio.monitors and not self.buds.attempts
 
-    def nearby(self, env):
+    def default_notice(self, env):
         self.wallet.present = True
         self.popup.messages.clear()
         with daemon(env):
             discovery(self.bus, self.radio, 0)
-            wait(lambda: self.buds.attempts == 1 and self.popup.messages)
+            wait(lambda: self.popup.messages)
             assert "47%" in self.popup.messages[0] and "90%" in self.popup.messages[0]
+            assert not self.buds.attempts
+
+    def nearby(self, env):
+        self.wallet.present = True
+        self.popup.messages.clear()
+        with daemon(env):
+            discovery(self.bus, self.radio, 1)
+            wait(lambda: self.buds.attempts == 1)
+            assert not self.popup.messages
+            self.check_lid()
             self.login.PrepareForSleep(False)
-            resumed = discovery(self.bus, self.radio, 1)
+            resumed = discovery(self.bus, self.radio, 2)
             self.disable(resumed)
+
+    def check_lid(self):
+        app = self.bus.get_object(APP, "/PlasmaPods", introspect=False)
+
+        def snapshot():
+            state = json.loads(app.Wait("", dbus_interface=APP))
+            assert state["device"]["levels"] == [None] * 3 and PAIR not in json.dumps(state)
+            return state["nearby"][state["current"]]
+
+        def report(lid, flip=False):
+            data = bytearray(self.packet)
+            data[8] = lid
+            if flip:
+                data[5] = 0
+            self._ble.change(ManufacturerData=dbus.Dictionary(
+                {dbus.UInt16(76): dbus.ByteArray(bytes(data))}, signature="qv"
+            ))
+
+        wait(lambda: json.loads(app.Wait("", dbus_interface=APP))["nearby"])
+        initial = snapshot()
+        assert initial["levels"] == [47, 90, None]
+        assert initial["charging"] == [False, True, False]
+        assert initial["openedAt"] is None
+        assert abs(initial["seenAt"] - time.time() * 1000) < 5000
+        report(8, flip=True)
+        wait(lambda: snapshot()["levels"] == [90, 47, None])
+        assert snapshot()["openedAt"] is None
+        report(0)
+        wait(lambda: snapshot()["openedAt"])
+        opened = snapshot()
+        assert opened["openedAt"] == opened["seenAt"]
+        report(1, flip=True)
+        wait(lambda: snapshot()["levels"] == [90, 47, None])
+        assert snapshot()["openedAt"] == opened["openedAt"]
+        assert not self.popup.messages
 
     def disable(self, resumed):
         app = self.bus.get_object(APP, "/PlasmaPods", introspect=False)
         state = json.loads(app.Wait("", dbus_interface=APP))
         assert state["device"]["levels"] == [None] * 3 and PAIR not in json.dumps(state)
         app.Set("forget", state["current"], dbus_interface=APP)
+        assert not json.loads(app.Wait("", dbus_interface=APP))["nearby"]
         wait(lambda: not self.wallet.present and resumed in self.radio.removed)
-        wait(lambda: len(self.popup.messages) >= 2)
-        assert "removed" in self.popup.messages[1] and self.buds.attempts == 1
+        wait(lambda: self.popup.messages)
+        assert "removed" in self.popup.messages[0] and self.buds.attempts == 1
 
 
 def exercise(bus, env):
@@ -199,9 +246,14 @@ def exercise(bus, env):
     threading.Thread(target=loop.run, daemon=True).start()
     try:
         sandbox.missing_keys(env)
+        sandbox.default_notice(env)
+        cfg = Path(env["XDG_CONFIG_HOME"], "plasmapods", "preferences.json")
+        settings = json.loads(cfg.read_text())
+        settings["devices"][PAIR].update(lid_popup=True, auto_connect=True)
+        cfg.write_text(json.dumps(settings))
         sandbox.nearby(env)
         print(
-            "Verified isolated BLE monitor, KWallet, battery popup, auto-connect, wake and opt-out"
+            "Verified isolated BLE monitor, KWallet, lid events, BLE levels, auto-connect, wake and opt-out"
         )
     finally:
         loop.quit()
@@ -212,7 +264,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         cfg = Path(tmp, "plasmapods", "preferences.json")
         cfg.parent.mkdir()
-        opts = dict(pause=False, popup=True, proximity=True, auto_connect=True)
+        opts = dict(pause=False, popup=True, proximity=True)
         cfg.write_text(json.dumps(dict(pause=False, popup=True, language=1, devices={PAIR: opts})))
         env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_DATA_HOME=tmp, XDG_DATA_DIRS=tmp)
         with subprocess.Popen(
