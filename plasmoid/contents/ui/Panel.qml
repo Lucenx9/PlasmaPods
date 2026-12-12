@@ -1,0 +1,149 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as QQC
+import org.kde.kirigami as K
+
+Flickable {
+    id: panel
+    required property Bridge api
+    property bool preferences: false
+    readonly property var state: api.state
+    readonly property var device: state.device
+    readonly property var values: api.settings
+    readonly property bool ready: api.ready
+    readonly property string title: state.name || "PlasmaPods"
+    readonly property string sub: (state.demo ? "Demo · " : "") + "Connesse" + (state.codec ? " · " + state.codec : "")
+    implicitWidth: 402
+    implicitHeight: 562
+    contentWidth: width
+    contentHeight: content.implicitHeight + 32
+    boundsBehavior: Flickable.StopAtBounds
+    QQC.ScrollBar.vertical: QQC.ScrollBar { }
+    clip: true
+    onReadyChanged: if (!ready) preferences = false
+    ColumnLayout {
+        id: content
+        x: 16; y: 16
+        width: panel.width - 32
+        spacing: 9
+        RowLayout {
+            visible: panel.ready
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+                QQC.Label {
+                    Layout.fillWidth: true
+                    font.pixelSize: 17; font.bold: true
+                    text: panel.preferences ? "Impostazioni AirPods" : panel.title
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
+                RowLayout {
+                    visible: !panel.preferences
+                    Rectangle { implicitWidth: 7; implicitHeight: 7; radius: 4; color: K.Theme.positiveTextColor }
+                    QQC.Label { text: panel.sub; font.pixelSize: 12; opacity: 0.85 }
+                }
+            }
+            QQC.ToolButton {
+                objectName: "preferences"
+                icon.name: panel.preferences ? "go-previous" : "configure"
+                Accessible.name: panel.preferences ? "Indietro" : "Impostazioni AirPods"
+                onClicked: panel.preferences = !panel.preferences
+            }
+        }
+        QQC.Label {
+            text: panel.api.failure || panel.state.error || ""
+            color: K.Theme.negativeTextColor
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+            visible: text.length > 0
+        }
+        ColumnLayout {
+            visible: panel.ready && !panel.preferences
+            spacing: 13
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 7
+                Layout.bottomMargin: 8
+                Repeater {
+                    model: 3
+                    Item {
+                        id: column
+                        required property int index
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 100
+                        implicitHeight: gauge.implicitHeight
+                        Charge {
+                            id: gauge
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            slot: column.index
+                            device: panel.device
+                        }
+                    }
+                }
+            }
+            Listening { api: panel.api; Layout.fillWidth: true }
+            K.Separator { Layout.fillWidth: true }
+            Toggle {
+                symbol: Qt.resolvedUrl("../images/talk.svg")
+                text: "Rilevamento conversazione"
+                enabledValue: panel.values.conversation === 1
+                onChange: v => panel.api.send("conversation", Number(v))
+            }
+            Toggle {
+                objectName: "pause"
+                symbol: Qt.resolvedUrl("../images/ear.svg")
+                text: "Pausa automatica"
+                enabledValue: panel.state.pause ?? false
+                onChange: v => panel.api.send("pause", Number(v))
+            }
+            K.Separator { Layout.fillWidth: true }
+            RowLayout {
+                enabled: panel.state.volume != null
+                QQC.ToolButton {
+                    icon.name: panel.state.muted ? "audio-volume-muted" : "audio-volume-high"
+                    Accessible.name: panel.state.muted ? "Riattiva audio" : "Silenzia audio"
+                    onClicked: panel.api.send("mute", panel.state.muted ? 0 : 1)
+                }
+                QQC.Slider {
+                    Layout.fillWidth: true
+                    from: 0; to: 100; stepSize: 0
+                    value: panel.state.volume ?? 0
+                    Accessible.name: "Volume AirPods"
+                    live: false
+                    onMoved: if (!pressed) panel.api.send("volume", Math.round(value))
+                    onPressedChanged: if (!pressed) panel.api.send("volume", Math.round(value))
+                }
+                QQC.Label { text: panel.state.volume == null ? "Uscita non disponibile" : panel.state.volume+"%" }
+            }
+        }
+        Preferences { visible: panel.ready && panel.preferences; api: panel.api; Layout.fillWidth: true }
+        ColumnLayout {
+            visible: !panel.ready
+            Layout.fillWidth: true
+            Layout.topMargin: 35
+            spacing: 16
+            K.Icon { source: "audio-headphones"; implicitHeight: 64; implicitWidth: 64; Layout.alignment: Qt.AlignHCenter }
+            QQC.Label { text: panel.title; textFormat: Text.PlainText; font.bold: true; Layout.alignment: Qt.AlignHCenter }
+            QQC.Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: ({
+                    starting:"Avvio in corso…", sync:"Connessione alle AirPods…",
+                    offline:"AirPods disconnesse. Apri la custodia per collegarle.",
+                    unpaired:"Associa le AirPods nelle impostazioni Bluetooth di Plasma.",
+                    radio:"Bluetooth non disponibile. Controlla l’adattatore nelle impostazioni di Plasma.",
+                    unavailable:"Canale di controllo non disponibile. Nuovo tentativo in corso."
+                })[panel.state.status] ?? "Avvia il servizio utente plasmapods."
+            }
+            QQC.Button {
+                Layout.alignment: Qt.AlignHCenter
+                visible: ["offline","unpaired","radio","unavailable"].includes(panel.state.status)
+                text: panel.state.status === "offline" ? "Connetti" : "Riprova"
+                onClicked: panel.api.send(panel.state.status === "offline" ? "connect" : "refresh",1)
+            }
+        }
+    }
+}

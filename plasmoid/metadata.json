@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "io.github.Lucenx9.PlasmaPods",
+        "Name": "PlasmaPods",
+        "Icon": "audio-headphones",
+        "Category": "Multimedia",
+        "Description": "Batterie e controlli delle AirPods su Plasma",
+        "Version": "0.1.0",
+        "License": "AGPL-3.0-only",
+        "Authors": [{"Name": "Lucenx9"}]
+    },
+    "X-Plasma-API-Minimum-Version": "6.3",
+    "X-Plasma-DBusActivationService": "io.github.Lucenx9.PlasmaPods",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}

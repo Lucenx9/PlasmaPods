@@ -1,0 +1,84 @@
+import QtQuick
+import QtQuick.Controls as QQC
+import QtQuick.Layouts
+import org.kde.kirigami as K
+
+ColumnLayout {
+    id: root
+    required property Bridge api
+    spacing: 7
+
+    QQC.Label { text: "Controllo rumore"; font.bold: true }
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 3
+        Repeater {
+            model: [
+                [1, "Off", "off"],
+                [3, "Trasparenza", "trans"],
+                [4, "Adattiva", "adaptive"],
+                [2, "Riduzione", "anc"]
+            ]
+            QQC.AbstractButton {
+                id: choice
+                required property var modelData
+                readonly property int mode: modelData[0]
+                readonly property bool selected: root.api.settings.mode === mode
+                objectName: "mode"+mode
+                text: modelData[1]
+                Layout.fillWidth: true
+                Layout.preferredWidth: mode === 3 ? 100 : mode === 1 ? 62 : 83
+                Layout.preferredHeight: 67
+                enabled: (root.api.state.modes ?? []).includes(mode)
+                opacity: enabled ? 1 : 0.42
+                Accessible.checked: selected
+                onClicked: root.api.send("mode",mode)
+                background: Rectangle {
+                    radius: 8
+                    color: choice.selected ? Qt.alpha(K.Theme.highlightColor,0.21)
+                         : Qt.alpha(K.Theme.textColor, choice.hovered ? 0.1 : 0.045)
+                    border.color: choice.selected || choice.visualFocus ? K.Theme.highlightColor : "transparent"
+                }
+                contentItem: ColumnLayout {
+                    spacing: 3
+                    K.Icon {
+                        Layout.alignment: Qt.AlignHCenter
+                        source: Qt.resolvedUrl("../images/"+choice.modelData[2]+".svg")
+                        isMask: true
+                        implicitHeight: 23
+                        implicitWidth: 23
+                        color: choice.selected ? K.Theme.linkColor : K.Theme.textColor
+                    }
+                    QQC.Label {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: choice.text
+                        font.bold: choice.selected
+                        font.pixelSize: 12
+                    }
+                }
+            }
+        }
+    }
+    RowLayout {
+        visible: root.api.settings.mode === 4
+        QQC.Label { text: "Meno rumore"; font.pixelSize: 12 }
+        QQC.Slider {
+            id: level
+            Layout.fillWidth: true
+            from: 0; to: 100; stepSize: 0
+            Accessible.name: "Rumore ambientale consentito"
+            value: root.api.settings.level ?? 50
+            live: false
+            onMoved: if (!pressed) root.api.send("level", Math.round(value))
+            onPressedChanged: if (!pressed) root.api.send("level", Math.round(value))
+        }
+        QQC.Label { text: "Più rumore"; font.pixelSize: 12 }
+    }
+    QQC.Label {
+        visible: text.length > 0
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: root.api.state.pending ? "In attesa delle cuffie…" :
+              root.api.state.device?.worn === 1 && !root.api.settings.one ? "Per la riduzione del rumore indossa entrambi gli auricolari." : ""
+    }
+}

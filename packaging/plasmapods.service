@@ -1,0 +1,15 @@
+[Unit]
+Description=PlasmaPods AirPods controller
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=io.github.Lucenx9.PlasmaPods
+ExecStart=%h/.local/bin/plasmapods
+Restart=on-failure
+RestartSec=8
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo build --release --locked
+data=${XDG_DATA_HOME:-"$HOME/.local/share"}
+config=${XDG_CONFIG_HOME:-"$HOME/.config"}
+id=io.github.Lucenx9.PlasmaPods
+dest="$data/plasma/plasmoids/$id"
+if [[ -L "$dest" ]]; then
+    echo "Il plasmoide è un collegamento simbolico. Installazione interrotta." >&2
+    exit 1
+fi
+install -Dm755 target/release/plasmapods "$HOME/.local/bin/plasmapods"
+install -Dm644 packaging/plasmapods.service "$config/systemd/user/plasmapods.service"
+mkdir -p "$dest"
+cp -R plasmoid/. "$dest/"
+echo "PlasmaPods installato. Per avviarlo:"
+echo 'systemctl --user daemon-reload && systemctl --user enable --now plasmapods.service'
+echo "Poi aggiungi PlasmaPods dal menu degli oggetti di Plasma."

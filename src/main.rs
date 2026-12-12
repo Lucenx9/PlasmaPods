@@ -1,0 +1,18 @@
+mod bluetooth;
+mod ipc;
+mod session;
+use anyhow::{Result, bail};
+use tokio::sync::{mpsc, watch};
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<()> {
+    let demo = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => false,
+        [arg] if arg == "--demo" => true,
+        _ => bail!("Uso: plasmapods [--demo]"),
+    };
+    let (state, snapshot) = watch::channel(String::new());
+    let (actions, requests) = mpsc::channel(8);
+    let bus = ipc::serve(snapshot, actions).await?;
+    session::run(demo, state, requests, &bus).await
+}

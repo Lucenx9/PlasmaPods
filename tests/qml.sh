@@ -1,0 +1,6 @@
+#!/bin/bash
+set -eu
+target/debug/plasmapods --demo &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+QT_QUICK_CONTROLS_STYLE=Fusion QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmltestrunner -input tests/qml

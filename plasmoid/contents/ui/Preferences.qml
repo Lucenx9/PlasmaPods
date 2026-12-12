@@ -1,0 +1,89 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as QQC
+import org.kde.kirigami as K
+
+ColumnLayout {
+    id: view
+    required property Bridge api
+    spacing: 6
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 14
+        Row {
+            spacing: 4
+            Repeater {
+                model: 2
+                Image {
+                    required property int index
+                    source: "../images/bud.svg"
+                    width: 52
+                    height: 74
+                    fillMode: Image.PreserveAspectFit
+                    mirror: index === 1
+                }
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            QQC.Label {
+                Layout.fillWidth: true
+                text: view.api.state.name ?? ""
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.bold: true
+            }
+            Repeater {
+                model: 3
+                Charge {
+                    required property int index
+                    slot: index
+                    device: view.api.state.device
+                    compact: true
+                    Layout.fillWidth: true
+                }
+            }
+        }
+    }
+    K.Separator { Layout.fillWidth: true }
+    Repeater {
+        model: [
+            ["one","Riduzione con un auricolare","audio-headphones"],
+            ["allowOff","Consenti modalità Off","audio-volume-muted"],
+            ["personal","Volume personalizzato","audio-volume-high"],
+            ["popup","Avviso di connessione","preferences-desktop-notification"]
+        ]
+        Toggle {
+            required property var modelData
+            text: modelData[1]
+            symbol: modelData[2]
+            enabledValue: modelData[0] === "popup" ? (view.api.state.popup ?? false) : view.api.settings[modelData[0]] === 1
+            onChange: v => view.api.send(modelData[0],Number(v))
+        }
+    }
+    K.Separator { Layout.fillWidth: true }
+    Repeater {
+        model: [
+            ["microphone","Microfono",["Automatico","Destro","Sinistro"]],
+            ["hold","Pressione lunga",["Standard","Breve","Più breve"]]
+        ]
+        RowLayout {
+            id: row
+            required property var modelData
+            QQC.Label { text: row.modelData[1]; Layout.fillWidth: true }
+            QQC.ComboBox {
+                model: row.modelData[2]
+                Accessible.name: row.modelData[1]
+                currentIndex: view.api.settings[row.modelData[0]] ?? -1
+                displayText: currentIndex < 0 ? "—" : currentText
+                onActivated: i => view.api.send(row.modelData[0],i)
+            }
+        }
+    }
+    QQC.Button {
+        text: "Disconnetti AirPods"
+        icon.name: "network-disconnect"
+        Layout.fillWidth: true
+        onClicked: view.api.send("disconnect",1)
+    }
+}

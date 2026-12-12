@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo build --locked
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export QT_QUICK_CONTROLS_STYLE=org.kde.desktop
+export QT_QPA_PLATFORMTHEME=kde
+export XDG_DATA_HOME="$tmp/data" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache"
+mkdir -p "$XDG_DATA_HOME/plasma/plasmoids" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+if [[ ${PLASMAPODS_DARK:-} == 1 ]]; then cp /usr/share/color-schemes/BreezeDark.colors "$XDG_CONFIG_HOME/kdeglobals"; fi
+ln -s "$PWD/plasmoid" "$XDG_DATA_HOME/plasma/plasmoids/io.github.Lucenx9.PlasmaPods"
+# Expansion belongs to the isolated shell.
+# shellcheck disable=SC2016
+dbus-run-session -- bash -ec '
+target/debug/plasmapods --demo &
+pid=$!
+trap "kill $pid 2>/dev/null || true" EXIT
+plasmawindowed io.github.Lucenx9.PlasmaPods
+'

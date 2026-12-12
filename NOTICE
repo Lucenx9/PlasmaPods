@@ -1,0 +1,14 @@
+PlasmaPods, Copyright (C) 2026 Lucenx9. GNU Affero General Public License v3.
+See LICENSE.
+
+AACP handshake, notification requests, field assignments and wire constants in
+src/bluetooth.rs and src/lib.rs are based on LibrePods, copyright (C) 2025
+LibrePods contributors. GNU Affero General Public License v3.
+https://github.com/librepods-org/librepods/tree/672e65ad36eebf21ff1c1a508066f9197ee56d17/linux-rust
+
+Additional protocol references
+https://github.com/Lucenx9/librepods/tree/fork/main
+https://github.com/madeitdisfar/podsd/blob/main/src/settings.rs
+
+The illustrations included with the plasmoid are original SVG files.
+AirPods is a trademark of Apple Inc. This project is independent of Apple and KDE.

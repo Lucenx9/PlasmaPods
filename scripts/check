@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked
+dbus-run-session -- bash tests/bus.sh
+dbus-run-session -- bash tests/no-radio.sh
+dbus-run-session -- bash tests/qml.sh
