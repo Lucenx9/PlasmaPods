@@ -29,14 +29,14 @@ fn mode_reports_override_requests_and_other_frames_do_not_confirm_them() {
     session.report(TRANSPARENT);
     assert_eq!(session.device.settings["mode"], 3);
     assert_eq!(session.pending, None);
-    assert!(session.error.contains("diversa"));
+    assert!(session.error.contains("different"));
     session.sent("mode", 2);
     session.report(ANC);
     assert_eq!(session.pending, None);
     assert!(session.error.is_empty());
     session.sent("mode", 4);
     session.expire().unwrap();
-    assert!(session.error.contains("non confermata"));
+    assert!(session.error.contains("did not confirm"));
     assert_eq!(session.pending, None);
     session.report(TRANSPARENT);
     assert!(session.error.is_empty());

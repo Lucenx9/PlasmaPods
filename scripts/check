@@ -8,4 +8,5 @@ cargo build --locked
 bash tests/bus.sh
 bash tests/no-radio.sh
 /usr/bin/python3 tests/bluez.py
-bash tests/qml.sh
+LANGUAGE=en bash tests/qml.sh
+LANGUAGE=it bash tests/qml.sh

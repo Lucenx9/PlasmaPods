@@ -5,7 +5,8 @@
         "Name": "PlasmaPods",
         "Icon": "audio-headphones",
         "Category": "Multimedia",
-        "Description": "Batterie e controlli delle AirPods su Plasma",
+        "Description": "AirPods battery levels and controls for Plasma",
+        "Description[it]": "Batterie e controlli delle AirPods su Plasma",
         "Version": "0.1.0",
         "License": "AGPL-3.0-only",
         "Authors": [{"Name": "Lucenx9"}]

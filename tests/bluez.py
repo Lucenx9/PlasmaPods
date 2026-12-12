@@ -102,7 +102,7 @@ def run():
                 radio.change(Powered=False)
                 expect("radio")
                 assert len(owners) == 1, owners
-                print("BlueZ simulato • eventi, selezione e sessione persistente verificati")
+                print("Simulated BlueZ events, device selection and persistent session verified")
             finally:
                 daemon.terminate()
                 loop.quit()

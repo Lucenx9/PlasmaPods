@@ -5,13 +5,14 @@ import org.kde.kirigami as K
 
 ColumnLayout {
     id: root
+    required property Bridge api
     required property int slot
     required property var device
     property bool compact: false
     readonly property var level: device?.levels[slot] ?? null
     readonly property bool charging: device?.charging[slot] ?? false
     readonly property color ink: level !== null && level < 20 ? K.Theme.neutralTextColor : K.Theme.positiveTextColor
-    readonly property string title: ["Sinistro", "Destro", "Custodia"][slot]
+    readonly property string title: [root.api.translate("Left"), root.api.translate("Right"), root.api.translate("Case")][slot]
     spacing: 3
     Item {
         visible: !root.compact
@@ -70,7 +71,7 @@ ColumnLayout {
             color: root.ink
             implicitWidth: 16
             implicitHeight: 16
-            Accessible.name: "In carica"
+            Accessible.name: root.api.translate("Charging")
         }
     }
     Rectangle {

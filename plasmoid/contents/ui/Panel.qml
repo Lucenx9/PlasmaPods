@@ -12,7 +12,7 @@ Flickable {
     readonly property var values: api.settings
     readonly property bool ready: api.ready
     readonly property string title: state.name || "PlasmaPods"
-    readonly property string sub: (state.demo ? "Demo · " : "") + "Connesse" + (state.codec ? " · " + state.codec : "")
+    readonly property string sub: (state.demo ? "Demo · " : "") + panel.api.translate("Connected") + (state.codec ? " · " + state.codec : "")
     implicitWidth: 402
     implicitHeight: 562
     contentWidth: width
@@ -34,7 +34,7 @@ Flickable {
                 QQC.Label {
                     Layout.fillWidth: true
                     font.pixelSize: 17; font.bold: true
-                    text: panel.preferences ? "Impostazioni AirPods" : panel.title
+                    text: panel.preferences ? panel.api.translate("AirPods Settings") : panel.title
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                 }
@@ -47,12 +47,12 @@ Flickable {
             QQC.ToolButton {
                 objectName: "preferences"
                 icon.name: panel.preferences ? "go-previous" : "configure"
-                Accessible.name: panel.preferences ? "Indietro" : "Impostazioni AirPods"
+                Accessible.name: panel.preferences ? panel.api.translate("Back") : panel.api.translate("AirPods Settings")
                 onClicked: panel.preferences = !panel.preferences
             }
         }
         QQC.Label {
-            text: panel.api.failure || panel.state.error || ""
+            text: panel.api.failure || panel.api.errorMessage(panel.state.error)
             color: K.Theme.negativeTextColor
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
@@ -75,6 +75,7 @@ Flickable {
                         Layout.preferredWidth: 100
                         implicitHeight: gauge.implicitHeight
                         Charge {
+                            api: panel.api
                             id: gauge
                             anchors.horizontalCenter: parent.horizontalCenter
                             slot: column.index
@@ -86,17 +87,19 @@ Flickable {
             Listening { api: panel.api; Layout.fillWidth: true }
             K.Separator { Layout.fillWidth: true }
             Toggle {
+                api: panel.api
                 symbol: Qt.resolvedUrl("../images/talk.svg")
                 objectName: "conversation"
-                text: panel.api.label("conversation", "Rilevamento conversazione")
+                text: panel.api.label("conversation", panel.api.translate("Conversation Awareness"))
                 known: panel.values.conversation !== undefined
                 enabledValue: panel.values.conversation === 1
                 onChange: v => panel.api.send("conversation", Number(v))
             }
             Toggle {
+                api: panel.api
                 objectName: "pause"
                 symbol: Qt.resolvedUrl("../images/ear.svg")
-                text: "Pausa automatica"
+                text: panel.api.translate("Auto Pause")
                 enabledValue: panel.state.pause ?? false
                 onChange: v => panel.api.send("pause", Number(v))
             }
@@ -105,19 +108,19 @@ Flickable {
                 enabled: panel.state.volume != null
                 QQC.ToolButton {
                     icon.name: panel.state.muted ? "audio-volume-muted" : "audio-volume-high"
-                    Accessible.name: panel.state.muted ? "Riattiva audio" : "Silenzia audio"
+                    Accessible.name: panel.state.muted ? panel.api.translate("Unmute") : panel.api.translate("Mute")
                     onClicked: panel.api.send("mute", panel.state.muted ? 0 : 1)
                 }
                 QQC.Slider {
                     Layout.fillWidth: true
                     from: 0; to: 100; stepSize: 0
                     value: panel.state.volume ?? 0
-                    Accessible.name: "Volume AirPods"
+                    Accessible.name: panel.api.translate("AirPods volume")
                     live: false
                     onMoved: if (!pressed) panel.api.send("volume", Math.round(value))
                     onPressedChanged: if (!pressed) panel.api.send("volume", Math.round(value))
                 }
-                QQC.Label { text: panel.state.volume == null ? "Uscita non disponibile" : panel.state.volume+"%" }
+                QQC.Label { text: panel.state.volume == null ? panel.api.translate("Output unavailable") : panel.state.volume+"%" }
             }
         }
         Preferences { visible: panel.ready && panel.preferences; api: panel.api; Layout.fillWidth: true }
@@ -133,18 +136,23 @@ Flickable {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: ({
-                    starting:"Avvio in corso…", sync:"Connessione alle AirPods…",
-                    offline:"AirPods disconnesse. Apri la custodia per collegarle.",
-                    multiple:"Più coppie associate. Collega le AirPods desiderate nelle impostazioni Bluetooth di Plasma.",
-                    unpaired:"Associa le AirPods nelle impostazioni Bluetooth di Plasma.",
-                    radio:"Bluetooth non disponibile. Controlla l’adattatore nelle impostazioni di Plasma.",
-                    unavailable:"Canale di controllo non disponibile. Nuovo tentativo in corso."
-                })[panel.state.status] ?? "Avvia il servizio utente plasmapods."
+                    starting:panel.api.translate("Starting…"), sync:panel.api.translate("Connecting to AirPods…"),
+                    offline:panel.api.translate("AirPods disconnected. Open the case to connect."),
+                    multiple:panel.api.translate("Multiple pairs found. Connect the pair you want in Plasma’s Bluetooth settings."),
+                    unpaired:panel.api.translate("Pair your AirPods in Plasma’s Bluetooth settings."),
+                    radio:panel.api.translate("Bluetooth unavailable. Check your adapter in Plasma settings."),
+                    unavailable:panel.api.translate("AirPods controls unavailable. Retrying…")
+                })[panel.state.status] ?? panel.api.translate("Start the plasmapods user service.")
+            }
+            LanguagePicker {
+                api: panel.api
+                visible: ["offline","unpaired","radio","unavailable","multiple"].includes(panel.state.status)
+                Layout.alignment: Qt.AlignHCenter
             }
             QQC.Button {
                 Layout.alignment: Qt.AlignHCenter
                 visible: ["offline","unpaired","radio","unavailable"].includes(panel.state.status)
-                text: panel.state.status === "offline" ? "Connetti" : "Riprova"
+                text: panel.state.status === "offline" ? panel.api.translate("Connect") : panel.api.translate("Retry")
                 onClicked: panel.api.send(panel.state.status === "offline" ? "connect" : "refresh",1)
             }
         }

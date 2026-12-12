@@ -51,7 +51,7 @@ impl Session {
             if let Some(expected) = self.pending.take()
                 && self.device.settings["mode"] != expected
             {
-                self.error = "Le cuffie hanno selezionato una modalità diversa".into();
+                self.error = "AirPods selected a different listening mode".into();
             }
         }
         Some(Event {
@@ -61,9 +61,9 @@ impl Session {
     }
 
     pub fn expire(&mut self) -> Result<()> {
-        ensure!(self.status != "sync", "Nessuna risposta AACP");
+        ensure!(self.status != "sync", "No response AACP");
         if self.pending.take().is_some() {
-            self.error = "Modalità non confermata dalle cuffie".into();
+            self.error = "AirPods did not confirm the listening mode".into();
         }
         Ok(())
     }

@@ -16,6 +16,7 @@ struct State {
     volume: Option<u8>,
     codec: String,
     popup: bool,
+    language: u8,
 }
 
 impl State {
@@ -88,7 +89,7 @@ pub async fn run(
         if let Ok(Ok(session)) = timeout(Duration::from_secs(5), bluer::Session::new()).await
             && let Err(e) = app.watch(&session).await
         {
-            eprintln!("BlueZ non disponibile: {e}");
+            eprintln!("BlueZ unavailable: {e}");
         }
         app.reset("radio");
         app.publish()?;
@@ -112,6 +113,7 @@ impl App<'_> {
             demo: self.state.demo,
             session: Session::new(status, self.state.session.pause),
             popup: self.state.popup,
+            language: self.state.language,
             ..Default::default()
         };
     }
@@ -121,8 +123,9 @@ impl App<'_> {
         self.publish()?;
         while let Some(req) = self.rx.recv().await {
             let result = match req.key.as_str() {
+                "language" => self.preference(&req.key, req.value),
                 _ if self.state.session.status != "ready" && req.key != "connect" => {
-                    Err(anyhow::anyhow!("AirPods non connesse"))
+                    Err(anyhow::anyhow!("AirPods disconnected"))
                 }
                 "disconnect" => {
                     self.reset("offline");
@@ -161,7 +164,7 @@ impl App<'_> {
             self.publish()?;
             tokio::select! {
                 _ = changes.next() => {},
-                req = self.rx.recv() => Self::idle(req.context("Bus chiuso")?,paired).await,
+                req = self.rx.recv() => self.idle(req.context("Bus closed")?,paired).await,
             }
         }
     }
@@ -182,22 +185,23 @@ impl App<'_> {
 
     async fn retry(&mut self) -> Result<()> {
         if let Ok(req) = timeout(Duration::from_secs(5), self.rx.recv()).await {
-            Self::idle(req.context("Bus chiuso")?, None).await;
+            self.idle(req.context("Bus closed")?, None).await;
         }
         Ok(())
     }
 
-    async fn idle(req: Request, paired: Option<bluer::Device>) {
+    async fn idle(&mut self, req: Request, paired: Option<bluer::Device>) {
         if req.reply.is_closed() {
             return;
         }
         let result = match (req.key.as_str(), paired) {
             ("connect", Some(device)) => timeout(Duration::from_secs(9), device.connect())
                 .await
-                .context("Connessione scaduta")
-                .and_then(|r| r.context("Connessione Bluetooth fallita")),
+                .context("Connection timed out")
+                .and_then(|r| r.context("Bluetooth connection failed")),
+            ("language", _) => self.preference(&req.key, req.value),
             ("refresh", _) => Ok(()),
-            _ => Err(anyhow::anyhow!("AirPods non connesse")),
+            _ => Err(anyhow::anyhow!("AirPods disconnected")),
         };
         let _ = req.reply.send(result);
     }
@@ -211,7 +215,7 @@ impl App<'_> {
                 self.publish()
             }
             Err(e) => {
-                eprintln!("Sessione AACP terminata: {e}");
+                eprintln!("AACP session ended: {e}");
                 self.reset("unavailable");
                 self.publish()?;
                 self.retry().await
@@ -303,7 +307,7 @@ impl App<'_> {
             return;
         }
         self.last_notice = Some((address, Instant::now()));
-        tokio::spawn(audio::notify());
+        tokio::spawn(audio::notify(self.state.language));
     }
 
     async fn pause_if_active(&self, link: &Link) -> Result<()> {
@@ -319,13 +323,13 @@ impl App<'_> {
     async fn apply(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
         ensure!(
             self.state.session.status == "ready" || req.key == "disconnect",
-            "Controlli non disponibili"
+            "Controls unavailable"
         );
         match (req.key.as_str(), link) {
-            ("pause" | "popup", _) => self.preference(&req.key, req.value),
+            ("pause" | "popup" | "language", _) => self.preference(&req.key, req.value),
             ("disconnect", Some(link)) => timeout(Duration::from_secs(7), link.device.disconnect())
                 .await?
-                .context("Disconnessione fallita"),
+                .context("Could not disconnect"),
             ("volume" | "mute", Some(link)) => {
                 let address = link.device.address();
                 Sink::find(address).await?.set(&req.key, req.value).await?;
@@ -345,7 +349,7 @@ impl App<'_> {
             }
             ensure!(
                 self.state.session.pending.is_none(),
-                "Cambio modalità in corso"
+                "Listening mode change in progress"
             );
         }
         let frame = self
@@ -353,9 +357,9 @@ impl App<'_> {
             .session
             .device
             .command(key, req.value)
-            .context("Comando non disponibile")?;
+            .context("Command unavailable")?;
         if let Some(link) = link {
-            link.send(&frame).await.context("Invio fallito")?;
+            link.send(&frame).await.context("Could not send command")?;
             self.state.session.sent(key, req.value);
         } else {
             self.state.session.report(&frame);
@@ -369,31 +373,67 @@ fn config() -> Result<std::path::PathBuf> {
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
     Ok(root
-        .context("Configurazione non disponibile")?
+        .context("Settings unavailable")?
         .join("plasmapods/preferences.json"))
 }
+// Serde also accepts the original two-element [pause, popup] array.
+#[derive(Serialize, serde::Deserialize)]
+struct Preferences {
+    pause: bool,
+    popup: bool,
+    #[serde(default)]
+    language: u8,
+}
+
 impl App<'_> {
+    fn apply_preferences(&mut self, prefs: Preferences) {
+        self.state.session.pause = prefs.pause;
+        self.state.popup = prefs.popup;
+        self.state.language = prefs.language;
+    }
+
     fn load_preferences(&mut self) {
-        if let Ok(path) = config()
-            && let Ok(data) = std::fs::read(path)
-            && let Ok([pause, popup]) = serde_json::from_slice::<[bool; 2]>(&data)
-        {
-            self.state.session.pause = pause;
-            self.state.popup = popup;
+        if let Ok(prefs) = Preferences::load() {
+            self.apply_preferences(prefs);
         }
     }
+
     fn preference(&mut self, key: &str, v: u8) -> Result<()> {
-        ensure!(v <= 1, "Valore non valido");
-        let mut prefs = [self.state.session.pause, self.state.popup];
-        prefs[usize::from(key == "popup")] = v == 1;
-        if !self.state.demo {
-            let path = config()?;
-            std::fs::create_dir_all(path.parent().context("Percorso non valido")?)?;
-            let tmp = path.with_extension("tmp");
-            std::fs::write(&tmp, serde_json::to_vec(&prefs)?)?;
-            std::fs::rename(tmp, path)?;
+        let mut prefs = Preferences {
+            pause: self.state.session.pause,
+            popup: self.state.popup,
+            language: self.state.language,
+        };
+        match key {
+            "language" if v <= 2 => prefs.language = v,
+            "pause" if v <= 1 => prefs.pause = v == 1,
+            "popup" if v <= 1 => prefs.popup = v == 1,
+            _ => anyhow::bail!("Invalid value"),
         }
-        [self.state.session.pause, self.state.popup] = prefs;
+        if !self.state.demo {
+            prefs.save().context("Could not save settings")?;
+        }
+        self.apply_preferences(prefs);
+        Ok(())
+    }
+}
+
+impl Preferences {
+    fn load() -> Result<Self> {
+        let data = std::fs::read(config()?)?;
+        let mut prefs: Self = serde_json::from_slice(&data)?;
+        if prefs.language > 2 {
+            prefs.language = 0;
+        }
+        Ok(prefs)
+    }
+
+    fn save(&self) -> Result<()> {
+        let path = config()?;
+        std::fs::create_dir_all(path.parent().context("Invalid path")?)?;
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
+        std::fs::rename(tmp, path)?;
         Ok(())
     }
 }

@@ -1,28 +1,36 @@
 # PlasmaPods
 
-Controlli per AirPods Pro 2 nel pannello di KDE Plasma 6. Prima versione sperimentale in Rust e QML. Il plasmoide e D-Bus sono stati provati con un dispositivo simulato. La compatibilità radio con le AirPods Pro 2 resta da verificare.
+English · [Italiano](README.it.md)
 
-![Pannello con anelli di carica in modalità demo](docs/images/anelli.png)
-![Impostazioni in modalità demo](docs/images/impostazioni.png)
+Check AirPods Pro 2 battery levels, change listening modes and adjust the volume from the KDE Plasma 6 panel. PlasmaPods uses a Rust service and a native QML widget.
 
-## Prova senza installare
+**Experimental.** The widget, D-Bus service and simulated devices have passed automated tests. Bluetooth compatibility with physical AirPods Pro 2 still needs verification.
 
-Apri il progetto in T3 Code e scegli **Demo isolata** oppure esegui `./scripts/demo` da una sessione grafica KDE. Per Breeze scuro usa `PLASMAPODS_DARK=1 ./scripts/demo`. Il comando avvia il binario Rust e il plasmoide reale con dati simulati su un bus D-Bus temporaneo. Alla chiusura della finestra termina la demo. Non comunica con le cuffie né modifica il volume del computer.
+![PlasmaPods controls in demo mode](docs/images/panel.png)
+![AirPods settings in demo mode](docs/images/settings.png)
 
-## Requisiti
+## Try it without installing
 
-La configurazione di sviluppo usa Debian 13, Plasma 6.3, Qt 6.8 e Rust 1.94. Servono Cargo, un linker C, pkg-config e i file di sviluppo di libdbus. A runtime occorrono Plasma 6.3 o successivo con Kirigami, Qt Quick Controls e il modulo QML workspace DBus, BlueZ, systemd utente e D-Bus di sessione. Per il volume occorrono PipeWire Pulse e `pactl` con supporto JSON. Gli avvisi usano `notify-send`.
+From a graphical KDE session, run `./scripts/demo`. For Breeze Dark, run `PLASMAPODS_DARK=1 ./scripts/demo`. The demo starts the real widget and Rust service with simulated data on a private session bus. Closing the window stops the demo. It does not open Bluetooth, change system volume or save preferences.
 
-Su Debian, partendo da un desktop KDE con Rust disponibile, i pacchetti aggiuntivi per sviluppo e verifica includono
+## Language
+
+Choose **System**, **English** or **Italiano** in AirPods Settings. System follows Plasma’s language and falls back to English for unsupported languages. You can also change the language while disconnected if the service is running. Changes take effect immediately. In the demo the selection lasts until you close the window.
+
+## Requirements
+
+Development uses Debian 13, Plasma 6.3, Qt 6.8 and Rust 1.94. Building requires Cargo, a C linker, pkg-config and libdbus headers. The widget needs Plasma 6.3 or later with Kirigami, Qt Quick Controls and the Plasma workspace D-Bus QML module. The service uses BlueZ, the session bus and the systemd user manager. Volume control requires PipeWire Pulse and a version of `pactl` with JSON support. Connection alerts use `notify-send`.
+
+On Debian with KDE and Rust already installed, add the development and test dependencies with
 
 ```sh
 sudo apt install build-essential pkg-config libdbus-1-dev bluez pulseaudio-utils libnotify-bin \
   dbus-daemon python3 python3-dbus python3-gi qt6-declarative-dev-tools qml6-module-qttest
 ```
 
-## Installazione locale
+## Install or update
 
-Associa le cuffie nelle impostazioni Bluetooth di Plasma. Chiudi gli altri programmi che gestiscono il canale di controllo delle AirPods, incluso LibrePods. L'installazione aggiorna solo i file di PlasmaPods nel profilo utente.
+Pair your AirPods in Plasma’s Bluetooth settings. Close LibrePods and any other program using the AirPods control channel. The installer writes to your user profile.
 
 ```sh
 ./scripts/install
@@ -31,37 +39,35 @@ systemctl --user reenable plasmapods.service
 systemctl --user restart plasmapods.service
 ```
 
-Cerca **PlasmaPods** nella configurazione del vassoio di sistema o in **Aggiungi oggetti**. Scegli una sola posizione. L'icona Coppia occupa 22 pixel logici se c'è spazio. Per aggiornare ripeti i quattro comandi. Il passaggio `reenable` sostituisce anche il vecchio collegamento a `default.target` con quello a `graphical-session.target` per riavviare il servizio a ogni accesso grafico. Dopo modifiche QML può essere necessario rientrare nella sessione.
+Add **PlasmaPods** from System Tray Settings or Add Widgets. Choose one location. The paired earbuds icon uses 22 logical pixels when space permits. Run the same commands to update. The `reenable` step moves older installations to `graphical-session.target` so the service starts at each graphical login. You may need to log out and back in to reload QML changes.
 
-Per esaminare gli eventi usa `journalctl --user -u plasmapods.service -b`. Il modulo Rust lascia la radio e i profili audio sotto il controllo di Plasma, BlueZ e WirePlumber.
+Inspect service logs with `journalctl --user -u plasmapods.service -b`.
 
-## Comportamento e limiti
+## Behavior and limitations
 
-- Il modulo cerca dispositivi già associati che espongono l'UUID AACP sull'adattatore predefinito. Gestisce una coppia alla volta e privilegia una connessione attiva. Ascolta gli eventi di BlueZ su una sessione persistente. Se più coppie sono associate e scollegate, scegli quella da usare nelle impostazioni Bluetooth di Plasma. Dopo un errore di comunicazione riprova dopo cinque secondi. Limita gli avvisi di riconnessione per la stessa coppia a uno ogni 30 secondi.
-- Se un aggiornamento della batteria riguarda un solo componente, per gli altri resta visibile l'ultima lettura della sessione. Una segnalazione esplicita di dato assente cancella il valore e la disconnessione azzera tutte le letture.
-- La modalità di ascolto cambia sullo schermo quando le cuffie la riportano. Anche una variazione dallo stelo conclude l'attesa. Il cursore adattivo indica il rumore lasciato passare, mentre le cuffie ricevono l'intensità della riduzione. Per le altre impostazioni la dicitura «inviato» distingue un valore richiesto da una lettura delle cuffie. Il firmware può ignorare la richiesta. Un trattino indica un dato sconosciuto. Premi una voce con il trattino per scegliere se attivarla o disattivarla.
-- La pressione lunga regola la durata. Il cambio di microfono può interrompere il collegamento con un altro dispositivo. Volume personalizzato e rilevamento conversazione inviano le impostazioni alle cuffie. L'app non simula sul computer le variazioni di volume di iOS.
-- Volume e silenziamento agiscono solo sull'uscita Bluetooth identificata dall'indirizzo delle cuffie. La pausa automatica è disattivata inizialmente. Se abilitata, alla rimozione di un auricolare chiede la pausa ai lettori MPRIS in riproduzione che hanno flussi attivi solo sulle AirPods. Per i lettori multiprocesso, PlasmaPods confronta anche la voce desktop MPRIS con l'identificativo dell'app nel portale o il nome dell'eseguibile. Se i metadati mancano o sono ambigui la pausa può non funzionare, in particolare con Flatpak, Snap, Chromium ed Electron. Non avvia la riproduzione al reinserimento.
-- Le preferenze di pausa e avviso sono salvate in `$XDG_CONFIG_HOME/plasmapods/preferences.json` (di norma sotto `~/.config`). Niente raccolta di chiavi di prossimità, passaggio automatico tra dispositivi o rilevamento della custodia via BLE.
+- PlasmaPods listens for BlueZ events on a persistent connection. It uses one paired device advertising the AACP UUID on the default adapter. If several pairs are offline, connect the pair you want in Plasma. Communication errors trigger a retry after five seconds. Repeated connection alerts for the same pair are limited to one every 30 seconds.
+- A partial battery report updates only the components it includes. An explicit unavailable reading clears that value. Disconnecting clears all readings.
+- Listening modes change when the AirPods report them. A change via the stem also ends the wait. The adaptive slider shows how much noise to let through. Other settings marked “sent” are requests that the firmware may ignore. A dash means no reading is available. Click a switch with a dash to turn it on or off.
+- Press and Hold adjusts the duration. Changing the microphone may interrupt a connection to another device. Personalized Volume and Conversation Awareness send settings to the AirPods. The service does not automatically lower the computer’s volume during conversations.
+- Volume and mute target the Bluetooth output matching the AirPods address. Auto Pause is off by default. When enabled, removing an earbud pauses playing MPRIS players whose active streams use only that output. PlasmaPods checks process IDs and can match the desktop entry to a portal app ID or executable name. Missing or ambiguous metadata can prevent pausing, particularly with Flatpak, Snap, Chromium and Electron. Reinserting an earbud does not resume playback.
+- Language, pause and connection notification preferences are stored in `$XDG_CONFIG_HOME/plasmapods/preferences.json`, normally under `~/.config`. PlasmaPods leaves radio power, audio profiles and codecs to Plasma, BlueZ and WirePlumber. It does not collect proximity keys, switch devices automatically or track the case over BLE.
 
-## Verifica
+## Verification
 
-`./scripts/check` esegue fmt, Clippy, test del protocollo, della sessione e dell'uscita audio, prove con BlueZ e lettori MPRIS simulati su bus privati, avvio senza radio e test Qt Quick. Per una verifica manuale su AirPods Pro 2
+Run `./scripts/check` for formatting, Clippy, Rust tests, private D-Bus tests with simulated BlueZ and MPRIS devices, startup without Bluetooth and Qt Quick tests in both languages.
 
-1. Avvia il modulo con Bluetooth spento, poi riaccendilo e collega le cuffie da Plasma.
-2. Confronta le tre percentuali con una lettura recente. Controlla che l'indicatore della custodia non mostri zero quando il dato manca.
-3. Cambia modalità dal pannello e dallo stelo. Verifica la risposta con uno e due auricolari e il comportamento se la modalità Off è vietata.
-4. Verifica volume e pausa prima con le cuffie e poi con gli altoparlanti come uscita predefinita. Non devono cambiare il codec o il profilo degli altri dispositivi.
-5. Disconnetti, riconnetti e prova dopo sospensione e ripresa. Controlla che i dati precedenti spariscano e che ci sia un solo processo.
-6. Confronta gli estremi del cursore adattivo e le tre durate della pressione lunga. Prova la pausa da app native e Flatpak, poi con un'altra uscita in uso.
-7. Esci e rientra rapidamente in Plasma. Controlla che il servizio e l'icona tornino disponibili dopo la connessione.
+To verify on AirPods Pro 2 hardware, follow the [hardware checklist](.scratch/plasma/issues/01-airpods-pro-2.md). Use anonymized examples for any new protocol fixtures.
 
-## Rimozione
+## Uninstall
 
-Rimuovi l'oggetto dal pannello e interrompi il modulo con `systemctl --user disable --now plasmapods.service`. I file installati sono `~/.local/bin/plasmapods`, `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/plasmapods.service` e la directory `${XDG_DATA_HOME:-$HOME/.local/share}/plasma/plasmoids/io.github.Lucenx9.PlasmaPods`. Dopo averli rimossi esegui `systemctl --user daemon-reload`.
+Remove the widget and run `systemctl --user disable --now plasmapods.service`. Remove the following files and directory, then run `systemctl --user daemon-reload`.
 
-## Architettura e licenza
+- `~/.local/bin/plasmapods`
+- `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/plasmapods.service`
+- `${XDG_DATA_HOME:-$HOME/.local/share}/plasma/plasmoids/io.github.Lucenx9.PlasmaPods`
 
-Il modulo Rust pubblica sul bus utente il nome e l'interfaccia `io.github.Lucenx9.PlasmaPods`, percorso `/PlasmaPods`. `Wait(s)` accetta lo stato JSON precedente, o una stringa vuota per la lettura iniziale. Risponde al primo cambiamento o dopo 18 secondi. `Set(ss)` accetta una chiave e un valore numerico decimale. Il plasmoide non invoca comandi di shell.
+## Architecture and license
 
-La [revisione iniziale](docs/review.md) riporta i problemi individuati e le correzioni. La decisione grafica è descritta in [ADR 0001](docs/adr/0001-plasma.md). I riferimenti al protocollo LibrePods sono in [NOTICE](NOTICE). Licenza [AGPL-3.0-only](LICENSE).
+The Rust service owns the session bus name and interface `io.github.Lucenx9.PlasmaPods` at `/PlasmaPods`. Pass the previous JSON snapshot to `Wait(s)`, or an empty string on first use. It returns on change or after 18 seconds. `Set(ss)` takes a key and a decimal string. For `language`, use `0` for System, `1` for English and `2` for Italian. The widget does not run shell commands.
+
+See the [design decision](docs/adr/0001-plasma.md), [review notes](docs/review.md) and [protocol credits](NOTICE). Licensed under [AGPL-3.0-only](LICENSE).

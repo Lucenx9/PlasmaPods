@@ -9,7 +9,7 @@ async fn main() -> Result<()> {
     let demo = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
         [] => false,
         [arg] if arg == "--demo" => true,
-        _ => bail!("Uso: plasmapods [--demo]"),
+        _ => bail!("Usage: plasmapods [--demo]"),
     };
     let (state, snapshot) = watch::channel(String::new());
     let (actions, requests) = mpsc::channel(8);

@@ -12,7 +12,7 @@ async fn pactl(args: &[&str]) -> Result<Vec<u8>> {
         Command::new("pactl").args(args).kill_on_drop(true).output(),
     )
     .await??;
-    ensure!(out.status.success(), "Uscita audio non disponibile");
+    ensure!(out.status.success(), "Audio output unavailable");
     Ok(out.stdout)
 }
 
@@ -28,7 +28,7 @@ impl Sink {
     pub async fn find(address: bluer::Address) -> Result<Self> {
         let data = pactl(&["--format=json", "list", "sinks"]).await?;
         let list: Vec<Value> = serde_json::from_slice(&data)?;
-        Self::select(&list, &address.to_string()).context("Uscita AirPods non disponibile")
+        Self::select(&list, &address.to_string()).context("AirPods output unavailable")
     }
     pub fn select(list: &[Value], address: &str) -> Option<Self> {
         let id = address.replace(':', "_").to_ascii_uppercase();
@@ -62,7 +62,7 @@ impl Sink {
                 pactl(&["set-sink-volume", &self.name, &format!("{n}%")]).await?
             }
             "mute" if n <= 1 => pactl(&["set-sink-mute", &self.name, &n.to_string()]).await?,
-            _ => anyhow::bail!("Valore audio non valido"),
+            _ => anyhow::bail!("Invalid audio value"),
         };
         Ok(())
     }
@@ -167,7 +167,16 @@ pub async fn pause_routed(bus: &Connection, sink: &Sink, streams: &[Value]) -> R
     Ok(())
 }
 
-pub async fn notify() {
+fn italian_session() -> bool {
+    ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|value| !value.is_empty())
+        .is_some_and(|value| value.split(['_', '-', '.', ':', '@']).next() == Some("it"))
+}
+
+pub async fn notify(language: u8) {
+    let italian = language == 2 || (language == 0 && italian_session());
     let _ = timeout(
         Duration::from_secs(3),
         Command::new("notify-send")
@@ -176,7 +185,11 @@ pub async fn notify() {
                 "--app-name=PlasmaPods",
                 "--icon=audio-headphones",
                 "PlasmaPods",
-                "AirPods connesse",
+                if italian {
+                    "AirPods connesse"
+                } else {
+                    "AirPods connected"
+                },
             ])
             .status(),
     )
@@ -215,7 +228,7 @@ async fn listen(address: bluer::Address, tx: &watch::Sender<Option<Sink>>) -> Re
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
-    let output = child.stdout.take().context("pactl senza stdout")?;
+    let output = child.stdout.take().context("No output from pactl")?;
     let mut events = BufReader::new(output).lines();
     tx.send_replace(Sink::find(address).await.ok());
     while let Some(event) = events.next_line().await? {

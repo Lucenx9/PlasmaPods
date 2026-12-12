@@ -1,7 +1,7 @@
-# PlasmaPods su Plasma 6
+# PlasmaPods on Plasma 6
 
-Le AirPods Pro 2 sono il primo dispositivo di riferimento. Il modulo Rust possiede la sessione Bluetooth. Il plasmoide Kirigami riceve lo stato e invia comandi tramite il bus di sessione. La demo usa lo stesso percorso D-Bus senza aprire Bluetooth. Un riavvio di Plasma lascia il modulo Rust in esecuzione.
+AirPods Pro 2 are the first target device. The Rust service owns the Bluetooth session. The Kirigami widget reads state and sends commands over the session bus. Restarting Plasma leaves the service running. The demo uses the same D-Bus interface without opening Bluetooth.
 
-La schermata principale riprende gli anelli della proposta A. Le impostazioni integrano le barre della C. Il simbolo Coppia misura 22 pixel logici se il pannello lo consente. Il ramo locale `prototype/plasma` conserva la decisione e i riferimenti visivi.
+The main view uses the battery rings from design A. Settings use the compact bars from design C. The paired earbuds icon (Coppia) is 22 logical pixels when space permits. The `prototype/plasma` branch preserves the original Italian design studies.
 
-Nessun riavvio di WirePlumber, nessuna forzatura del codec, nessuna attivazione automatica della radio. BlueZ gestisce associazione e connessione audio. La perdita del canale di controllo non deve interrompere l'audio.
+BlueZ manages pairing and audio connections. PlasmaPods does not restart WirePlumber, force a codec or turn the radio on. Losing the control channel must leave audio playback intact.

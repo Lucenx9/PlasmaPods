@@ -14,7 +14,31 @@ TestCase {
 
     function init() {
         tryCompare(bridge, "ready", true)
-        verify(bridge.state.demo === true, "Il test richiede il servizio demo")
+        verify(bridge.state.demo === true, "This test requires the demo service")
+    }
+    readonly property bool italian: Qt.locale().name.startsWith("it")
+    function test_language() {
+        const pause = findChild(panel, "pause")
+        compare(pause.text, italian ? "Pausa automatica" : "Auto Pause")
+        mouseClick(findChild(panel, "preferences"))
+        const picker = findChild(panel, "languagePicker")
+        verify(picker.visible)
+        picker.activated(2)
+        tryCompare(pause,"text","Pausa automatica")
+        tryVerify(() => bridge.state.language === 2)
+        compare(picker.currentIndex, 2)
+        compare(findChild(panel, "mode4").text, "Adattiva")
+        bridge.send("mode",99)
+        tryCompare(bridge, "failure", "Comando non disponibile")
+        picker.activated(1)
+        tryCompare(pause,"text","Auto Pause")
+        compare(findChild(panel, "mode4").text,"Adaptive")
+        bridge.send("mode",99)
+        tryCompare(bridge, "failure", "Command unavailable")
+        picker.activated(0)
+        tryVerify(() => bridge.state.language === 0)
+        compare(pause.text, italian ? "Pausa automatica" : "Auto Pause")
+        mouseClick(findChild(panel, "preferences"))
     }
     function test_unknown_values() {
         const original = bridge.state
@@ -24,7 +48,7 @@ TestCase {
             compare(findChild(panel, "adaptiveLevel").visible, false)
             bridge.state = {status:"ready", demo:true, modes:[3,4], device:{settings:{mode:4},sent:{conversation:1},levels:[],charging:[]}}
             compare(findChild(panel, "conversation").enabledValue, true)
-            verify(findChild(panel, "conversation").text.includes("inviato"))
+            verify(findChild(panel, "conversation").text.includes(italian ? "inviato" : "sent"))
         } finally {
             bridge.state = original
         }

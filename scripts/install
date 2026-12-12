@@ -7,13 +7,13 @@ config=${XDG_CONFIG_HOME:-"$HOME/.config"}
 id=io.github.Lucenx9.PlasmaPods
 dest="$data/plasma/plasmoids/$id"
 if [[ -L "$dest" ]]; then
-    echo "Il plasmoide è un collegamento simbolico. Installazione interrotta." >&2
+    echo "The widget is a symbolic link. Installation stopped." >&2
     exit 1
 fi
 install -Dm755 target/release/plasmapods "$HOME/.local/bin/plasmapods"
 install -Dm644 packaging/plasmapods.service "$config/systemd/user/plasmapods.service"
 mkdir -p "$dest"
 cp -R plasmoid/. "$dest/"
-echo "PlasmaPods installato. Per avviarlo:"
+echo "PlasmaPods installed. Run the following commands to start it."
 echo 'systemctl --user daemon-reload && systemctl --user reenable plasmapods.service && systemctl --user restart plasmapods.service'
-echo "Poi aggiungi PlasmaPods dal menu degli oggetti di Plasma."
+echo "Then add PlasmaPods from the Plasma widget menu."

@@ -1,7 +1,7 @@
 # PlasmaPods
 
-- **Sessione** — Una connessione di controllo a un solo dispositivo già associato. Alla chiusura scadono tutti i dati letti dalle cuffie.
-- **Connesso** — BlueZ ha collegato il dispositivo. I controlli diventano disponibili dopo una risposta valida sul canale AACP.
-- **AACP** — Protocollo usato per notifiche e regolazioni delle AirPods su L2CAP.
-- **Modalità** — Off, riduzione rumore, trasparenza o adattiva.
-- **Uscita** — Dispositivo audio associato alle cuffie dal server PulseAudio o PipeWire Pulse.
+- **Session** — A control connection to one paired device. Closing it clears all readings from the AirPods.
+- **Connected** — BlueZ has connected the device. Hardware controls become available after a valid AACP response.
+- **AACP** — The protocol that carries AirPods notifications and settings over L2CAP.
+- **Listening mode** — Off, Noise Cancellation, Transparency or Adaptive.
+- **Output** — The audio sink that PulseAudio or PipeWire Pulse associates with the AirPods.

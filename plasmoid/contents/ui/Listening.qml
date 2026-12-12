@@ -8,16 +8,16 @@ ColumnLayout {
     required property Bridge api
     spacing: 7
 
-    QQC.Label { text: "Controllo rumore"; font.bold: true }
+    QQC.Label { text: root.api.translate("Noise Control"); font.bold: true }
     RowLayout {
         Layout.fillWidth: true
         spacing: 3
         Repeater {
             model: [
                 [1, "Off", "off"],
-                [3, "Trasparenza", "trans"],
-                [4, "Adattiva", "adaptive"],
-                [2, "Riduzione", "anc"]
+                [3, root.api.translate("Transparency"), "trans"],
+                [4, root.api.translate("Adaptive"), "adaptive"],
+                [2, root.api.translate("ANC"), "anc"]
             ]
             QQC.AbstractButton {
                 id: choice
@@ -31,6 +31,7 @@ ColumnLayout {
                 Layout.preferredHeight: 67
                 enabled: !root.api.state.pending && (root.api.state.modes ?? []).includes(mode)
                 opacity: enabled ? 1 : 0.42
+                Accessible.name: mode === 2 ? root.api.translate("Noise Cancellation") : text
                 Accessible.checked: selected
                 onClicked: root.api.send("mode",mode)
                 background: Rectangle {
@@ -62,27 +63,27 @@ ColumnLayout {
     RowLayout {
         objectName: "adaptiveLevel"
         visible: root.api.settings.mode === 4 && root.api.settings.level !== undefined
-        QQC.Label { text: "Meno rumore"; font.pixelSize: 12 }
+        QQC.Label { text: root.api.translate("Less noise"); font.pixelSize: 12 }
         QQC.Slider {
             id: level
             objectName: "noiseAllowed"
             Layout.fillWidth: true
             from: 0; to: 100; stepSize: 0
-            Accessible.name: "Rumore ambientale consentito"
+            Accessible.name: root.api.translate("Ambient noise allowed")
             value: 100 - (root.api.settings.level ?? 0)
             live: false
             onMoved: if (!pressed) root.api.send("level", 100 - Math.round(value))
             onPressedChanged: if (!pressed) root.api.send("level", 100 - Math.round(value))
         }
-        QQC.Label { text: "Più rumore"; font.pixelSize: 12 }
+        QQC.Label { text: root.api.translate("More noise"); font.pixelSize: 12 }
     }
     QQC.Label {
         visible: text.length > 0
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: root.api.state.pending ? "In attesa delle cuffie…" :
-              root.api.ready && !(root.api.state.modes ?? []).includes(2) ? "Per la riduzione del rumore indossa entrambi gli auricolari." :
-              root.api.settings.mode === 4 && root.api.settings.level === undefined ? "Livello adattivo non disponibile" :
-              root.api.sent.level !== undefined ? "Livello adattivo inviato" : ""
+        text: root.api.state.pending ? root.api.translate("Waiting for AirPods…") :
+              root.api.ready && !(root.api.state.modes ?? []).includes(2) ? root.api.translate("Wear both AirPods to use Noise Cancellation.") :
+              root.api.settings.mode === 4 && root.api.settings.level === undefined ? root.api.translate("Adaptive level unavailable") :
+              root.api.sent.level !== undefined ? root.api.translate("Adaptive level sent") : ""
     }
 }

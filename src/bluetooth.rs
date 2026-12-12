@@ -106,7 +106,7 @@ impl Link {
         };
         timeout(Duration::from_secs(10), link.wait_ready())
             .await
-            .context("Canale L2CAP non pronto")??;
+            .context("L2CAP channel not ready")??;
         link.send(HELLO).await?;
         sleep(Duration::from_millis(300)).await;
         link.subscribe().await?;
@@ -133,10 +133,10 @@ impl Link {
         for attempt in 0..10 {
             match timeout(Duration::from_secs(2), self.socket.send(frame))
                 .await
-                .context("Invio scaduto")?
+                .context("Send timed out")?
             {
                 Ok(n) => {
-                    ensure!(n == frame.len(), "Invio incompleto");
+                    ensure!(n == frame.len(), "Incomplete send");
                     return Ok(());
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotConnected && attempt < 9 => {
@@ -145,11 +145,11 @@ impl Link {
                 Err(e) => return Err(e.into()),
             }
         }
-        bail!("Canale non disponibile")
+        bail!("Channel unavailable")
     }
     pub async fn receive(&self, buf: &mut [u8]) -> Result<usize> {
         let n = self.socket.recv(buf).await?;
-        ensure!(n != 0, "Canale chiuso");
+        ensure!(n != 0, "Channel closed");
         Ok(n)
     }
 }

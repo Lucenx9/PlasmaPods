@@ -36,6 +36,7 @@ ColumnLayout {
             Repeater {
                 model: 3
                 Charge {
+                    api: view.api
                     required property int index
                     slot: index
                     device: view.api.state.device
@@ -48,12 +49,13 @@ ColumnLayout {
     K.Separator { Layout.fillWidth: true }
     Repeater {
         model: [
-            ["one","Riduzione con un auricolare","audio-headphones"],
-            ["allowOff","Consenti modalità Off","audio-volume-muted"],
-            ["personal","Volume personalizzato","audio-volume-high"],
-            ["popup","Avviso di connessione","preferences-desktop-notification"]
+            ["one",view.api.translate("Noise Cancellation with One AirPod"),"audio-headphones"],
+            ["allowOff",view.api.translate("Allow Off Mode"),"audio-volume-muted"],
+            ["personal",view.api.translate("Personalized Volume"),"audio-volume-high"],
+            ["popup",view.api.translate("Connection Notification"),"preferences-desktop-notification"]
         ]
         Toggle {
+            api: view.api
             required property var modelData
             text: view.api.label(modelData[0], modelData[1])
             known: modelData[0] === "popup" || view.api.settings[modelData[0]] !== undefined
@@ -65,8 +67,8 @@ ColumnLayout {
     K.Separator { Layout.fillWidth: true }
     Repeater {
         model: [
-            ["microphone","Microfono",["Automatico","Destro","Sinistro"]],
-            ["hold","Pressione lunga",["Standard","Breve","Più breve"]]
+            ["microphone",view.api.translate("Microphone"),[view.api.translate("Automatic"),view.api.translate("Right"),view.api.translate("Left")]],
+            ["hold",view.api.translate("Press and Hold"),["Standard",view.api.translate("Short"),view.api.translate("Shorter")]]
         ]
         RowLayout {
             id: row
@@ -81,8 +83,9 @@ ColumnLayout {
             }
         }
     }
+    LanguagePicker { api: view.api; Layout.fillWidth: true }
     QQC.Button {
-        text: "Disconnetti AirPods"
+        text: view.api.translate("Disconnect AirPods")
         icon.name: "network-disconnect"
         Layout.fillWidth: true
         onClicked: view.api.send("disconnect",1)

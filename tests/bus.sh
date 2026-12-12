@@ -17,9 +17,11 @@ if busctl --user call "$name" /PlasmaPods "$name" Set ss mode 99 2>/dev/null; th
 call Set ss volume 23
 call Set ss pause 0
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["volume"]==23 and not s["pause"]'
+call Set ss language 2
+if busctl --user call "$name" /PlasmaPods "$name" Set ss language 3 2>/dev/null; then exit 1; fi
 call Set ss disconnect 1
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["device"]["levels"]==[None]*3 and s["status"]=="offline"'
 if busctl --user call "$name" /PlasmaPods "$name" Set ss volume 45 2>/dev/null; then exit 1; fi
 call Set ss connect 1
-call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["status"]=="ready" and not s["pause"]'
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["status"]=="ready" and not s["pause"] and s["language"]==2'
 TEST

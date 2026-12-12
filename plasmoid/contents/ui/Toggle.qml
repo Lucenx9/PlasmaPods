@@ -5,6 +5,7 @@ import org.kde.kirigami as K
 
 QQC.AbstractButton {
     id: root
+    required property Bridge api
     required property string symbol
     required property bool enabledValue
     property bool known: true
@@ -13,12 +14,12 @@ QQC.AbstractButton {
     implicitHeight: 44
     Accessible.role: Accessible.CheckBox
     Accessible.checked: enabledValue
-    Accessible.description: known ? "" : "Stato non disponibile"
+    Accessible.description: known ? "" : root.api.translate("Status unavailable")
     onClicked: known ? change(!enabledValue) : options.popup()
     QQC.Menu {
         id: options
-        QQC.MenuItem { text: "Attiva"; onTriggered: root.change(true) }
-        QQC.MenuItem { text: "Disattiva"; onTriggered: root.change(false) }
+        QQC.MenuItem { text: root.api.translate("Enable"); onTriggered: root.change(true) }
+        QQC.MenuItem { text: root.api.translate("Disable"); onTriggered: root.change(false) }
     }
     background: Rectangle {
         color: Qt.alpha(K.Theme.textColor,root.down ? 0.12 : root.hovered ? 0.07 : 0)

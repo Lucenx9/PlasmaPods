@@ -1,4 +1,5 @@
 import QtQuick
+import "Translations.js" as Translations
 import org.kde.plasma.workspace.dbus as DBus
 
 QtObject {
@@ -8,12 +9,25 @@ QtObject {
     readonly property bool ready: state.status === "ready"
     readonly property var sent: state.device?.sent ?? ({})
     readonly property var settings: Object.assign({}, state.device?.settings ?? {}, sent)
-    function label(key, title) {
-        return sent[key] === undefined ? title : title + " · inviato"
+    readonly property string systemLanguage: Qt.uiLanguage || Qt.locale().uiLanguages[0] || "en"
+    readonly property bool italian: state.language === 2 ||
+        (!state.language && /^it($|[-_])/i.test(systemLanguage))
+
+    function translate(source) {
+        return italian ? (Translations.italian[source] ?? source) : source
     }
-    property string failure: ""
+    function errorMessage(source) {
+        if (!source) return ""
+        return translate(Object.prototype.hasOwnProperty.call(Translations.italian, source) ?
+                         source : "Command failed. Try again.")
+    }
+    function label(key, title) {
+        return sent[key] === undefined ? title : title + " · " + translate("sent")
+    }
+    property string lastError: ""
+    readonly property string failure: errorMessage(lastError)
     property int commandId: 0
-    onReadyChanged: { commandId++; failure = "" }
+    onReadyChanged: { commandId++; lastError = "" }
     property string previous: ""
     property var pending: null
     property Timer retry: Timer {
@@ -35,9 +49,9 @@ QtObject {
     }
     function send(key, value) {
         const id = ++commandId
-        failure = ""
+        lastError = ""
         call("Set", [key, String(value)], reply => {
-            if (id === commandId && reply.isError) failure = reply.error.message
+            if (id === commandId && reply.isError) lastError = reply.error.message
         })
     }
     function watch() {

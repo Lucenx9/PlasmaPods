@@ -1,7 +1,14 @@
-# Verifica su AirPods Pro 2
+# Verify on physical AirPods Pro 2
 
 Status: ready-for-human
 
-Registrare versioni di BlueZ, Plasma e firmware. Verificare su hardware prima di dichiarare la compatibilità. Usare l'elenco nel README. Riportare i risultati senza indirizzi o dati privati.
+Record the BlueZ, Plasma and AirPods firmware versions before claiming hardware compatibility. Omit addresses and other personal data. Only use anonymized protocol samples for automated tests.
 
-Dopo la seconda revisione, verificare in particolare la direzione del cursore adattivo, i valori della pressione lunga, l'effetto del rilevamento conversazione, le notifiche parziali della custodia, la disponibilità del canale L2CAP e i tempi dopo la sospensione. Provare la pausa con Spotify Flatpak e un browser, anche con flussi su uscite diverse. Controllare il rientro rapido in Plasma con il gestore systemd utente ancora attivo. Usare soltanto campioni anonimizzati per i futuri test del protocollo.
+1. Start the service with Bluetooth off, then enable it and connect from Plasma. Check that the L2CAP channel becomes available.
+2. Compare the three battery levels with a recent reading. Check partial case reports and unavailable readings.
+3. Switch modes from both the panel and the stem. Try one and two earbuds and a configuration with Off disabled.
+4. Check both ends of the adaptive slider, all three press durations and Conversation Awareness.
+5. Check volume and pause with native apps, Spotify Flatpak and a browser. Switch the default output and test mixed routes. Other output profiles and codecs should stay unchanged.
+6. Disconnect, reconnect, suspend and resume. Check for stale readings, duplicate services, repeated notifications and connection delays.
+7. Log out and back in while the systemd user manager is still active. Check that the service starts and the icon reappears after connection.
+8. Check both languages, including the connection notification and the saved preference after login.

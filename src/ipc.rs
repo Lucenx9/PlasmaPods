@@ -32,7 +32,7 @@ impl Interface {
     async fn set(&self, key: &str, value: &str) -> fdo::Result<String> {
         let value = value
             .parse()
-            .map_err(|_| fdo::Error::InvalidArgs("Valore non valido".into()))?;
+            .map_err(|_| fdo::Error::InvalidArgs("Invalid value".into()))?;
         let (reply, rx) = oneshot::channel();
         self.actions
             .try_send(Request {
@@ -40,12 +40,12 @@ impl Interface {
                 value,
                 reply,
             })
-            .map_err(|_| fdo::Error::Failed("Comando occupato".into()))?;
+            .map_err(|_| fdo::Error::Failed("Service busy".into()))?;
         let result = timeout(Duration::from_secs(12), rx)
             .await
-            .map_err(|_| fdo::Error::TimedOut("Nessuna risposta".into()))?;
+            .map_err(|_| fdo::Error::TimedOut("No response".into()))?;
         result
-            .map_err(|_| fdo::Error::Failed("Sessione terminata".into()))?
+            .map_err(|_| fdo::Error::Failed("Session ended".into()))?
             .map_err(|e| fdo::Error::Failed(e.to_string()))?;
         Ok("ok".into())
     }

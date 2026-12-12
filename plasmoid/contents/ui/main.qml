@@ -11,8 +11,8 @@ PlasmoidItem {
     Plasmoid.icon: Qt.resolvedUrl("../images/coppia.svg")
     toolTipTextFormat: Text.PlainText
     toolTipMainText: bridge.state.name || "PlasmaPods"
-    toolTipSubText: bridge.ready ? ["S", "D", "Custodia"].map((n, i) => n + " " +
-        (bridge.state.device.levels[i] === null ? "—" : bridge.state.device.levels[i] + "%")).join("  ·  ") : "Apri PlasmaPods"
+    toolTipSubText: bridge.ready ? [bridge.translate("L"), bridge.translate("R"), bridge.translate("Case")].map((n, i) => n + " " +
+        (bridge.state.device.levels[i] === null ? "—" : bridge.state.device.levels[i] + "%")).join("  ·  ") : bridge.translate("Open PlasmaPods")
     compactRepresentation: MouseArea {
         implicitWidth: 32
         implicitHeight: 32
