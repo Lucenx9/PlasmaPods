@@ -1,9 +1,10 @@
 import QtQuick
+import QtQuick.Controls as QQC
 import "batterytext.js" as BatteryText
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-MouseArea {
+QQC.AbstractButton {
     id: button
     required property bool vertical
     property bool capturing: false
@@ -20,6 +21,15 @@ MouseArea {
 
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
+    Accessible.onPressAction: if (enabled) clicked()
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
+    background: Rectangle {
+        color: "transparent"
+        radius: 4
+        border.width: button.visualFocus ? 2 : 0
+        border.color: Qt.tint(Kirigami.Theme.textColor, Qt.alpha(Kirigami.Theme.highlightColor, 0.65))
+    }
 
     Text {
         id: percentage

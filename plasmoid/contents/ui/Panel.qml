@@ -266,7 +266,11 @@ Flickable {
                     required property var modelData
                     Layout.fillWidth: true
                     icon.name: "network-bluetooth"
-                    text: panel.api.translate("Disable proximity") + " · " + modelData.name
+                    readonly property string caption: panel.api.translate("Disable proximity") + " · " + modelData.name
+                    text: caption.replace(/&/g, "&&")
+                    Accessible.name: caption
+                    QQC.ToolTip.text: caption
+                    QQC.ToolTip.visible: (hovered || visualFocus) && implicitWidth > width
                     onClicked: panel.api.send("forget", modelData.id)
                 }
             }
