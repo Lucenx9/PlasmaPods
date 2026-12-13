@@ -17,6 +17,21 @@ mkdir "$tmp/mock"
 cat > "$tmp/mock/systemctl" <<'STUB'
 #!/bin/bash
 echo "$*" >> "$SYSTEMCTL_LOG"
+case "$*" in
+    "--user enable --now plasmapods.service")
+        if [[ -e "$FIXTURE/fail-enable" ]]; then exit 1; fi ;;
+    "--user stop plasmapods-update.service")
+        if [[ -e "$FIXTURE/fail-stop" ]]; then exit 1; fi
+        if [[ ! -f "$XDG_CONFIG_HOME/systemd/user/plasmapods-update.service" ]]; then exit 5; fi ;;
+    "--user show --property=ActiveState --value plasmapods-update.service")
+        if [[ -e "$FIXTURE/still-active" ]]; then echo active; else echo inactive; fi ;;
+    "--user show --property=LoadState --value plasmapods-update.service")
+        if [[ -f "$XDG_CONFIG_HOME/systemd/user/plasmapods-update.service" ]]; then
+            echo loaded
+        else
+            echo not-found
+        fi ;;
+esac
 if [[ $* == "--user try-restart plasmapods.service" && -e "$FIXTURE/fail-restart" ]]; then
     rm "$FIXTURE/fail-restart"
     exit 1
@@ -55,6 +70,15 @@ fi
 grep -q busctl "$tmp/report"
 test ! -e "$HOME/.local"
 "$scripts/doctor" --prebuilt
+# A failed first activation rolls back the files and the user manager's view.
+touch "$tmp/fail-enable"
+if "$scripts/install" --prebuilt; then exit 1; fi
+rm "$tmp/fail-enable"
+test ! -e "$XDG_CONFIG_HOME/systemd/user/plasmapods.service"
+tail -1 "$SYSTEMCTL_LOG" | grep -Fx -- '--user daemon-reload' || {
+    echo "Missing reload after rollback" >&2
+    exit 1
+}
 "$scripts/install" --prebuilt
 test ! -e "$GH_LOG"
 grep -qx -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"
@@ -248,7 +272,17 @@ test -x "$HOME/.local/bin/plasmapods"
 test -f "$widget/metadata.json"
 rm "$XDG_DATA_HOME/plasma"
 mv "$tmp/other" "$XDG_DATA_HOME/plasma"
-"$scripts/uninstall"
+# Keep files on a real stop failure, but allow recovery from a missing updater.
+touch "$tmp/fail-stop"
+if "$scripts/uninstall"; then exit 1; fi
+rm "$tmp/fail-stop"
+test -x "$HOME/.local/bin/plasmapods"
+rm "$XDG_CONFIG_HOME/systemd/user/plasmapods-update.service"
+touch "$tmp/still-active"
+if "$scripts/uninstall"; then exit 1; fi
+rm "$tmp/still-active"
+test -x "$HOME/.local/bin/plasmapods"
+"$scripts/uninstall" || { echo "Missing update unit blocked removal" >&2; exit 1; }
 "$scripts/uninstall"
 "$scripts/install" --prebuilt --no-auto-update
 test "$(grep -c -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG")" = 1

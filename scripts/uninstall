@@ -7,7 +7,13 @@ source packaging/user-paths.sh
 if [[ -d ${unit%/*} ]]; then lock_installation; fi
 if [[ -f $timer ]]; then
     systemctl --user disable --now plasmapods-update.timer
-    systemctl --user stop plasmapods-update.service
+    if ! systemctl --user stop plasmapods-update.service; then
+        # A partial installation may have the timer but no updater unit.
+        state=$(systemctl --user show --property=LoadState --value plasmapods-update.service)
+        [[ $state == not-found ]] || exit 1
+        active=$(systemctl --user show --property=ActiveState --value plasmapods-update.service)
+        [[ $active == inactive ]] || exit 1
+    fi
 fi
 rm -f -- "$bin"/plasmapods{,-cli,-update} "$unit" "$update_unit" "$timer" "$shortcut"
 rm -rf -- "$dest"

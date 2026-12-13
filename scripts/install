@@ -53,6 +53,11 @@ cleanup() {
         rm -rf -- "$stage"
     done
 }
+rollback_units() {
+    trap - EXIT
+    cleanup
+    systemctl --user daemon-reload
+}
 trap cleanup EXIT
 stage_file() {
     local stage
@@ -88,12 +93,11 @@ if (( $# )); then
     if "$first"; then
         if ! systemctl --user enable --now plasmapods.service; then
             systemctl --user disable --now plasmapods.service || true
+            rollback_units
             exit 1
         fi
     elif ! systemctl --user try-restart plasmapods.service; then
-        trap - EXIT
-        cleanup
-        systemctl --user daemon-reload
+        rollback_units
         systemctl --user restart plasmapods.service
         echo "Update failed. Restored the previous installation." >&2
         exit 1
