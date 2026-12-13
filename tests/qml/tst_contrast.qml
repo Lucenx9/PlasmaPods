@@ -1,0 +1,53 @@
+import QtQuick
+import QtTest
+import org.kde.kirigami as K
+import "../../plasmoid/contents/ui" as Pods
+
+TestCase {
+    id: view
+    width: 335
+    height: 300
+    name: "BatteryContrast"
+    visible: true
+    when: windowShown
+    K.Theme.inherit: false
+    K.Theme.neutralTextColor: "#f67400"
+    K.Theme.positiveTextColor: "#27ae60"
+    K.Theme.backgroundColor: "#eff0f1"
+    K.Theme.textColor: "#232629"
+
+    Pods.Bridge { id: bridge }
+    Pods.PanelButton { id: button; vertical: false; level: 7 }
+    Pods.Charge {
+        id: gauge
+        api: bridge
+        width: 120
+        height: 170
+        y: 42
+        slot: 0
+        device: ({ levels: [80], charging: [false], optimized: [true] })
+    }
+
+    function luminance(c) {
+        function linear(v) {
+            return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+        }
+        return linear(c.r) * 0.2126 + linear(c.g) * 0.7152 + linear(c.b) * 0.0722
+    }
+
+    function test_battery_text_on_breeze() {
+        const level = findChild(button, "batteryPercentage")
+        const status = findChild(gauge, "optimizedStatus")
+        const background = luminance(view.K.Theme.backgroundColor)
+        for (const label of [level, status]) {
+            verify(label.visible)
+            const ratio = (background + 0.05) / (luminance(label.color) + 0.05)
+            verify(ratio >= 4.5, label.text + " contrast " + ratio)
+        }
+        compare(gauge.ink, view.K.Theme.positiveTextColor)
+        view.K.Theme.backgroundColor = "#202326"
+        view.K.Theme.textColor = "#fcfcfc"
+        compare(level.color, view.K.Theme.neutralTextColor)
+        compare(status.color, view.K.Theme.positiveTextColor)
+    }
+}
