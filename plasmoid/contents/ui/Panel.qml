@@ -176,6 +176,8 @@ Flickable {
                 QQC.Slider {
                     Layout.fillWidth: true
                     from: 0; to: 100; stepSize: 0
+                    Keys.onLeftPressed: if (!pressed) panel.api.send("volume", Math.max(0, Math.round(value) - 1))
+                    Keys.onRightPressed: if (!pressed) panel.api.send("volume", Math.min(100, Math.round(value) + 1))
                     value: panel.state.volume ?? 0
                     Accessible.name: panel.api.translate("AirPods volume")
                     live: false

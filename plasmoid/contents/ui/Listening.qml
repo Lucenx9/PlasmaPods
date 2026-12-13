@@ -70,6 +70,8 @@ ColumnLayout {
             objectName: "noiseAllowed"
             Layout.fillWidth: true
             from: 0; to: 100; stepSize: 0
+            Keys.onLeftPressed: if (!pressed) root.api.send("level", 100 - Math.max(0, Math.round(value) - 1))
+            Keys.onRightPressed: if (!pressed) root.api.send("level", 100 - Math.min(100, Math.round(value) + 1))
             Accessible.name: root.api.translate("Ambient noise allowed")
             value: 100 - (root.api.settings.level ?? 0)
             live: false
