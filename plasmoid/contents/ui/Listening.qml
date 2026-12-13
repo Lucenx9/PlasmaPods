@@ -39,7 +39,9 @@ ColumnLayout {
                     radius: 8
                     color: choice.selected ? Qt.alpha(K.Theme.highlightColor,0.21)
                          : Qt.alpha(K.Theme.textColor, choice.hovered ? 0.1 : 0.045)
-                    border.color: choice.selected || choice.visualFocus ? K.Theme.highlightColor : "transparent"
+                    border.width: choice.visualFocus ? 2 : 1
+                    border.color: choice.visualFocus ? Qt.tint(K.Theme.textColor, Qt.alpha(K.Theme.highlightColor, 0.65))
+                                : choice.selected ? K.Theme.highlightColor : "transparent"
                 }
                 contentItem: ColumnLayout {
                     spacing: 3
