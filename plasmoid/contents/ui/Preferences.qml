@@ -27,6 +27,7 @@ ColumnLayout {
         id: view
         readonly property Bridge api: settings.api
         visible: settings.page === ""
+        enabled: visible
         Layout.fillWidth: true
         spacing: 1
         RowLayout {
@@ -141,6 +142,7 @@ ColumnLayout {
         }
         QQC.Button {
             Layout.minimumHeight: 30
+            objectName: "disconnectPair"
             text: view.api.translate("Disconnect AirPods")
             icon.name: "network-disconnect"
             Layout.fillWidth: true

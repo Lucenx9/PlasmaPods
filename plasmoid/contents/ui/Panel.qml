@@ -133,6 +133,7 @@ Flickable {
         }
         ColumnLayout {
             visible: panel.ready && !panel.preferences
+            enabled: visible
             Layout.fillHeight: true
             spacing: 13
             RowLayout {
@@ -211,6 +212,7 @@ Flickable {
         Preferences {
             id: settingsView
             visible: panel.ready && panel.preferences
+            enabled: visible
             api: panel.api
             Layout.fillWidth: true
             property Item previousEntry
@@ -223,6 +225,7 @@ Flickable {
         }
         ColumnLayout {
             visible: !panel.ready
+            enabled: visible
             Layout.fillWidth: true
             Layout.topMargin: 35
             spacing: 16
