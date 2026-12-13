@@ -185,10 +185,12 @@ impl Microphone {
     }
 
     pub async fn advance(&mut self, mut next: Phase, link: &impl Transport) {
-        if next == Phase::Starting && self.worker.as_ref().is_none_or(|w| w.input.is_closed()) {
-            next = Phase::Off;
-        }
         if next == Phase::Starting {
+            // The input can close before the worker publishes its terminal event.
+            // Ignore stale demand and keep the event receiver alive for Failed or Off.
+            if self.worker.as_ref().is_none_or(|w| w.input.is_closed()) {
+                return;
+            }
             self.phase = Some(next);
             if !matches!(
                 timeout(Duration::from_secs(1), link.transmit(START)).await,
@@ -299,6 +301,29 @@ mod tests {
         assert!(mic.set(1, None).await.is_err());
         mic.available(&radio, true).await.unwrap();
         assert_eq!(mic.phase, Some(Phase::Off));
+    }
+
+    #[tokio::test]
+    async fn closed_input_preserves_the_workers_final_phase() {
+        for terminal in [Phase::Failed, Phase::Off] {
+            let radio = Radio::default();
+            let (mut mic, packets) = armed();
+            let (tx, events) = mpsc::channel(2);
+            mic.worker.as_mut().unwrap().events = events;
+            tx.send(Phase::Starting).await.unwrap();
+            drop(packets);
+            tx.send(terminal).await.unwrap();
+            drop(tx);
+            for _ in 0..2 {
+                if mic.worker.is_none() {
+                    break;
+                }
+                let phase = mic.changed().await;
+                mic.advance(phase, &radio).await;
+            }
+            assert_eq!(mic.phase, Some(terminal));
+            assert!(radio.sent.borrow().is_empty());
+        }
     }
 
     #[tokio::test]
