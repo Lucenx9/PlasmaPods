@@ -2,7 +2,7 @@
 
 Status: resolved
 
-Cover all profiles, mirrored buds, single headphones, case proportions, switching views, long settings and compact panels in both languages.
+Cover all profiles, mirrored buds, single headphones, case proportions, switching views, long settings and compact panels in all supported languages.
 
 ## Answer
 

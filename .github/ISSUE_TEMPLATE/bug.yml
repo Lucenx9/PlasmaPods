@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible problem. English and Italian are welcome.
+description: Report a reproducible problem.
 labels: [bug, needs-triage]
 body:
   - type: markdown

@@ -6,4 +6,4 @@ Blocked by: None
 
 ## Comments
 
-Implemented the scoped issue queue, branch claim, staged and committed CodeScene checks, PR policy, isolated CI, package verification, review and release rules. The automated test boundary includes simulated GitHub events, temporary Git hooks and installation roots. Full local checks passed in both languages. See the [review](../review.md) for fixes and remaining human decisions. No issue was claimed, no tag was created and no real device was used.
+Implemented the scoped issue queue, branch claim, staged and committed CodeScene checks, PR policy, isolated CI, package verification, review and release rules. The automated test boundary includes simulated GitHub events, temporary Git hooks and installation roots. Full local checks passed in English and Italian. See the [review](../review.md) for fixes and remaining human decisions. No issue was claimed, no tag was created and no real device was used.
