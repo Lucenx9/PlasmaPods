@@ -112,7 +112,14 @@ pub async fn streams() -> Result<Vec<Value>> {
 }
 
 async fn transport<'a>(bus: &'a Connection, owner: &'a str) -> zbus::Result<Proxy<'a>> {
-    Proxy::new(bus, owner, MPRIS, "org.mpris.MediaPlayer2.Player").await
+    // Pause can return before PlaybackStatus changes. Poll the player, not a cached value.
+    zbus::proxy::Builder::<Proxy<'_>>::new(bus)
+        .destination(owner)
+        .path(MPRIS)
+        .interface("org.mpris.MediaPlayer2.Player")
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
 }
 
 fn owner_of(players: &BTreeMap<String, Player>, stream: &Value) -> Option<String> {
