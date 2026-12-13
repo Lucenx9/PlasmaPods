@@ -371,7 +371,7 @@ impl Playback {
                     ticket.resume(bus, &sink, &streams().await?).await?;
                 }
             }
-            2 if start => self.pause_speech(bus, worker.address, resume).await?,
+            2 => self.pause_speech(bus, worker.address, speech).await?,
             _ => {}
         }
         Ok(())
@@ -381,22 +381,24 @@ impl Playback {
         &mut self,
         bus: &Connection,
         address: bluer::Address,
-        resume: bool,
+        speech: Speech,
     ) -> Result<()> {
-        // Ignore repeated starts, including after a manual Play or an inconclusive pause.
-        if self
-            .speech
-            .as_ref()
-            .is_some_and(|(when, _)| when.elapsed() < Duration::from_secs(60))
+        // Count inactivity from the latest speech report, without extending the resume ticket.
+        let now = Instant::now();
+        if let Some((last, _)) = &mut self.speech
+            && now.duration_since(*last) < Duration::from_secs(60)
         {
+            *last = now;
+            return Ok(());
+        }
+        if !speech.start {
             return Ok(());
         }
         self.cancel_resume();
-        let now = Instant::now();
         self.speech = Some((now, None));
         let sink = Sink::find(address).await?;
         let paused = pause_routed(bus, &sink, &streams().await?).await?;
-        if resume {
+        if speech.resume {
             self.speech = Some((now, paused));
         }
         Ok(())
@@ -448,3 +450,7 @@ impl Playback {
         skip_routed(bus, &sink, &streams().await?, press).await
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/common/speech_window.rs"]
+mod speech_window;
