@@ -91,6 +91,7 @@ fn save(key: &str, samples: &VecDeque<Sample>) -> Result<()> {
         .create(dir)?;
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer(&mut temp, samples)?;
+    temp.as_file().sync_all()?;
     temp.persist(file)?;
     Ok(())
 }
@@ -125,21 +126,23 @@ impl History {
             || log
                 .samples
                 .back()
-                .is_some_and(|s| at >= s.at && at - s.at < INTERVAL)
+                .is_some_and(|s| at.saturating_sub(s.at) < INTERVAL)
         {
             return Ok(());
         }
-        log.samples.push_back(Sample {
+        let mut next = log.samples.clone();
+        next.push_back(Sample {
             at,
             levels: device.levels,
         });
-        if log.samples.len() > LIMIT {
-            log.samples.pop_front();
+        if next.len() > LIMIT {
+            next.pop_front();
         }
-        if !demo && save(key, &log.samples).is_err() {
+        if !demo && save(key, &next).is_err() {
             log.unavailable = true;
             anyhow::bail!("Battery history unavailable");
         }
+        log.samples = next;
         Ok(())
     }
 
@@ -171,11 +174,26 @@ impl History {
     }
 
     pub fn erase_all(&mut self, demo: bool) -> Result<()> {
-        self.0.clear();
         if demo {
+            self.0.clear();
             return Ok(());
         }
-        erase_files(&directory()?).context("Battery history unavailable")
+        self.erase_from(directory())
+    }
+
+    fn erase_from(&mut self, root: Result<PathBuf>) -> Result<()> {
+        if let Err(error) = root.and_then(|dir| erase_files(&dir)) {
+            // Some files may already be gone. Do not display a stale snapshot.
+            for log in self.0.values_mut() {
+                *log = Log {
+                    unavailable: true,
+                    ..Log::default()
+                };
+            }
+            return Err(error).context("Battery history unavailable");
+        }
+        self.0.clear();
+        Ok(())
     }
 
     pub fn clear(&mut self, key: &str, demo: bool) -> Result<()> {
@@ -231,3 +249,7 @@ fn erase_includes_unpaired_history_but_leaves_other_files() -> Result<()> {
     assert!(!history.exists() && other.exists());
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../tests/common/history_changes.rs"]
+mod changes;
