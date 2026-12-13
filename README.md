@@ -23,7 +23,18 @@ Check the battery level of each AirPod and the case, switch noise control modes,
 
 **Recommended for Linux x86-64** · Install the widget and Rust service together in your home directory. Daily updates are on by default. If you already use a system package, keep using [that method](docs/packaging.md#system-installation).
 
-Check the [requirements](#requirements). You need Python 3 and a current [GitHub CLI](https://cli.github.com/) (tested with 2.86.0). Sign in once with `gh auth login`. Once [beta 2](https://github.com/Lucenx9/PlasmaPods/releases) is published, run these commands in an empty directory without `sudo`.
+Check the [requirements](#requirements). You need Python 3 and a current [GitHub CLI](https://cli.github.com/) (tested with 2.86.0). Sign in once with `gh auth login`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
+```
+
+This runs the [installer script](scripts/get) from `main` without `sudo`. It verifies the archive’s provenance before extraction. If you already have the per-user installation with the timer, the same command checks for and installs updates.
+
+<details>
+<summary>Install manually or without automatic updates</summary>
+
+Run these commands from an empty directory as your regular user.
 
 ```sh
 tag=v0.1.0-beta.2
@@ -37,7 +48,11 @@ cd plasmapods &&
 ./scripts/install --prebuilt
 ```
 
-To install without automatic updates, append `--no-auto-update` to the last command. [Check now, disable or resume updates](docs/guide.md#updates).
+To install without automatic updates, append `--no-auto-update` to the last command.
+
+</details>
+
+[Check now, disable or resume updates](docs/guide.md#updates).
 
 Pair your AirPods in Plasma and close LibrePods or any other app using the control channel. Add **PlasmaPods** once in **System Tray Settings** or **Add Widgets**.
 

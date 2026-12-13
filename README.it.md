@@ -23,7 +23,18 @@ Controlla la carica di auricolari e custodia, cambia modalità di ascolto e rego
 
 **Consigliata per Linux x86-64** · Installa insieme widget e servizio Rust nella tua home. Il controllo giornaliero degli aggiornamenti è attivo di default. Se hai già installato un pacchetto di sistema, continua a usare [quel metodo](docs/packaging.md#system-installation).
 
-Verifica i [requisiti](#requisiti). Servono Python 3 e una versione recente di [GitHub CLI](https://cli.github.com/) (provata con 2.86.0). Accedi una volta con `gh auth login`. Dalla pubblicazione della [beta 2](https://github.com/Lucenx9/PlasmaPods/releases), esegui questi comandi da una cartella vuota, senza `sudo`.
+Verifica i [requisiti](#requisiti). Servono Python 3 e una versione recente di [GitHub CLI](https://cli.github.com/) (provata con 2.86.0). Accedi una volta con `gh auth login`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
+```
+
+Il comando esegue [lo script di installazione](scripts/get) da `main` senza `sudo`. Verifica la provenienza dell’archivio prima di estrarlo. Se hai già installato la versione personale con il timer, lo stesso comando cerca e installa gli aggiornamenti.
+
+<details>
+<summary>Installazione manuale o senza aggiornamenti automatici</summary>
+
+Da una cartella vuota, come utente normale, esegui questi comandi.
 
 ```sh
 tag=v0.1.0-beta.2
@@ -37,7 +48,11 @@ cd plasmapods &&
 ./scripts/install --prebuilt
 ```
 
-Per installare senza aggiornamenti automatici, aggiungi `--no-auto-update` all’ultimo comando. [Controlla subito, disattiva o riattiva gli aggiornamenti](docs/guide.it.md#aggiornamenti).
+Per installare senza aggiornamenti automatici, aggiungi `--no-auto-update` all’ultimo comando.
+
+</details>
+
+[Controlla subito, disattiva o riattiva gli aggiornamenti](docs/guide.it.md#aggiornamenti).
 
 Associa le AirPods in Plasma e chiudi LibrePods o altre app che usano il canale di controllo. Aggiungi **PlasmaPods** una sola volta dal vassoio di sistema oppure da **Aggiungi oggetti**.
 

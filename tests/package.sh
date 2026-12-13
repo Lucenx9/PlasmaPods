@@ -260,3 +260,38 @@ for file in "$HOME"/.local/bin/plasmapods{,-cli,-update} "$widget" "$XDG_CONFIG_
 done
 grep -qx retained "$prefs"
 grep -qx retained "$history"
+
+# Exercise the exact stdin entry point with the real archive and no network.
+# The build container runs as root. Verify refusal, then use an unprivileged user.
+runner=()
+if (( EUID == 0 )); then
+    if bash <scripts/get >"$tmp/report" 2>&1; then exit 1; fi
+    grep -q 'without sudo' "$tmp/report"
+    runner=(setpriv --reuid=nobody --regid=nogroup --clear-groups)
+    mkdir "$tmp/desktop"
+    chown nobody "$tmp/desktop"
+    export HOME="$tmp/desktop" XDG_CONFIG_HOME="$tmp/desktop/config" XDG_DATA_HOME="$tmp/desktop/data"
+    export GH_LOG="$HOME/gh.log" SYSTEMCTL_LOG="$HOME/systemctl.log"
+    widget="$XDG_DATA_HOME/plasma/plasmoids/$id"
+    chmod 711 "$tmp"
+    chmod 755 "$tmp/mock" "$tmp/mock/"*
+    chmod 644 "$tmp/new.tar.gz"
+fi
+rm "$tmp/logged-out"
+touch "$tmp/untrusted"
+if "${runner[@]}" bash <scripts/get >"$tmp/report" 2>&1; then
+    echo "Installed an unverified download" >&2
+    exit 1
+fi
+test ! -e "$widget"
+rm "$tmp/untrusted"
+rm -f "$GH_LOG" "$SYSTEMCTL_LOG"
+"${runner[@]}" bash <scripts/get
+grep -Fx "release download $tag --repo Lucenx9/PlasmaPods --pattern plasmapods-linux-x86_64.tar.gz" "$GH_LOG"
+grep -F -- "--source-ref refs/tags/$tag --signer-workflow Lucenx9/PlasmaPods/.github/workflows/check.yml --deny-self-hosted-runners" "$GH_LOG"
+diff -r plasmoid "$widget"
+grep -Fx -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"
+rm "$GH_LOG"
+"${runner[@]}" bash <scripts/get
+grep -Fx -- '--user start plasmapods-update.service' "$SYSTEMCTL_LOG"
+test ! -s "$GH_LOG"
