@@ -205,7 +205,7 @@ pub async fn skip_routed(
     Ok(())
 }
 
-fn interrupted(message: &zbus::Message) -> bool {
+fn interrupted(message: &zbus::Message, awaiting_pause: &mut bool) -> bool {
     use zbus::Variant;
     let body = message.body();
     let Ok((_, changed, invalidated)) =
@@ -213,28 +213,50 @@ fn interrupted(message: &zbus::Message) -> bool {
     else {
         return true;
     };
-    invalidated.contains(&"PlaybackStatus")
-        || changed
-            .get("PlaybackStatus")
-            .is_some_and(|s| !matches!(s, Variant::Str(value) if value.as_str() == "Paused"))
+    if invalidated.contains(&"PlaybackStatus") {
+        // Only the first invalidation can be our own Pause, verified by the later Get.
+        return !std::mem::take(awaiting_pause);
+    }
+    match changed.get("PlaybackStatus") {
+        None => false,
+        Some(Variant::Str(value)) if value.as_str() == "Paused" => {
+            *awaiting_pause = false;
+            false
+        }
+        _ => true,
+    }
 }
 
-async fn monitor_pause(bus: &Connection, owner: &str) -> Result<tokio::task::JoinHandle<()>> {
+async fn confirm_pause(properties: &Proxy<'_>) -> Result<zbus::message::Sequence> {
+    let args = ("org.mpris.MediaPlayer2.Player", "PlaybackStatus");
+    loop {
+        let reply = properties.call_method("Get", &args).await?;
+        if matches!(reply.body().deserialize::<zbus::Variant>()?, zbus::Variant::Str(s) if s.as_str() == "Paused")
+        {
+            return Ok(reply.recv_position());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn monitor_pause(
+    mut changes: zbus::proxy::SignalStream<'static>,
+    confirmed: zbus::message::Sequence,
+) -> tokio::task::JoinHandle<()> {
     use futures_util::StreamExt;
-    let properties = Proxy::new(bus, owner, MPRIS, "org.freedesktop.DBus.Properties").await?;
-    let mut changes = properties
-        .receive_signal_with_args("PropertiesChanged", &[(0, "org.mpris.MediaPlayer2.Player")])
-        .await?;
-    Ok(tokio::spawn(async move {
+    tokio::spawn(async move {
+        // Use bus order even when the monitor starts after signals have queued.
+        let mut awaiting_pause = true;
         let _ = tokio::time::timeout(Duration::from_secs(30), async {
             while let Some(message) = changes.next().await {
-                if interrupted(&message) {
+                awaiting_pause &= message.recv_position() < confirmed;
+                if interrupted(&message, &mut awaiting_pause) {
                     break;
                 }
             }
         })
         .await;
-    }))
+    })
 }
 
 pub struct Paused {
@@ -315,33 +337,34 @@ pub async fn pause_routed(
     let Some((owner, stream)) = playing(bus, sink, streams).await? else {
         return Ok(None);
     };
-    let ticket = Paused {
-        monitor: monitor_pause(bus, &owner).await?,
+    let properties = Proxy::new(
+        bus,
+        owner.as_str(),
+        MPRIS,
+        "org.freedesktop.DBus.Properties",
+    )
+    .await?;
+    let changes = properties
+        .receive_signal_with_args("PropertiesChanged", &[(0, "org.mpris.MediaPlayer2.Player")])
+        .await?;
+    let when = Instant::now();
+    transport(bus, &owner)
+        .await?
+        .call::<_, _, ()>("Pause", &())
+        .await?;
+    let Ok(confirmed) =
+        tokio::time::timeout(Duration::from_millis(500), confirm_pause(&properties)).await
+    else {
+        return Ok(None);
+    };
+    Ok(Some(Paused {
+        monitor: monitor_pause(changes, confirmed?),
         owner,
         output: sink.name.clone(),
         index: sink.index,
         stream,
-        when: Instant::now(),
-    };
-    transport(bus, &ticket.owner)
-        .await?
-        .call::<_, _, ()>("Pause", &())
-        .await?;
-    // A successful method reply alone doesn't prove the player accepted Pause.
-    let player = transport(bus, &ticket.owner).await?;
-    let confirmed = async {
-        while player.get_property::<String>("PlaybackStatus").await? != "Paused" {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        Ok::<(), zbus::Error>(())
-    };
-    match tokio::time::timeout(Duration::from_millis(500), confirmed).await {
-        Ok(result) => {
-            result?;
-            Ok(Some(ticket))
-        }
-        Err(_) => Ok(None),
-    }
+        when,
+    }))
 }
 
 #[derive(Default)]
