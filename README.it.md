@@ -7,7 +7,7 @@
 [![KDE Plasma 6.3+](docs/branding/plasma.svg)](#requisiti)
 [![AGPL-3.0-only](docs/branding/license.svg)](LICENSE)
 
-Controlla la carica di auricolari e custodia, cambia modalità di ascolto e regola il volume dal **pannello di KDE Plasma 6**. La beta include il plasmoide e il servizio Rust per Linux x86-64.
+Controlla la carica di auricolari e custodia, cambia modalità di ascolto e regola il volume dal **pannello di KDE Plasma 6**. I pacchetti completi per Linux x86-64 includono il plasmoide e il servizio Rust.
 
 **Beta pubblica.** Le AirPods Pro 2 sono il modello di riferimento. Le immagini mostrano dispositivi simulati. Nessun modello ha ancora superato tutte le prove su hardware reale.
 
@@ -34,6 +34,8 @@ systemctl --user restart plasmapods.service
 ```
 
 **Pacchetti di sistema** · In alternativa, usa il [pacchetto Debian 13 (`.deb`) o Fedora (`.rpm`)](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.1). [Verifica il pacchetto](CONTRIBUTING.md#verify-a-download) prima di installarlo. Su Arch il `PKGBUILD` segue il ramo di sviluppo. Consulta la [guida ai pacchetti](docs/packaging.md#system-installation) per scegliere la beta e avviare il servizio.
+
+**Solo plasmoide** · Usa [PlasmaPods-0.1.0-beta.1.plasmoid](https://github.com/Lucenx9/PlasmaPods/releases/download/v0.1.0-beta.1/PlasmaPods-0.1.0-beta.1.plasmoid) solo se hai già il servizio Rust di PlasmaPods 0.1.0-beta.1 e ti manca il widget. [Verifica la somma SHA-256 nella sezione «Widget only» della release](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.1), poi esegui `kpackagetool6 -t Plasma/Applet -i PlasmaPods-0.1.0-beta.1.plasmoid` dalla cartella del download.
 
 Associa le AirPods in Plasma e chiudi LibrePods o altre app che usano il canale di controllo. Aggiungi **PlasmaPods** dal vassoio di sistema oppure da **Aggiungi oggetti**. Per aggiornare usa lo stesso metodo. Se vedi ancora la versione precedente, esci e rientra in Plasma.
 
