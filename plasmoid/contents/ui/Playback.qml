@@ -73,14 +73,15 @@ ColumnLayout {
             wrapMode: Text.Wrap
             text: view.api.translate("During conversations")
         }
-        QQC.ComboBox {
+        SettingPicker {
+            api: view.api
             Layout.fillWidth: parent.columns === 1
             objectName: "duckMode"
             Accessible.name: modeTitle.text
             implicitContentWidthPolicy: QQC.ComboBox.WidestText
             model: ["Volume cap", "Relative volume", "Pause playback"].map(label => view.api.translate(label))
-            currentIndex: view.duckMode
-            onActivated: i => view.api.send("duckMode", i)
+            reportedIndex: view.duckMode
+            onActivated: i => submit("duckMode", i)
         }
     }
     Toggle {
@@ -102,15 +103,16 @@ ColumnLayout {
             wrapMode: Text.Wrap
             text: view.api.translate(view.duckMode === 1 ? "Share of original volume" : "Volume during conversations")
         }
-        QQC.ComboBox {
+        SettingPicker {
+            api: view.api
             Layout.fillWidth: parent.columns === 1
             objectName: "duck"
             Accessible.name: limitTitle.text
             readonly property var limits: [0,15,25,40,60]
             model: [view.api.translate("Unchanged"),"15%","25%","40%","60%"]
-            currentIndex: limits.indexOf(view.api.state.duck ?? 0)
+            reportedIndex: limits.indexOf(view.api.state.duck ?? 0)
             displayText: currentIndex < 0 ? view.api.state.duck + "%" : currentText
-            onActivated: i => view.api.send("duck", limits[i])
+            onActivated: i => submit("duck", limits[i])
         }
     }
     Toggle {
