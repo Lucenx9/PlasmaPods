@@ -65,16 +65,15 @@ ColumnLayout {
         objectName: "adaptiveLevel"
         visible: root.api.supports("level") && root.api.settings.mode === 4 && root.api.settings.level !== undefined
         QQC.Label { text: root.api.translate("Less noise"); font.pixelSize: 12 }
-        QQC.Slider {
+        PairSlider {
             id: level
             objectName: "noiseAllowed"
             Layout.fillWidth: true
-            from: 0; to: 100; stepSize: 0
+            api: root.api
             Accessible.name: root.api.translate("Ambient noise allowed")
-            value: 100 - (root.api.settings.level ?? 0)
+            reportedValue: 100 - (root.api.settings.level ?? 0)
             live: false
-            onMoved: if (!pressed) root.api.send("level", 100 - Math.round(value))
-            onPressedChanged: if (!pressed) root.api.send("level", 100 - Math.round(value))
+            onEdited: amount => root.api.send("level", 100 - amount)
         }
         QQC.Label { text: root.api.translate("More noise"); font.pixelSize: 12 }
     }
