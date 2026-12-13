@@ -67,10 +67,9 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: root.api.translate("Assign one app or enter its audio ID. The profile applies when that app starts playing on these AirPods.")
     }
-    QQC.Button {
+    SettingsButton {
         objectName: "detectApp"
-        Layout.fillWidth: true
-        text: root.api.translate("Assign the playing app")
+        title: root.api.translate("Assign the playing app")
         icon.name: "audio-volume-high"
         enabled: !!root.saved
         onClicked: root.api.send("profileDetect",root.slot)
@@ -85,7 +84,9 @@ ColumnLayout {
         placeholderText: "com.spotify.Client"
         onAccepted: if (saveRule.enabled) saveRule.clicked()
     }
-    RowLayout {
+    GridLayout {
+        columns: root.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
+        Layout.fillWidth: true
         QQC.Button {
             id: saveRule
             objectName: "saveRule"

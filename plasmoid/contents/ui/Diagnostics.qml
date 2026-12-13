@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
 import org.kde.kirigami as K
+import "batterytext.js" as BatteryText
 
 ColumnLayout {
     id: root
@@ -15,6 +16,8 @@ ColumnLayout {
     }
     K.Separator { Layout.fillWidth: true }
     QQC.Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
         font.bold: true
         text: root.api.translate("Live diagnostics")
     }
@@ -38,7 +41,7 @@ ColumnLayout {
             QQC.Label {
                 textFormat: Text.PlainText
                 text: modelData[1] ? (modelData[2] || root.api.translate("Yes")) : root.api.translate("No")
-                color: modelData[1] ? K.Theme.positiveTextColor : K.Theme.textColor
+                color: modelData[1] ? BatteryText.readable(K.Theme.positiveTextColor, K.Theme.backgroundColor, K.Theme.textColor) : K.Theme.textColor
             }
         }
     }
