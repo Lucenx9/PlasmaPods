@@ -1,14 +1,15 @@
 # ![PlasmaPods](docs/branding/banner.svg)
 
-**English** · [Italiano](README.it.md) · [Try the demo](#try-it-without-installing) · [Install](#install-or-update) · [User guide](docs/guide.md) · [Compatibility](docs/compatibility.md)
+**English** · [Italiano](README.it.md) · [Install](#install-or-update) · [Try the demo](#try-it-without-installing) · [User guide](docs/guide.md) · [Compatibility](docs/compatibility.md)
 
+[![Download PlasmaPods 0.1.0-beta.1](docs/branding/download-en.svg)](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.1)
 [![Automated checks](https://github.com/Lucenx9/PlasmaPods/actions/workflows/check.yml/badge.svg)](https://github.com/Lucenx9/PlasmaPods/actions/workflows/check.yml)
 [![KDE Plasma 6.3+](docs/branding/plasma.svg)](#requirements)
 [![AGPL-3.0-only](docs/branding/license.svg)](LICENSE)
 
-Check the battery level of each AirPod and the case, switch noise control modes, and adjust volume from your **KDE Plasma 6 panel**. PlasmaPods connects a QML widget to your AirPods through a Rust service.
+Check the battery level of each AirPod and the case, switch noise control modes, and adjust volume from your **KDE Plasma 6 panel**. The beta includes the widget and its Rust service for Linux x86-64.
 
-**Experimental.** AirPods Pro 2 are the reference model. The screenshots use simulated devices. No model has passed the full hardware checklist yet.
+**Public beta.** AirPods Pro 2 are the reference model. The screenshots use simulated devices. No model has passed the full hardware checklist yet.
 
 <p align="center">
   <picture>
@@ -18,28 +19,38 @@ Check the battery level of each AirPod and the case, switch noise control modes,
   <img width="330" src="docs/images/settings.png" alt="AirPods Settings with individual battery levels, listening profiles and device controls">
 </p>
 
-## Try it without installing
+## Install or update
 
-Install the [requirements](#requirements), then run these commands in a Plasma session.
+**No compiler required** · Check the [requirements](#requirements) and download [plasmapods-linux-x86_64.tar.gz](https://github.com/Lucenx9/PlasmaPods/releases/download/v0.1.0-beta.1/plasmapods-linux-x86_64.tar.gz) and [SHA256SUMS](https://github.com/Lucenx9/PlasmaPods/releases/download/v0.1.0-beta.1/SHA256SUMS) into an empty folder. [Verify the build provenance](CONTRIBUTING.md#verify-a-download), then check the SHA-256 checksum and install from that folder as your regular user.
 
 ```sh
-git clone https://github.com/Lucenx9/PlasmaPods.git
-cd PlasmaPods
-./scripts/demo
+sha256sum --check --ignore-missing SHA256SUMS &&
+tar -xzf plasmapods-linux-x86_64.tar.gz &&
+cd plasmapods &&
+./scripts/install --prebuilt &&
+systemctl --user daemon-reload &&
+systemctl --user reenable plasmapods.service &&
+systemctl --user restart plasmapods.service
 ```
 
-Select **ANC**, then **Adaptive** to reveal the noise slider. The demo uses a private session bus, leaves Bluetooth and system volume alone, and discards preferences on exit. [Try other models](docs/guide.md#demo).
+**System packages** · Alternatively, choose the [Debian 13 `.deb` or Fedora `.rpm`](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.1). [Check the package](CONTRIBUTING.md#verify-a-download) before installing. The Arch `PKGBUILD` tracks the development branch. See the [package guide](docs/packaging.md#system-installation) to pin the beta and start the service.
+
+Pair your AirPods in Plasma and close LibrePods or any other app using the control channel. Add **PlasmaPods** in **System Tray Settings** or **Add Widgets**. Use the same method to update. If the old widget persists, log out and back in.
 
 ## Requirements
 
 Use Plasma 6.3 or later with Kirigami, Qt Quick Controls, Qt SVG, the Plasma workspace D-Bus QML module, BlueZ, and a systemd user session.
 
-To build, install Git, Rust with Cargo, a C compiler and linker, pkg-config, and libdbus headers. The demo also needs `plasmawindowed`.
-
 Volume control requires PipeWire Pulse and `pactl` with JSON support. Alerts use `notify-send`.
 
 <details>
-<summary>Debian 13 dependencies with KDE and Rust installed</summary>
+<summary>Build from source and install demo dependencies</summary>
+
+To build, install Git, Rust with Cargo, a C compiler and linker, pkg-config, and libdbus headers. The demo also needs `plasmawindowed`.
+
+From the source directory, run the installation commands above as your regular user, starting at `./scripts/install` and omitting `--prebuilt`.
+
+Debian 13 with KDE and Rust
 
 ```sh
 sudo apt install git build-essential pkg-config libdbus-1-dev bluez pulseaudio-utils libnotify-bin \
@@ -48,20 +59,17 @@ sudo apt install git build-essential pkg-config libdbus-1-dev bluez pulseaudio-u
 
 </details>
 
-## Install or update
+## Try it without installing
 
-Choose one method. For a [prebuilt archive](docs/guide.md#installation) or [system package](docs/packaging.md), follow the linked instructions.
-
-**From source** · Pair your AirPods in Plasma’s Bluetooth settings. Close LibrePods or any other app using the control channel. From the source directory, run these commands as your regular user.
+Install the [build and demo dependencies](#requirements), then run these commands in a Plasma session.
 
 ```sh
-./scripts/install &&
-systemctl --user daemon-reload &&
-systemctl --user reenable plasmapods.service &&
-systemctl --user restart plasmapods.service
+git clone --branch v0.1.0-beta.1 --depth 1 https://github.com/Lucenx9/PlasmaPods.git
+cd PlasmaPods
+./scripts/demo
 ```
 
-Add **PlasmaPods** in **System Tray Settings** or **Add Widgets**. Choose one location. To update, repeat the commands from the new source directory. If the old widget persists, log out and back in.
+Select **ANC**, then **Adaptive** to reveal the noise slider. The demo uses a private session bus, leaves Bluetooth and system volume alone, and discards preferences on exit. [Try other models](docs/guide.md#demo).
 
 ## Using PlasmaPods
 
