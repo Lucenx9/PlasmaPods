@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cargo build --locked
+cargo build --target-dir target --locked
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export QT_QUICK_CONTROLS_STYLE=org.kde.desktop

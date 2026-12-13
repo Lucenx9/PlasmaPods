@@ -18,7 +18,11 @@ for path in "$HOME" "$config" "$data"; do
     [[ $path == /* && $path =~ [^/] && "$path/" != */../* ]] || unsafe "$path"
     ancestor=$path
     while [[ -n $ancestor ]]; do
-        [[ ! -L "$ancestor" ]] || unsafe "$ancestor"
+        if [[ -L $ancestor ]]; then
+            # Atomic desktops put /home in /var. Never follow a user-level alias.
+            [[ $ancestor == /home && -d /var/home && ! -L /var && ! -L /var/home &&
+                /home -ef /var/home ]] || unsafe "$ancestor"
+        fi
         ancestor=${ancestor%/*}
     done
 done

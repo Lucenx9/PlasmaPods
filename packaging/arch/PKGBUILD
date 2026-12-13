@@ -29,12 +29,12 @@ prepare() {
 
 build() {
     cd "$srcdir/PlasmaPods" || return 1
-    cargo build --release --frozen
+    cargo build --target-dir target --release --frozen
 }
 
 check() {
     cd "$srcdir/PlasmaPods" || return 1
-    cargo test --release --frozen --test protocol
+    cargo test --target-dir target --release --frozen --test protocol
 }
 
 package() {
