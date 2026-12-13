@@ -500,12 +500,11 @@ impl Playback {
             return Ok(());
         }
         self.cancel_resume();
-        self.speech = Some((now, None));
+        // An interrupted lookup must not suppress the next speech start.
+        self.speech = None;
         let sink = Sink::find(address).await?;
         let paused = pause_routed(bus, &sink, &streams().await?).await?;
-        if speech.resume {
-            self.speech = Some((now, paused));
-        }
+        self.speech = Some((now, if speech.resume { paused } else { None }));
         Ok(())
     }
 
