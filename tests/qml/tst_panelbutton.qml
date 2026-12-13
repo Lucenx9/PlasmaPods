@@ -39,6 +39,22 @@ TestCase {
         verify(!label.visible && icon.visible)
     }
 
+    function test_vertical_percentage_fits_thin_panel() {
+        button.vertical = true
+        panel.thickness = 18
+        waitForPolish(panel)
+        compare(button.width, 18)
+        const label = findChild(button, "batteryPercentage")
+        for (const n of [0, 7, 86, 100]) {
+            button.level = n
+            compare(label.text.replace(/\s/g, ""), n + "%")
+            verify(label.paintedWidth <= button.width, n + "% exceeds panel width")
+            verify(label.paintedHeight <= button.height)
+        }
+        button.level = -1
+        verify(findChild(button, "coppia").visible)
+    }
+
     function test_compact_size_data() {
         return [
             {tag: "horizontal", vertical: false, thickness: 42, icon: 22},
