@@ -6,7 +6,7 @@ name=io.github.Lucenx9.PlasmaPods
 tmp=$(mktemp -d)
 export XDG_CONFIG_HOME="$tmp" XDG_STATE_HOME="$tmp/state" DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/plasmapods
 mkdir -p "$tmp/plasmapods"
-echo '[true,false]' > "$tmp/plasmapods/preferences.json"
+prefs="$tmp/plasmapods/preferences.json"
 trap 'if [[ -n ${pid:-} ]]; then kill "$pid" 2>/dev/null || true; fi; rm -rf -- "$tmp"' EXIT
 
 start_service() {
@@ -18,16 +18,45 @@ start_service() {
     done
     exit 1
 }
+stop_service() {
+    kill "$pid"
+    wait "$pid" || test "$?" -eq 143
+    pid=
+}
 check_snapshot() {
     busctl --user --json=short call "$name" /PlasmaPods "$name" Wait s '' |
         python3 -c 'import json,sys
 s=json.loads(json.load(sys.stdin)["data"][0])
 assert s["status"]=="radio" and not s["demo"] and s["device"]["levels"]==[None]*3
-assert s["pause"] and not s["popup"] and s["language"]==int(sys.argv[1])' "$1"
+expected=json.loads(sys.argv[1])
+actual={key:s[key] for key in expected}
+assert actual==expected, (actual,expected)' "$1"
 }
 
 start_service
-check_snapshot 0
+check_snapshot '{"pause":true,"resume":true,"pauseLast":false,"duckResume":false}'
+stop_service
+
+# A directory in place of the file forces a read error even as root.
+mkdir "$prefs"
+start_service
+check_snapshot '{"pause":false,"resume":false}'
+stop_service
+rmdir "$prefs"
+
+echo '{' > "$prefs"
+start_service
+check_snapshot '{"pause":false,"resume":false}'
+stop_service
+
+echo '{"pause":false,"popup":false,"resume":false}' > "$prefs"
+start_service
+check_snapshot '{"pause":false,"resume":false,"popup":false}'
+stop_service
+
+echo '[true,false]' > "$prefs"
+start_service
+check_snapshot '{"pause":true,"resume":false,"popup":false,"language":0}'
 history_dir="$XDG_STATE_HOME/plasmapods/history"
 mkdir -p "$history_dir"
 echo '[]' > "$history_dir/00:11:22:33:44:55.json"
@@ -38,13 +67,11 @@ test -e "$history_dir/keep.json"
 echo stale > "$tmp/plasmapods/preferences.$pid.tmp"
 if busctl --user call "$name" /PlasmaPods "$name" Set ss mute 1 2>/dev/null; then exit 1; fi
 busctl --user call "$name" /PlasmaPods "$name" Set ss language 2
-test "$(stat -c %a "$tmp/plasmapods/preferences.json")" = 600
+test "$(stat -c %a "$prefs")" = 600
 test "$(cat "$tmp/plasmapods/preferences.$pid.tmp")" = stale
-kill "$pid"
-wait "$pid" || test "$?" -eq 143
-pid=
+stop_service
 PLASMAPODS_EXPERIMENTAL_MIC=1 start_service
-check_snapshot 2
+check_snapshot '{"pause":true,"resume":false,"popup":false,"language":2}'
 kill -TERM "$pid"
 wait "$pid"
 pid=

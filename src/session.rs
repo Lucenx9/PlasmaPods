@@ -222,7 +222,7 @@ pub async fn run(
     if let Some(model) = demo {
         return app.demo(model).await;
     }
-    app.prefs = Preferences::load().unwrap_or_default();
+    app.prefs = Preferences::load();
     app.apply_preferences();
     if !crate::microphone::experimental() {
         return app.live().await;
@@ -463,7 +463,6 @@ impl App<'_> {
         Ok(())
     }
     async fn demo(&mut self, models: Vec<Model>) -> Result<()> {
-        self.prefs.defaults.pause = true;
         self.state.pairs = models
             .into_iter()
             .enumerate()

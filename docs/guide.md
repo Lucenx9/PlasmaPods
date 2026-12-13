@@ -78,7 +78,11 @@ Listening modes change when the AirPods report them. A change via the stem also 
 
 ## Playback and conversations
 
-Volume and mute target the Bluetooth output matching the AirPods address. Auto Pause is off by default. Choose to pause on the first or last removal. Playback pause requires a single active stream and a single matching local MPRIS player on the AirPods output. PlasmaPods checks process IDs and can match the desktop entry to a portal app ID or executable name. Missing or ambiguous metadata can prevent pausing, particularly with Flatpak, Snap, Chromium and Electron. With Auto Pause enabled, **Resume when worn again** can restart a single player paused by PlasmaPods within 30 seconds. It requires the previous ear count, the same paused player and stream on the same output, and no active audio streams. Players that destroy paused streams cannot resume automatically.
+Volume and mute target the Bluetooth output matching the AirPods address.
+
+On a fresh setup, **Auto Pause** and **Resume when worn again** are on. PlasmaPods pauses when you remove the first AirPod. Playback can resume within 30 seconds once you’re wearing the same number of AirPods as before. You can turn off either feature or choose **Pause only when the last AirPod is removed**. Existing settings stay unchanged.
+
+Pausing requires a single active stream and a single matching local MPRIS player on the AirPods output. PlasmaPods checks process IDs and can match the desktop entry to a portal app ID or executable name. Missing or ambiguous metadata can prevent pausing, particularly with Flatpak, Snap, Chromium and Electron. PlasmaPods can resume only a player it paused, with the same stream on the same output and no active audio streams. Players that destroy paused streams cannot resume automatically.
 
 On AirPods 4 ANC, 5, Pro 2 and Pro 3 you can enable double and triple presses for next and previous track for the current connection. Enable only if native Bluetooth controls do not already skip tracks. PlasmaPods forwards presses to one unambiguous active MPRIS player.
 
