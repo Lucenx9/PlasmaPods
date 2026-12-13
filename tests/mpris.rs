@@ -257,3 +257,25 @@ async fn invalidation_after_confirmation_cancels_resume_even_without_a_pause_sig
     daemon.kill().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn manual_pause_during_initial_status_read_is_not_ours() -> Result<()> {
+    let (mut daemon, server, bus, mut calls) = mpris::setup(true).await?;
+    let transport = server
+        .object_server()
+        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+        .await?;
+    // The initial snapshot still reports Playing just as the user pauses.
+    {
+        let mut player = transport.get_mut().await;
+        player.playing = false;
+        player
+            .delay_confirmation
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    let (sink, stream) = route();
+    assert!(pause_routed(&bus, &sink, &[stream]).await?.is_none());
+    assert!(calls.try_recv().is_err());
+    daemon.kill().await?;
+    Ok(())
+}

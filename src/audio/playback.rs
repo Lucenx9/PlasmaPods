@@ -139,6 +139,28 @@ fn owner_of(players: &BTreeMap<String, Player>, stream: &Value) -> Option<String
     None
 }
 
+fn routed_owner(
+    players: &BTreeMap<String, Player>,
+    streams: &[Value],
+    stream: &Value,
+) -> Option<String> {
+    let owner = owner_of(players, stream)?;
+    let player = &players[&owner];
+    for other in streams {
+        if other["corked"] != false || other["sink"] == stream["sink"] {
+            continue;
+        }
+        if !player.matches(&other["properties"], true) {
+            continue;
+        }
+        // Only distinct native PIDs can disambiguate a match across outputs.
+        if !player.matches(&stream["properties"], false) || owner_of(players, other)? == owner {
+            return None;
+        }
+    }
+    Some(owner)
+}
+
 pub(super) async fn playing(
     bus: &Connection,
     sink: &Sink,
@@ -152,12 +174,9 @@ pub(super) async fn playing(
         return Ok(None);
     };
     let players = players(bus).await?;
-    let Some(owner) = owner_of(&players, stream) else {
+    let Some(owner) = routed_owner(&players, streams, stream) else {
         return Ok(None);
     };
-    if !sink.routes_player(streams, &players[&owner], true) {
-        return Ok(None);
-    }
     let proxy = transport(bus, &owner).await?;
     let status = proxy.get_property::<String>("PlaybackStatus").await?;
     Ok((status == "Playing").then_some((owner, index)))
@@ -347,11 +366,13 @@ pub async fn pause_routed(
     let changes = properties
         .receive_signal_with_args("PropertiesChanged", &[(0, "org.mpris.MediaPlayer2.Player")])
         .await?;
+    // A manual pause during subscription must not give us permission to resume.
+    let player = transport(bus, &owner).await?;
+    if player.get_property::<String>("PlaybackStatus").await? != "Playing" {
+        return Ok(None);
+    }
     let when = Instant::now();
-    transport(bus, &owner)
-        .await?
-        .call::<_, _, ()>("Pause", &())
-        .await?;
+    player.call::<_, _, ()>("Pause", &()).await?;
     let Ok(confirmed) =
         tokio::time::timeout(Duration::from_millis(500), confirm_pause(&properties)).await
     else {
