@@ -251,11 +251,14 @@ async fn check_speech_pause(worker: &Conversation) -> Result<()> {
         let input = json!([{"index":7,"sink":42,"corked":paused,"properties":{"pipewire.access.portal.app_id":"com.example.Music"}}]);
         fs::write("streams", format!("{input}\n"))
     };
+    // A transient stream lookup failure must not consume the next speech start.
+    fs::write("streams", "invalid\n")?;
+    assert!(playback.conversation(&bus, worker, start).await.is_err());
     route(false)?;
     playback.conversation(&bus, worker, update).await?;
     assert!(calls.try_recv().is_err());
     playback.conversation(&bus, worker, start).await?;
-    assert_eq!(calls.try_recv()?, "Pause");
+    assert_eq!(calls.try_recv().ok(), Some("Pause"), "missed speech pause");
     route(true)?;
     playback.conversation(&bus, worker, start).await?;
     playback.conversation(&bus, worker, end).await?;
