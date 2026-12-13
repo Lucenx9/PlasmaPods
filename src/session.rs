@@ -1,3 +1,4 @@
+mod connection;
 mod listening;
 
 use crate::{
@@ -299,6 +300,7 @@ impl App<'_> {
         if status == "radio" {
             self.state.pairs.clear();
             self.state.current = None;
+            self.restore = Restore::default();
         }
         self.history.disconnect();
         if self.state.demo || status == "radio" {
@@ -313,6 +315,11 @@ impl App<'_> {
             session: Session::new(status, false),
             ..Default::default()
         };
+        if status == "unavailable"
+            && let Ok(pair) = self.pair(self.state.current.as_deref())
+        {
+            self.state.name = pair.name.clone();
+        }
         self.apply_preferences();
     }
     fn pair(&self, id: Option<&str>) -> Result<&Pair> {
@@ -492,7 +499,10 @@ impl App<'_> {
             "select" if self.state.already_selected(req) => Ok(()),
             "select" => self.show_demo(req.text.as_deref()).await,
             "connect" => self.show_demo(req.target.as_deref()).await,
-            "language" | "indicator" => self.preference(&req.key, req.value),
+            "language" | "indicator" => {
+                self.preference(&req.key, req.value)?;
+                self.publish()
+            }
             _ if self.state.session.status != "ready" => anyhow::bail!("AirPods disconnected"),
             "demoApp" => {
                 self.on_application(req.text.clone().filter(|s| !s.is_empty()), None)
@@ -555,8 +565,7 @@ impl App<'_> {
             let available = dbus.name_has_owner(BLUEZ.try_into()?).await?;
             tokio::select! {
                 change = owners.next() => {
-                    self.state.microphone.shutdown().await;
-                    self.state.microphone = Default::default();
+                    self.bluez_changed().await?;
                     change.context("System bus closed")?;
                     activate = false;
                 }
@@ -682,10 +691,21 @@ impl App<'_> {
             }
             "forget" => self.forget(req.text.as_deref()),
             "select" => self.select(req).await,
+            "disconnect" if self.state.session.status == "sync" => {
+                let device = self
+                    .pair(req.target.as_deref())?
+                    .device
+                    .clone()
+                    .context("Device unavailable")?;
+                self.disconnect(&device).await
+            }
             "connect" if self.state.session.status == "offline" => {
                 self.pair(req.target.as_deref())?.connect().await
             }
-            "language" | "indicator" => self.preference(&req.key, req.value),
+            "language" | "indicator" => {
+                self.preference(&req.key, req.value)?;
+                self.publish()
+            }
             "refresh" => Ok(()),
             _ => Err(anyhow::anyhow!("AirPods disconnected")),
         }
@@ -711,38 +731,6 @@ impl App<'_> {
                 self.retry().await
             }
         }
-    }
-
-    async fn connected(&mut self, device: bluer::Device, catalog: &mut Catalog<'_>) -> Result<()> {
-        let events = device.events().await?;
-        let disconnected = bluetooth::disconnected(
-            events,
-            async || Ok(device.is_connected().await? && device.is_paired().await?),
-            async || device.events().await,
-        );
-        futures_util::pin_mut!(disconnected);
-        if !device.is_connected().await? || !device.is_paired().await? {
-            return Ok(());
-        }
-        let link = tokio::select! {
-            _ = &mut disconnected => return Ok(()),
-            result = timeout(Duration::from_secs(22), Link::open(device.clone())) => result??,
-        };
-        let result = self.run_link(&link, disconnected, catalog).await;
-        self.state.microphone.stop(&link).await;
-        result
-    }
-
-    fn startup(&mut self) -> Result<Startup> {
-        let id = self
-            .state
-            .current
-            .as_deref()
-            .context("Device unavailable")?;
-        Ok(Startup {
-            allow_restore: self.restore.claim(id) && self.state.restore,
-            ..Startup::default()
-        })
     }
 
     async fn run_link(
@@ -773,23 +761,22 @@ impl App<'_> {
                     }
                 }
                 _ = tokio::time::sleep_until(startup.restore_at.unwrap_or(deadline)), if startup.restore_at.is_some() => {
-                    startup.restore_at = None;
+                    self.consume_restore(&mut startup);
                     self.restore_listening(Some(link)).await;
                     deadline = Instant::now() + Duration::from_secs(4);
                 }
                 Some(req) = self.rx.recv() => {
-                    startup.allow_restore = false;
-                    startup.restore_at = None;
+                    self.consume_restore(&mut startup);
                     if self.request(req, link, &mut deadline).await? {return Ok(());}
                 }
                 change = self.state.microphone.changed() => self.state.microphone.advance(change, link).await,
                 _ = &mut disconnected => return Ok(()),
                 Some(update) = updates.next() => {
-                    if !self.state.update_pairs(update) {
+                    if !self.refresh_pairs(update) {
                         return Ok(());
                     }
                 }
-                Some(app) = applications.next(), if self.rules_enabled() => {
+                Some(app) = applications.next(), if self.rules_enabled(&startup) => {
                     self.on_application(app, Some(link)).await;
                     deadline = Instant::now() + Duration::from_secs(4);
                 }
@@ -834,8 +821,9 @@ impl App<'_> {
         Ok(())
     }
 
-    fn rules_enabled(&self) -> bool {
-        self.state.profiles.automated()
+    fn rules_enabled(&self, startup: &Startup) -> bool {
+        startup.restore_at.is_none()
+            && self.state.profiles.automated()
             && self.state.session.device.settings.contains_key("mode")
             && self.state.session.device.supports("mode")
             && !self.waiting()
@@ -866,6 +854,13 @@ impl App<'_> {
         }
         if !was_pending && self.state.session.pending.is_some() {
             *deadline = Instant::now() + Duration::from_secs(4);
+        }
+        self.finish_request(req, result, quit)
+    }
+
+    fn finish_request(&mut self, req: Request, result: Result<()>, quit: bool) -> Result<bool> {
+        if quit {
+            self.reset("starting");
         }
         self.publish()?;
         let _ = req.reply.send(result);
@@ -1055,11 +1050,7 @@ impl App<'_> {
             ) => self.preference(&req.key, req.value),
             ("disconnect", Some(link)) => {
                 self.state.microphone.stop(link).await;
-                timeout(Duration::from_secs(7), link.device.disconnect())
-                    .await?
-                    .context("Could not disconnect")?;
-                self.nearby.inhibit(link.device.address());
-                Ok(())
+                self.disconnect(&link.device).await
             }
             (key @ ("volume" | "mute" | "output"), audio) => match audio {
                 Some(link) => self.change_audio(req, link).await,
@@ -1191,3 +1182,7 @@ mod tests {
         assert!(!state.update_pairs(Ok(None)));
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/common/session_lifecycle.rs"]
+mod lifecycle;
