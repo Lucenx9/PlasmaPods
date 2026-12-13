@@ -10,6 +10,8 @@ QQC.Slider {
     from: 0
     to: 100
     stepSize: 0
+    Keys.onLeftPressed: if (!pressed) edited(Math.max(0, Math.round(value) - 1))
+    Keys.onRightPressed: if (!pressed) edited(Math.min(100, Math.round(value) + 1))
     value: reportedValue
 
     // SetFor uses the selection at send time. Never carry a drag across pairs.
