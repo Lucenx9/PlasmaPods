@@ -112,11 +112,12 @@ ColumnLayout {
             onClicked: view.api.send("disconnect",1)
         }
     }
-    Playback { api: settings.api; visible: settings.page === "Audio"; Layout.fillWidth: true }
-    Profiles { api: settings.api; visible: settings.page === "Profiles"; Layout.fillWidth: true }
-    Diagnostics { api: settings.api; visible: settings.page === "Diagnostics"; Layout.fillWidth: true }
-    History { api: settings.api; visible: settings.page === "History"; Layout.fillWidth: true }
-    Hardware { api: settings.api; visible: settings.page === "Hardware"; Layout.fillWidth: true }
-    Desktop { api: settings.api; visible: settings.page === "Desktop"; Layout.fillWidth: true }
-    Nearby { api: settings.api; visible: settings.page === "Nearby"; Layout.fillWidth: true }
+    // Hidden items can retain keyboard focus and act on the newly selected pair.
+    Playback { api: settings.api; enabled: visible; visible: settings.page === "Audio"; Layout.fillWidth: true }
+    Profiles { api: settings.api; enabled: visible; visible: settings.page === "Profiles"; Layout.fillWidth: true }
+    Diagnostics { api: settings.api; enabled: visible; visible: settings.page === "Diagnostics"; Layout.fillWidth: true }
+    History { api: settings.api; enabled: visible; visible: settings.page === "History"; Layout.fillWidth: true }
+    Hardware { api: settings.api; enabled: visible; visible: settings.page === "Hardware"; Layout.fillWidth: true }
+    Desktop { api: settings.api; enabled: visible; visible: settings.page === "Desktop"; Layout.fillWidth: true }
+    Nearby { api: settings.api; enabled: visible; visible: settings.page === "Nearby"; Layout.fillWidth: true }
 }
