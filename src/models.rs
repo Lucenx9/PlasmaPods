@@ -204,14 +204,21 @@ impl crate::Device {
         frame.extend_from_slice(name.as_bytes());
         Some(frame)
     }
+    fn off_allowed(&self) -> bool {
+        !self.supports("allowOff")
+            || (self.settings.get("allowOff") == Some(&1) && self.sent.get("allowOff") != Some(&0))
+    }
+
     pub fn cycle_mask(&self) -> u8 {
         if !self.supports("cycle") {
             return 0;
         }
         let supported = if self.supports("level") { 0xf } else { 0x7 };
-        let off = !self.supports("allowOff")
-            || (self.settings.get("allowOff") == Some(&1) && self.sent.get("allowOff") != Some(&0));
-        if off { supported } else { supported & !1 }
+        if self.off_allowed() {
+            supported
+        } else {
+            supported & !1
+        }
     }
 
     pub fn available_modes(&self) -> Vec<u8> {
@@ -227,7 +234,7 @@ impl crate::Device {
                 modes.push(4);
             }
         }
-        if !self.supports("allowOff") || self.settings.get("allowOff") != Some(&0) {
+        if self.off_allowed() {
             modes.push(1);
         }
         modes
