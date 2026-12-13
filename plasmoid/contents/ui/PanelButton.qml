@@ -20,12 +20,20 @@ MouseArea {
     Accessible.role: Accessible.Button
 
     Text {
+        id: percentage
         objectName: "batteryPercentage"
         visible: button.level >= 0
         anchors.fill: parent
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        text: button.level + "%"
+        FontMetrics {
+            id: minimumFont
+            font.pixelSize: percentage.minimumPixelSize
+            font.weight: percentage.font.weight
+        }
+        readonly property string reading: button.level + "%"
+        text: button.vertical && minimumFont.advanceWidth(reading) > width
+              ? button.level + "\n%" : reading
         font.pixelSize: 12
         font.weight: Font.DemiBold
         fontSizeMode: Text.Fit
