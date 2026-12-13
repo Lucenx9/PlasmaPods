@@ -78,7 +78,11 @@ In **Audio e riproduzione** puoi scegliere le cuffie come uscita predefinita. Il
 
 ## Riproduzione e conversazioni
 
-Volume e silenziamento agiscono solo sull'uscita Bluetooth identificata dall'indirizzo delle cuffie. La pausa automatica è disattivata inizialmente. Puoi scegliere la pausa quando togli il primo o l’ultimo auricolare. Occorrono un solo flusso attivo sulle AirPods e un unico lettore MPRIS locale corrispondente. Per i lettori multiprocesso, PlasmaPods confronta anche la voce desktop MPRIS con l'identificativo dell'app nel portale o il nome dell'eseguibile. Se i metadati mancano o sono ambigui la pausa può non funzionare, in particolare con Flatpak, Snap, Chromium ed Electron. Con la pausa attiva, **Riprendi quando le indossi di nuovo** può riavviare entro 30 secondi un singolo lettore messo in pausa da PlasmaPods. Servono lo stesso numero di auricolari indossati, lo stesso lettore in pausa e lo stesso flusso sulla stessa uscita, senza altri flussi attivi. Alcuni lettori eliminano il flusso in pausa e impediscono la ripresa.
+Volume e silenziamento agiscono solo sull'uscita Bluetooth identificata dall'indirizzo delle cuffie.
+
+Alla prima configurazione, **Pausa automatica** e **Riprendi quando le indossi di nuovo** sono attive. PlasmaPods mette in pausa la riproduzione quando togli il primo AirPod e può riprenderla se entro 30 secondi torni a indossare lo stesso numero di auricolari. Puoi disattivare la pausa o la ripresa oppure scegliere **Pausa solo quando togli l’ultimo AirPod**. Le impostazioni già salvate restano invariate.
+
+Per la pausa occorrono un solo flusso attivo sulle AirPods e un unico lettore MPRIS locale corrispondente. Per i lettori multiprocesso, PlasmaPods confronta anche la voce desktop MPRIS con l'identificativo dell'app nel portale o il nome dell'eseguibile. Se i metadati mancano o sono ambigui la pausa può non funzionare, in particolare con Flatpak, Snap, Chromium ed Electron. PlasmaPods può riavviare solo un lettore che ha messo in pausa, con lo stesso flusso sulla stessa uscita e senza altri flussi attivi. Alcuni lettori eliminano il flusso in pausa e impediscono la ripresa.
 
 Su AirPods 4 ANC, 5, Pro 2 e Pro 3 puoi attivare due o tre pressioni per passare al brano successivo o precedente. La scelta vale per la connessione corrente. Usala solo se il Bluetooth non cambia già traccia. PlasmaPods inoltra i comandi quando identifica un solo lettore MPRIS attivo sulle AirPods.
 

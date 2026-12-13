@@ -93,7 +93,7 @@ impl Preset {
 impl Default for DevicePrefs {
     fn default() -> Self {
         Self {
-            pause: false,
+            pause: true,
             popup: true,
             alerts: false,
             osd: false,
@@ -105,7 +105,7 @@ impl Default for DevicePrefs {
             duck_resume: false,
             history: false,
             export_battery: false,
-            resume: false,
+            resume: true,
             duck: 0,
             preset: None,
         }
@@ -134,6 +134,7 @@ impl Preferences {
                 defaults: DevicePrefs {
                     pause,
                     popup,
+                    resume: false,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -160,8 +161,22 @@ impl Preferences {
         }
     }
 
-    pub fn load() -> Result<Self> {
-        Self::parse(&std::fs::read(config()?)?)
+    fn read() -> Result<Self> {
+        match std::fs::read(config()?) {
+            Ok(data) => Self::parse(&data),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub fn load() -> Self {
+        // Unreadable settings may contain an opt-out. Only a missing file is a fresh setup.
+        Self::read().unwrap_or_else(|_| {
+            let mut prefs = Self::default();
+            prefs.defaults.pause = false;
+            prefs.defaults.resume = false;
+            prefs
+        })
     }
     pub fn get(&self, device: Option<&str>) -> DevicePrefs {
         device
@@ -261,6 +276,20 @@ mod tests {
     }
 
     #[test]
+    fn wear_opt_outs_survive_reload_for_each_pair() {
+        let mut prefs = Preferences::default();
+        prefs.update(Some("first".into()), "resume", 0).unwrap();
+        prefs.update(Some("second".into()), "pause", 0).unwrap();
+        let saved = Preferences::parse(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+        let first = saved.get(Some("first"));
+        let second = saved.get(Some("second"));
+        let other = saved.get(Some("other"));
+        assert!(first.pause && !first.resume);
+        assert!(!second.pause && !second.resume);
+        assert!(other.pause && other.resume);
+    }
+
+    #[test]
     fn legacy_defaults_survive_per_device_updates_and_reload() {
         for data in [
             r#"[true,false]"#,
@@ -274,7 +303,7 @@ mod tests {
             let saved = Preferences::parse(&serde_json::to_vec(&prefs).unwrap()).unwrap();
             assert!(!saved.get(Some("first")).pause);
             let second = saved.get(Some("second"));
-            assert!(second.pause && !second.popup);
+            assert!(second.pause && !second.resume && !second.popup);
             assert_eq!(second.duck, duck);
             assert_eq!(saved.language, language);
             assert!(saved.indicator);
