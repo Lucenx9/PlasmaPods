@@ -14,10 +14,6 @@ use zeroize::Zeroizing;
 
 type Packet = Zeroizing<Vec<u8>>;
 
-pub fn experimental() -> bool {
-    std::env::var("PLASMAPODS_EXPERIMENTAL_MIC").as_deref() == Ok("1")
-}
-
 const START: &[u8] = &[
     4, 0, 4, 0, 0x58, 0, 0, 0, 9, 0, 0, 1, 0x82, 0, 0, 0, 4, 0x96, 0,
 ];

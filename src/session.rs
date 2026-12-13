@@ -58,14 +58,11 @@ struct State {
 impl State {
     async fn refresh_microphone(
         &mut self,
-        link: &Link,
-        experimental: bool,
+        link: &impl crate::microphone::Transport,
         stereo: bool,
     ) -> Result<()> {
-        let eligible = experimental
-            && stereo
-            && self.session.status == "ready"
-            && self.session.device.model.is_some();
+        let eligible =
+            stereo && self.session.status == "ready" && self.session.device.model.is_some();
         self.microphone.available(link, eligible).await
     }
 
@@ -224,9 +221,6 @@ pub async fn run(
     }
     app.prefs = Preferences::load();
     app.apply_preferences();
-    if !crate::microphone::experimental() {
-        return app.live().await;
-    }
     use tokio::signal::unix::{SignalKind, signal};
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -756,7 +750,6 @@ impl App<'_> {
         let updates = catalog.updates();
         futures_util::pin_mut!(updates);
         let mut frame = [0; 4096];
-        let experimental = crate::microphone::experimental();
         let mut stereo = false;
         self.conversation = Some(audio::Conversation::new(link.device.address()));
         let mut battery = crate::battery_provider::Provider::new(&link.device);
@@ -806,9 +799,7 @@ impl App<'_> {
                 }
                 _ = tokio::time::sleep_until(deadline), if self.waiting() => self.state.session.expire()?,
             }
-            self.state
-                .refresh_microphone(link, experimental, stereo)
-                .await?;
+            self.state.refresh_microphone(link, stereo).await?;
             battery.update(self.state.export_battery, &self.state.session.device);
             self.publish()?;
         }
@@ -1131,6 +1122,28 @@ impl App<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn hd_microphone_is_offered_without_starting_capture() {
+        struct SilentLink;
+        impl crate::microphone::Transport for SilentLink {
+            async fn transmit(&self, _: &[u8]) -> Result<()> {
+                panic!("Showing the HD option must not send microphone commands")
+            }
+        }
+        let mut state = State::default();
+        state.session.status = "ready";
+        state.refresh_microphone(&SilentLink, true).await.unwrap();
+        assert!(serde_json::to_value(&state.microphone).unwrap()["hdMic"].is_null());
+        state.session.device.model = Model::lookup("A3048");
+        state.refresh_microphone(&SilentLink, true).await.unwrap();
+        assert_eq!(
+            serde_json::to_value(&state.microphone).unwrap()["hdMic"],
+            "off"
+        );
+        state.refresh_microphone(&SilentLink, false).await.unwrap();
+        assert!(serde_json::to_value(&state.microphone).unwrap()["hdMic"].is_null());
+    }
 
     #[test]
     fn only_a_bluetooth_reconnect_rearms_the_preset() {

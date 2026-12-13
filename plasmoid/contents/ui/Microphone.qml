@@ -45,6 +45,7 @@ ColumnLayout {
                 id: options
                 objectName: "micOptions"
                 property int returnReason: Qt.PopupFocusReason
+                width: mic.phase === "" ? implicitWidth : Math.max(implicitWidth, hdOption.implicitWidth + leftPadding + rightPadding)
                 x: picker.width - width
                 y: picker.height
                 margins: K.Units.smallSpacing
@@ -76,8 +77,9 @@ ColumnLayout {
                     height: visible ? implicitHeight : 0
                 }
                 QQC.MenuItem {
+                    id: hdOption
                     objectName: "hdMic"
-                    text: mic.api.translate("High quality (PipeWire)")
+                    text: mic.api.translate("HD microphone (Experimental)")
                     visible: mic.phase !== ""
                     height: visible ? implicitHeight : 0
                     enabled: visible

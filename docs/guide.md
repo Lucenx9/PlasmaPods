@@ -150,7 +150,7 @@ This command removes the rule and keeps the profile.
 ~/.local/bin/plasmapods-cli rule music -
 ```
 
-Under **Audio and playback → Microphone**, select the side and, in experimental mode, **High quality (PipeWire)**. Select **PlasmaPods HD** in your app. Press the microphone in the widget to stop. This mode is off by default and awaits hardware verification. See the [experiment and optional KDE Connect commands](microphone.md).
+Choose the side under **Audio and playback → Microphone**. With a recognized pair and stereo A2DP output, you can enable **HD microphone (Experimental)** in the same menu. Select **PlasmaPods HD** in your app. Press the microphone in the widget to stop. This mode is off by default and awaits hardware verification. See the [experiment and optional KDE Connect commands](microphone.md).
 
 ## Verification
 

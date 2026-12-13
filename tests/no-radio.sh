@@ -70,7 +70,7 @@ busctl --user call "$name" /PlasmaPods "$name" Set ss language 2
 test "$(stat -c %a "$prefs")" = 600
 test "$(cat "$tmp/plasmapods/preferences.$pid.tmp")" = stale
 stop_service
-PLASMAPODS_EXPERIMENTAL_MIC=1 start_service
+start_service
 check_snapshot '{"pause":true,"resume":false,"popup":false,"language":2}'
 kill -TERM "$pid"
 wait "$pid"
