@@ -9,10 +9,10 @@ ColumnLayout {
     spacing: 5
     Repeater {
         model: [
-            ["indicator", "Show battery percentage in panel", "battery"],
-            ["popup", "Connection Notification", "preferences-desktop-notification"],
+            ["indicator", "Show battery percentage in panel", "battery-full-symbolic"],
+            ["popup", "Connection Notification", "notifications-symbolic"],
             ["alerts", "Low battery alerts at 20% and 10%", "battery-low"],
-            ["osd", "Show listening mode changes on screen", "video-display"],
+            ["osd", "Show listening mode changes on screen", "preferences-desktop-display-randr-symbolic"],
             ["exportBattery", "Share battery level with Plasma", "battery-good"]
         ]
         Toggle {
