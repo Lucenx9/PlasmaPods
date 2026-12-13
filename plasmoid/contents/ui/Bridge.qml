@@ -64,20 +64,28 @@ QtObject {
     onReadyChanged: { commandId++; lastError = "" }
     onCurrentChanged: { commandId++; lastError = "" }
     property string previous: ""
-    property var pending: null
+    readonly property var pending: new Set()
     property Timer retry: Timer {
         interval: 2500
         onTriggered: root.watch()
     }
-    function call(method, args, callback) {
-        const reply = DBus.SessionBus.asyncCall({
+    function request(method, args) {
+        return DBus.SessionBus.asyncCall({
             service: service, path: "/PlasmaPods", iface: service,
             member: method, arguments: args
         })
+    }
+    function call(method, args, callback) {
+        const reply = request(method, args)
+        function cancel() {
+            if (reply) reply.finished.disconnect(finish)
+        }
         function finish() {
-            reply.finished.disconnect(finish)
+            pending.delete(cancel)
+            cancel()
             callback(reply)
         }
+        pending.add(cancel)
         reply.finished.connect(finish)
         if (reply.isFinished) finish()
         return reply
@@ -92,20 +100,31 @@ QtObject {
             if (id === commandId && reply.isError) lastError = reply.error.message
         })
     }
+    function resetWatch() {
+        state = {}
+        previous = ""
+        retry.restart()
+    }
     function watch() {
-        pending = call("Wait", [previous], reply => {
-            if (reply.isError || !reply.value) {
-                state = {}
-                previous = ""
-                retry.restart()
-                return
-            }
+        call("Wait", [previous], reply => {
+            if (reply.isError || !reply.value) return resetWatch()
             if (previous !== reply.value) {
+                let next
+                try {
+                    next = JSON.parse(reply.value)
+                } catch (error) {
+                    return resetWatch()
+                }
+                if (typeof next?.status !== "string") return resetWatch()
                 previous = reply.value
-                state = JSON.parse(previous)
+                state = next
             }
             Qt.callLater(root.watch)
         })
     }
     Component.onCompleted: watch()
+    Component.onDestruction: {
+        pending.forEach(cancel => cancel())
+        pending.clear()
+    }
 }
