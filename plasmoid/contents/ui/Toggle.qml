@@ -11,6 +11,10 @@ QQC.AbstractButton {
     property bool known: true
     signal change(bool value)
     Layout.fillWidth: true
+    leftPadding: 6
+    rightPadding: 6
+    topPadding: 4
+    bottomPadding: 4
     implicitHeight: Math.max(44, implicitContentHeight + topPadding + bottomPadding)
     Accessible.role: Accessible.CheckBox
     Accessible.checked: enabledValue
@@ -22,17 +26,24 @@ QQC.AbstractButton {
         QQC.MenuItem { text: root.api.translate("Disable"); onTriggered: root.change(false) }
     }
     background: Rectangle {
-        color: Qt.alpha(K.Theme.textColor,root.down ? 0.12 : root.hovered ? 0.07 : 0)
+        color: Qt.alpha(K.Theme.highlightColor, root.down ? 0.28 : root.hovered ? 0.13 : 0)
         radius: 6
-        border.color: root.visualFocus ? K.Theme.highlightColor : "transparent"
+        border.width: root.visualFocus ? 2 : 0
+        border.color: Qt.tint(K.Theme.textColor, Qt.alpha(K.Theme.highlightColor, 0.65))
     }
     contentItem: RowLayout {
         spacing: 10
-        K.Icon { source: root.symbol; isMask: true; color: K.Theme.textColor; implicitWidth: 19; implicitHeight: 19 }
-        QQC.Label { text: root.text; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        K.Icon { source: root.symbol; isMask: true; color: K.Theme.textColor; implicitWidth: 22; implicitHeight: 22 }
+        QQC.Label {
+            text: root.text
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: root.enabled ? K.Theme.textColor : Qt.alpha(root.palette.active.text, 0.68)
+        }
         QQC.Label { visible: !root.known; text: "—"; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 36 }
         Rectangle {
             visible: root.known
+            opacity: root.enabled ? 1 : 0.55
             implicitWidth: 36
             implicitHeight: 21
             radius: 11
@@ -41,7 +52,10 @@ QQC.AbstractButton {
                 width: 15; height: 15; radius: 8; y: 3
                 x: root.enabledValue ? 18 : 3
                 color: "white"
-                Behavior on x { NumberAnimation { duration: K.Units.shortDuration; easing.type: Easing.OutCubic } }
+                Behavior on x {
+                    enabled: root.visible && !root.visualFocus && K.Units.shortDuration > 0
+                    NumberAnimation { duration: K.Units.shortDuration; easing.type: Easing.OutCubic }
+                }
             }
         }
     }
