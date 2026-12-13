@@ -68,7 +68,12 @@ impl App<'_> {
             "profileRule" => profiles.bind(req.text.as_deref().context("Invalid value")?)?,
             _ => anyhow::bail!("Command unavailable"),
         }
-        self.commit_preferences(next)
+        let newly_assigned = self.trigger.newly_assigned(&self.state.profiles, profiles);
+        self.commit_preferences(next)?;
+        if newly_assigned {
+            self.trigger = Default::default();
+        }
+        Ok(())
     }
 
     pub(super) async fn on_application(&mut self, app: Option<String>, link: Option<&Link>) {

@@ -119,6 +119,21 @@ call Set ss mode 2
 call Set ss demoApp ""
 call Set ss demoApp org.example.Music
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["device"]["settings"]["mode"]==2'
+# An unchanged rule must preserve the manual mode, even after saving another profile.
+call Set ss profileSave 2
+call Set ss profileRule "1:org.example.Music"
+call Set ss demoApp org.example.Music
+call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["device"]["settings"]["mode"] == 2'
+# Switch profiles in both directions while the same application keeps playing.
+call Set ss mode 3
+call Set ss profileRule "1:"
+call Set ss profileDetect 2
+call Set ss demoApp org.example.Music
+call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["device"]["settings"]["mode"] == 2, "detected assignment ignored"'
+call Set ss profileDelete 2
+call Set ss profileRule "1:org.example.Music"
+call Set ss demoApp org.example.Music
+call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["device"]["settings"]["mode"] == 3, "explicit assignment ignored"'
 call Set ss profileDelete 1
 if busctl --user call "$name" /PlasmaPods "$name" Set ss profileApply 1 2>/dev/null; then exit 1; fi
 call Set ss mode 3
