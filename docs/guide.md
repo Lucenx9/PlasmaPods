@@ -140,7 +140,7 @@ This command removes the rule and keeps the profile.
 ~/.local/bin/plasmapods-cli rule music -
 ```
 
-See the [isolated microphone experiment and optional KDE Connect commands](microphone.md). There is no live microphone capture or automatic phone transfer.
+Under **Audio and playback → Microphone**, select the side and, in experimental mode, **High quality (PipeWire)**. Select **PlasmaPods HD** in your app. Press the microphone in the widget to stop. This mode is off by default and awaits hardware verification. See the [experiment and optional KDE Connect commands](microphone.md).
 
 ## Verification
 

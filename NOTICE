@@ -39,8 +39,8 @@ https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a
 https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/android/app/src/main/java/me/kavishdevar/librepods/utils/MediaController.kt
 https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/linux/Main.qml
 
-Experimental microphone framing, AAC configuration and timing
-LibrePods proposal by LuanAdemi, used for the offline example only
+Experimental microphone control packets, framing, AAC configuration and timing
+LibrePods proposal by LuanAdemi, used for the experimental stream and offline example
 https://github.com/librepods-org/librepods/pull/655
 https://github.com/LuanAdemi/librepods/tree/99b0e580a93f2a26647f89816895ca1e5f70a3ec/linux-rust/src
 KDE Connect optional integration

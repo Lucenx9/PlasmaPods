@@ -140,7 +140,7 @@ Questo comando rimuove la regola e conserva il profilo.
 ~/.local/bin/plasmapods-cli rule music -
 ```
 
-Vedi la [prova isolata del microfono e i comandi facoltativi per KDE Connect](microphone.md). La cattura dal vivo e il passaggio automatico al telefono restano sperimentali e non sono disponibili nel servizio.
+In **Audio e riproduzione → Microfono** puoi scegliere il lato e, nella modalità sperimentale, **Alta qualità (PipeWire)**. Seleziona **PlasmaPods HD** nell’app. Per interrompere la cattura premi il microfono nel widget. La modalità è disattivata per impostazione predefinita e resta da verificare su cuffie reali. Vedi la [guida alla prova e ai comandi facoltativi per KDE Connect](microphone.md).
 
 ## Verifica
 

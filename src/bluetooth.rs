@@ -227,16 +227,17 @@ pub async fn finish_after_read_error(
         .map_err(|_| error)
 }
 
+#[derive(Clone)]
 pub struct Link {
     pub device: Device,
-    socket: SeqPacket,
+    socket: std::sync::Arc<SeqPacket>,
 }
 impl Link {
     pub async fn open(device: Device) -> Result<Self> {
         let address = SocketAddr::new(device.address(), AddressType::BrEdr, 0x1001);
         let link = Self {
             device,
-            socket: SeqPacket::connect(address).await?,
+            socket: SeqPacket::connect(address).await?.into(),
         };
         timeout(Duration::from_secs(10), link.wait_ready())
             .await

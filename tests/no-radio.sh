@@ -43,7 +43,10 @@ test "$(cat "$tmp/plasmapods/preferences.$pid.tmp")" = stale
 kill "$pid"
 wait "$pid" || test "$?" -eq 143
 pid=
-start_service
+PLASMAPODS_EXPERIMENTAL_MIC=1 start_service
 check_snapshot 2
+kill -TERM "$pid"
+wait "$pid"
+pid=
 echo 'Offline startup, preferences migration and language persistence verified'
 TEST

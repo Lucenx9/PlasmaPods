@@ -131,3 +131,21 @@ fn last_removal_pauses_only_when_no_airpod_remains_in_ear() {
         .is_none()
     );
 }
+
+#[test]
+fn microphone_needs_a_stereo_a2dp_output_for_the_selected_pair() {
+    let address = "00:11:22:33:44:55";
+    let mut data = json!({"index":42,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"api.bluez5.profile":"a2dp-sink"},"volume":{"left":{"value":1},"right":{"value":1}},"mute":false});
+    let enabled = |value: &serde_json::Value| {
+        Sink::select(std::slice::from_ref(value), address)
+            .unwrap()
+            .stereo_a2dp
+    };
+    assert!(enabled(&data));
+    data["properties"]["api.bluez5.profile"] = "headset-head-unit".into();
+    assert!(!enabled(&data));
+    data["properties"] = json!({"bluetooth.protocol":"a2dp_sink"});
+    assert!(enabled(&data));
+    data["volume"] = json!({"mono":{"value":1}});
+    assert!(!enabled(&data));
+}

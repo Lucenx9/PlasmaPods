@@ -15,6 +15,12 @@ call Set ss rename "Caffè"
 call Wait s "" | python3 -c 'import sys,json;assert json.load(sys.stdin)["name"]=="Caffè"'
 if busctl --user call "$name" /PlasmaPods "$name" Set ss rename "   " 2>/dev/null; then exit 1; fi
 echo "$before" | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["demo"] and s["device"]["levels"]==[86,92,64]'
+call Set ss microphone 2
+call SetFor sss demo-0 hdMic 1
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["hdMic"]=="active" and s["device"]["settings"]["microphone"]==2'
+if busctl --user call "$name" /PlasmaPods "$name" Set ss hdMic 2 2>/dev/null; then exit 1; fi
+call Set ss hdMic 0
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["hdMic"]=="off" and s["device"]["settings"]["microphone"]==2'
 call Set ss mode 3
 call Wait s "$before" | python3 -c 'import sys,json; assert json.load(sys.stdin)["device"]["settings"]["mode"]==3'
 if timeout 2 target/debug/plasmapods --demo >/dev/null 2>&1; then exit 1; else test "$?" -ne 124; fi
@@ -55,8 +61,9 @@ assert "name" not in report and "device" not in report' "$model"
     if [[ $model != A3454 ]]; then
         if busctl --user call "$name" /PlasmaPods "$name" Set ss conversation 1 2>/dev/null; then exit 1; fi
     fi
+    call Set ss hdMic 1
     call Set ss disconnect 1
-    call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["device"]["model"] is None'
+    call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["device"]["model"] is None and s["hdMic"] is None'
     call Set ss connect 1
     call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["device"]["model"]["number"]==sys.argv[1]' "$model"
 done

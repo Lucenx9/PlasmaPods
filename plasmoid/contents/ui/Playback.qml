@@ -34,23 +34,8 @@ ColumnLayout {
             onChange: v => view.api.send(modelData[0],Number(v))
         }
     }
-    RowLayout {
-        objectName: "microphone"
-        visible: view.api.supports("microphone")
-        QQC.Label {
-            id: micLabel
-            text: view.api.label("microphone", view.api.translate("Microphone"))
-            Layout.fillWidth: true
-        }
-        QQC.ComboBox {
-            model: ["Automatic","Right","Left"].map(label => view.api.translate(label))
-            Accessible.name: micLabel.text
-            currentIndex: view.api.settings.microphone ?? -1
-            displayText: currentIndex < 0 ? "—" : currentText
-            onActivated: i => view.api.send("microphone", i)
-        }
-    }
-    K.Separator { Layout.fillWidth: true; visible: view.api.supports("microphone") }
+    Microphone { id: microphone; objectName: "microphone"; api: view.api }
+    K.Separator { Layout.fillWidth: true; visible: microphone.visible }
     Toggle {
         api: view.api
         objectName: "pauseLast"

@@ -6,6 +6,7 @@ import org.kde.kirigami as Kirigami
 MouseArea {
     id: button
     required property bool vertical
+    property bool capturing: false
     property int level: -1
 
     implicitWidth: 32
@@ -23,7 +24,7 @@ MouseArea {
     Text {
         id: percentage
         objectName: "batteryPercentage"
-        visible: button.level >= 0
+        visible: !button.capturing && button.level >= 0
         anchors.fill: parent
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
@@ -45,12 +46,12 @@ MouseArea {
     }
     Kirigami.Icon {
         objectName: "coppia"
-        visible: button.level < 0
+        visible: button.capturing || button.level < 0
         anchors.centerIn: parent
         width: Math.min(22, parent.width, parent.height)
         height: width
         isMask: true
-        color: Kirigami.Theme.textColor
-        source: Qt.resolvedUrl("../images/coppia.svg")
+        color: button.capturing ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+        source: button.capturing ? "audio-input-microphone" : Qt.resolvedUrl("../images/coppia.svg")
     }
 }

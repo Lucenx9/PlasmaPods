@@ -1,16 +1,27 @@
-# High-quality microphone feasibility
+# High-quality microphone over PipeWire
 
-[LibrePods proposal 655](https://github.com/librepods-org/librepods/pull/655) describes an additional AAC-ELD microphone stream during stereo playback. The packet format, decoder configuration and clock in this experiment are hypotheses for AirPods Pro 2. See [NOTICE](../NOTICE) for the source revision.
+The standard service leaves this experiment off. The demo simulates the control without using a microphone. No AirPods model or firmware has passed a live capture test in PlasmaPods yet.
+
+## Try it
+
+1. For a simulation run `./scripts/demo A3048 A3053 A2096`. For an **experimental live session** you need a recognized pair, a stereo A2DP output, PipeWire with `pw-cat`, PipeWire Pulse with `pactl`, FFmpeg with AAC-ELD decoding, and systemd-logind. Set `PLASMAPODS_EXPERIMENTAL_MIC=1` for the daemon process. For a one-off test, stop the installed user service if running and start `PLASMAPODS_EXPERIMENTAL_MIC=1 ./target/debug/plasmapods` from a local build.
+2. Open **Settings → Audio and playback → Microphone**. Choose Automatic, Right or Left where supported. In the same menu, check **High quality (PipeWire)** to make the virtual input available. This allows local apps with input access to use it. The side setting is independent. Max models have no side selector.
+3. Choose **PlasmaPods HD** in the application. When a client starts the source, PlasmaPods requests microphone audio. Watch for the microphone icon in the panel. The widget reports active capture after the decoder produces samples. A level meter or audio processor can count as a client.
+4. Use the microphone button in the widget header or uncheck High quality to stop. After streaming, closing the last client disarms the source. Pair changes, loss of A2DP, suspend and disconnect also disarm it. To exit the experiment, stop the test process and restart the user service if previously running.
+
+The service never selects a default input or resets the output. WirePlumber can still choose the source automatically, especially if it is the only input or was previously selected. The stop button is available as soon as the source is armed. If audio is missing or playback changes, turn off the microphone. Keep the system's normal audio configuration. Report the model and firmware without addresses, serials, recordings or packet dumps.
+
+## Compatibility and transport
+
+All recognized AirPods, Pro and Max profiles can try the same stream when the experiment is enabled and a stereo A2DP sink is identified. This is eligibility to try, not a claim of device support. Unknown models cannot start capture. The trial fails closed if the source cannot be monitored, the decoder fails, or no PCM arrives in time. No audio is written to disk by the live path or included in D-Bus messages. A blocked consumer has a bounded queue and may lose frames. A normal shutdown (SIGINT or SIGTERM) requests a stop. If valid audio unexpectedly continues on a new eligible experimental connection, the daemon discards it and sends one stop request. Delivery during suspend or a lost radio link cannot be guaranteed.
+
+[LibrePods #655](https://github.com/librepods-org/librepods/pull/655) describes the AACP 0x58 controls and AAC-ELD framing. The timing and format are provisional. The virtual input uses [pw-cat](https://docs.pipewire.org/page_man_pw-cat_1.html) in raw mode and observes its English verbose stream transitions. This text can vary by version. The isolated test uses PipeWire 1.4.2 and FFmpeg 7.1.6. For comparison see [Pods](https://github.com/superultrainc/pods#microphone).
 
 ## Reproducible experiment
 
-Run `./scripts/mic-lab` with FFmpeg, PipeWire tools and jq installed. The Rust example parses synthetic type 0x58 packets with two access units each. A temporary FLV stream carries the AAC configuration and 400 silent frames. FFmpeg must produce 192,000 mono signed 16-bit samples. At the proposed 64 kHz clock, 480 samples represent 7.5 ms. The script sets this clock explicitly.
+Run `./scripts/mic-lab` with FFmpeg, PipeWire tools and jq installed. The Rust example parses synthetic packets containing two access units each. A temporary FLV stream carries the AAC configuration and 400 silent frames. At the proposed 64 kHz clock, 480 mono samples represent 7.5 ms. FFmpeg must produce 192,000 samples.
 
-The script routes the PCM through a virtual source to a consumer while a second player sends stereo silence to a virtual sink on a temporary PipeWire server. It verifies both consumers receive bytes and all four nodes run concurrently. This tests the desktop audio path. Real Bluetooth timing, speech quality and simultaneous playback on the headset remain unverified. The installed binaries never start this experiment. No Bluetooth traffic, microphone recording or changes to the desktop audio session are involved.
-
-## Decision
-
-Keep the microphone experimental. Before offering it in Plasma, verify a consenting Pro 2 session with model and firmware recorded locally. Check codec negotiation, timestamp continuity, jitter, dropped frames, latency and intelligible speech while stereo output remains active. Require visible capture state, explicit consent, teardown on disconnect or suspend and a reliable return to the original audio route. Stop if it requires impersonating another host or changing system Bluetooth settings.
+The lab creates an isolated PipeWire server with simultaneous mono and stereo streams. It also exercises the service's streaming decoder with synthetic packets, checks that no start is requested before a consumer connects, reads PCM and disconnects the consumer. A mock logind on a private D-Bus tests suspend cleanup. The lab uses no Bluetooth hardware. For each physical model, separately check intelligible speech, jitter, latency, continued stereo in both ears, client closure, suspend and reconnect with consent before declaring support.
 
 ## KDE Connect
 
