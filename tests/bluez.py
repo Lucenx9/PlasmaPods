@@ -17,14 +17,14 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as data:
         services = Path(data, "dbus-1", "services")
         services.mkdir(parents=True)
-        for startup in (True, False):
+        for startup, vanish in ((True, False), (False, False), (False, True)):
             service = services / "org.bluez.service"
             service.write_text(
                 f"[D-BUS Service]\nName=org.bluez\nExec={sys.executable} -B -c 'from bluez import activate; activate()'\n")
             if not startup:
                 service.rename(service.with_suffix(".disabled"))
             subprocess.run(["dbus-run-session", "--", sys.executable, "-B", "-c",
-                            f"from bluez import run; run({startup})"],
+                            f"from bluez import run; run({startup}, {vanish})"],
                            env=dict(os.environ, XDG_DATA_HOME=data, PYTHONPATH=os.getcwd()), check=True)
     sys.exit()
 
@@ -114,7 +114,7 @@ def verify_retry(bus, command):
     expect("unpaired")
 
 
-def run(startup):
+def run(startup, vanish):
     os.chdir("..")
     bus = dbus.SessionBus()
     if not startup:
@@ -158,6 +158,11 @@ def run(startup):
                 assert expect("offline")["current"] == ids[1]
                 assert subprocess.run(command+["select",ids[0]],capture_output=True,timeout=2).returncode != 0
                 assert len(owners) == 1, owners
+                # During shutdown the adapter can disappear before BlueZ gives up its name.
+                if vanish:
+                    radio.vanish_at = "Powered"
+                    radio.change(Powered=False)
+                    expect("radio")
                 bus.release_name("org.bluez")
                 expect("radio")
                 objects.clear()
