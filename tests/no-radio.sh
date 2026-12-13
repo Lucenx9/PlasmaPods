@@ -9,8 +9,9 @@ mkdir -p "$tmp/plasmapods"
 prefs="$tmp/plasmapods/preferences.json"
 trap 'if [[ -n ${pid:-} ]]; then kill "$pid" 2>/dev/null || true; fi; rm -rf -- "$tmp"' EXIT
 
+daemon=$PWD/target/debug/plasmapods
 start_service() {
-    target/debug/plasmapods &
+    "$daemon" &
     pid=$!
     for _ in {1..60}; do
         if busctl --user status "$name" >/dev/null 2>&1; then return; fi
@@ -75,5 +76,19 @@ check_snapshot '{"pause":true,"resume":false,"popup":false,"language":2}'
 kill -TERM "$pid"
 wait "$pid"
 pid=
+# Invalid XDG roots must not make settings depend on the working directory.
+export HOME="$tmp/home"
+mkdir -p "$HOME/.config/plasmapods"
+cp "$prefs" "$HOME/.config/plasmapods/preferences.json"
+mkdir "$tmp/work"
+cd "$tmp/work"
+for root in "" relative; do
+    export XDG_CONFIG_HOME="$root"
+    start_service
+    check_snapshot '{"language":2}'
+    busctl --user call "$name" /PlasmaPods "$name" Set ss indicator 1
+    test ! -e "${root:+$root/}plasmapods/preferences.json"
+    stop_service
+done
 echo 'Offline startup, preferences migration and language persistence verified'
 TEST

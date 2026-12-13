@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 fn config() -> Result<std::path::PathBuf> {
     let root = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
+        .filter(|root| root.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
     Ok(root
         .context("Settings unavailable")?
@@ -84,7 +85,9 @@ impl Preset {
         .filter_map(|(key, desired)| {
             let value = desired?;
             let actual = device.settings.get(key)?;
-            (*actual != value && device.command(key, value).is_some()).then_some((key, value))
+            let pending = device.sent.get(key).is_some_and(|sent| *sent != value);
+            ((*actual != value || pending) && device.command(key, value).is_some())
+                .then_some((key, value))
         })
         .collect()
     }
@@ -188,6 +191,7 @@ impl Preferences {
         match key {
             "language" if v <= 2 => self.language = v,
             "indicator" if v <= 1 => self.indicator = v == 1,
+            "language" | "indicator" => anyhow::bail!("Invalid value"),
             _ => {
                 let id = device.context("Device unavailable")?;
                 let prefs = self.devices.entry(id).or_insert(self.defaults);
@@ -308,5 +312,31 @@ mod tests {
             assert_eq!(saved.language, language);
             assert!(saved.indicator);
         }
+    }
+
+    #[test]
+    fn invalid_global_values_are_independent_of_device_selection() {
+        for (key, value) in [("language", 3), ("indicator", 2)] {
+            let error = Preferences::default().update(None, key, value).unwrap_err();
+            assert_eq!(error.to_string(), "Invalid value");
+        }
+    }
+
+    #[test]
+    fn preset_reverses_an_opposite_pending_command() {
+        let mut device = plasmapods::Device {
+            model: plasmapods::Model::lookup("A3048"),
+            ..Default::default()
+        };
+        let preset = Preset {
+            mode: 3,
+            level: Some(20),
+            personal: None,
+            conversation: None,
+        };
+        device.settings.insert("level", 20);
+        assert!(preset.changes(&device).is_empty());
+        device.mark_sent("level", 80);
+        assert_eq!(preset.changes(&device), [("level", 20)]);
     }
 }
