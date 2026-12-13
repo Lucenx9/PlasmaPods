@@ -68,9 +68,9 @@ pub async fn setup(
         .context("bus")?;
     let path = "/org/mpris/MediaPlayer2";
     let (tx, rx) = mpsc::channel(1);
-    let player = Builder::address(address.as_str())?
-        .name("org.mpris.MediaPlayer2.Example")?
-        .serve_at(path, Desktop)?
+    let player = Builder::address(address.as_str())
+        .name("org.mpris.MediaPlayer2.Example")
+        .serve_at(path, Desktop)
         .serve_at(
             path,
             Transport {
@@ -78,12 +78,12 @@ pub async fn setup(
                 playing: true,
                 accepts_pause,
             },
-        )?
+        )
         .build()
         .await?;
     player
         .request_name("org.mpris.MediaPlayer2.Example.instance1")
         .await?;
-    let client = Builder::address(address.as_str())?.build().await?;
+    let client = Builder::address(address.as_str()).build().await?;
     Ok((daemon, player, client, rx))
 }

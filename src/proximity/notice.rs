@@ -2,7 +2,7 @@ use super::wire::Reading;
 use bluer::Address;
 use std::collections::{HashMap, VecDeque};
 use tokio::time::{Duration, Instant, timeout};
-use zbus::{Connection, zvariant::Value};
+use zbus::{Connection, Variant};
 
 pub struct Popup<'a> {
     pub bus: &'a Connection,
@@ -85,7 +85,7 @@ impl Popup<'_> {
 }
 
 async fn send(bus: &Connection, title: &str, body: &str) {
-    let hints = HashMap::from([("transient", Value::Bool(true))]);
+    let hints = HashMap::from([("transient", Variant::Bool(true))]);
     let params = (
         "PlasmaPods",
         0_u32,

@@ -10,9 +10,9 @@ use tokio::{
     time::{Duration, timeout},
 };
 use zbus::{
+    ObjectPath, OwnedObjectPath,
     connection::Builder,
     fdo::{ObjectManager, ObjectManagerProxy},
-    zvariant::{ObjectPath, OwnedObjectPath},
 };
 
 const DEVICE: &str = "/org/bluez/hci3/dev_AA_BB_CC_DD_EE_FF";
@@ -63,11 +63,11 @@ async fn session(
         .await?
         .context("bus")?;
     let (tx, rx) = mpsc::unbounded_channel();
-    let bluez = Builder::address(address.as_str())?
-        .name("org.bluez")?
-        .serve_at("/org/bluez/hci3", Adapter(tx, delay))?
-        .serve_at(DEVICE, Headset)?
-        .serve_at("/", ObjectManager)?
+    let bluez = Builder::address(address.as_str())
+        .name("org.bluez")
+        .serve_at("/org/bluez/hci3", Adapter(tx, delay))
+        .serve_at(DEVICE, Headset)
+        .serve_at("/", ObjectManager)
         .build()
         .await?;
     let provider = Provider::on_bus(address.parse(), "hci3", "AA:BB:CC:DD:EE:FF".parse()?);
@@ -107,8 +107,8 @@ async fn bluez_reads_lowest_bud_only_with_consent() -> Result<()> {
     provider.update(true, &buds);
     let (owner, root) = timeout(WAIT, rx.recv()).await?.context("no registration")?;
     let provider_objects = ObjectManagerProxy::builder(&bluez)
-        .destination(owner.clone())?
-        .path(root)?
+        .destination(owner.clone())
+        .path(root)
         .build()
         .await?;
     let objects = provider_objects.get_managed_objects().await?;

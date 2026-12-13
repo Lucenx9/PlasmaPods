@@ -4,10 +4,9 @@ use tokio::{
     time::{Duration, timeout},
 };
 use zbus::{
-    Address, Connection,
+    Address, Connection, ObjectPath,
     connection::Builder,
     fdo::{ObjectManager, ObjectManagerProxy},
-    zvariant::ObjectPath,
 };
 
 #[cfg(test)]
@@ -138,10 +137,10 @@ async fn register(
     device: &str,
     percentage: u8,
 ) -> Result<Connection> {
-    let connection = Builder::address(bus.clone())?.build().await?;
+    let connection = Builder::address(bus.clone()).build().await?;
     let objects = ObjectManagerProxy::builder(&connection)
-        .destination("org.bluez")?
-        .path("/")?
+        .destination("org.bluez")
+        .path("/")
         .build()
         .await?
         .get_managed_objects()
