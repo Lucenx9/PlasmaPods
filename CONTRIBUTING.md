@@ -14,7 +14,7 @@ Reproduce the problem with a synthetic packet, private D-Bus service or demo wid
 
 ## Releases
 
-A maintainer runs `./scripts/version set 0.1.0-beta.2` with the intended version. Update the example tag in both READMEs and review the changes through a PR. After the checks pass on main, a maintainer may push the matching annotated tag, for example `v0.1.0-beta.2`. The workflow rejects mismatched tags and commits outside main. It tests, packages and attests the same files, generates notes and marks beta tags as prereleases. Publishing requires an explicit tag push. Never move a published tag.
+A maintainer runs `./scripts/version set 0.1.0-beta.2` with the intended version. Update the pinned tag in `scripts/get` and both READMEs and review the changes through a PR. After the checks pass on main, a maintainer may push the matching annotated tag, for example `v0.1.0-beta.2`. The workflow rejects mismatched tags and commits outside main. It tests, packages and attests the same files, generates notes and marks beta tags as prereleases. Publishing requires an explicit tag push. Never move a published tag.
 
 ### Verify a download
 
