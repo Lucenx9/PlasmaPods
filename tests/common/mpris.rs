@@ -17,6 +17,7 @@ impl Desktop {
 }
 
 struct Transport {
+    on_status: fn(),
     calls: mpsc::Sender<&'static str>,
     playing: bool,
     accepts_pause: bool,
@@ -25,6 +26,7 @@ struct Transport {
 impl Transport {
     #[zbus(property)]
     fn playback_status(&self) -> &str {
+        (self.on_status)();
         if self.playing { "Playing" } else { "Paused" }
     }
     async fn pause(
@@ -56,6 +58,18 @@ pub async fn setup(
     zbus::Connection,
     mpsc::Receiver<&'static str>,
 )> {
+    setup_with_status(accepts_pause, || {}).await
+}
+
+pub async fn setup_with_status(
+    accepts_pause: bool,
+    on_status: fn(),
+) -> Result<(
+    tokio::process::Child,
+    zbus::Connection,
+    zbus::Connection,
+    mpsc::Receiver<&'static str>,
+)> {
     let mut daemon = Command::new("/usr/bin/dbus-daemon")
         .args(["--session", "--nofork", "--print-address=1"])
         .stdout(Stdio::piped())
@@ -74,6 +88,7 @@ pub async fn setup(
         .serve_at(
             path,
             Transport {
+                on_status,
                 calls: tx,
                 playing: true,
                 accepts_pause,

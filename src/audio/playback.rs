@@ -221,9 +221,12 @@ impl Drop for Paused {
 }
 
 impl Paused {
+    fn active(&self) -> bool {
+        !self.monitor.is_finished() && self.when.elapsed() < Duration::from_secs(30)
+    }
+
     pub fn matches(&self, sink: &Sink, streams: &[Value]) -> bool {
-        !self.monitor.is_finished()
-            && self.when.elapsed() < Duration::from_secs(30)
+        self.active()
             && self.output == sink.name
             && self.index == sink.index
             && streams.iter().all(|s| s["corked"] == true)
@@ -233,17 +236,38 @@ impl Paused {
     }
 
     pub async fn resume(self, bus: &Connection, sink: &Sink, streams: &[Value]) -> Result<()> {
-        if !self.matches(sink, streams) {
+        self.resume_with(bus, async { Ok((sink.clone(), streams.to_vec())) })
+            .await
+    }
+
+    async fn resume_on(self, bus: &Connection, address: bluer::Address) -> Result<()> {
+        self.resume_with(bus, async {
+            Ok((Sink::find(address).await?, streams().await?))
+        })
+        .await
+    }
+
+    async fn resume_with(
+        self,
+        bus: &Connection,
+        route: impl Future<Output = Result<(Sink, Vec<Value>)>>,
+    ) -> Result<()> {
+        if !self.active() {
             return Ok(());
         }
         let players = players(bus).await?;
-        let stream = streams.iter().find(|s| s["index"] == self.stream);
-        if stream.and_then(|s| owner_of(&players, s)).as_ref() != Some(&self.owner) {
+        if !players.contains_key(&self.owner) {
             return Ok(());
         }
         let proxy = transport(bus, &self.owner).await?;
-        if proxy.get_property::<String>("PlaybackStatus").await? == "Paused"
-            && self.matches(sink, streams)
+        if proxy.get_property::<String>("PlaybackStatus").await? != "Paused" {
+            return Ok(());
+        }
+        // The paused input may move while the MPRIS calls are in flight.
+        let (sink, streams) = route.await?;
+        let stream = streams.iter().find(|s| s["index"] == self.stream);
+        if self.matches(&sink, &streams)
+            && stream.and_then(|s| owner_of(&players, s)).as_ref() == Some(&self.owner)
         {
             proxy.call_noreply("Play", &()).await?;
         }
@@ -367,8 +391,7 @@ impl Playback {
                 if let Some((_, Some(ticket))) = self.speech.take()
                     && resume
                 {
-                    let sink = Sink::find(worker.address).await?;
-                    ticket.resume(bus, &sink, &streams().await?).await?;
+                    ticket.resume_on(bus, worker.address).await?;
                 }
             }
             2 => self.pause_speech(bus, worker.address, speech).await?,
@@ -425,8 +448,7 @@ impl Playback {
                 let Some((_, ticket)) = self.recent.take() else {
                     return Ok(());
                 };
-                let sink = Sink::find(address).await?;
-                ticket.resume(bus, &sink, &streams().await?).await?;
+                ticket.resume_on(bus, address).await?;
             }
         }
         Ok(())
