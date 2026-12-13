@@ -23,27 +23,21 @@ Controlla la carica di auricolari e custodia, cambia modalità di ascolto e rego
 
 **Consigliata per Linux x86-64** · Installa insieme widget e servizio Rust nella tua home. Il controllo giornaliero degli aggiornamenti è attivo di default. Se hai già installato un pacchetto di sistema, continua a usare [quel metodo](docs/packaging.md#system-installation).
 
-Verifica i [requisiti](#requisiti). Servono Python 3 e una versione recente di [GitHub CLI](https://cli.github.com/) (provata con 2.86.0). Accedi una volta con `gh auth login`.
+Verifica i [requisiti](#requisiti). Servono `curl` e Python 3. Esegui il comando come utente normale, senza `sudo`. Non serve un account GitHub.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
 ```
 
-Il comando esegue [lo script di installazione](scripts/get) da `main` senza `sudo`. Verifica la provenienza dell’archivio prima di estrarlo. Se hai già installato la versione personale con il timer, lo stesso comando cerca e installa gli aggiornamenti.
+Lo [script](scripts/get) scarica l’archivio e confronta la sua impronta SHA-256 con [quella approvata su main](https://github.com/Lucenx9/PlasmaPods/blob/main/packaging/releases.sha256) prima di estrarlo. Se usi la beta 2, esegui il comando una volta per passare agli aggiornamenti senza login. Dalla beta 3 in poi lo stesso comando controlla se ci sono aggiornamenti.
 
 <details>
 <summary>Installazione manuale o senza aggiornamenti automatici</summary>
 
-Da una cartella vuota, come utente normale, esegui questi comandi.
+Scarica `plasmapods-linux-x86_64.tar.gz` dalla [release](https://github.com/Lucenx9/PlasmaPods/releases) indicata nella [prima riga delle impronte approvate](https://github.com/Lucenx9/PlasmaPods/blob/main/packaging/releases.sha256). In una cartella vuota con il solo archivio, esegui `sha256sum plasmapods-linux-x86_64.tar.gz`. Prosegui solo se il risultato coincide con l’impronta pubblicata per quella versione.
 
 ```sh
-tag=v0.1.0-beta.2
-repo=Lucenx9/PlasmaPods
-file=plasmapods-linux-x86_64.tar.gz
-gh release download "$tag" --repo "$repo" --pattern "$file" &&
-gh attestation verify "$file" --repo "$repo" --source-ref "refs/tags/$tag" \
-  --signer-workflow "$repo/.github/workflows/check.yml" --deny-self-hosted-runners &&
-tar -xzf "$file" &&
+tar -xzf plasmapods-linux-x86_64.tar.gz &&
 cd plasmapods &&
 ./scripts/install --prebuilt
 ```

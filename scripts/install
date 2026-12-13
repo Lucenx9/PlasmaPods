@@ -31,10 +31,8 @@ elif [[ ${2:-} == --no-auto-update ]]; then
     auto=disable
 elif [[ ! -f $timer ]]; then
     auto=enable
-    if [[ ! -x /usr/bin/python3 ]] ||
-        ! gh attestation verify --help 2>/dev/null | grep -- --source-ref >/dev/null ||
-        ! gh auth status --active --hostname github.com >/dev/null 2>&1; then
-        echo "Updates require Python 3, a current GitHub CLI and gh auth login. Use --prebuilt --no-auto-update to install without them." >&2
+    if [[ ! -x /usr/bin/python3 ]] || ! command -v curl >/dev/null; then
+        echo "Updates require Python 3 and curl. Use --prebuilt --no-auto-update to install without them." >&2
         exit 1
     fi
 fi

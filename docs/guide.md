@@ -32,7 +32,7 @@ Follow the [installation steps](../README.md#install-or-update). The prebuilt ar
 
 ## Updates
 
-**Prebuilt archive** · A systemd user timer checks GitHub daily and catches up at login after a missed check. It requires Python 3 and an authenticated GitHub CLI. It downloads only newer versions, verifies build provenance for the tag and updates the widget and service together. Beta installations can receive newer betas. Once you reach a stable version you get only stable releases.
+**Prebuilt archive** · A systemd user timer checks GitHub daily and catches up at login after a missed check. It uses Python 3 and `curl` without signing in. It downloads only newer versions listed on `main`, checks the approved SHA-256 digest and updates the widget and service together. Beta installations can receive newer betas. Once you reach a stable version you get only stable releases.
 
 | Action | Command |
 | --- | --- |
@@ -42,7 +42,7 @@ Follow the [installation steps](../README.md#install-or-update). The prebuilt ar
 | Resume | `systemctl --user enable --now plasmapods-update.timer` |
 | Last result | `journalctl --user -u plasmapods-update.service -n 25` |
 
-Manual updates preserve your timer choice. You can also install a newer verified archive with `./scripts/install --prebuilt`. Preferences and history stay in place. An active service restarts during the update. If the panel still shows the old widget, log out and back in. For authentication errors, run `gh auth login` and retry.
+Manual updates preserve your timer choice. You can also install a newer verified archive with `./scripts/install --prebuilt`. Preferences and history stay in place. An active service restarts during the update. If the panel still shows the old widget, log out and back in. If verification fails, the archive is discarded. Check the log before retrying.
 
 **System packages** · Follow the [packaging guide](packaging.md#system-installation) for Debian, Fedora and Arch. Only the per-user archive includes the timer. Use `plasmapods-cli` in place of `~/.local/bin/plasmapods-cli` in the examples below.
 

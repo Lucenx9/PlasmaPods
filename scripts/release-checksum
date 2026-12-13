@@ -1,0 +1,22 @@
+#!/bin/bash
+# Maintainer only. Print one entry for the protected release list, never publish it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+repo=Lucenx9/PlasmaPods
+tag=v$(./scripts/version check)
+commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+archive=plasmapods-linux-x86_64.tar.gz
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+cd "$tmp"
+export GH_HOST=github.com
+test "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" = false
+gh release download "$tag" --repo "$repo" --pattern "$archive" --pattern SHA256SUMS
+for file in SHA256SUMS "$archive"; do
+    gh attestation verify "$file" --repo "$repo" --source-ref "refs/tags/$tag" \
+        --source-digest "$commit" --signer-workflow "$repo/.github/workflows/check.yml" \
+        --deny-self-hosted-runners >&2
+done
+digest=$(sha256sum "$archive" | cut -d' ' -f1)
+grep -Fxq "$digest  $archive" SHA256SUMS
+printf '%s  %s/%s\n' "$digest" "$tag" "$archive"
