@@ -5,7 +5,7 @@ Status: resolved
 Base 19d6c05. Missing optimized charging reports hide real battery levels. Users want to adapt playback to their surroundings, see the case status, and automate common actions from Plasma.
 
 ## Solution
-Keep design A and C, the Coppia icon and the bilingual widget. Build on existing per-device explicit consent, confirmed reports and the isolated demo.
+Keep design A and C, the Coppia icon and the localized widget. Build on existing per-device explicit consent, confirmed reports and the isolated demo.
 
 ## User Stories
 1. As a listener I want optimized charging identified, the charge retained and a supported toggle without false confirmations.

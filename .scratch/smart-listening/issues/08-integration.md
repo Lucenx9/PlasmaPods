@@ -4,7 +4,7 @@ Status: resolved
 
 Blocked by: 01–07
 
-Verify bilingual demo, package, CodeScene and reviews and address actionable findings.
+Verify localized demo, package, CodeScene and reviews and address actionable findings.
 
 - [x] Verify the behavior with isolated checks or documented evidence.
 - [x] Record findings and limits.

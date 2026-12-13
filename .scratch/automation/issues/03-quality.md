@@ -9,7 +9,7 @@ Blocked by: None
 Approved test boundaries from the spec
 - Byte fixtures exercise malformed AACP reports and preserve prior readings on rejection. No radio or socket.
 - Private D-Bus tests exercise repeated login1 suspend and resume signals, BLE monitoring and opt-out. No actual sleep.
-- Software-rendered Qt Quick images check visible battery gauges in both languages. Font and theme differences are expected.
+- Software-rendered Qt Quick images check visible battery gauges in English and Italian. Font and theme differences are expected.
 - The widget catalog checks QML translation coverage. It cannot judge translation quality.
 - The isolated demo process checks idle CPU and memory on Linux. It excludes Bluetooth, the desktop and long-term profiling.
 

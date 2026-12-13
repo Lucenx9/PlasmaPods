@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Use the [hardware checklist](https://github.com/Lucenx9/PlasmaPods/blob/main/.scratch/plasma/issues/01-airpods-pro-2.md).
-        Omit names, addresses, serials, keys, raw packets and full logs. English and Italian are welcome.
+        Omit names, addresses, serials, keys, raw packets and full logs.
   - type: input
     id: model
     attributes:
