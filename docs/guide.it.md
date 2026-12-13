@@ -30,7 +30,17 @@ Consulta [tutti i modelli e le prove di compatibilità](compatibility.md). Per [
 
 Segui i [passaggi per installare dai sorgenti](../README.it.md#installazione-locale). Per verificare le dipendenze esegui `./scripts/doctor`. Anche lo script di installazione esegue questo controllo. Il servizio si avvia a ogni accesso grafico. Se c’è spazio, l’icona Coppia occupa 22 pixel logici.
 
-**Da archivio** · Puoi crearne uno con `./scripts/package`. Per un archivio scaricato da [GitHub Releases](https://github.com/Lucenx9/PlasmaPods/releases), [verifica la somma SHA-256 e la provenienza della build](../CONTRIBUTING.md#releases) prima di estrarlo. Per installare senza Rust usa `./scripts/doctor --prebuilt` e `./scripts/install --prebuilt` nella cartella estratta. Poi esegui i [comandi di systemd](../README.it.md#installazione-locale) e aggiungi il widget.
+**Da archivio** · Puoi crearne uno con `./scripts/package`. Per un archivio scaricato da [GitHub Releases](https://github.com/Lucenx9/PlasmaPods/releases), [verifica la somma SHA-256 e la provenienza della build](../CONTRIBUTING.md#releases) prima di estrarlo. Per installare senza Rust, esegui questi comandi dalla cartella estratta come utente normale.
+
+```sh
+./scripts/doctor --prebuilt &&
+./scripts/install --prebuilt &&
+systemctl --user daemon-reload &&
+systemctl --user reenable plasmapods.service &&
+systemctl --user restart plasmapods.service
+```
+
+Aggiungi **PlasmaPods** dal vassoio di sistema oppure da **Aggiungi oggetti**.
 
 **Pacchetti di sistema** · Consulta la [guida ai pacchetti](packaging.md) per Debian, Fedora e Arch. Usa un solo metodo di installazione alla volta. Se usi un pacchetto di sistema, sostituisci `~/.local/bin/plasmapods-cli` con `plasmapods-cli` negli esempi.
 

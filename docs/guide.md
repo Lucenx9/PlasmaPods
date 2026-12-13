@@ -30,7 +30,17 @@ Check the [full model list and verification steps](compatibility.md). To [report
 
 Follow the [source installation steps](../README.md#install-or-update). Run `./scripts/doctor` to check dependencies before installing. The installer also runs this check. The user service starts at each graphical login. The Coppia icon uses 22 logical pixels when space permits.
 
-**From an archive** · Run `./scripts/package` to build one locally. For a build from [GitHub Releases](https://github.com/Lucenx9/PlasmaPods/releases), [verify the SHA-256 checksum and build provenance](../CONTRIBUTING.md#releases) before extracting it. To install without Rust, use `./scripts/doctor --prebuilt` and `./scripts/install --prebuilt` from the extracted directory. Then run the [systemd commands](../README.md#install-or-update) and add the widget.
+**From an archive** · Run `./scripts/package` to build one locally. For a build from [GitHub Releases](https://github.com/Lucenx9/PlasmaPods/releases), [verify the SHA-256 checksum and build provenance](../CONTRIBUTING.md#releases) before extracting it. To install without Rust, run these commands from the extracted directory as your regular user.
+
+```sh
+./scripts/doctor --prebuilt &&
+./scripts/install --prebuilt &&
+systemctl --user daemon-reload &&
+systemctl --user reenable plasmapods.service &&
+systemctl --user restart plasmapods.service
+```
+
+Add **PlasmaPods** in **System Tray Settings** or **Add Widgets**.
 
 **System packages** · See the [packaging guide](packaging.md) for Debian, Fedora and Arch. Use one installation method at a time. For a system installation, use `plasmapods-cli` in place of `~/.local/bin/plasmapods-cli` in the examples below.
 
