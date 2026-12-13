@@ -21,6 +21,8 @@ pub struct Snapshot {
     opened_at: Option<u64>,
     #[serde(skip)]
     lid_open: bool,
+    #[serde(skip)]
+    last_live_at: u64,
 }
 
 fn now_ms() -> u64 {
@@ -32,23 +34,29 @@ fn now_ms() -> u64 {
 
 impl Snapshot {
     fn new(reading: &Reading) -> Self {
+        let seen_at = now_ms();
         Self {
             levels: reading.levels.map(|slot| slot.map(|(level, _)| level)),
             charging: reading
                 .levels
                 .map(|slot| slot.is_some_and(|(_, powered)| powered)),
             lid_open: reading.lid_open,
-            seen_at: now_ms(),
+            seen_at,
+            last_live_at: seen_at,
             opened_at: None,
         }
     }
 
-    fn observe(&mut self, previous: &Self, animate: bool) -> bool {
+    fn observe(&mut self, previous: &mut Self, animate: bool) -> bool {
         let age = self
             .seen_at
             .checked_sub(previous.seen_at)
             .unwrap_or(RETENTION_MS);
-        let can_open = animate && age < TRANSITION_MS;
+        let can_open = animate
+            && self
+                .seen_at
+                .checked_sub(previous.last_live_at)
+                .is_some_and(|gap| gap < TRANSITION_MS);
         if self.lid_open && can_open {
             self.opened_at = if previous.lid_open {
                 previous.opened_at
@@ -56,7 +64,8 @@ impl Snapshot {
                 Some(self.seen_at)
             };
         }
-        // Avoid waking the widget on every identical advertisement.
+        // A duplicate still counts for lid transitions, even if the widget stays asleep.
+        previous.last_live_at = self.seen_at;
         age >= 10_000
             || self.lid_open != previous.lid_open
             || self.levels != previous.levels
@@ -95,7 +104,7 @@ fn record(
     sender.send_if_modified(|all| {
         let mut next = Snapshot::new(observation.reading);
         // BlueZ also returns its cached ManufacturerData when a scan starts.
-        if !observation.live || all.get(id).is_some_and(|p| !next.observe(p, animate)) {
+        if !observation.live || all.get_mut(id).is_some_and(|p| !next.observe(p, animate)) {
             return false;
         }
         all.insert(id.to_owned(), next);
@@ -156,3 +165,7 @@ impl Service {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/common/lid_window.rs"]
+mod lid_window;
