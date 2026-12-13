@@ -239,3 +239,32 @@ async fn monitor_restarts_on_wake_only() {
         }
     }
 }
+
+#[tokio::test]
+async fn wake_rechecks_readings_even_when_the_only_pair_is_connected() {
+    let (_daemon, bus) = private_bus().await;
+    let mut settings = Settings::default();
+    settings.targets.insert(
+        Address([1; 6]),
+        Target {
+            pair: Pair::simulated(0, plasmapods::Model::lookup("A3048").unwrap()),
+            enrollment: 1,
+            auto_connect: false,
+            lid_popup: false,
+        },
+    );
+    let (_settings, current) = watch::channel(settings.clone());
+    let (sender, changed) = watch::channel(Snapshots::new());
+    let worker = Worker {
+        bus,
+        publisher: readings::Publisher { current, sender },
+        loaded: BTreeMap::new(),
+        waiting: HashSet::new(),
+    };
+    let mut scan = monitor::ScanState::default();
+    let task = worker.monitor(&settings, &mut scan, std::future::ready(()));
+    tokio::time::timeout(std::time::Duration::from_millis(250), task)
+        .await
+        .expect("resume ignored while scan is idle");
+    assert!(changed.has_changed().unwrap());
+}
