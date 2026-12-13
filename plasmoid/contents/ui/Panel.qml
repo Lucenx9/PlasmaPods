@@ -197,14 +197,13 @@ Flickable {
                     Accessible.name: panel.state.muted ? panel.api.translate("Unmute") : panel.api.translate("Mute")
                     onClicked: panel.api.send("mute", panel.state.muted ? 0 : 1)
                 }
-                QQC.Slider {
+                PairSlider {
                     Layout.fillWidth: true
-                    from: 0; to: 100; stepSize: 0
-                    value: panel.state.volume ?? 0
+                    api: panel.api
+                    reportedValue: panel.state.volume ?? 0
                     Accessible.name: panel.api.translate("AirPods volume")
                     live: false
-                    onMoved: if (!pressed) panel.api.send("volume", Math.round(value))
-                    onPressedChanged: if (!pressed) panel.api.send("volume", Math.round(value))
+                    onEdited: amount => panel.api.send("volume", amount)
                 }
                 QQC.Label { text: panel.state.volume == null ? panel.api.translate("Output unavailable") : panel.state.volume+"%" }
             }
