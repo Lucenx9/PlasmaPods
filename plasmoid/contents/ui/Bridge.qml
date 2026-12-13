@@ -7,6 +7,13 @@ QtObject {
     readonly property string service: "io.github.Lucenx9.PlasmaPods"
     property var state: ({})
     readonly property bool ready: state.status === "ready"
+    readonly property bool capturing: ready && ["starting","active"].includes(state.hdMic)
+    readonly property bool micEnabled: ready && ["opening", "ready", "starting", "active"].includes(state.hdMic)
+    readonly property string captureStatus: {
+        if (!capturing) return ""
+        if (state.demo) return translate("Demo · Microphone simulated")
+        return translate(state.hdMic === "starting" ? "Starting the microphone…" : "Microphone in use")
+    }
     readonly property var sent: state.device?.sent ?? ({})
     readonly property var settings: Object.assign({}, state.device?.settings ?? {}, sent)
     readonly property string systemLanguage: Qt.uiLanguage || Qt.locale().uiLanguages[0] || "en"

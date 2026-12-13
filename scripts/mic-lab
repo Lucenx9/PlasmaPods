@@ -13,6 +13,8 @@ cleanup() {
 }
 trap cleanup EXIT
 cargo run --locked --example mic_frames >"$runtime/stream.flv"
+test_bin=$(cargo test --locked --bin plasmapods --no-run --message-format=json-render-diagnostics |
+    jq -r 'select(.executable != null and .target.name == "plasmapods") | .executable')
 export XDG_RUNTIME_DIR="$runtime" PIPEWIRE_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$runtime" HOME="$runtime"
 export DBUS_SYSTEM_BUS_ADDRESS=unix:path="$runtime/no-radio" DBUS_SESSION_BUS_ADDRESS=unix:path="$runtime/no-bus"
 export PIPEWIRE_REMOTE=pipewire-0
@@ -50,6 +52,12 @@ for _ in {1..50}; do
         pw-dump | jq -e '[.[] | select(.type == "PipeWire:Interface:Node" and .info.state == "running")
             | .info.props["node.name"] | select(startswith("Lab"))] | length == 4' >/dev/null; then
         echo "400 synthetic frames decoded. Concurrent mono input and stereo playback verified on private PipeWire."
+        # Point the logind mock and watcher at the same private bus.
+        PLASMAPODS_MIC_LAB="$runtime" timeout 15 dbus-run-session -- bash -ec '
+            export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
+            exec "$1" --ignored --exact microphone::pipewire::tests::private_source
+        ' lab "$test_bin"
+        pw-dump | jq -e '[.[] | select(.info.props["node.name"] == "PlasmaPods_HD")] | length == 0' >/dev/null
         exit 0
     fi
     sleep .05

@@ -17,14 +17,15 @@ PlasmoidItem {
         QuickAction { api: bridge; mode: 0; title: "Conversation Awareness" }
     ]
     toolTipTextFormat: Text.PlainText
-    toolTipMainText: bridge.state.name || "PlasmaPods"
+    toolTipMainText: bridge.captureStatus || bridge.state.name || "PlasmaPods"
     toolTipSubText: bridge.ready && bridge.batteryCount ? (bridge.headphones ? [bridge.translate("Headphones")] : [bridge.translate("L"), bridge.translate("R"), bridge.translate("Case")]).map((n, i) => n + " " +
         (bridge.state.device.levels[i] === null ? "—" : bridge.state.device.levels[i] + "%")).join("  ·  ") : bridge.translate("Open PlasmaPods")
     compactRepresentation: PanelButton {
         level: bridge.panelLevel
+        capturing: bridge.capturing
         vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
         opacity: bridge.ready ? 1 : 0.6
-        Accessible.name: root.toolTipMainText + (level >= 0 ? " " + level + "%" : "")
+        Accessible.name: root.toolTipMainText + (!capturing && level >= 0 ? " " + level + "%" : "")
         onClicked: root.expanded = !root.expanded
         Keys.onSpacePressed: root.expanded = !root.expanded
     }

@@ -23,6 +23,7 @@ pub struct Sink {
     pub volume: u8,
     raw: Option<u32>,
     pub codec: String,
+    pub stereo_a2dp: bool,
     pub muted: bool,
     pub default_output: bool,
 }
@@ -60,6 +61,11 @@ impl Sink {
         let balanced = channels.values().all(|c| c["value"] == raw);
         let props = &sink["properties"];
         Some(Self {
+            stereo_a2dp: channels.len() == 2
+                && ["api.bluez5.profile", "bluetooth.protocol"]
+                    .iter()
+                    .filter_map(|key| props[*key].as_str())
+                    .any(|profile| matches!(profile, "a2dp-sink" | "a2dp_sink")),
             raw: (balanced && raw <= 65536).then_some(raw as u32),
             index: sink["index"].as_u64()?,
             name: sink["name"].as_str()?.into(),

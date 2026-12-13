@@ -2,6 +2,7 @@ mod battery_provider;
 mod bluetooth;
 mod history;
 mod ipc;
+mod microphone;
 mod preferences;
 mod profiles;
 mod proximity;

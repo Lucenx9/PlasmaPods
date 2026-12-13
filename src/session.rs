@@ -13,6 +13,8 @@ use tokio::sync::{mpsc, watch};
 
 #[derive(Default, Serialize)]
 struct State {
+    #[serde(flatten)]
+    microphone: crate::microphone::Microphone,
     demo: bool,
     pairs: Vec<Pair>,
     current: Option<String>,
@@ -54,6 +56,19 @@ struct State {
 }
 
 impl State {
+    async fn refresh_microphone(
+        &mut self,
+        link: &Link,
+        experimental: bool,
+        stereo: bool,
+    ) -> Result<()> {
+        let eligible = experimental
+            && stereo
+            && self.session.status == "ready"
+            && self.session.device.model.is_some();
+        self.microphone.available(link, eligible).await
+    }
+
     fn already_selected(&self, req: &Request) -> bool {
         req.key == "select" && self.session.status == "ready" && self.current == req.text
     }
@@ -113,6 +128,7 @@ impl State {
 
     fn simulate(&mut self, model: Model) {
         self.demo = true;
+        self.microphone.demo();
         self.session.status = "ready";
         self.name = model.name.into();
         self.session.device = plasmapods::Device {
@@ -208,11 +224,19 @@ pub async fn run(
     }
     app.prefs = Preferences::load().unwrap_or_default();
     app.apply_preferences();
-    loop {
-        if let Err(e) = app.monitor_bluez().await {
-            app.retry_bluez(e).await?;
-        }
+    if !crate::microphone::experimental() {
+        return app.live().await;
     }
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut term = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    tokio::select! {
+        result = app.live() => return result,
+        _ = term.recv() => {},
+        _ = interrupt.recv() => {},
+    }
+    app.state.microphone.shutdown().await;
+    Ok(())
 }
 
 #[derive(Default)]
@@ -509,6 +533,14 @@ impl App<'_> {
         Ok(())
     }
 
+    async fn live(&mut self) -> Result<()> {
+        loop {
+            if let Err(e) = self.monitor_bluez().await {
+                self.retry_bluez(e).await?;
+            }
+        }
+    }
+
     // bluer reports changes to adapters and devices, but a daemon restart
     // can remove all of them without emitting any InterfacesRemoved signals.
     async fn monitor_bluez(&mut self) -> Result<()> {
@@ -525,6 +557,8 @@ impl App<'_> {
             let available = dbus.name_has_owner(BLUEZ.try_into()?).await?;
             tokio::select! {
                 change = owners.next() => {
+                    self.state.microphone.shutdown().await;
+                    self.state.microphone = Default::default();
                     change.context("System bus closed")?;
                     activate = false;
                 }
@@ -696,7 +730,9 @@ impl App<'_> {
             _ = &mut disconnected => return Ok(()),
             result = timeout(Duration::from_secs(22), Link::open(device.clone())) => result??,
         };
-        self.run_link(link, disconnected, catalog).await
+        let result = self.run_link(&link, disconnected, catalog).await;
+        self.state.microphone.stop(&link).await;
+        result
     }
 
     fn startup(&mut self) -> Result<Startup> {
@@ -713,7 +749,7 @@ impl App<'_> {
 
     async fn run_link(
         &mut self,
-        link: Link,
+        link: &Link,
         mut disconnected: impl Future<Output = ()> + Unpin,
         catalog: &mut Catalog<'_>,
     ) -> Result<()> {
@@ -721,6 +757,8 @@ impl App<'_> {
         let updates = catalog.updates();
         futures_util::pin_mut!(updates);
         let mut frame = [0; 4096];
+        let experimental = crate::microphone::experimental();
+        let mut stereo = false;
         self.conversation = Some(audio::Conversation::new(link.device.address()));
         let mut battery = crate::battery_provider::Provider::new(&link.device);
         let mut sink = audio::monitor(link.device.address());
@@ -730,23 +768,24 @@ impl App<'_> {
         let mut startup = self.startup()?;
         loop {
             tokio::select! {
-                n = link.receive(&mut frame) => {
-                    let size = match n {
-                        Ok(size) => size,
+                n = self.state.microphone.input().control(link, &mut frame) => {
+                    match n {
+                        Ok(Some(size)) => self.handle_frame(link, &mut frame[..size], &mut startup).await?,
+                        Ok(None) => self.state.microphone.stop_stray_stream(link).await,
                         Err(error) => return bluetooth::finish_after_read_error(error, &mut disconnected).await,
-                    };
-                    self.handle_frame(&link, &mut frame[..size], &mut startup).await?;
+                    }
                 }
                 _ = tokio::time::sleep_until(startup.restore_at.unwrap_or(deadline)), if startup.restore_at.is_some() => {
                     startup.restore_at = None;
-                    self.restore_listening(Some(&link)).await;
+                    self.restore_listening(Some(link)).await;
                     deadline = Instant::now() + Duration::from_secs(4);
                 }
                 Some(req) = self.rx.recv() => {
                     startup.allow_restore = false;
                     startup.restore_at = None;
-                    if self.request(req, &link, &mut deadline).await? {return Ok(());}
+                    if self.request(req, link, &mut deadline).await? {return Ok(());}
                 }
+                change = self.state.microphone.changed() => self.state.microphone.advance(change, link).await,
                 _ = &mut disconnected => return Ok(()),
                 Some(update) = updates.next() => {
                     if !self.state.update_pairs(update) {
@@ -754,7 +793,7 @@ impl App<'_> {
                     }
                 }
                 Some(app) = applications.next(), if self.rules_enabled() => {
-                    self.on_application(app, Some(&link)).await;
+                    self.on_application(app, Some(link)).await;
                     deadline = Instant::now() + Duration::from_secs(4);
                 }
                 _ = self.nearby.changed() => {},
@@ -762,10 +801,15 @@ impl App<'_> {
                 unavailable = battery.unavailable() => self.state.battery_unavailable = unavailable,
                 result = sink.changed() => {
                     result.context("Audio monitor stopped")?;
-                    self.sync_audio(sink.borrow_and_update().as_ref());
+                    let current = sink.borrow_and_update();
+                    stereo = current.as_ref().is_some_and(|s| s.stereo_a2dp);
+                    self.sync_audio(current.as_ref());
                 }
                 _ = tokio::time::sleep_until(deadline), if self.waiting() => self.state.session.expire()?,
             }
+            self.state
+                .refresh_microphone(link, experimental, stereo)
+                .await?;
             battery.update(self.state.export_battery, &self.state.session.device);
             self.publish()?;
         }
@@ -839,6 +883,8 @@ impl App<'_> {
             return Ok(false);
         }
         if req.key == "select" {
+            self.pair(req.text.as_deref())?;
+            self.state.microphone.stop(link).await;
             self.select(req).await?;
             return Ok(true);
         }
@@ -988,6 +1034,7 @@ impl App<'_> {
             "Controls unavailable"
         );
         match (req.key.as_str(), link) {
+            ("hdMic", _) => self.state.microphone.set(req.value, link).await,
             ("profileApply", _) => {
                 self.apply_preset(self.state.profiles.get(req.value)?, link)
                     .await
@@ -1012,6 +1059,7 @@ impl App<'_> {
                 _,
             ) => self.preference(&req.key, req.value),
             ("disconnect", Some(link)) => {
+                self.state.microphone.stop(link).await;
                 timeout(Duration::from_secs(7), link.device.disconnect())
                     .await?
                     .context("Could not disconnect")?;
