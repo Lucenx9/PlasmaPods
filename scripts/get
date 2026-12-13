@@ -14,27 +14,44 @@ install_plasmapods() (
         echo "PlasmaPods is installed system-wide. Update it with your package manager." >&2
         exit 1
     fi
-    if [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/plasmapods-update.service ]]; then
-        echo "PlasmaPods is already installed. Checking for updates."
-        systemctl --user start plasmapods-update.service
-        exit 0
-    fi
-
-    export GH_HOST=github.com GH_PROMPT_DISABLED=1
-    if ! gh auth status --active --hostname github.com >/dev/null 2>&1; then
-        echo "Install the current GitHub CLI from https://cli.github.com/, run 'gh auth login' and retry." >&2
+    if [[ ! -x /usr/bin/python3 ]]; then
+        echo "Install Python 3 and retry." >&2
         exit 1
     fi
+    widget_version() {
+        /usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin)["KPlugin"]["Version"])' < "$1"
+    }
+    if [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/plasmapods-update.service ]]; then
+        # Beta 2 cannot update without GitHub CLI. Upgrade it through this installer once.
+        metadata="${XDG_DATA_HOME:-$HOME/.local/share}/plasma/plasmoids/io.github.Lucenx9.PlasmaPods/metadata.json"
+        current=$(widget_version "$metadata")
+        if [[ $current != 0.1.0-beta.2 ]]; then
+            echo "PlasmaPods is already installed. Checking for updates."
+            systemctl --user start plasmapods-update.service
+            exit 0
+        fi
+    fi
+
     repo=Lucenx9/PlasmaPods
-    tag=v0.1.0-beta.2
     file=plasmapods-linux-x86_64.tar.gz
     tmp=$(mktemp -d)
     trap 'rm -rf -- "$tmp"' EXIT
     cd "$tmp"
-    gh release download "$tag" --repo "$repo" --pattern "$file"
-    gh attestation verify "$file" --repo "$repo" --source-ref "refs/tags/$tag" \
-        --signer-workflow "$repo/.github/workflows/check.yml" --deny-self-hosted-runners
-    tar -xzf "$file"
+    fetch=(curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180)
+    "${fetch[@]}" --max-filesize 16384 "https://raw.githubusercontent.com/$repo/main/packaging/releases.sha256" > releases
+    # The first entry is the recommended release for a new installation.
+    if ! read -r digest path < releases ||
+        [[ ! $digest =~ ^[0-9a-f]{64}$ || ! ${path%/*} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ || ${path#*/} != "$file" ]]; then
+        echo "No valid PlasmaPods release available. Please retry later." >&2
+        exit 1
+    fi
+    "${fetch[@]}" --max-filesize 134217728 "https://github.com/$repo/releases/download/$path" > "$file"
+    printf '%s  %s\n' "$digest" "$file" | sha256sum --check -
+    tar --no-same-owner -xzf "$file"
+    if [[ v$(widget_version plasmapods/plasmoid/metadata.json) != "${path%/*}" ]]; then
+        echo "Archive version does not match the verified release." >&2
+        exit 1
+    fi
     ./plasmapods/scripts/install --prebuilt
 )
 

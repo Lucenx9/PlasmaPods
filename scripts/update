@@ -1,10 +1,10 @@
 #!/usr/bin/python3 -I
 """Update only the current user's prebuilt installation from a verified release."""
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,44 +29,45 @@ def widget_tag(metadata):
     return "v" + plugin["Version"]
 
 
-def latest(gh, current):
-    pages = json.loads(subprocess.check_output([
-        gh, "api", "--paginate", "--slurp", f"repos/{REPO}/releases?per_page=100"
-    ]))
+def download(url, output, limit):
+    subprocess.run(["curl", "-qfsSL", "--proto", "=https", "--connect-timeout", "15",
+                    "--max-time", "180", "--max-filesize", str(limit), url],
+                   stdout=output, check=True)
+
+
+def latest(current):
+    # Only the protected branch can promote an archive to the update channel.
+    with tempfile.TemporaryFile() as feed:
+        download(f"https://raw.githubusercontent.com/{REPO}/main/packaging/releases.sha256",
+                 feed, 16384)
+        feed.seek(0)
+        lines = feed.read().decode("ascii").splitlines()
+    if not lines:
+        raise ValueError("No verified release available")
     best = current
+    expected = None
     stable_only = version(current)[3]
-    for page in pages:
-        for release in page:
-            if release["draft"]:
-                continue
-            tag = release["tag_name"]
-            try:
-                candidate = version(tag)
-            except ValueError:
-                continue
-            stable = candidate[3]
-            if stable == release["prerelease"] or (stable_only and not stable):
-                continue
-            if candidate > version(best):
-                best = tag
-    return best
+    for line in lines:
+        match = re.fullmatch(r"([0-9a-f]{64})  ([^/]+)/" + re.escape(ARCHIVE), line)
+        if not match:
+            raise ValueError("Invalid release checksum entry")
+        digest, tag = match.groups()
+        candidate = version(tag)
+        if stable_only and not candidate[3]:
+            continue
+        if candidate > version(best):
+            best, expected = tag, digest
+    return best, expected
 
 
 def main():
     if len(sys.argv) != 1:
         sys.exit("Usage: plasmapods-update")
-    os.environ.update(GH_HOST="github.com", GH_PROMPT_DISABLED="1")
-    # The systemd user manager may not inherit the interactive shell's PATH.
-    gh = shutil.which("gh") or shutil.which(
-        "gh", path=f"{Path.home()}/.local/bin:{Path.home()}/.linuxbrew/bin"
-    )
-    if not gh:
-        sys.exit("GitHub CLI (gh) is required for verified updates.")
     data = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"
     widget = Path(data) / "plasma/plasmoids" / ID
     installed = (widget / "metadata.json").read_bytes()
     current = widget_tag(installed)
-    tag = latest(gh, current)
+    tag, expected = latest(current)
     if tag == current:
         print(f"PlasmaPods {current} is up to date.")
         return
@@ -75,10 +76,15 @@ def main():
         def run(*args):
             subprocess.run(args, cwd=tmp, check=True)
 
-        run(gh, "release", "download", tag, "--repo", REPO, "--pattern", ARCHIVE)
-        run(gh, "attestation", "verify", ARCHIVE, "--repo", REPO,
-            "--source-ref", f"refs/tags/{tag}", "--deny-self-hosted-runners",
-            "--signer-workflow", f"{REPO}/.github/workflows/check.yml")
+        with (Path(tmp) / ARCHIVE).open("w+b") as archive:
+            download(f"https://github.com/{REPO}/releases/download/{tag}/{ARCHIVE}",
+                     archive, 128 * 1024 * 1024)
+            archive.seek(0)
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: archive.read(1024 * 1024), b""):
+                digest.update(chunk)
+            if digest.hexdigest() != expected:
+                sys.exit("SHA-256 mismatch. Update cancelled.")
         run("tar", "--no-same-owner", "-xzf", ARCHIVE)
         metadata = Path(tmp) / "plasmapods/plasmoid/metadata.json"
         if widget_tag(metadata.read_bytes()) != tag:

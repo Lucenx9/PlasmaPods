@@ -32,7 +32,7 @@ Segui la [procedura di installazione](../README.it.md#installazione-locale). L�
 
 ## Aggiornamenti
 
-**Archivio precompilato** · Il timer utente di systemd controlla GitHub ogni giorno e recupera un controllo saltato al prossimo accesso. Richiede Python 3 e GitHub CLI autenticato. Scarica solo versioni successive, verifica l’attestazione della build per il tag e aggiorna widget e servizio insieme. Le beta ricevono anche le beta successive. Una volta installata una stabile, riceverai solo stabili.
+**Archivio precompilato** · Il timer utente di systemd controlla GitHub ogni giorno e recupera un controllo saltato al prossimo accesso. Usa Python 3 e `curl` senza login. Scarica solo versioni successive presenti nell’elenco approvato su `main`, controlla l’impronta SHA-256 e aggiorna widget e servizio insieme. Le beta ricevono anche le beta successive. Una volta installata una stabile, riceverai solo stabili.
 
 | Operazione | Comando |
 | --- | --- |
@@ -42,7 +42,7 @@ Segui la [procedura di installazione](../README.it.md#installazione-locale). L�
 | Riattiva | `systemctl --user enable --now plasmapods-update.timer` |
 | Ultimo esito | `journalctl --user -u plasmapods-update.service -n 25` |
 
-La disattivazione resta valida dopo un aggiornamento manuale. Puoi anche installare un nuovo archivio verificato con `./scripts/install --prebuilt`. Preferenze e cronologia restano al loro posto. Il servizio attivo si riavvia durante l’aggiornamento. Se il pannello mostra ancora il vecchio widget, esci e rientra in Plasma. In caso di errore di autenticazione, esegui `gh auth login` e riprova.
+La disattivazione resta valida dopo un aggiornamento manuale. Puoi anche installare un nuovo archivio verificato con `./scripts/install --prebuilt`. Preferenze e cronologia restano al loro posto. Il servizio attivo si riavvia durante l’aggiornamento. Se il pannello mostra ancora il vecchio widget, esci e rientra in Plasma. Se la verifica fallisce, l’archivio viene scartato. Controlla il registro prima di riprovare.
 
 **Pacchetti di sistema** · Per Debian, Fedora e Arch segui la [guida ai pacchetti](packaging.md#system-installation). Il timer è riservato all’archivio personale. Negli esempi usa `plasmapods-cli` al posto di `~/.local/bin/plasmapods-cli`.
 

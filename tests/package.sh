@@ -12,7 +12,7 @@ export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" 
 export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system" DBUS_SESSION_BUS_ADDRESS="unix:path=$tmp/no-session"
 scripts="$tmp/plasmapods/scripts"
 # Never talk to the desktop user manager or GitHub, even on a developer machine.
-export SYSTEMCTL_LOG="$tmp/systemctl.log" GH_LOG="$tmp/gh.log" FIXTURE="$tmp"
+export SYSTEMCTL_LOG="$tmp/systemctl.log" GH_LOG="$tmp/gh.log" CURL_LOG="$tmp/curl.log" FIXTURE="$tmp"
 mkdir "$tmp/mock"
 cat > "$tmp/mock/systemctl" <<'STUB'
 #!/bin/bash
@@ -26,13 +26,19 @@ cat > "$tmp/mock/gh" <<'STUB'
 #!/bin/bash
 set -eu
 echo "$*" >> "$GH_LOG"
-case "$1 $2" in
-    "auth status") [[ ! -e "$FIXTURE/logged-out" ]] ;;
-    "api "*) cat "$FIXTURE/releases" ;;
-    "release download") cp "$FIXTURE/new.tar.gz" plasmapods-linux-x86_64.tar.gz ;;
-    "attestation verify")
-        if [[ $3 == --help ]]; then echo --source-ref; exit; fi
-        [[ ! -e "$FIXTURE/untrusted" ]] ;;
+exit 1
+STUB
+cat > "$tmp/mock/curl" <<'STUB'
+#!/bin/bash
+set -eu
+url=${!#}
+echo "$url" >> "$CURL_LOG"
+case "$url" in
+    https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/packaging/releases.sha256)
+        cat "$FIXTURE/releases" ;;
+    https://github.com/Lucenx9/PlasmaPods/releases/download/*/plasmapods-linux-x86_64.tar.gz)
+        cat "$FIXTURE/new.tar.gz"
+        if [[ -e "$FIXTURE/untrusted" ]]; then echo tampered; fi ;;
     *) exit 1 ;;
 esac
 STUB
@@ -49,15 +55,8 @@ fi
 grep -q busctl "$tmp/report"
 test ! -e "$HOME/.local"
 "$scripts/doctor" --prebuilt
-touch "$tmp/logged-out"
-if "$scripts/install" --prebuilt >"$tmp/report" 2>&1; then
-    echo "Install silently enabled updates without GitHub authentication" >&2
-    exit 1
-fi
-grep -q -- --no-auto-update "$tmp/report"
-test ! -e "$HOME/.local"
-rm "$tmp/logged-out"
 "$scripts/install" --prebuilt
+test ! -e "$GH_LOG"
 grep -qx -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"
 test -x "$HOME/.local/bin/plasmapods-update"
 id=io.github.Lucenx9.PlasmaPods
@@ -174,18 +173,11 @@ TEST
 updater="$HOME/.local/bin/plasmapods-update"
 cp "target/plasmapods-linux-$(uname -m).tar.gz" "$tmp/new.tar.gz"
 tag=v$(./scripts/version check)
-pre=false
-if [[ $tag == *-beta.* ]]; then pre=true; fi
-cat > "$tmp/releases" <<FEED
-[[{"tag_name":"v99.0.0","draft":true,"prerelease":false},
-  {"tag_name":"invalid","draft":false,"prerelease":false}],
- [{"tag_name":"$tag","draft":false,"prerelease":$pre}]]
-FEED
+archive=plasmapods-linux-x86_64.tar.gz
+digest=$(sha256sum "$tmp/new.tar.gz" | cut -d' ' -f1)
+echo "$digest  $tag/$archive" > "$tmp/releases"
 "$updater"
-if grep -q '^release download' "$GH_LOG"; then
-    echo "Updater downloaded a draft or reinstalled the current version" >&2
-    exit 1
-fi
+test "$(wc -l < "$tmp/curl.log")" = 1
 sed -i 's/"Version": "[^"]*"/"Version": "0.0.0-beta.1"/' "$widget/metadata.json"
 echo previous > "$widget/old.qml"
 echo previous >> "$HOME/.local/bin/plasmapods"
@@ -198,9 +190,8 @@ for fault in untrusted fail-restart; do
     grep -qx previous "$widget/old.qml"
     tail -c 9 "$HOME/.local/bin/plasmapods" | grep -qx previous
     if [[ $fault == untrusted ]]; then
-        grep -q 'attestation' "$tmp/report"
+        grep -q 'SHA-256' "$tmp/report"
         rm "$tmp/untrusted"
-        grep -q -- "--source-ref refs/tags/$tag .*--signer-workflow Lucenx9/PlasmaPods/.github/workflows/check.yml" "$GH_LOG"
     else
         grep -q 'Restored the previous installation' "$tmp/report"
     fi
@@ -212,8 +203,17 @@ grep -qx retained "$prefs"
 grep -qx retained "$history"
 # A stable install must never return to betas. Reinstallation preserves timer opt-out.
 sed -i 's/"Version": "[^"]*"/"Version": "0.1.0"/' "$widget/metadata.json"
-echo '[[{"tag_name":"v99.0.0-beta.1","draft":false,"prerelease":true}]]' > "$tmp/releases"
+echo "$digest  v99.0.0-beta.1/$archive" > "$tmp/releases"
 "$updater"
+echo "$digest  v0.0.1/$archive" > "$tmp/releases"
+"$updater"
+echo "$digest  ../invalid/$archive" > "$tmp/releases"
+if "$updater" >"$tmp/report" 2>&1; then
+    echo "Accepted malformed release list" >&2
+    exit 1
+fi
+grep -q 'Invalid' "$tmp/report"
+test ! -e "$GH_LOG"
 "$scripts/install" --prebuilt --no-auto-update
 grep -qx -- '--user disable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"
 "$scripts/install" --prebuilt
@@ -250,7 +250,6 @@ rm "$XDG_DATA_HOME/plasma"
 mv "$tmp/other" "$XDG_DATA_HOME/plasma"
 "$scripts/uninstall"
 "$scripts/uninstall"
-touch "$tmp/logged-out"
 "$scripts/install" --prebuilt --no-auto-update
 test "$(grep -c -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG")" = 1
 "$scripts/uninstall"
@@ -271,13 +270,14 @@ if (( EUID == 0 )); then
     mkdir "$tmp/desktop"
     chown nobody "$tmp/desktop"
     export HOME="$tmp/desktop" XDG_CONFIG_HOME="$tmp/desktop/config" XDG_DATA_HOME="$tmp/desktop/data"
-    export GH_LOG="$HOME/gh.log" SYSTEMCTL_LOG="$HOME/systemctl.log"
+    export GH_LOG="$HOME/gh.log" CURL_LOG="$HOME/curl.log" SYSTEMCTL_LOG="$HOME/systemctl.log"
     widget="$XDG_DATA_HOME/plasma/plasmoids/$id"
     chmod 711 "$tmp"
     chmod 755 "$tmp/mock" "$tmp/mock/"*
     chmod 644 "$tmp/new.tar.gz"
 fi
-rm "$tmp/logged-out"
+echo "$digest  $tag/$archive" > "$tmp/releases"
+chmod 644 "$tmp/releases"
 touch "$tmp/untrusted"
 if "${runner[@]}" bash <scripts/get >"$tmp/report" 2>&1; then
     echo "Installed an unverified download" >&2
@@ -285,13 +285,20 @@ if "${runner[@]}" bash <scripts/get >"$tmp/report" 2>&1; then
 fi
 test ! -e "$widget"
 rm "$tmp/untrusted"
-rm -f "$GH_LOG" "$SYSTEMCTL_LOG"
+rm -f "$CURL_LOG" "$SYSTEMCTL_LOG"
 "${runner[@]}" bash <scripts/get
-grep -Fx "release download $tag --repo Lucenx9/PlasmaPods --pattern plasmapods-linux-x86_64.tar.gz" "$GH_LOG"
-grep -F -- "--source-ref refs/tags/$tag --signer-workflow Lucenx9/PlasmaPods/.github/workflows/check.yml --deny-self-hosted-runners" "$GH_LOG"
+grep -Fx "https://github.com/Lucenx9/PlasmaPods/releases/download/$tag/$archive" "$CURL_LOG"
 diff -r plasmoid "$widget"
 grep -Fx -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"
-rm "$GH_LOG"
+rm "$CURL_LOG"
 "${runner[@]}" bash <scripts/get
 grep -Fx -- '--user start plasmapods-update.service' "$SYSTEMCTL_LOG"
-test ! -s "$GH_LOG"
+test ! -s "$CURL_LOG"
+# Beta 2 must migrate without starting its old gh-dependent updater.
+"${runner[@]}" sed -i 's/"Version": "[^"]*"/"Version": "0.1.0-beta.2"/' "$widget/metadata.json"
+rm "$SYSTEMCTL_LOG"
+"${runner[@]}" bash <scripts/get
+diff -r plasmoid "$widget"
+grep -Fx -- '--user try-restart plasmapods.service' "$SYSTEMCTL_LOG"
+if grep -q 'plasmapods-update' "$SYSTEMCTL_LOG"; then exit 1; fi
+test ! -e "$GH_LOG"

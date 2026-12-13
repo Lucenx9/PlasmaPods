@@ -23,27 +23,21 @@ Check the battery level of each AirPod and the case, switch noise control modes,
 
 **Recommended for Linux x86-64** · Install the widget and Rust service together in your home directory. Daily updates are on by default. If you already use a system package, keep using [that method](docs/packaging.md#system-installation).
 
-Check the [requirements](#requirements). You need Python 3 and a current [GitHub CLI](https://cli.github.com/) (tested with 2.86.0). Sign in once with `gh auth login`.
+Check the [requirements](#requirements). You need `curl` and Python 3. Run this as your desktop user without `sudo`. No GitHub account is required.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
 ```
 
-This runs the [installer script](scripts/get) from `main` without `sudo`. It verifies the archive’s provenance before extraction. If you already have the per-user installation with the timer, the same command checks for and installs updates.
+The [script](scripts/get) checks the downloaded archive against the [SHA-256 digest approved on main](https://github.com/Lucenx9/PlasmaPods/blob/main/packaging/releases.sha256) before extracting it. On beta 2, run this once to switch to login-free updates. From beta 3 onwards the same command checks for updates.
 
 <details>
 <summary>Install manually or without automatic updates</summary>
 
-Run these commands from an empty directory as your regular user.
+Download `plasmapods-linux-x86_64.tar.gz` from the [release](https://github.com/Lucenx9/PlasmaPods/releases) named on the [first line of the approved list](https://github.com/Lucenx9/PlasmaPods/blob/main/packaging/releases.sha256). From a directory containing only that file, run `sha256sum plasmapods-linux-x86_64.tar.gz`. Proceed only if the result matches the digest for that version.
 
 ```sh
-tag=v0.1.0-beta.2
-repo=Lucenx9/PlasmaPods
-file=plasmapods-linux-x86_64.tar.gz
-gh release download "$tag" --repo "$repo" --pattern "$file" &&
-gh attestation verify "$file" --repo "$repo" --source-ref "refs/tags/$tag" \
-  --signer-workflow "$repo/.github/workflows/check.yml" --deny-self-hosted-runners &&
-tar -xzf "$file" &&
+tar -xzf plasmapods-linux-x86_64.tar.gz &&
 cd plasmapods &&
 ./scripts/install --prebuilt
 ```

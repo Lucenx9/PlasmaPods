@@ -14,18 +14,22 @@ Reproduce the problem with a synthetic packet, private D-Bus service or demo wid
 
 ## Releases
 
-A maintainer runs `./scripts/version set 0.1.0-beta.2` with the intended version. Update the pinned tag in `scripts/get` and both READMEs and review the changes through a PR. After the checks pass on main, a maintainer may push the matching annotated tag, for example `v0.1.0-beta.2`. The workflow rejects mismatched tags and commits outside main. It tests, packages and attests the same files, generates notes and marks beta tags as prereleases. Publishing requires an explicit tag push. Never move a published tag.
+1. Set the intended version with `./scripts/version set 0.1.0-beta.3` and review the changes through a PR. After checks pass on main, a maintainer pushes the matching annotated tag. Never move a published tag.
+2. Wait for the release workflow to publish the tested packages and build attestations. Beta tags create prereleases.
+3. From that tagged revision, run `./scripts/release-checksum` with an authenticated GitHub CLI. It verifies the archive and checksum manifest against the release workflow, tag and commit, then prints the archive entry. Stop if verification fails.
+4. Review the printed entry in a separate PR for `packaging/releases.sha256`. Keep one line per supported channel, with the recommended download first. Each line contains a lowercase SHA-256 digest, two spaces and `vVERSION/plasmapods-linux-x86_64.tar.gz`. Keep the last stable entry when adding a newer beta. Remove withdrawn versions. An empty list pauses distribution.
+5. After merge, check a clean install and a simulated update. The installer and timer trust this file on protected main over HTTPS. They verify the bytes locally without GitHub credentials. They do not independently verify the build attestation.
 
 ### Verify a download
 
-Download your chosen package and `SHA256SUMS` from the same [release](https://github.com/Lucenx9/PlasmaPods/releases) into an empty directory. Use a current authenticated GitHub CLI. Set the tag to the release you selected.
+Download your chosen package and `SHA256SUMS` from the same [release](https://github.com/Lucenx9/PlasmaPods/releases) into an empty directory. Run `sha256sum --check --ignore-missing SHA256SUMS` and look for `OK` beside your file. This checks for corruption. For an independent build provenance check, use a current authenticated GitHub CLI and the tag you selected.
 
 ```sh
-tag=v0.1.0-beta.2
+tag=v0.1.0-beta.3
 repo=Lucenx9/PlasmaPods
 gh attestation verify SHA256SUMS --repo "$repo" --source-ref "refs/tags/$tag" \
   --signer-workflow "$repo/.github/workflows/check.yml" --deny-self-hosted-runners &&
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-Confirm that the chosen package is listed as `OK`. The [per-user installer instructions](README.md#install-or-update) verify the archive directly against its attestation. If a release has a defect, revert the change in a PR, test again and issue a new version.
+Confirm that the chosen package is listed as `OK`. If a release has a defect, revert the change in a PR, test again and issue a new version.
