@@ -81,6 +81,7 @@ impl Alerts {
         self.warned
             .iter_mut()
             .enumerate()
+            .filter(|(slot, _)| device.reported[*slot])
             .filter_map(|(slot, warnings)| {
                 let level = device.levels[slot]?;
                 let charging = device.on_power(slot);
