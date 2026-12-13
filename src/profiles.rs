@@ -87,7 +87,8 @@ pub struct Trigger {
 
 impl Trigger {
     pub fn manual(&mut self) {
-        self.manual = true;
+        // An identified app already stays suppressed until a different one plays.
+        self.manual = self.last.is_none();
     }
 
     pub fn change(&mut self, current: Option<String>) -> Option<&str> {
@@ -111,3 +112,7 @@ fn manual_change_wins_over_first_poll_and_pause() {
     assert_eq!(trigger.change(Some("game".into())), Some("game"));
     assert_eq!(trigger.change(Some("music".into())), Some("music"));
 }
+
+#[cfg(test)]
+#[path = "../tests/common/profile_trigger.rs"]
+mod trigger_tests;
