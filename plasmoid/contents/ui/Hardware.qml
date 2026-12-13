@@ -107,31 +107,17 @@ ColumnLayout {
                 text: tone.known || tone.modified ? Math.round(tone.value) + "%" : "—"
             }
         }
-        QQC.Slider {
+        PairSlider {
             id: tone
             objectName: "chime"
             Layout.fillWidth: true
             Accessible.name: toneTitle.text
             Accessible.description: known ? "" : view.api.translate("Status unavailable")
-            from: 0
-            to: 100
-            stepSize: 0
-            Keys.onLeftPressed: view.api.send("chime", Math.max(0, Math.round(value) - 1))
-            Keys.onRightPressed: view.api.send("chime", Math.min(100, Math.round(value) + 1))
-            readonly property bool known: view.api.settings.chime !== undefined
-            property bool modified: false
+            api: view.api
+            setting: "chime"
+            known: view.api.settings.chime !== undefined
             opacity: known || modified ? 1 : 0.6
-            value: view.api.settings.chime ?? 0
-            function commit() {
-                modified = false
-                if (visible && view.api.ready && value !== view.api.settings.chime)
-                    view.api.send("chime", Math.round(value))
-            }
-            onMoved: {
-                modified = true
-                if (!pressed) commit()
-            }
-            onPressedChanged: if (!pressed && modified) commit()
+            reportedValue: view.api.settings.chime ?? 0
         }
     }
 
@@ -156,16 +142,17 @@ ColumnLayout {
                 wrapMode: Text.Wrap
                 text: view.api.label(row.key, view.api.translate(row.modelData[1]))
             }
-            QQC.ComboBox {
+            SettingPicker {
+                api: view.api
                 objectName: row.key
                 Accessible.name: title.text
                 Layout.fillWidth: row.columns === 1
                 Layout.preferredWidth: Math.max(150, implicitWidth)
                 implicitContentWidthPolicy: QQC.ComboBox.WidestText
                 model: row.modelData[2]
-                currentIndex: (view.api.settings[row.key] ?? row.first - 1) - row.first
+                reportedIndex: (view.api.settings[row.key] ?? row.first - 1) - row.first
                 displayText: currentIndex < 0 ? "—" : currentText
-                onActivated: i => view.api.send(row.key, i + row.first)
+                onActivated: i => submit(row.key, i + row.first)
             }
         }
     }

@@ -88,7 +88,7 @@ QtObject {
         const args = [key, String(value)]
         if (current) args.unshift(current)
         call(current ? "SetFor" : "Set", args, reply => {
-            if (finished) finished()
+            if (finished) finished(!reply.isError)
             if (id === commandId && reply.isError) lastError = reply.error.message
         })
     }

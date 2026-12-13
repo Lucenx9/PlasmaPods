@@ -204,7 +204,7 @@ Flickable {
                     reportedValue: panel.state.volume ?? 0
                     Accessible.name: panel.api.translate("AirPods volume")
                     live: false
-                    onEdited: amount => panel.api.send("volume", amount)
+                    setting: "volume"
                 }
                 QQC.Label { text: panel.state.volume == null ? panel.api.translate("Output unavailable") : panel.state.volume+"%" }
             }
