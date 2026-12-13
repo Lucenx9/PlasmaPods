@@ -154,9 +154,30 @@ pub fn application_id(raw: &str) -> Option<&str> {
     .then_some(app)
 }
 
+// Only accept labels when the same local MPRIS player would qualify for auto-pause.
+async fn profile_id<'a>(
+    bus: &zbus::Connection,
+    sink: &Sink,
+    streams: &[Value],
+    props: &'a Value,
+) -> Result<Option<&'a str>> {
+    if !props["application.process.id"].is_null()
+        || APP_KEYS.iter().any(|key| !props[*key].is_null())
+    {
+        return Ok(app_id(props));
+    }
+    let Some(icon) = props["application.icon_name"]
+        .as_str()
+        .and_then(application_id)
+    else {
+        return Ok(None);
+    };
+    Ok(playback::playing(bus, sink, streams).await?.map(|_| icon))
+}
+
 /// Only an unambiguous active application on this pair can select a profile.
 /// Distinguish silence from inconclusive observations.
-pub async fn active_app(address: bluer::Address) -> Result<Option<String>> {
+pub async fn active_app(bus: &zbus::Connection, address: bluer::Address) -> Result<Option<String>> {
     let sink = Sink::find(address).await?;
     let streams = streams().await?;
     let mut active = None;
@@ -167,7 +188,9 @@ pub async fn active_app(address: bluer::Address) -> Result<Option<String>> {
         if stream["mute"] == true {
             continue;
         }
-        let app = app_id(&stream["properties"]).context("Unknown audio application")?;
+        let app = profile_id(bus, &sink, &streams, &stream["properties"])
+            .await?
+            .context("Unknown audio application")?;
         ensure!(
             active.is_none_or(|previous| previous == app),
             "Ambiguous audio"

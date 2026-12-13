@@ -104,9 +104,21 @@ async fn exercise() -> Result<()> {
     wait_for("12500").await
 }
 
+fn native_streams() -> serde_json::Value {
+    use serde_json::json;
+    json!([{"index":7,"sink":42,"corked":false,"properties":{
+        "application.icon_name":"com.example.Music","application.name":"Music","node.name":"Music"
+    }}])
+}
+
 async fn check_active_app(pair: bluer::Address) -> Result<()> {
     use plasmapods::audio::active_app;
     use serde_json::json;
+    let (mut daemon, player, bus, _calls) = mpris::setup(true).await?;
+    let mut conflict = native_streams();
+    conflict[0]["properties"]["node.name"] = "Other".into();
+    let mut unverified = native_streams();
+    unverified[0]["properties"]["application.process.id"] = "123".into();
     let music = json!({"sink":42,"corked":false,"properties":{
         "pipewire.access.portal.app_id":"org.example.Music.desktop",
         "application.process.binary":"sandbox"
@@ -124,6 +136,9 @@ async fn check_active_app(pair: bluer::Address) -> Result<()> {
             Some("org.example.Music"),
         ),
         (json!([game]), Some("game")),
+        (native_streams(), Some("com.example.Music")),
+        (conflict, None),
+        (unverified, None),
         (json!([music, game]), None),
         (json!([game, unknown]), None),
         (json!([game, {"corked":false}]), None),
@@ -131,13 +146,37 @@ async fn check_active_app(pair: bluer::Address) -> Result<()> {
         (json!([remote]), None),
     ] {
         fs::write("streams", format!("{streams}\n"))?;
-        let observed = active_app(pair).await;
+        let observed = active_app(&bus, pair).await;
         if streams == json!([idle, other]) || expected.is_some() {
             assert_eq!(observed?.as_deref(), expected);
         } else {
             assert!(observed.is_err(), "ambiguous audio must not rearm the rule");
         }
     }
+    fs::write("streams", format!("{}\n", native_streams()))?;
+    bus.call_method(
+        Some("org.mpris.MediaPlayer2.Example"),
+        "/org/mpris/MediaPlayer2",
+        Some("org.mpris.MediaPlayer2.Player"),
+        "Pause",
+        &(),
+    )
+    .await?;
+    assert!(
+        active_app(&bus, pair).await.is_err(),
+        "a paused player cannot confirm a profile"
+    );
+    player
+        .release_name("org.mpris.MediaPlayer2.Example")
+        .await?;
+    player
+        .release_name("org.mpris.MediaPlayer2.Example.instance1")
+        .await?;
+    assert!(
+        active_app(&bus, pair).await.is_err(),
+        "labels alone must not trigger a profile"
+    );
+    daemon.kill().await?;
     Ok(())
 }
 
@@ -239,7 +278,6 @@ async fn check_resume_route(pair: bluer::Address) -> Result<()> {
 
 async fn check_reinsertion(pair: bluer::Address, worn: &[u8]) -> Result<()> {
     use plasmapods::audio::{Playback, Wear};
-    use serde_json::json;
     let (mut daemon, player, bus, mut calls) = mpris::setup(true).await?;
     let transport = player
         .object_server()
@@ -251,9 +289,7 @@ async fn check_reinsertion(pair: bluer::Address, worn: &[u8]) -> Result<()> {
         .delay_confirmation
         .store(true, std::sync::atomic::Ordering::Relaxed);
     let mut playback = Playback::default();
-    let mut streams = json!([{"index":7,"sink":42,"corked":false,"properties":{
-        "application.icon_name":"com.example.Music","application.name":"Music","node.name":"Music"
-    }}]);
+    let mut streams = native_streams();
     fs::write("streams", format!("{streams}\n"))?;
     for (step, counts) in worn.windows(2).enumerate() {
         let change = Wear::change(Some(counts[0]), Some(counts[1]), true, true).unwrap();

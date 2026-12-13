@@ -52,7 +52,7 @@ impl App<'_> {
                 let app = if let Some(link) = link {
                     timeout(
                         Duration::from_secs(2),
-                        audio::active_app(link.device.address()),
+                        audio::active_app(self.bus, link.device.address()),
                     )
                     .await
                     .ok()
