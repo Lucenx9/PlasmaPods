@@ -13,6 +13,7 @@ ColumnLayout {
     readonly property int slot: selector.currentIndex + 1
     readonly property var labels: ["", "Off", "Noise Cancellation", "Transparency", "Adaptive"]
     onBindingIdChanged: rule.text = bindingId
+    onSavedChanged: if (!saved) rule.clear()
     onSlotChanged: rule.text = bindingId
     onVisibleChanged: rule.text = bindingId
 
