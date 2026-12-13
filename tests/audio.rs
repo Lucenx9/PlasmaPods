@@ -149,3 +149,49 @@ fn microphone_needs_a_stereo_a2dp_output_for_the_selected_pair() {
     data["volume"] = json!({"mono":{"value":1}});
     assert!(!enabled(&data));
 }
+
+#[test]
+fn identify_spotifast_without_process_metadata() {
+    let data = json!({"index":42,"name":"bluez_output.00_11_22_33_44_55.1","volume":{"left":{"value":0}},"mute":false});
+    let out = Sink::select(&[data], "00:11:22:33:44:55").unwrap();
+    let player = Player {
+        pid: 123,
+        desktop: "spotifast".into(),
+    };
+    let stream = json!({"sink":42,"corked":false,"properties":{
+        "application.name":"Spotifast", "application.icon_name":"spotifast", "node.name":"Spotifast"
+    }});
+    let inputs = std::slice::from_ref(&stream);
+    assert!(out.routes_player(inputs, &player, true));
+    assert!(!out.routes_player(inputs, &player, false));
+    for key in [
+        "application.name",
+        "application.icon_name",
+        "node.name",
+        "application.process.id",
+        "application.process.binary",
+        "application.id",
+        "pipewire.access.portal.app_id",
+    ] {
+        let mut conflict = stream.clone();
+        conflict["properties"][key] = "other".into();
+        assert!(!out.routes_player(&[conflict], &player, true), "{key}");
+    }
+}
+
+#[test]
+fn match_a_unique_application_id_without_relying_on_display_names() {
+    let data = json!({"index":42,"name":"bluez_output.00_11_22_33_44_55.1","volume":{"left":{"value":0}},"mute":false});
+    let out = Sink::select(&[data], "00:11:22:33:44:55").unwrap();
+    let player = Player {
+        pid: 123,
+        desktop: "org.example.Radio.desktop".into(),
+    };
+    let mut stream = json!({"sink":42,"corked":false,"properties":{
+        "application.id":"org.example.Radio", "application.name":"Radio"
+    }});
+    assert!(out.routes_player(std::slice::from_ref(&stream), &player, true));
+    assert!(!out.routes_player(std::slice::from_ref(&stream), &player, false));
+    stream["properties"]["pipewire.access.portal.app_id"] = "org.other.Radio".into();
+    assert!(!out.routes_player(&[stream], &player, true));
+}

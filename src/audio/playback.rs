@@ -11,6 +11,22 @@ pub struct Player {
 
 const MPRIS: &str = "/org/mpris/MediaPlayer2";
 
+// Some native PipeWire streams publish labels but no process identity.
+fn matches_without_process(props: &Value, app: &str) -> bool {
+    if !props["application.process.id"].is_null() {
+        return false;
+    }
+    if let Some(id) = props["application.id"].as_str().filter(|id| !id.is_empty()) {
+        return id == app;
+    }
+    let Some(name) = props["application.name"].as_str() else {
+        return false;
+    };
+    props["application.icon_name"] == app
+        && props["node.name"] == name
+        && name.eq_ignore_ascii_case(app.rsplit_once('.').map_or(app, |(_, label)| label))
+}
+
 impl Player {
     pub(super) fn matches(&self, props: &Value, unique: bool) -> bool {
         if remote_player(&self.desktop) || super::remote_stream(props) {
@@ -36,7 +52,7 @@ impl Player {
             return true;
         }
         let Some(binary) = props["application.process.binary"].as_str() else {
-            return false;
+            return fallback && matches_without_process(props, app);
         };
         fallback && (app == binary || app == format!("{binary}_{binary}"))
     }
