@@ -25,7 +25,7 @@ case "$1" in
         exit 0
     fi
     read -r level <volume
-    printf '[{"index":42,"name":"bluez_output.00_11_22_33_44_55.1","volume":{"left":{"value":%s}},"mute":false}]' "$level";;
+    printf '[{"index":42,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"volume":{"left":{"value":%s},"right":{"value":%s}},"mute":false}]' "$level" "$level";;
 get-default-sink)
     read -r name <default
     printf '%s\n' "$name";;
@@ -34,7 +34,11 @@ set-default-sink)
     printf '%s\n' "$2" >default;;
 set-sink-volume)
     test "$2" = 42 || exit 1
-    printf '%s\n' "$3" >volume;;
+    if test -f quantize; then
+        printf '%s\n' "$(( (($3 * 127 + 32768) / 65536 * 65536 + 63) / 127 ))" >volume
+    else
+        printf '%s\n' "$3" >volume
+    fi;;
 *) exit 1;;
 esac
 "#,
@@ -79,6 +83,14 @@ async fn exercise() -> Result<()> {
     check_resume_route(pair).await?;
     check_reinsertion(pair, &[2, 1, 2]).await?;
     check_reinsertion(pair, &[2, 1, 0, 1, 2]).await?;
+    fs::write("quantize", "")?;
+    fs::write("volume", "40250\n")?;
+    worker.limit(25, true).await;
+    wait_for("16513").await?;
+    worker.limit(100, false).await;
+    wait_for("40250").await?;
+    fs::remove_file("quantize")?;
+    fs::write("volume", "40000\n")?;
     worker.relative(25, true).await;
     wait_for("10000").await?;
     worker.relative(15, false).await;
@@ -101,8 +113,13 @@ async fn exercise() -> Result<()> {
     assert_eq!(fs::read_to_string("volume")?, "12500\n");
     worker.limit(15, true).await;
     wait_for("9830").await?;
-    drop(worker);
-    wait_for("12500").await
+    worker.shutdown().await;
+    assert_eq!(
+        fs::read_to_string("volume")?,
+        "12500\n",
+        "shutdown left volume attenuated"
+    );
+    Ok(())
 }
 
 fn native_streams() -> serde_json::Value {

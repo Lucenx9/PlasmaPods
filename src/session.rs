@@ -224,13 +224,18 @@ pub async fn run(
     use tokio::signal::unix::{SignalKind, signal};
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    tokio::select! {
-        result = app.live() => return result,
-        _ = term.recv() => {},
-        _ = interrupt.recv() => {},
-    }
-    app.state.microphone.shutdown().await;
-    Ok(())
+    let result = tokio::select! {
+        result = app.live() => result,
+        _ = term.recv() => Ok(()),
+        _ = interrupt.recv() => Ok(()),
+    };
+    let restore = async {
+        if let Some(worker) = app.conversation.take() {
+            worker.shutdown().await;
+        }
+    };
+    tokio::join!(restore, app.state.microphone.shutdown());
+    result
 }
 
 #[derive(Default)]
