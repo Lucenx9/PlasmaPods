@@ -157,7 +157,7 @@ const italian = {
     "Personalized Volume": "Volume personalizzato",
     "Connection Notification": "Avviso di connessione",
     "High quality": "Alta qualità",
-    "High quality (PipeWire)": "Alta qualità (PipeWire)",
+    "HD microphone (Experimental)": "Microfono HD (Experimental)",
     "Preparing the microphone…": "Preparazione del microfono…",
     "Select PlasmaPods HD as the input in your app.": "Seleziona PlasmaPods HD come ingresso nell’app.",
     "Starting the microphone…": "Attivazione del microfono…",
