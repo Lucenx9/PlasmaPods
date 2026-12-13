@@ -71,26 +71,25 @@ ColumnLayout {
         Layout.fillWidth: root.compact
         Layout.fillHeight: false
         spacing: 3
-        QQC.Label { visible: root.compact; Layout.fillWidth: true; text: root.title }
-        QQC.Label {
-            visible: root.compact && root.optimized
-            text: status.text
-            color: status.color
-            font.pixelSize: 12
-        }
-        QQC.Label {
-            text: root.level === null ? "—" : root.level + "%"
-            font.bold: !root.compact
-            font.pixelSize: root.compact ? 13 : 16
-        }
-        K.Icon {
-            visible: root.charging
-            source: Qt.resolvedUrl("../images/bolt.svg")
-            isMask: true
-            color: root.ink
-            implicitWidth: 16
-            implicitHeight: 16
-            Accessible.name: root.api.translate("Charging")
+        QQC.Label { id: part; visible: root.compact; Layout.fillWidth: true; text: root.title; wrapMode: Text.Wrap }
+        RowLayout {
+            layoutDirection: root.compact ? Qt.RightToLeft : Qt.LeftToRight
+            spacing: 3
+            QQC.Label {
+                text: root.level === null ? "—" : root.level + "%"
+                font.bold: !root.compact
+                font.pixelSize: root.compact ? part.font.pixelSize : 16
+            }
+            K.Icon {
+                visible: root.charging
+                source: !root.compact ? Qt.resolvedUrl("../images/bolt.svg") :
+                    root.level < 20 ? "battery-low-charging-symbolic" : "battery-good-charging-symbolic"
+                isMask: true
+                color: root.ink
+                implicitWidth: 16
+                implicitHeight: 16
+                Accessible.name: root.api.translate("Charging")
+            }
         }
     }
     Rectangle {
@@ -109,11 +108,11 @@ ColumnLayout {
     QQC.Label {
         id: status
         objectName: "optimizedStatus"
-        visible: root.optimized && !root.compact
+        visible: root.optimized
         text: root.api.translate("Optimized")
         color: BatteryText.readable(root.ink, K.Theme.backgroundColor, K.Theme.textColor)
-        font.pixelSize: 12
-        Layout.alignment: Qt.AlignHCenter
+        font.pixelSize: root.compact ? part.font.pixelSize : 12
+        Layout.alignment: root.compact ? Qt.AlignLeft : Qt.AlignHCenter
     }
     QQC.Label { visible: !root.compact; text: root.title; Layout.alignment: Qt.AlignHCenter; opacity: 0.82; font.pixelSize: 12 }
 }

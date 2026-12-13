@@ -37,14 +37,23 @@ ColumnLayout {
             text: mic.sides ? mic.side + (mic.enabledHD ? " · HD" : "")
                 : mic.api.translate(mic.enabledHD ? "High quality" : "Standard")
             Accessible.name: label.text + " · " + text
-            onClicked: options.open()
+            onClicked: {
+                options.returnReason = focusReason
+                options.open()
+            }
             QQC.Menu {
                 id: options
                 objectName: "micOptions"
+                property int returnReason: Qt.PopupFocusReason
                 x: picker.width - width
                 y: picker.height
                 margins: K.Units.smallSpacing
-                onClosed: if (picker.visible) picker.forceActiveFocus(Qt.PopupFocusReason)
+                onClosed: {
+                    if (!picker.visible) return
+                    picker.forceActiveFocus(returnReason)
+                    // The popup may already have restored focus with a non-keyboard reason.
+                    picker.focusReason = returnReason
+                }
                 Instantiator {
                     onObjectAdded: (index, item) => options.insertItem(index, item)
                     onObjectRemoved: (index, item) => options.removeItem(item)
