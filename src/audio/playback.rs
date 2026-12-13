@@ -174,17 +174,17 @@ pub async fn skip_routed(
 }
 
 fn interrupted(message: &zbus::Message) -> bool {
-    use zbus::zvariant::Value;
+    use zbus::Variant;
     let body = message.body();
     let Ok((_, changed, invalidated)) =
-        body.deserialize::<(&str, BTreeMap<&str, Value>, Vec<&str>)>()
+        body.deserialize::<(&str, BTreeMap<&str, Variant>, Vec<&str>)>()
     else {
         return true;
     };
     invalidated.contains(&"PlaybackStatus")
         || changed
             .get("PlaybackStatus")
-            .is_some_and(|s| !matches!(s, Value::Str(value) if value.as_str() == "Paused"))
+            .is_some_and(|s| !matches!(s, Variant::Str(value) if value.as_str() == "Paused"))
 }
 
 async fn monitor_pause(bus: &Connection, owner: &str) -> Result<tokio::task::JoinHandle<()>> {

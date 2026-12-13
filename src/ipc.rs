@@ -89,11 +89,11 @@ pub async fn serve(
     state: watch::Receiver<Published>,
     actions: mpsc::Sender<Request>,
 ) -> Result<zbus::Connection> {
-    let conn = Builder::session()?
-        .serve_at("/PlasmaPods", Interface { state, actions })?
+    let conn = Builder::session()
+        .serve_at("/PlasmaPods", Interface { state, actions })
         .build()
         .await?;
-    conn.request_name_with_flags(NAME, fdo::RequestNameFlags::DoNotQueue.into())
+    conn.request_name_with_flags(NAME, fdo::RequestNameFlags::DO_NOT_QUEUE)
         .await?;
     Ok(conn)
 }

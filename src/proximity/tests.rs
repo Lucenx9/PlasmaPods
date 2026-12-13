@@ -20,11 +20,7 @@ async fn private_bus() -> (tokio::process::Child, Connection) {
         .read_line(&mut line)
         .await
         .unwrap();
-    let bus = Builder::address(line.trim())
-        .unwrap()
-        .build()
-        .await
-        .unwrap();
+    let bus = Builder::address(line.trim()).build().await.unwrap();
     (daemon, bus)
 }
 
@@ -38,7 +34,7 @@ type NoticeArgs = (
     String,
     String,
     Vec<String>,
-    HashMap<String, zbus::zvariant::OwnedValue>,
+    HashMap<String, zbus::OwnedVariant>,
     i32,
 );
 
