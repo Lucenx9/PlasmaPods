@@ -37,7 +37,7 @@ pub async fn resume(system: &Connection) -> Result<()> {
     bail!("Resume monitor stopped")
 }
 
-async fn wake() {
+pub(super) async fn wake() {
     loop {
         if let Ok(system) = Connection::system().await
             && resume(&system).await.is_ok()
@@ -48,8 +48,27 @@ async fn wake() {
     }
 }
 
+#[derive(Default)]
+pub(super) struct ScanState {
+    pub history: BTreeMap<Address, History>,
+    warned: bool,
+}
+
 impl Worker {
-    pub async fn monitor(
+    pub(super) async fn monitor(
+        &self,
+        settings: &Settings,
+        state: &mut ScanState,
+        wakeup: impl Future<Output = ()>,
+    ) {
+        tokio::select! {
+            // A cached reading can expire during suspend even when scanning is idle.
+            _ = wakeup, if !settings.targets.is_empty() => self.publisher.sender.send_modify(|_| {}),
+            _ = self.scan(settings, &mut state.history, &mut state.warned) => {}
+        }
+    }
+
+    async fn scan(
         &self,
         settings: &Settings,
         history: &mut BTreeMap<Address, History>,
@@ -71,14 +90,7 @@ impl Worker {
                 publisher: &self.publisher,
                 language: settings.language,
             };
-            tokio::select! {
-                _=wake()=>{
-                    // Expire pre-suspend readings even if no new reports arrive.
-                    self.publisher.sender.send_modify(|_| {});
-                    continue;
-                },
-                _=session.listen(history, warned)=>{}
-            }
+            let _ = session.listen(history, warned).await;
             if !*warned {
                 *warned = true;
                 notice::status(

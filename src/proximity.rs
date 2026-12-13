@@ -79,18 +79,17 @@ impl Service {
         };
         tokio::spawn(async move {
             let mut active = Settings::default();
-            let mut history = BTreeMap::new();
-            let mut warned = false;
+            let mut scan = monitor::ScanState::default();
             loop {
                 tokio::select! {
                     biased;
-                    Some((addr,language))=forget.recv()=>{history.remove(&addr);worker.remove(addr,language).await;},
+                    Some((addr,language))=forget.recv()=>{scan.history.remove(&addr);worker.remove(addr,language).await;},
                     event=changed.changed()=>{
                         if event.is_err(){break}
-                        active.transition(changed.borrow_and_update().clone(), &mut history);
+                        active.transition(changed.borrow_and_update().clone(), &mut scan.history);
                         worker.refresh(&active).await;
                     }
-                    _=worker.monitor(&active,&mut history,&mut warned)=>{},
+                    _=worker.monitor(&active, &mut scan, monitor::wake())=>{},
                     _=worker.missing(&active), if !worker.waiting.is_empty()=>{worker.waiting.clear();},
                     Some((addr,keys,enrollment))=responses.recv()=>{
                         if active.targets.get(&addr).is_some_and(|target|target.enrollment==enrollment){
