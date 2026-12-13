@@ -1,0 +1,192 @@
+use super::*;
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    process::Command,
+    sync::oneshot,
+};
+use zbus::{Connection, connection::Builder};
+
+async fn private_bus() -> (tokio::process::Child, Connection) {
+    let mut daemon = Command::new("dbus-daemon")
+        .args(["--session", "--nofork", "--print-address=1"])
+        .env("XDG_DATA_DIRS", "/nonexistent")
+        .env("XDG_DATA_HOME", "/nonexistent")
+        .kill_on_drop(true)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(daemon.stdout.take().unwrap())
+        .read_line(&mut line)
+        .await
+        .unwrap();
+    let bus = Builder::address(line.trim()).build().await.unwrap();
+    (daemon, bus)
+}
+
+fn app(bus: &Connection) -> App<'_> {
+    let (tx, _) = watch::channel(Published::default());
+    let (_, rx) = mpsc::channel(1);
+    App {
+        state: State {
+            demo: true,
+            session: Session::new("starting", false),
+            popup: true,
+            ..State::default()
+        },
+        tx,
+        rx,
+        bus,
+        last_notice: None,
+        preferred: None,
+        trigger: Default::default(),
+        restore: Restore::default(),
+        prefs: Preferences::default(),
+        nearby: crate::proximity::Service::new(bus),
+        playback: Default::default(),
+        history: Default::default(),
+        conversation: None,
+    }
+}
+
+fn request(key: &str, value: u8) -> (Request, oneshot::Receiver<Result<()>>) {
+    let (reply, result) = oneshot::channel();
+    (
+        Request {
+            key: key.into(),
+            value,
+            target: None,
+            text: None,
+            reply,
+        },
+        result,
+    )
+}
+
+#[tokio::test]
+async fn sync_retry_preserves_restore_until_a_model_arrives() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    app.state.current = Some("demo-0".into());
+    app.state.restore = true;
+    assert!(app.startup()?.allow_restore);
+    // The control socket closed without an identity frame.
+    let mut retry = app.startup()?;
+    assert!(retry.allow_restore);
+    app.consume_restore(&mut retry);
+    assert!(!app.startup()?.allow_restore);
+    Ok(())
+}
+
+#[tokio::test]
+async fn reconnecting_a_second_pair_rearms_only_its_preset() {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let active = Pair::simulated(0, model);
+    let mut other = Pair::simulated(1, model);
+    app.state.current = Some(active.id.clone());
+    app.restore.claim(&active.id);
+    app.restore.claim(&other.id);
+    assert!(app.refresh_pairs(Ok(Some(vec![active.clone(), other.clone()]))));
+    other.connected = true;
+    assert!(app.refresh_pairs(Ok(Some(vec![active.clone(), other.clone()]))));
+    assert!(!app.restore.claim(&active.id));
+    assert!(app.restore.claim(&other.id));
+}
+
+#[tokio::test]
+async fn owner_replacement_withdraws_live_readings_and_rearms_restore() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    app.state.simulate(Model::lookup("A3048").unwrap());
+    app.restore.claim("demo-0");
+    app.publish()?;
+    app.bluez_changed().await?;
+    assert_eq!(app.state.session.status, "radio");
+    assert_eq!(app.tx.borrow().serials, [None, None, None]);
+    assert!(app.restore.claim("demo-0"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn idle_command_publishes_before_reply() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    app.publish()?;
+    let (req, reply) = request("language", 2);
+    app.idle(req).await;
+    reply.await??;
+    let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
+    assert_eq!(state["language"], 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn successful_disconnect_withdraws_serials_before_reply() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    app.state.simulate(Model::lookup("A3048").unwrap());
+    app.publish()?;
+    let (req, reply) = request("disconnect", 1);
+    app.finish_request(req, Ok(()), true)?;
+    reply.await??;
+    assert_eq!(app.tx.borrow().serials, [None, None, None]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn stalled_open_does_not_block_requests() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let (tx, rx) = mpsc::channel(1);
+    app.rx = rx;
+    let (req, reply) = request("language", 2);
+    tx.send(req).await.unwrap();
+    let opening = app.open_link(std::future::pending(), std::future::pending());
+    tokio::select! {
+        result = reply => result??,
+        _ = opening => panic!("interrupted pending connection"),
+        _ = tokio::time::sleep(Duration::from_millis(250)) => panic!("request blocked during open"),
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn disconnect_just_after_open_error_skips_retry_delay() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let link = app
+        .open_link(
+            async { anyhow::bail!("socket closed") },
+            tokio::task::yield_now(),
+        )
+        .await?;
+    assert!(link.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn unavailable_preserves_the_selected_alias() {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let pair = Pair::simulated(0, Model::lookup("A3048").unwrap());
+    app.state.current = Some(pair.id.clone());
+    app.state.pairs = vec![pair.clone()];
+    app.reset("unavailable");
+    assert_eq!(app.state.name, pair.name);
+}
+
+#[tokio::test]
+async fn app_rules_wait_for_the_pending_reconnect_preset() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    app.state.simulate(Model::lookup("A3048").unwrap());
+    app.state.profiles.save(1, &app.state.session)?;
+    app.state.profiles.bind("1:music")?;
+    let mut startup = Startup::default();
+    assert!(app.rules_enabled(&startup));
+    startup.restore_at = Some(Instant::now());
+    assert!(!app.rules_enabled(&startup));
+    Ok(())
+}
