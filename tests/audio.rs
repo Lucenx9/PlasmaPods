@@ -77,6 +77,29 @@ fn conversation_restores_only_the_original_unchanged_output() {
 }
 
 #[test]
+fn fade_accepts_bluetooth_volume_readback() {
+    use plasmapods::audio::Fade;
+    let sink = |raw| {
+        Sink::select(&[json!({"index":42,"name":"bluez_output.00_11_22_33_44_55.1" ,"properties":{"bluetooth.protocol":"a2dp_sink"},"volume":{"left":{"value":raw},"right":{"value":raw}},"mute":false})],"00:11:22:33:44:55").unwrap()
+    };
+    let quantize = |raw: u32| ((raw * 127 + 32768) / 65536) * 65536 / 127;
+    let initial = 40250;
+    let mut changed = Fade::start(&sink(initial), 25).unwrap();
+    let first = changed.step(&sink(initial)).unwrap();
+    assert_eq!(changed.step(&sink(first + 1)), None);
+    assert_eq!(changed.step(&sink(quantize(first) + 516)), None);
+    let mut level = initial;
+    let mut fade = Fade::start(&sink(initial), 25).unwrap();
+    for target in [25, 100] {
+        fade.target(target);
+        for _ in 0..4 {
+            level = quantize(fade.step(&sink(level)).expect("fade aborted"));
+        }
+        assert_eq!(level, if target == 100 { initial } else { 16513 });
+    }
+}
+
+#[test]
 fn last_removal_pauses_only_when_no_airpod_remains_in_ear() {
     use plasmapods::audio::{PausePolicy, Wear};
     let policy = PausePolicy {

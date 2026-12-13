@@ -47,7 +47,18 @@ impl Fade {
     fn owns(&self, sink: &Sink) -> bool {
         self.original.name == sink.name
             && self.original.index == sink.index
-            && sink.raw == Some(self.expected)
+            && sink.raw.is_some_and(|raw| self.matches_volume(raw))
+    }
+    fn matches_volume(&self, raw: u32) -> bool {
+        if raw == self.expected {
+            return true;
+        }
+        if !self.original.stereo_a2dp || self.original.raw == Some(self.expected) {
+            return false;
+        }
+        // Accept only this write's 7-bit AVRCP level, truncated or rounded on readback.
+        let gain = (self.expected * 127 + 32768) / 65536;
+        raw == gain * 65536 / 127 || raw == (gain * 65536 + 63) / 127
     }
     pub fn step(&mut self, sink: &Sink) -> Option<u32> {
         if !self.owns(sink) || self.steps == 0 {
@@ -85,15 +96,21 @@ enum Update {
 pub struct Conversation {
     pub(super) address: bluer::Address,
     updates: mpsc::Sender<Update>,
+    worker: tokio::task::JoinHandle<()>,
 }
 impl Conversation {
     pub fn new(address: bluer::Address) -> Self {
         let (tx, rx) = mpsc::channel(8);
-        tokio::spawn(run(address, rx));
+        let worker = tokio::spawn(run(address, rx));
         Self {
             address,
             updates: tx,
+            worker,
         }
+    }
+    pub async fn shutdown(self) {
+        drop(self.updates);
+        let _ = self.worker.await;
     }
     pub async fn limit(&self, limit: u8, start: bool) {
         let _ = self
