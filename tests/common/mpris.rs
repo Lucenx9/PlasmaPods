@@ -22,7 +22,7 @@ pub struct Transport {
     pub invalidate_on_pause: bool,
     on_status: fn(),
     calls: mpsc::Sender<&'static str>,
-    playing: bool,
+    pub playing: bool,
     accepts_pause: bool,
 }
 #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]

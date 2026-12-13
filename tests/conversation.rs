@@ -73,6 +73,7 @@ async fn exercise() -> Result<()> {
     sink.set("output", 1).await?;
     assert!(Sink::monitored(pair).await?.default_output);
     check_active_app(pair).await?;
+    check_stalled_player(pair).await?;
     let worker = Conversation::new(pair);
     check_speech_pause(&worker).await?;
     check_resume_route(pair).await?;
@@ -109,6 +110,33 @@ fn native_streams() -> serde_json::Value {
     json!([{"index":7,"sink":42,"corked":false,"properties":{
         "application.icon_name":"com.example.Music","application.name":"Music","node.name":"Music"
     }}])
+}
+
+async fn check_stalled_player(pair: bluer::Address) -> Result<()> {
+    use plasmapods::audio::active_app;
+    let (mut daemon, player, bus, _calls) = mpris::setup(true).await?;
+    let transport = player
+        .object_server()
+        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+        .await?;
+    let mut empty_ids = native_streams();
+    empty_ids[0]["properties"]["pipewire.access.portal.app_id"] = "".into();
+    empty_ids[0]["properties"]["application.id"] = "".into();
+    fs::write("streams", format!("{empty_ids}\n"))?;
+    assert_eq!(
+        active_app(&bus, pair).await?.as_deref(),
+        Some("com.example.Music")
+    );
+    let _hold = transport.get_mut().await;
+    let failure = timeout(Duration::from_secs(3), active_app(&bus, pair))
+        .await?
+        .unwrap_err();
+    assert!(failure.is::<tokio::time::error::Elapsed>());
+    let game = serde_json::json!([{"sink":42,"corked":false,"properties":{"application.process.binary":"game"}}]);
+    fs::write("streams", format!("{game}\n"))?;
+    assert_eq!(active_app(&bus, pair).await?.as_deref(), Some("game"));
+    daemon.kill().await?;
+    Ok(())
 }
 
 async fn check_active_app(pair: bluer::Address) -> Result<()> {

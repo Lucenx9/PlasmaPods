@@ -161,9 +161,10 @@ async fn profile_id<'a>(
     streams: &[Value],
     props: &'a Value,
 ) -> Result<Option<&'a str>> {
-    if !props["application.process.id"].is_null()
-        || APP_KEYS.iter().any(|key| !props[*key].is_null())
-    {
+    let has_app_id = APP_KEYS
+        .into_iter()
+        .any(|key| !props[key].is_null() && props[key] != "");
+    if has_app_id || !props["application.process.id"].is_null() {
         return Ok(app_id(props));
     }
     let Some(icon) = props["application.icon_name"]
@@ -172,7 +173,12 @@ async fn profile_id<'a>(
     else {
         return Ok(None);
     };
-    Ok(playback::playing(bus, sink, streams).await?.map(|_| icon))
+    let playing = timeout(
+        Duration::from_secs(2),
+        playback::playing(bus, sink, streams),
+    )
+    .await??;
+    Ok(playing.map(|_| icon))
 }
 
 /// Only an unambiguous active application on this pair can select a profile.
