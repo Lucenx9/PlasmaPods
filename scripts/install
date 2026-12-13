@@ -26,7 +26,7 @@ if (( $# == 0 )); then
         echo "Uninstall the prebuilt version before switching to source." >&2
         exit 1
     fi
-    cargo build --release --locked
+    cargo build --target-dir target --release --locked
 elif [[ ${2:-} == --no-auto-update ]]; then
     auto=disable
 elif [[ ! -f $timer ]]; then

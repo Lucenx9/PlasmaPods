@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ./scripts/version check
-cargo build --release --locked
+cargo build --target-dir target --release --locked
 archive="target/plasmapods-linux-$(uname -m).tar.gz"
 # Only tracked project files and the two binaries. Exclude local notes, caches and user data.
 git ls-files -z -- .githooks Cargo.toml Cargo.lock rust-toolchain.toml src examples tests scripts packaging plasmoid docs LICENSE NOTICE GLOSSARY.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md README.md README.it.md |

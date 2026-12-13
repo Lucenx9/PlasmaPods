@@ -302,3 +302,22 @@ diff -r plasmoid "$widget"
 grep -Fx -- '--user try-restart plasmapods.service' "$SYSTEMCTL_LOG"
 if grep -q 'plasmapods-update' "$SYSTEMCTL_LOG"; then exit 1; fi
 test ! -e "$GH_LOG"
+
+# A stale update unit without its widget needs an install, not an update.
+"${runner[@]}" mv "$widget" "$HOME/missing-widget"
+"${runner[@]}" bash <scripts/get
+diff -r plasmoid "$widget"
+
+# Model the Atomic desktop layout in a private root, when namespaces are available.
+if command -v bwrap >/dev/null && bwrap --ro-bind / / /bin/true 2>/dev/null; then
+    check_home() {
+        bwrap --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
+            --symlink usr/lib64 /lib64 --dir /var/home/test --dir /var/other/test \
+            --symlink "$1" /home --ro-bind "$PWD/packaging/user-paths.sh" /paths \
+            --setenv HOME /home/test --unsetenv XDG_CONFIG_HOME --unsetenv XDG_DATA_HOME \
+            /bin/bash /paths
+    }
+    check_home var/home
+    check_home /var/home
+    if check_home var/other; then exit 1; fi
+fi

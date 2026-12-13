@@ -72,7 +72,7 @@ def main():
         print(f"PlasmaPods {current} is up to date.")
         return
     print(f"Updating PlasmaPods {current} to {tag}", flush=True)
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=Path.home(), prefix=".plasmapods-update.") as tmp:
         def run(*args):
             subprocess.run(args, cwd=tmp, check=True)
 
