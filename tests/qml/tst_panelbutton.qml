@@ -22,6 +22,28 @@ TestCase {
         }
     }
 
+    SignalSpy { id: activated; target: button; signalName: "clicked" }
+
+    function test_activation_data() {
+        return [
+            {tag: "Return", key: Qt.Key_Return},
+            {tag: "Enter", key: Qt.Key_Enter},
+            {tag: "Space", key: Qt.Key_Space},
+            {tag: "accessible", key: 0},
+            {tag: "mouse", key: -1}
+        ]
+    }
+    function test_activation(data) {
+        activated.clear()
+        button.forceActiveFocus(Qt.TabFocusReason)
+        verify(button.activeFocus)
+        compare(button.background.border.width, 2)
+        if (data.key === -1) mouseClick(button)
+        else if (data.key) keyClick(data.key)
+        else button.Accessible.pressAction()
+        compare(activated.count, 1)
+    }
+
     function test_percentage_fits_the_original_slot() {
         button.vertical = false
         panel.thickness = 32

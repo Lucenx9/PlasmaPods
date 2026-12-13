@@ -44,7 +44,7 @@ QQC.AbstractButton {
             text: root.text
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: root.enabled ? K.Theme.textColor : Qt.alpha(root.palette.active.text, 0.68)
+            color: root.enabled ? K.Theme.textColor : Qt.alpha(root.K.Theme.textColor, 0.68)
         }
         QQC.Label { visible: !root.known; text: "—"; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 36 }
         Rectangle {

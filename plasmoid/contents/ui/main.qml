@@ -27,7 +27,6 @@ PlasmoidItem {
         opacity: bridge.ready ? 1 : 0.6
         Accessible.name: root.toolTipMainText + (!capturing && level >= 0 ? " " + level + "%" : "")
         onClicked: root.expanded = !root.expanded
-        Keys.onSpacePressed: root.expanded = !root.expanded
     }
     fullRepresentation: Panel {
         id: popup
