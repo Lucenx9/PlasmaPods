@@ -75,6 +75,7 @@ async fn exercise() -> Result<()> {
     check_active_app(pair).await?;
     let worker = Conversation::new(pair);
     check_speech_pause(&worker).await?;
+    check_resume_route(pair).await?;
     worker.relative(25, true).await;
     wait_for("10000").await?;
     worker.relative(15, false).await;
@@ -188,6 +189,48 @@ async fn check_speech_pause(worker: &Conversation) -> Result<()> {
             .is_err()
     );
     assert_eq!(fs::read_to_string("volume")?, "40000\n");
+    daemon.kill().await?;
+    Ok(())
+}
+
+async fn check_resume_route(pair: bluer::Address) -> Result<()> {
+    use plasmapods::audio::{Playback, Wear};
+    use serde_json::json;
+
+    // Move the paused input to the speakers while the player answers PlaybackStatus.
+    let (mut daemon, _player, bus, mut calls) = mpris::setup_with_status(true, || {
+        if std::path::Path::new("moved").exists() {
+            fs::rename("moved", "streams").unwrap();
+        }
+    })
+    .await?;
+    let route = |sink, corked| {
+        let input = json!([{"index":7,"sink":sink,"corked":corked,"properties":{"pipewire.access.portal.app_id":"com.example.Music"}}]);
+        format!("{input}\n")
+    };
+    fs::write("streams", route(42, false))?;
+    let mut playback = Playback::default();
+    playback
+        .wear(
+            &bus,
+            pair,
+            Wear::Removed {
+                before: 2,
+                resume: true,
+            },
+        )
+        .await?;
+    assert_eq!(calls.try_recv()?, "Pause");
+    fs::write("streams", route(42, true))?;
+    fs::write("moved", route(19, true))?;
+    playback.wear(&bus, pair, Wear::Reinserted(2)).await?;
+    assert_eq!(fs::read_to_string("streams")?, route(19, true));
+    assert!(
+        timeout(Duration::from_millis(200), calls.recv())
+            .await
+            .is_err(),
+        "Play sent after the paused stream moved to the speakers"
+    );
     daemon.kill().await?;
     Ok(())
 }

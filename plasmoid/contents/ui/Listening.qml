@@ -39,7 +39,9 @@ ColumnLayout {
                     radius: 8
                     color: choice.selected ? Qt.alpha(K.Theme.highlightColor,0.21)
                          : Qt.alpha(K.Theme.textColor, choice.hovered ? 0.1 : 0.045)
-                    border.color: choice.selected || choice.visualFocus ? K.Theme.highlightColor : "transparent"
+                    border.width: choice.visualFocus ? 2 : 1
+                    border.color: choice.visualFocus ? Qt.tint(K.Theme.textColor, Qt.alpha(K.Theme.highlightColor, 0.65))
+                                : choice.selected ? K.Theme.highlightColor : "transparent"
                 }
                 contentItem: ColumnLayout {
                     spacing: 3
@@ -65,18 +67,15 @@ ColumnLayout {
         objectName: "adaptiveLevel"
         visible: root.api.supports("level") && root.api.settings.mode === 4 && root.api.settings.level !== undefined
         QQC.Label { text: root.api.translate("Less noise"); font.pixelSize: 12 }
-        QQC.Slider {
+        PairSlider {
             id: level
             objectName: "noiseAllowed"
             Layout.fillWidth: true
-            from: 0; to: 100; stepSize: 0
-            Keys.onLeftPressed: if (!pressed) root.api.send("level", 100 - Math.max(0, Math.round(value) - 1))
-            Keys.onRightPressed: if (!pressed) root.api.send("level", 100 - Math.min(100, Math.round(value) + 1))
+            api: root.api
             Accessible.name: root.api.translate("Ambient noise allowed")
-            value: 100 - (root.api.settings.level ?? 0)
+            reportedValue: 100 - (root.api.settings.level ?? 0)
             live: false
-            onMoved: if (!pressed) root.api.send("level", 100 - Math.round(value))
-            onPressedChanged: if (!pressed) root.api.send("level", 100 - Math.round(value))
+            onEdited: amount => root.api.send("level", 100 - amount)
         }
         QQC.Label { text: root.api.translate("More noise"); font.pixelSize: 12 }
     }

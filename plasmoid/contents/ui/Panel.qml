@@ -37,6 +37,26 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     QQC.ScrollBar.vertical: QQC.ScrollBar { id: scrollBar }
     clip: true
+    Window.onActiveFocusItemChanged: if (visible) Qt.callLater(revealFocus)
+    // Returning from a short page can resize the layout after focus has moved.
+    onContentHeightChanged: if (visible) Qt.callLater(revealFocus)
+    function panelFocus() {
+        const item = Window.activeFocusItem
+        if (!item?.visualFocus) return null
+        let ancestor = item.parent
+        while (ancestor && ancestor !== content) ancestor = ancestor.parent
+        return ancestor ? item : null
+    }
+    function revealFocus() {
+        if (contentHeight <= height) return
+        const item = panelFocus()
+        if (!item?.visible) return
+        const top = item.mapToItem(contentItem, 0, 0).y
+        const bottom = top + item.height
+        if (top < contentY) contentY = Math.max(0, top - 4)
+        else if (bottom > contentY + height)
+            contentY = Math.min(contentHeight - height, bottom - height + 4)
+    }
     onPreferencesChanged: contentY = 0
     onReadyChanged: if (!ready) preferences = false
     ColumnLayout {
@@ -87,6 +107,7 @@ Flickable {
                 onClicked: panel.api.send("hdMic", 0)
             }
             QQC.ToolButton {
+                id: backButton
                 objectName: "preferences"
                 onVisualFocusChanged: if (visualFocus) panel.contentY = 0
                 Layout.minimumWidth: 32
@@ -94,8 +115,11 @@ Flickable {
                 icon.name: panel.preferences ? "go-previous" : "configure"
                 Accessible.name: panel.preferences ? panel.api.translate("Back") : panel.api.translate("AirPods Settings")
                 onClicked: {
-                    if (settingsView.page) settingsView.page = ""
-                    else panel.preferences = !panel.preferences
+                    if (settingsView.page) {
+                        const entry = settingsView.previousEntry
+                        settingsView.page = ""
+                        if (visualFocus && entry?.visible) entry.forceActiveFocus(Qt.BacktabFocusReason)
+                    } else panel.preferences = !panel.preferences
                 }
             }
         }
@@ -173,16 +197,13 @@ Flickable {
                     Accessible.name: panel.state.muted ? panel.api.translate("Unmute") : panel.api.translate("Mute")
                     onClicked: panel.api.send("mute", panel.state.muted ? 0 : 1)
                 }
-                QQC.Slider {
+                PairSlider {
                     Layout.fillWidth: true
-                    from: 0; to: 100; stepSize: 0
-                    Keys.onLeftPressed: if (!pressed) panel.api.send("volume", Math.max(0, Math.round(value) - 1))
-                    Keys.onRightPressed: if (!pressed) panel.api.send("volume", Math.min(100, Math.round(value) + 1))
-                    value: panel.state.volume ?? 0
+                    api: panel.api
+                    reportedValue: panel.state.volume ?? 0
                     Accessible.name: panel.api.translate("AirPods volume")
                     live: false
-                    onMoved: if (!pressed) panel.api.send("volume", Math.round(value))
-                    onPressedChanged: if (!pressed) panel.api.send("volume", Math.round(value))
+                    onEdited: amount => panel.api.send("volume", amount)
                 }
                 QQC.Label { text: panel.state.volume == null ? panel.api.translate("Output unavailable") : panel.state.volume+"%" }
             }
@@ -192,7 +213,13 @@ Flickable {
             visible: panel.ready && panel.preferences
             api: panel.api
             Layout.fillWidth: true
-            onPageChanged: panel.contentY = 0
+            property Item previousEntry
+            onPageChanged: {
+                panel.contentY = 0
+                const item = panel.panelFocus()
+                previousEntry = page && item instanceof QQC.ItemDelegate ? item : null
+                if (previousEntry) backButton.forceActiveFocus(Qt.TabFocusReason)
+            }
         }
         ColumnLayout {
             visible: !panel.ready
