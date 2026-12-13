@@ -117,11 +117,38 @@ async fn successful_pause_call_without_a_paused_player_never_allows_resume() -> 
 
 #[tokio::test]
 async fn manual_play_then_pause_invalidates_resume() -> Result<()> {
-    let (mut daemon, _player, bus, mut calls) = mpris::setup(true).await?;
+    manual_pause(false).await?;
+    manual_pause(true).await
+}
+
+async fn manual_pause(before_confirmation: bool) -> Result<()> {
+    use std::sync::atomic::Ordering;
+    let (mut daemon, server, bus, mut calls) = mpris::setup(true).await?;
+    let transport = server
+        .object_server()
+        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+        .await?;
+    transport
+        .get()
+        .await
+        .delay_confirmation
+        .store(before_confirmation, Ordering::Relaxed);
     let (sink, mut stream) = route();
-    let ticket = pause_routed(&bus, &sink, std::slice::from_ref(&stream))
-        .await?
-        .unwrap();
+    let inputs = [stream.clone()];
+    let mut pause = std::pin::pin!(pause_routed(&bus, &sink, &inputs));
+    let ticket = if before_confirmation {
+        // Stop driving confirmation after the first stale read, until both manual commands finish.
+        tokio::select! {
+            _ = &mut pause => panic!("confirmed before manual commands"),
+            _ = async {
+                while transport.get().await.delay_confirmation.load(Ordering::Relaxed) {
+                    tokio::task::yield_now().await;
+                }
+            } => None,
+        }
+    } else {
+        Some(pause.as_mut().await?.unwrap())
+    };
     assert_eq!(calls.try_recv()?, "Pause");
     let player = zbus::Proxy::new(
         &bus,
@@ -134,6 +161,10 @@ async fn manual_play_then_pause_invalidates_resume() -> Result<()> {
         player.call::<_, _, ()>(method, &()).await?;
         assert_eq!(calls.try_recv()?, method);
     }
+    let ticket = match ticket {
+        Some(ticket) => ticket,
+        None => pause.await?.unwrap(),
+    };
     stream["corked"] = true.into();
     ticket.resume(&bus, &sink, &[stream]).await?;
     assert!(

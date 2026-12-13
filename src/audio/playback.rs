@@ -214,7 +214,6 @@ fn interrupted(message: &zbus::Message, awaiting_pause: &mut bool) -> bool {
             *awaiting_pause = false;
             false
         }
-        Some(Variant::Str(value)) if value.as_str() == "Playing" => !*awaiting_pause,
         _ => true,
     }
 }
