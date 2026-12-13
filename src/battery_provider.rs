@@ -138,20 +138,26 @@ async fn register(
     percentage: u8,
 ) -> Result<Connection> {
     let connection = Builder::address(bus.clone()).build().await?;
-    let objects = ObjectManagerProxy::builder(&connection)
+    let manager = ObjectManagerProxy::builder(&connection)
         .destination("org.bluez")
         .path("/")
         .build()
-        .await?
-        .get_managed_objects()
         .await?;
     let device = ObjectPath::try_from(device.to_owned())?;
-    let interfaces = objects.get(&device).context("Device unavailable")?;
-    ensure!(
-        interfaces.contains_key("org.bluez.Device1")
-            && !interfaces.contains_key("org.bluez.Battery1"),
-        "Battery unavailable or already provided"
-    );
+    // BlueZ may still be removing the previous provider after its bus owner left.
+    for delay in [50, 100, 200, 400, 0] {
+        let objects = manager.get_managed_objects().await?;
+        let interfaces = objects.get(&device).context("Device unavailable")?;
+        ensure!(
+            interfaces.contains_key("org.bluez.Device1"),
+            "Device unavailable"
+        );
+        if !interfaces.contains_key("org.bluez.Battery1") {
+            break;
+        }
+        ensure!(delay != 0, "Battery already provided");
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+    }
     let battery = Battery { device, percentage };
     connection.object_server().at(BATTERY, battery).await?;
     connection.object_server().at(ROOT, ObjectManager).await?;

@@ -175,3 +175,31 @@ async fn cancel_even_during_registration() -> Result<()> {
     drop(provider);
     expect_gone(&bluez, &owner).await
 }
+
+#[tokio::test]
+async fn registration_survives_delayed_removal_of_the_previous_battery() -> Result<()> {
+    let (_daemon, bluez, provider, mut registrations) = session(false).await?;
+    let buds = Device {
+        levels: [Some(71), None, None],
+        ..Default::default()
+    };
+    provider.update(true, &buds);
+    let (owner, _) = timeout(WAIT, registrations.recv())
+        .await?
+        .context("no registration")?;
+    bluez.object_server().at(DEVICE, ExistingBattery).await?;
+    provider.update(false, &buds);
+    expect_gone(&bluez, &owner).await?;
+    provider.update(true, &buds);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(registrations.try_recv().is_err());
+    bluez
+        .object_server()
+        .remove::<ExistingBattery, _>(DEVICE)
+        .await?;
+    timeout(WAIT, registrations.recv())
+        .await
+        .context("no registration after removal")?
+        .context("provider stopped")?;
+    Ok(())
+}

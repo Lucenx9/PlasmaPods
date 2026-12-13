@@ -1,0 +1,55 @@
+use super::*;
+
+fn charged() -> Device {
+    Device {
+        levels: [Some(70), Some(60), None],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn backward_clock_does_not_append_an_older_sample() -> Result<()> {
+    let mut history = History::default();
+    let future = now() + 30;
+    history.log("demo", true).samples.push_back(Sample {
+        at: future,
+        levels: [None; 3],
+    });
+    history.record("demo", &charged(), true)?;
+    assert_eq!(history.view(Some("demo"), true, true).samples.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn failed_write_keeps_the_last_saved_sample() {
+    let mut history = History::default();
+    let log = history.log("invalid-address", true);
+    for at in 1..=LIMIT as u64 {
+        log.samples.push_back(Sample {
+            at,
+            levels: [None; 3],
+        });
+    }
+    assert!(
+        history
+            .record("invalid-address", &charged(), false)
+            .is_err()
+    );
+    let view = history.view(Some("invalid-address"), true, false);
+    assert!(view.unavailable);
+    assert_eq!(view.samples.front().unwrap().at, 1);
+}
+
+#[test]
+fn failed_erasure_marks_history_unavailable() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let bad_root = tmp.path().join("not-a-directory");
+    fs::write(&bad_root, "")?;
+    let mut history = History::default();
+    history.log("demo", true);
+    assert!(history.erase_from(Ok(bad_root)).is_err());
+    assert!(history.view(Some("demo"), false, false).unavailable);
+    history.erase_from(Ok(tmp.path().to_owned()))?;
+    assert!(!history.view(Some("demo"), false, false).unavailable);
+    Ok(())
+}
