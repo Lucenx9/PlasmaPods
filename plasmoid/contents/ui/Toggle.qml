@@ -19,9 +19,15 @@ QQC.AbstractButton {
     Accessible.role: Accessible.CheckBox
     Accessible.checked: enabledValue
     Accessible.description: known ? "" : root.api.translate("Status unavailable")
+    Connections {
+        target: root.api
+        function onCurrentChanged() { options.close() }
+    }
+    onVisibleChanged: if (!visible) options.close()
     onClicked: known ? change(!enabledValue) : options.popup()
     QQC.Menu {
         id: options
+        objectName: "toggleOptions"
         QQC.MenuItem { text: root.api.translate("Enable"); onTriggered: root.change(true) }
         QQC.MenuItem { text: root.api.translate("Disable"); onTriggered: root.change(false) }
     }

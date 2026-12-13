@@ -12,7 +12,63 @@ TestCase {
     Pods.Bridge { id: bridge }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent; preferences: true }
 
+    function test_hidden_main() {
+        tryCompare(bridge, "ready", true)
+        panel.preferences = false
+        const button = findChild(panel, "pause")
+        tryVerify(() => button.visible && button.enabled)
+        button.forceActiveFocus(Qt.TabFocusReason)
+        verify(button.activeFocus)
+        panel.preferences = true
+        tryVerify(() => !button.visible)
+        const commands = bridge.commandId
+        keyClick(Qt.Key_Space)
+        compare(bridge.commandId, commands, "Hidden pause toggle fired")
+        verify(!button.activeFocus)
+    }
+
+    Pods.Toggle {
+        id: unknown
+        api: bridge
+        known: false
+        enabledValue: false
+        symbol: "audio-volume-high"
+        visible: false
+    }
+
+    function test_unknown_menu() {
+        tryCompare(bridge, "ready", true)
+        unknown.visible = true
+        unknown.clicked()
+        const menu = findChild(unknown, "toggleOptions")
+        tryCompare(menu, "opened", true)
+        bridge.send("select", "demo-1")
+        tryCompare(bridge, "current", "demo-1")
+        tryCompare(menu, "visible", false, 500)
+        unknown.clicked()
+        tryCompare(menu, "opened", true)
+        unknown.visible = false
+        tryCompare(menu, "visible", false, 500)
+    }
+
+    function test_hidden_disconnect() {
+        tryCompare(bridge, "ready", true)
+        panel.preferences = true
+        const button = findChild(panel, "disconnectPair")
+        tryVerify(() => button.visible && button.enabled)
+        button.forceActiveFocus(Qt.TabFocusReason)
+        verify(button.activeFocus)
+        findChild(panel, "openAudio").clicked()
+        tryVerify(() => !button.visible)
+        const commands = bridge.commandId
+        keyClick(Qt.Key_Space)
+        compare(bridge.commandId, commands, "Hidden disconnect fired")
+        verify(!button.activeFocus)
+    }
+
     function cleanup() {
+        panel.preferences = false
+        panel.preferences = true
         if (bridge.state.demo && bridge.current === "demo-1") {
             bridge.send("select", "demo-0")
             tryCompare(bridge, "current", "demo-0")
