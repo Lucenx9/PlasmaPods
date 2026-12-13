@@ -40,7 +40,7 @@ impl Transport {
         #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
     ) {
         self.playing = !self.accepts_pause;
-        // Simulate a player whose status changes before its D-Bus signal arrives.
+        // In the delayed case the first read still returns Playing and no signal is sent.
         if !self.delay_confirmation.load(Ordering::Relaxed) {
             self.playback_status_changed(&emitter).await.unwrap();
         }

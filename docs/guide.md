@@ -84,7 +84,11 @@ Volume and mute target the Bluetooth output matching the AirPods address.
 
 On a fresh setup, **Auto Pause** and **Resume when worn again** are on. PlasmaPods pauses when you remove the first AirPod. Playback can resume within 30 seconds once you’re wearing the same number of AirPods as before. You can turn off either feature or choose **Pause only when the last AirPod is removed**. Existing settings stay unchanged.
 
-Pausing requires a single active stream and a single matching local MPRIS player on the AirPods output. PlasmaPods checks process IDs and can match the desktop entry to a portal app ID or executable name. Missing or ambiguous metadata can prevent pausing, particularly with Flatpak, Snap, Chromium and Electron. PlasmaPods can resume only a player it paused, with the same stream on the same output and no active audio streams. Players that destroy paused streams cannot resume automatically.
+To pause playback, PlasmaPods needs one active stream on the AirPods and exactly one matching local MPRIS player. It checks the portal app ID first. For native streams it checks the process ID or executable name.
+
+If both process details are missing, PlasmaPods compares the audio stream’s `application.id` with the player’s MPRIS `DesktopEntry`. If the stream also lacks that ID, the icon name must match the desktop entry, and the application and node names must agree with the last part of the entry. A display name alone is insufficient. Missing or ambiguous metadata can prevent pausing, particularly with Flatpak, Snap, Chromium and Electron.
+
+PlasmaPods can resume only a player it paused, with the same stream on the same output and no active audio streams. Players that destroy paused streams cannot resume automatically.
 
 On AirPods 4 ANC, 5, Pro 2 and Pro 3 you can enable double and triple presses for next and previous track for the current connection. Enable only if native Bluetooth controls do not already skip tracks. PlasmaPods forwards presses to one unambiguous active MPRIS player.
 
