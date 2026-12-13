@@ -761,7 +761,7 @@ impl App<'_> {
         self.conversation = Some(audio::Conversation::new(link.device.address()));
         let mut battery = crate::battery_provider::Provider::new(&link.device);
         let mut sink = audio::monitor(link.device.address());
-        let applications = crate::profiles::applications(link.device.address());
+        let applications = crate::profiles::applications(self.bus, link.device.address());
         futures_util::pin_mut!(applications);
         let mut deadline = Instant::now() + Duration::from_secs(12);
         let mut startup = self.startup()?;

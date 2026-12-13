@@ -139,7 +139,7 @@ fn owner_of(players: &BTreeMap<String, Player>, stream: &Value) -> Option<String
     None
 }
 
-async fn playing(
+pub(super) async fn playing(
     bus: &Connection,
     sink: &Sink,
     streams: &[Value],

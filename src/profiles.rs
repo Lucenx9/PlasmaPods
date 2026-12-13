@@ -70,11 +70,14 @@ impl Profiles {
 }
 
 // Observe changes outside the AACP loop. Never reassert a rule on every volume update.
-pub fn applications(address: bluer::Address) -> impl futures_util::Stream<Item = Option<String>> {
+pub fn applications(
+    bus: &zbus::Connection,
+    address: bluer::Address,
+) -> impl futures_util::Stream<Item = Option<String>> {
     use futures_util::StreamExt;
-    futures_util::stream::unfold(address, |address| async move {
+    futures_util::stream::unfold(address, move |address| async move {
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        Some((plasmapods::audio::active_app(address).await, address))
+        Some((plasmapods::audio::active_app(bus, address).await, address))
     })
     .filter_map(|result| std::future::ready(result.ok()))
 }
