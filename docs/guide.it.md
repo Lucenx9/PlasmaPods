@@ -28,21 +28,23 @@ Consulta [tutti i modelli e le prove di compatibilità](compatibility.md). Per [
 
 ## Installazione
 
-Segui i [passaggi per installare dai sorgenti](../README.it.md#installazione-locale). Per verificare le dipendenze esegui `./scripts/doctor`. Anche lo script di installazione esegue questo controllo. Il servizio si avvia a ogni accesso grafico. Se c’è spazio, l’icona Coppia occupa 22 pixel logici.
+Segui la [procedura di installazione](../README.it.md#installazione-locale). L’archivio precompilato installa il widget e avvia il servizio subito e a ogni accesso grafico successivo. Se hai installato solo il vecchio `.plasmoid`, l’archivio completo sostituisce la copia locale. Evita di sovrapporre una copia locale a un pacchetto di sistema.
 
-**Da archivio** · Puoi crearne uno con `./scripts/package`. Per un archivio scaricato da [GitHub Releases](https://github.com/Lucenx9/PlasmaPods/releases), [verifica la somma SHA-256 e la provenienza della build](../CONTRIBUTING.md#releases) prima di estrarlo. Per installare senza Rust, esegui questi comandi dalla cartella estratta come utente normale.
+## Aggiornamenti
 
-```sh
-./scripts/doctor --prebuilt &&
-./scripts/install --prebuilt &&
-systemctl --user daemon-reload &&
-systemctl --user reenable plasmapods.service &&
-systemctl --user restart plasmapods.service
-```
+**Archivio precompilato** · Il timer utente di systemd controlla GitHub ogni giorno e recupera un controllo saltato al prossimo accesso. Richiede Python 3 e GitHub CLI autenticato. Scarica solo versioni successive, verifica l’attestazione della build per il tag e aggiorna widget e servizio insieme. Le beta ricevono anche le beta successive. Una volta installata una stabile, riceverai solo stabili.
 
-Aggiungi **PlasmaPods** dal vassoio di sistema oppure da **Aggiungi oggetti**.
+| Operazione | Comando |
+| --- | --- |
+| Controlla e installa ora | `systemctl --user start plasmapods-update.service` |
+| Prossimo controllo | `systemctl --user list-timers plasmapods-update.timer` |
+| Disattiva | `systemctl --user disable --now plasmapods-update.timer` |
+| Riattiva | `systemctl --user enable --now plasmapods-update.timer` |
+| Ultimo esito | `journalctl --user -u plasmapods-update.service -n 25` |
 
-**Pacchetti di sistema** · Consulta la [guida ai pacchetti](packaging.md) per Debian, Fedora e Arch. Usa un solo metodo di installazione alla volta. Se usi un pacchetto di sistema, sostituisci `~/.local/bin/plasmapods-cli` con `plasmapods-cli` negli esempi.
+La disattivazione resta valida dopo un aggiornamento manuale. Puoi anche installare un nuovo archivio verificato con `./scripts/install --prebuilt`. Preferenze e cronologia restano al loro posto. Il servizio attivo si riavvia durante l’aggiornamento. Se il pannello mostra ancora il vecchio widget, esci e rientra in Plasma. In caso di errore di autenticazione, esegui `gh auth login` e riprova.
+
+**Pacchetti di sistema** · Per Debian, Fedora e Arch segui la [guida ai pacchetti](packaging.md#system-installation). Il timer è riservato all’archivio personale. Negli esempi usa `plasmapods-cli` al posto di `~/.local/bin/plasmapods-cli`.
 
 Per consultare il registro del servizio usa `journalctl --user -u plasmapods.service -b`. Il modulo Rust lascia la radio e i profili audio sotto il controllo di Plasma, BlueZ e WirePlumber.
 

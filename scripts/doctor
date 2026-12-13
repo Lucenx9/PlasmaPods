@@ -21,6 +21,7 @@ for file in plasmoid/metadata.json plasmoid/contents/ui/main.qml packaging/plasm
     fi
 done
 require grep grep
+require flock util-linux
 require plasmashell 'KDE Plasma 6.3+'
 require systemctl 'systemd user manager'
 require busctl 'systemd D-Bus tools'

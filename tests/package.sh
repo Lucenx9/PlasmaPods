@@ -11,6 +11,33 @@ done
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_STATE_HOME="$tmp/state"
 export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system" DBUS_SESSION_BUS_ADDRESS="unix:path=$tmp/no-session"
 scripts="$tmp/plasmapods/scripts"
+# Never talk to the desktop user manager or GitHub, even on a developer machine.
+export SYSTEMCTL_LOG="$tmp/systemctl.log" GH_LOG="$tmp/gh.log" FIXTURE="$tmp"
+mkdir "$tmp/mock"
+cat > "$tmp/mock/systemctl" <<'STUB'
+#!/bin/bash
+echo "$*" >> "$SYSTEMCTL_LOG"
+if [[ $* == "--user try-restart plasmapods.service" && -e "$FIXTURE/fail-restart" ]]; then
+    rm "$FIXTURE/fail-restart"
+    exit 1
+fi
+STUB
+cat > "$tmp/mock/gh" <<'STUB'
+#!/bin/bash
+set -eu
+echo "$*" >> "$GH_LOG"
+case "$1 $2" in
+    "auth status") [[ ! -e "$FIXTURE/logged-out" ]] ;;
+    "api "*) cat "$FIXTURE/releases" ;;
+    "release download") cp "$FIXTURE/new.tar.gz" plasmapods-linux-x86_64.tar.gz ;;
+    "attestation verify")
+        if [[ $3 == --help ]]; then echo --source-ref; exit; fi
+        [[ ! -e "$FIXTURE/untrusted" ]] ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/mock/"*
+export PATH="$tmp/mock:$PATH"
 mkdir "$tmp/limited"
 for tool in dirname install cp mkdir; do
     ln -s "$(command -v "$tool")" "$tmp/limited/$tool"
@@ -22,7 +49,17 @@ fi
 grep -q busctl "$tmp/report"
 test ! -e "$HOME/.local"
 "$scripts/doctor" --prebuilt
+touch "$tmp/logged-out"
+if "$scripts/install" --prebuilt >"$tmp/report" 2>&1; then
+    echo "Install silently enabled updates without GitHub authentication" >&2
+    exit 1
+fi
+grep -q -- --no-auto-update "$tmp/report"
+test ! -e "$HOME/.local"
+rm "$tmp/logged-out"
 "$scripts/install" --prebuilt
+grep -qx -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"
+test -x "$HOME/.local/bin/plasmapods-update"
 id=io.github.Lucenx9.PlasmaPods
 widget="$XDG_DATA_HOME/plasma/plasmoids/$id"
 mkdir -p "$XDG_CONFIG_HOME/plasmapods" "$XDG_STATE_HOME/plasmapods"
@@ -133,6 +170,55 @@ assert snapshot()["status"] == "ready" and snapshot()["current"] == pro
 PY
 TEST
 
+# Exercise the installed updater with a synthetic release feed and the real tarball.
+updater="$HOME/.local/bin/plasmapods-update"
+cp "target/plasmapods-linux-$(uname -m).tar.gz" "$tmp/new.tar.gz"
+tag=v$(./scripts/version check)
+pre=false
+if [[ $tag == *-beta.* ]]; then pre=true; fi
+cat > "$tmp/releases" <<FEED
+[[{"tag_name":"v99.0.0","draft":true,"prerelease":false},
+  {"tag_name":"invalid","draft":false,"prerelease":false}],
+ [{"tag_name":"$tag","draft":false,"prerelease":$pre}]]
+FEED
+"$updater"
+if grep -q '^release download' "$GH_LOG"; then
+    echo "Updater downloaded a draft or reinstalled the current version" >&2
+    exit 1
+fi
+sed -i 's/"Version": "[^"]*"/"Version": "0.0.0-beta.1"/' "$widget/metadata.json"
+echo previous > "$widget/old.qml"
+echo previous >> "$HOME/.local/bin/plasmapods"
+for fault in untrusted fail-restart; do
+    touch "$tmp/$fault"
+    if "$updater" >"$tmp/report" 2>&1; then
+        echo "Unexpected update success during $fault" >&2
+        exit 1
+    fi
+    grep -qx previous "$widget/old.qml"
+    tail -c 9 "$HOME/.local/bin/plasmapods" | grep -qx previous
+    if [[ $fault == untrusted ]]; then
+        grep -q 'attestation' "$tmp/report"
+        rm "$tmp/untrusted"
+        grep -q -- "--source-ref refs/tags/$tag .*--signer-workflow Lucenx9/PlasmaPods/.github/workflows/check.yml" "$GH_LOG"
+    else
+        grep -q 'Restored the previous installation' "$tmp/report"
+    fi
+done
+"$updater"
+diff -r plasmoid "$widget"
+cmp target/release/plasmapods "$HOME/.local/bin/plasmapods"
+grep -qx retained "$prefs"
+grep -qx retained "$history"
+# A stable install must never return to betas. Reinstallation preserves timer opt-out.
+sed -i 's/"Version": "[^"]*"/"Version": "0.1.0"/' "$widget/metadata.json"
+echo '[[{"tag_name":"v99.0.0-beta.1","draft":false,"prerelease":true}]]' > "$tmp/releases"
+"$updater"
+"$scripts/install" --prebuilt --no-auto-update
+grep -qx -- '--user disable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"
+"$scripts/install" --prebuilt
+test "$(grep -c -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG")" = 1
+
 # A custom XDG root can have a symlink further up its path.
 ln -s "$tmp" "$tmp/alias"
 for action in install uninstall; do
@@ -164,7 +250,11 @@ rm "$XDG_DATA_HOME/plasma"
 mv "$tmp/other" "$XDG_DATA_HOME/plasma"
 "$scripts/uninstall"
 "$scripts/uninstall"
-for file in "$HOME"/.local/bin/plasmapods{,-cli} "$widget" \
+touch "$tmp/logged-out"
+"$scripts/install" --prebuilt --no-auto-update
+test "$(grep -c -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG")" = 1
+"$scripts/uninstall"
+for file in "$HOME"/.local/bin/plasmapods{,-cli,-update} "$widget" "$XDG_CONFIG_HOME"/systemd/user/plasmapods-update.{timer,service} \
     "$XDG_DATA_HOME/kglobalaccel/$id.desktop" "$XDG_CONFIG_HOME/systemd/user/plasmapods.service"; do
     test ! -e "$file"
 done

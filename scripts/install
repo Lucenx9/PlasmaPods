@@ -1,26 +1,122 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-./scripts/doctor "$@"
+if (( $# == 0 )); then
+    ./scripts/doctor
+elif [[ $1 == --prebuilt && ( $# == 1 || ( $# == 2 && $2 == --no-auto-update ) ) ]]; then
+    ./scripts/doctor --prebuilt
+else
+    echo "Usage: scripts/install [--prebuilt [--no-auto-update]]" >&2
+    exit 2
+fi
 # shellcheck source=packaging/user-paths.sh
 source packaging/user-paths.sh
-if [[ $# == 0 ]]; then cargo build --release --locked; fi
-mkdir -p "${dest%/*}"
-stage=$(mktemp -d "${dest%/*}/.plasmapods.XXXXXXXX")
-cleanup() {
-    if [[ -d "$stage/previous" && ! -e "$dest" ]]; then
-        mv -T "$stage/previous" "$dest" || return 1
+mkdir -p "${unit%/*}"
+lock_installation
+if [[ -n ${PLASMAPODS_UPDATE_FROM:-} ]] &&
+    ! cmp -s "$PLASMAPODS_UPDATE_FROM" "$dest/metadata.json"; then
+    echo "Installation changed during download. Update cancelled." >&2
+    exit 1
+fi
+first=false
+if [[ ! -f $unit ]]; then first=true; fi
+auto=keep
+if (( $# == 0 )); then
+    if [[ -f $timer ]]; then
+        echo "Uninstall the prebuilt version before switching to source." >&2
+        exit 1
     fi
-    rm -rf -- "$stage"
+    cargo build --release --locked
+elif [[ ${2:-} == --no-auto-update ]]; then
+    auto=disable
+elif [[ ! -f $timer ]]; then
+    auto=enable
+    if [[ ! -x /usr/bin/python3 ]] ||
+        ! gh attestation verify --help 2>/dev/null | grep -- --source-ref >/dev/null ||
+        ! gh auth status --active --hostname github.com >/dev/null 2>&1; then
+        echo "Updates require Python 3, a current GitHub CLI and gh auth login. Use --prebuilt --no-auto-update to install without them." >&2
+        exit 1
+    fi
+fi
+
+# Stage each replacement beside its destination, including across XDG filesystems.
+paths=()
+stages=()
+committed=false
+cleanup() {
+    local i path stage
+    for ((i=${#paths[@]}-1; i>=0; i--)); do
+        path=${paths[i]}
+        stage=${stages[i]}
+        if ! "$committed"; then
+            if [[ ! -e $stage/new && -e $path ]]; then mv -T "$path" "$stage/new"; fi
+            if [[ -e $stage/old ]]; then mv -T "$stage/old" "$path"; fi
+        fi
+        rm -rf -- "$stage"
+    done
 }
 trap cleanup EXIT
-cp -R plasmoid "$stage/widget"
-install -DTm755 target/release/plasmapods "$bin/plasmapods"
-install -DTm755 target/release/plasmapods-cli "$bin/plasmapods-cli"
-install -DTm644 packaging/plasmapods.service "$unit"
-install -DTm644 "packaging/$id.desktop" "$shortcut"
-if [[ -d "$dest" ]]; then mv -T "$dest" "$stage/previous"; fi
-mv -T "$stage/widget" "$dest"
-echo "PlasmaPods installed. Run the following commands to start it."
-echo 'systemctl --user daemon-reload && systemctl --user reenable plasmapods.service && systemctl --user restart plasmapods.service'
-echo "Then add PlasmaPods from the Plasma widget menu."
+stage_file() {
+    local stage
+    mkdir -p "${2%/*}"
+    stage=$(mktemp -d "${2%/*}/.plasmapods.XXXXXXXX")
+    if [[ $3 == directory ]]; then
+        cp -R "$1" "$stage/new" || { rm -rf -- "$stage"; exit 1; }
+    else
+        install -Tm"$3" "$1" "$stage/new" || { rm -rf -- "$stage"; exit 1; }
+    fi
+    paths+=("$2")
+    stages+=("$stage")
+}
+stage_file plasmoid "$dest" directory
+stage_file target/release/plasmapods "$bin/plasmapods" 755
+stage_file target/release/plasmapods-cli "$bin/plasmapods-cli" 755
+stage_file packaging/plasmapods.service "$unit" 644
+stage_file "packaging/$id.desktop" "$shortcut" 644
+if (( $# )); then
+    stage_file scripts/update "$bin/plasmapods-update" 755
+    stage_file packaging/plasmapods-update.service "$update_unit" 644
+    stage_file packaging/plasmapods-update.timer "$timer" 644
+fi
+for i in "${!paths[@]}"; do
+    path=${paths[i]}
+    stage=${stages[i]}
+    if [[ -e $path ]]; then mv -T "$path" "$stage/old"; fi
+    mv -T "$stage/new" "$path"
+done
+
+if (( $# )); then
+    systemctl --user daemon-reload
+    if "$first"; then
+        if ! systemctl --user enable --now plasmapods.service; then
+            systemctl --user disable --now plasmapods.service || true
+            exit 1
+        fi
+    elif ! systemctl --user try-restart plasmapods.service; then
+        trap - EXIT
+        cleanup
+        systemctl --user daemon-reload
+        systemctl --user restart plasmapods.service
+        echo "Update failed. Restored the previous installation." >&2
+        exit 1
+    fi
+    committed=true
+    case $auto in
+        enable)
+            if ! systemctl --user enable --now plasmapods-update.timer; then
+                echo "Installed, but automatic updates failed to start. Retry systemctl --user enable --now plasmapods-update.timer" >&2
+                exit 1
+            fi
+            echo "Daily updates enabled. To turn off: systemctl --user disable --now plasmapods-update.timer"
+            ;;
+        disable) systemctl --user disable --now plasmapods-update.timer ;;
+    esac
+else
+    committed=true
+    echo 'systemctl --user daemon-reload && systemctl --user enable plasmapods.service && systemctl --user restart plasmapods.service'
+fi
+if "$first"; then
+    echo "Add PlasmaPods from the Plasma widget menu."
+else
+    echo "PlasmaPods updated. Log out and back in to reload the widget."
+fi
