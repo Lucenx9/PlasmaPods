@@ -19,6 +19,7 @@ impl Desktop {
 
 pub struct Transport {
     pub delay_confirmation: AtomicBool,
+    pub invalidate_on_pause: bool,
     on_status: fn(),
     calls: mpsc::Sender<&'static str>,
     playing: bool,
@@ -42,7 +43,18 @@ impl Transport {
         self.playing = !self.accepts_pause;
         // Simulate a player whose status changes before its D-Bus signal arrives.
         if !self.delay_confirmation.load(Ordering::Relaxed) {
-            self.playback_status_changed(&emitter).await.unwrap();
+            if self.invalidate_on_pause {
+                zbus::fdo::Properties::properties_changed(
+                    &emitter,
+                    "org.mpris.MediaPlayer2.Player".try_into().unwrap(),
+                    Default::default(),
+                    vec!["PlaybackStatus"].into(),
+                )
+                .await
+                .unwrap();
+            } else {
+                self.playback_status_changed(&emitter).await.unwrap();
+            }
         }
         self.calls.send("Pause").await.unwrap();
     }
@@ -98,6 +110,7 @@ pub async fn setup_with_status(
             path,
             Transport {
                 delay_confirmation: AtomicBool::new(false),
+                invalidate_on_pause: false,
                 on_status,
                 calls: tx,
                 playing: true,

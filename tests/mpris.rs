@@ -167,3 +167,62 @@ async fn pause_and_resume_a_native_stream_without_process_metadata() -> Result<(
     daemon.kill().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn pause_invalidation_is_confirmed_by_a_fresh_read() -> Result<()> {
+    let (mut daemon, player, bus, mut calls) = mpris::setup(true).await?;
+    let transport = player
+        .object_server()
+        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+        .await?;
+    transport.get_mut().await.invalidate_on_pause = true;
+    let (sink, mut stream) = route();
+    let ticket = pause_routed(&bus, &sink, std::slice::from_ref(&stream))
+        .await?
+        .unwrap();
+    assert_eq!(calls.try_recv()?, "Pause");
+    stream["corked"] = true.into();
+    ticket.resume(&bus, &sink, &[stream]).await?;
+    assert_eq!(
+        timeout(Duration::from_secs(1), calls.recv()).await?,
+        Some("Play")
+    );
+    daemon.kill().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalidation_after_confirmation_cancels_resume_even_without_a_pause_signal() -> Result<()>
+{
+    let (mut daemon, player, bus, mut calls) = mpris::setup(true).await?;
+    let transport = player
+        .object_server()
+        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+        .await?;
+    transport
+        .get()
+        .await
+        .delay_confirmation
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let (sink, mut stream) = route();
+    let ticket = pause_routed(&bus, &sink, std::slice::from_ref(&stream))
+        .await?
+        .unwrap();
+    assert_eq!(calls.try_recv()?, "Pause");
+    zbus::fdo::Properties::properties_changed(
+        transport.signal_emitter(),
+        "org.mpris.MediaPlayer2.Player".try_into()?,
+        Default::default(),
+        vec!["PlaybackStatus"].into(),
+    )
+    .await?;
+    stream["corked"] = true.into();
+    ticket.resume(&bus, &sink, &[stream]).await?;
+    assert!(
+        timeout(Duration::from_millis(150), calls.recv())
+            .await
+            .is_err()
+    );
+    daemon.kill().await?;
+    Ok(())
+}
