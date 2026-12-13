@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::Command,
@@ -16,7 +17,8 @@ impl Desktop {
     }
 }
 
-struct Transport {
+pub struct Transport {
+    pub delay_confirmation: AtomicBool,
     on_status: fn(),
     calls: mpsc::Sender<&'static str>,
     playing: bool,
@@ -27,14 +29,21 @@ impl Transport {
     #[zbus(property)]
     fn playback_status(&self) -> &str {
         (self.on_status)();
-        if self.playing { "Playing" } else { "Paused" }
+        if self.playing || self.delay_confirmation.swap(false, Ordering::Relaxed) {
+            "Playing"
+        } else {
+            "Paused"
+        }
     }
     async fn pause(
         &mut self,
         #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
     ) {
         self.playing = !self.accepts_pause;
-        self.playback_status_changed(&emitter).await.unwrap();
+        // Simulate a player whose status changes before its D-Bus signal arrives.
+        if !self.delay_confirmation.load(Ordering::Relaxed) {
+            self.playback_status_changed(&emitter).await.unwrap();
+        }
         self.calls.send("Pause").await.unwrap();
     }
     async fn play(
@@ -88,6 +97,7 @@ pub async fn setup_with_status(
         .serve_at(
             path,
             Transport {
+                delay_confirmation: AtomicBool::new(false),
                 on_status,
                 calls: tx,
                 playing: true,

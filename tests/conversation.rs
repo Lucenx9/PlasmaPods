@@ -76,6 +76,8 @@ async fn exercise() -> Result<()> {
     let worker = Conversation::new(pair);
     check_speech_pause(&worker).await?;
     check_resume_route(pair).await?;
+    check_reinsertion(pair, &[2, 1, 2]).await?;
+    check_reinsertion(pair, &[2, 1, 0, 1, 2]).await?;
     worker.relative(25, true).await;
     wait_for("10000").await?;
     worker.relative(15, false).await;
@@ -230,6 +232,50 @@ async fn check_resume_route(pair: bluer::Address) -> Result<()> {
             .await
             .is_err(),
         "Play sent after the paused stream moved to the speakers"
+    );
+    daemon.kill().await?;
+    Ok(())
+}
+
+async fn check_reinsertion(pair: bluer::Address, worn: &[u8]) -> Result<()> {
+    use plasmapods::audio::{Playback, Wear};
+    use serde_json::json;
+    let (mut daemon, player, bus, mut calls) = mpris::setup(true).await?;
+    let transport = player
+        .object_server()
+        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+        .await?;
+    transport
+        .get()
+        .await
+        .delay_confirmation
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let mut playback = Playback::default();
+    let mut streams = json!([{"index":7,"sink":42,"corked":false,"properties":{
+        "application.icon_name":"com.example.Music","application.name":"Music","node.name":"Music"
+    }}]);
+    fs::write("streams", format!("{streams}\n"))?;
+    for (step, counts) in worn.windows(2).enumerate() {
+        let change = Wear::change(Some(counts[0]), Some(counts[1]), true, true).unwrap();
+        playback.wear(&bus, pair, change).await?;
+        if step == 0 {
+            assert_eq!(calls.try_recv()?, "Pause");
+            streams[0]["corked"] = true.into();
+            fs::write("streams", format!("{streams}\n"))?;
+        } else if counts[1] < worn[0] {
+            assert!(
+                timeout(Duration::from_millis(100), calls.recv())
+                    .await
+                    .is_err(),
+                "resumed before both AirPods were back in ear"
+            );
+        }
+    }
+    assert_eq!(
+        timeout(Duration::from_secs(1), calls.recv())
+            .await
+            .expect("missing Play after reinsertion"),
+        Some("Play")
     );
     daemon.kill().await?;
     Ok(())
