@@ -1,14 +1,15 @@
 # ![PlasmaPods](docs/branding/banner.svg)
 
-[English](README.md) · **Italiano** · [Demo](#prova-senza-installare) · [Installazione](#installazione-locale) · [Guida](docs/guide.it.md) · [Compatibilità](docs/compatibility.md)
+[English](README.md) · **Italiano** · [Installazione](#installazione-locale) · [Demo](#prova-senza-installare) · [Guida](docs/guide.it.md) · [Compatibilità](docs/compatibility.md)
 
+[![Scarica PlasmaPods 0.1.0-beta.1](docs/branding/download-it.svg)](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.1)
 [![Verifiche automatiche](https://github.com/Lucenx9/PlasmaPods/actions/workflows/check.yml/badge.svg)](https://github.com/Lucenx9/PlasmaPods/actions/workflows/check.yml)
 [![KDE Plasma 6.3+](docs/branding/plasma.svg)](#requisiti)
 [![AGPL-3.0-only](docs/branding/license.svg)](LICENSE)
 
-Controlla la carica di auricolari e custodia, cambia modalità di ascolto e regola il volume dal **pannello di KDE Plasma 6**. Un servizio Rust collega il plasmoide QML alle AirPods.
+Controlla la carica di auricolari e custodia, cambia modalità di ascolto e regola il volume dal **pannello di KDE Plasma 6**. La beta include il plasmoide e il servizio Rust per Linux x86-64.
 
-**Sperimentale.** Le AirPods Pro 2 sono il modello di riferimento. Le immagini mostrano dispositivi simulati. Nessun modello ha ancora superato tutte le prove su hardware reale.
+**Beta pubblica.** Le AirPods Pro 2 sono il modello di riferimento. Le immagini mostrano dispositivi simulati. Nessun modello ha ancora superato tutte le prove su hardware reale.
 
 <p align="center">
   <picture>
@@ -18,28 +19,38 @@ Controlla la carica di auricolari e custodia, cambia modalità di ascolto e rego
   <img width="330" src="docs/images/impostazioni.png" alt="Impostazioni AirPods con livelli di carica, profili di ascolto e comandi del dispositivo">
 </p>
 
-## Prova senza installare
+## Installazione locale
 
-Installa i [requisiti](#requisiti), poi esegui questi comandi in una sessione Plasma.
+**Senza compilare** · Controlla i [requisiti](#requisiti) e scarica [plasmapods-linux-x86_64.tar.gz](https://github.com/Lucenx9/PlasmaPods/releases/download/v0.1.0-beta.1/plasmapods-linux-x86_64.tar.gz) e [SHA256SUMS](https://github.com/Lucenx9/PlasmaPods/releases/download/v0.1.0-beta.1/SHA256SUMS) in una cartella vuota. [Verifica la provenienza](CONTRIBUTING.md#verify-a-download), poi controlla la somma SHA-256 e installa la beta da quella cartella come utente normale.
 
 ```sh
-git clone https://github.com/Lucenx9/PlasmaPods.git
-cd PlasmaPods
-./scripts/demo
+sha256sum --check --ignore-missing SHA256SUMS &&
+tar -xzf plasmapods-linux-x86_64.tar.gz &&
+cd plasmapods &&
+./scripts/install --prebuilt &&
+systemctl --user daemon-reload &&
+systemctl --user reenable plasmapods.service &&
+systemctl --user restart plasmapods.service
 ```
 
-Passa da **Riduzione** ad **Adattiva** per vedere il cursore del rumore. La demo usa un bus privato e preferenze temporanee. Bluetooth e volume restano invariati. [Prova altri modelli](docs/guide.it.md#demo).
+**Pacchetti di sistema** · In alternativa, usa il [pacchetto Debian 13 (`.deb`) o Fedora (`.rpm`)](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.1). [Verifica il pacchetto](CONTRIBUTING.md#verify-a-download) prima di installarlo. Su Arch il `PKGBUILD` segue il ramo di sviluppo. Consulta la [guida ai pacchetti](docs/packaging.md#system-installation) per scegliere la beta e avviare il servizio.
+
+Associa le AirPods in Plasma e chiudi LibrePods o altre app che usano il canale di controllo. Aggiungi **PlasmaPods** dal vassoio di sistema oppure da **Aggiungi oggetti**. Per aggiornare usa lo stesso metodo. Se vedi ancora la versione precedente, esci e rientra in Plasma.
 
 ## Requisiti
 
 Servono Plasma 6.3 o successivo, Kirigami, Qt Quick Controls, Qt SVG, il modulo QML D-Bus di Plasma, BlueZ e una sessione utente systemd.
 
-Per compilare usa Git, Rust con Cargo, compilatore e linker C, pkg-config e i file di sviluppo di libdbus. La demo richiede anche `plasmawindowed`.
-
 Il volume richiede PipeWire Pulse e `pactl` con supporto JSON. Le notifiche usano `notify-send`.
 
 <details>
-<summary>Dipendenze per Debian 13 con KDE e Rust</summary>
+<summary>Compilazione dai sorgenti e dipendenze per la demo</summary>
+
+Per compilare usa Git, Rust con Cargo, compilatore e linker C, pkg-config e i file di sviluppo di libdbus. La demo richiede anche `plasmawindowed`.
+
+Dalla cartella dei sorgenti, come utente normale, esegui i comandi di installazione locale a partire da `./scripts/install`, senza `--prebuilt`.
+
+Debian 13 con KDE e Rust
 
 ```sh
 sudo apt install git build-essential pkg-config libdbus-1-dev bluez pulseaudio-utils libnotify-bin \
@@ -48,20 +59,17 @@ sudo apt install git build-essential pkg-config libdbus-1-dev bluez pulseaudio-u
 
 </details>
 
-## Installazione locale
+## Prova senza installare
 
-Usa un solo metodo. Per [archivi precompilati](docs/guide.it.md#installazione) o [pacchetti di sistema](docs/packaging.md) segui le guide dedicate.
-
-**Dai sorgenti** · Associa le AirPods nelle impostazioni Bluetooth di Plasma. Chiudi LibrePods e le altre app che usano il canale di controllo. Nella cartella dei sorgenti, esegui questi comandi come utente normale.
+Installa le [dipendenze per la compilazione e la demo](#requisiti), poi esegui questi comandi in una sessione Plasma.
 
 ```sh
-./scripts/install &&
-systemctl --user daemon-reload &&
-systemctl --user reenable plasmapods.service &&
-systemctl --user restart plasmapods.service
+git clone --branch v0.1.0-beta.1 --depth 1 https://github.com/Lucenx9/PlasmaPods.git
+cd PlasmaPods
+./scripts/demo
 ```
 
-Aggiungi **PlasmaPods** dal vassoio di sistema oppure da **Aggiungi oggetti**. Ripeti i comandi dai nuovi sorgenti per aggiornare. Se vedi ancora la versione precedente, esci e rientra in Plasma.
+Passa da **Riduzione** ad **Adattiva** per vedere il cursore del rumore. La demo usa un bus privato e preferenze temporanee. Bluetooth e volume restano invariati. [Prova altri modelli](docs/guide.it.md#demo).
 
 ## Uso di PlasmaPods
 

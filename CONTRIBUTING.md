@@ -16,4 +16,15 @@ Reproduce the problem with a synthetic packet, private D-Bus service or demo wid
 
 A maintainer runs `./scripts/version set 0.1.0-beta.1` for the first beta or substitutes the intended version. Review the three version changes through a PR. After the checks pass on main, a maintainer may push the matching annotated tag, for example `v0.1.0-beta.1`. The workflow rejects mismatched tags and commits outside main. It tests, packages and attests the same files, generates notes and marks beta tags as prereleases. Publishing requires an explicit tag push. Never move a published tag.
 
-Download all files from one release into an empty directory. Run `sha256sum --check SHA256SUMS`, then `gh attestation verify plasmapods-linux-x86_64.tar.gz --repo Lucenx9/PlasmaPods` or substitute the package filename. If a release has a defect, revert the change in a PR, test again and issue a new version.
+### Verify a download
+
+Download the package and `SHA256SUMS` from the same release into an empty directory. Check provenance with `gh attestation verify plasmapods-linux-x86_64.tar.gz --repo Lucenx9/PlasmaPods`, substituting your package filename if needed.
+
+For **v0.1.0-beta.1**, [GitHub renamed](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset) the Debian and Fedora files from `~beta` to `.beta`. Match their download names without changing the signed manifest.
+
+```sh
+gh attestation verify SHA256SUMS --repo Lucenx9/PlasmaPods --source-ref refs/tags/v0.1.0-beta.1 &&
+sed 's/~beta/.beta/g' SHA256SUMS | sha256sum --check --ignore-missing -
+```
+
+For other releases with matching filenames, use `sha256sum --check --ignore-missing SHA256SUMS`. Confirm that your chosen file is listed as `OK` before installing. If a release has a defect, revert the change in a PR, test again and issue a new version.
