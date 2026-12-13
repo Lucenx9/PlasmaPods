@@ -8,10 +8,10 @@ ColumnLayout {
     required property Bridge api
     spacing: 5
     readonly property int duckMode: api.state.duckMode ?? 0
-    QQC.Button {
+    SettingsButton {
         objectName: "output"
-        Layout.fillWidth: true
-        text: view.api.translate(view.api.state.default_output ? "Default audio output" : "Use as default audio output")
+        title: view.api.state.volume == null ? view.api.translate("Output unavailable") :
+            view.api.translate(view.api.state.default_output ? "Default audio output" : "Use as default audio output")
         icon.name: view.api.state.default_output ? "emblem-ok-symbolic" : "audio-headphones"
         enabled: view.api.state.volume != null && !view.api.state.default_output
         onClicked: view.api.send("output", 1)
@@ -63,7 +63,9 @@ ColumnLayout {
         enabledValue: view.api.state.device?.stem ?? false
         onChange: v => view.api.send("stem", Number(v))
     }
-    RowLayout {
+    GridLayout {
+        columns: view.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
+        Layout.fillWidth: true
         visible: view.api.supports("conversation")
         QQC.Label {
             id: modeTitle
@@ -72,6 +74,7 @@ ColumnLayout {
             text: view.api.translate("During conversations")
         }
         QQC.ComboBox {
+            Layout.fillWidth: parent.columns === 1
             objectName: "duckMode"
             Accessible.name: modeTitle.text
             implicitContentWidthPolicy: QQC.ComboBox.WidestText
@@ -89,7 +92,9 @@ ColumnLayout {
         enabledValue: view.api.state.duckResume ?? false
         onChange: v => view.api.send("duckResume", Number(v))
     }
-    RowLayout {
+    GridLayout {
+        columns: view.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
+        Layout.fillWidth: true
         visible: view.api.supports("conversation") && view.duckMode !== 2
         QQC.Label {
             id: limitTitle
@@ -98,6 +103,7 @@ ColumnLayout {
             text: view.api.translate(view.duckMode === 1 ? "Share of original volume" : "Volume during conversations")
         }
         QQC.ComboBox {
+            Layout.fillWidth: parent.columns === 1
             objectName: "duck"
             Accessible.name: limitTitle.text
             readonly property var limits: [0,15,25,40,60]
