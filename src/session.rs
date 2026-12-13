@@ -210,11 +210,8 @@ pub async fn run(
     app.apply_preferences();
     loop {
         if let Err(e) = app.monitor_bluez().await {
-            eprintln!("BlueZ unavailable: {e}");
+            app.retry_bluez(e).await?;
         }
-        app.reset("radio");
-        app.publish()?;
-        app.retry().await?;
     }
 }
 
@@ -532,14 +529,25 @@ impl App<'_> {
                     activate = false;
                 }
                 result = async {
-                    if available {
-                        self.watch(&session).await
-                    } else {
-                        self.without_bluez(&session, activate).await
+                    if !available {
+                        return self.without_bluez(&session, activate).await;
+                    }
+                    // An adapter can disappear before BlueZ releases its name.
+                    // Keep listening for a replacement owner during the retry delay.
+                    match self.watch(&session).await {
+                        Err(e) => self.retry_bluez(e).await,
+                        ok => ok,
                     }
                 } => return result,
             }
         }
+    }
+
+    async fn retry_bluez(&mut self, error: anyhow::Error) -> Result<()> {
+        eprintln!("BlueZ unavailable: {error}");
+        self.reset("radio");
+        self.publish()?;
+        self.retry().await
     }
 
     async fn without_bluez(&mut self, session: &bluer::Session, mut activate: bool) -> Result<()> {
