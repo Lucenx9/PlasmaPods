@@ -75,6 +75,7 @@ Flickable {
             }
             QQC.ToolButton {
                 objectName: "preferences"
+                onVisualFocusChanged: if (visualFocus) panel.contentY = 0
                 Layout.minimumWidth: 32
                 Layout.minimumHeight: 32
                 icon.name: panel.preferences ? "go-previous" : "configure"
