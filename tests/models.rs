@@ -60,6 +60,9 @@ fn profiles_enforce_listening_modes_and_accessories() {
         for number in numbers.split_whitespace() {
             let mut d = Device::default();
             assert!(d.receive(&info(number)), "{number}");
+            if d.supports("allowOff") {
+                assert!(d.receive(&[4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0]));
+            }
             assert_eq!(d.available_modes().len(), modes, "{number}");
             assert_eq!(d.command("mode", 4).is_some(), modes == 4);
             assert_eq!(d.command("conversation", 1).is_some(), modes == 4);
@@ -182,5 +185,27 @@ fn profiles_select_their_physical_design() {
                 "{number}"
             );
         }
+    }
+}
+
+#[test]
+fn off_requires_confirmation_for_direct_and_stem_selection() {
+    for number in ["A3048", "A3063"] {
+        let mut d = Device::default();
+        assert!(d.receive(&info(number)));
+        let check = |device: &Device, enabled: bool| {
+            assert_eq!(device.available_modes().contains(&1), enabled, "{number}");
+            assert_eq!(device.command("mode", 1).is_some(), enabled, "{number}");
+            assert_eq!(device.command("cycle", 7).is_some(), enabled, "{number}");
+        };
+        check(&d, false);
+        d.mark_sent("allowOff", 1);
+        check(&d, false);
+        assert!(d.receive(&[4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0]));
+        check(&d, true);
+        d.mark_sent("allowOff", 0);
+        check(&d, false);
+        assert!(d.receive(&[4, 0, 4, 0, 9, 0, 0x34, 2, 0, 0, 0]));
+        check(&d, false);
     }
 }
