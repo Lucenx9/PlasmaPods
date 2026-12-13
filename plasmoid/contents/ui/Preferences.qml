@@ -83,6 +83,7 @@ ColumnLayout {
                 id: entry
                 required property var modelData
                 objectName: "open" + modelData[0]
+                activeFocusOnTab: true
                 Layout.fillWidth: true
                 Layout.minimumHeight: 35
                 visible: (modelData[0] !== "Profiles" || settings.api.supports("mode")) &&
