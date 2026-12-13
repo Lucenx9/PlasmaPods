@@ -85,3 +85,20 @@ fn low_charge_warns_once_per_threshold_and_ignores_charging_or_missing_parts() {
     assert_eq!(sample(2, 77, 1), None);
     assert_eq!(sample(2, 18, 2), Some(18));
 }
+
+#[test]
+fn partial_report_only_warns_for_fresh_earbud_readings() {
+    let mut session = Session::new("ready", false);
+    let left = [4, 0, 4, 0, 4, 0, 1, 4, 1, 9, 2, 0];
+    let case = [4, 0, 4, 0, 4, 0, 1, 8, 1, 55, 2, 0];
+    let right = [4, 0, 4, 0, 4, 0, 1, 2, 1, 19, 2, 0];
+    assert_eq!(session.report(&left).unwrap().low_charge, None);
+    session.set_alerts(true);
+    let case_event = session.report(&case).unwrap();
+    assert_eq!(session.device.reported, [false, false, true]);
+    assert_eq!(case_event.low_charge, None);
+    assert_eq!(session.device.levels, [Some(9), None, Some(55)]);
+    assert_eq!(session.report(&right).unwrap().low_charge, Some(19));
+    assert_eq!(session.report(&left).unwrap().low_charge, Some(9));
+    assert_eq!(session.report(&left).unwrap().low_charge, None);
+}
