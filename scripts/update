@@ -1,0 +1,97 @@
+#!/usr/bin/python3 -I
+"""Update only the current user's prebuilt installation from a verified release."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+REPO = "Lucenx9/PlasmaPods"
+ARCHIVE = "plasmapods-linux-x86_64.tar.gz"
+ID = "io.github.Lucenx9.PlasmaPods"
+
+
+def version(tag):
+    match = re.fullmatch(r"v([0-9]+)\.([0-9]+)\.([0-9]+)(?:-beta\.([0-9]+))?", tag)
+    if not match:
+        raise ValueError(f"Invalid PlasmaPods version {tag!r}")
+    major, minor, patch, beta = match.groups()
+    return int(major), int(minor), int(patch), beta is None, int(beta or 0)
+
+
+def widget_tag(metadata):
+    plugin = json.loads(metadata)["KPlugin"]
+    if plugin["Id"] != ID:
+        raise ValueError("Unexpected widget identity")
+    return "v" + plugin["Version"]
+
+
+def latest(gh, current):
+    pages = json.loads(subprocess.check_output([
+        gh, "api", "--paginate", "--slurp", f"repos/{REPO}/releases?per_page=100"
+    ]))
+    best = current
+    stable_only = version(current)[3]
+    for page in pages:
+        for release in page:
+            if release["draft"]:
+                continue
+            tag = release["tag_name"]
+            try:
+                candidate = version(tag)
+            except ValueError:
+                continue
+            stable = candidate[3]
+            if stable == release["prerelease"] or (stable_only and not stable):
+                continue
+            if candidate > version(best):
+                best = tag
+    return best
+
+
+def main():
+    if len(sys.argv) != 1:
+        sys.exit("Usage: plasmapods-update")
+    os.environ.update(GH_HOST="github.com", GH_PROMPT_DISABLED="1")
+    # The systemd user manager may not inherit the interactive shell's PATH.
+    gh = shutil.which("gh") or shutil.which(
+        "gh", path=f"{Path.home()}/.local/bin:{Path.home()}/.linuxbrew/bin"
+    )
+    if not gh:
+        sys.exit("GitHub CLI (gh) is required for verified updates.")
+    data = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"
+    widget = Path(data) / "plasma/plasmoids" / ID
+    installed = (widget / "metadata.json").read_bytes()
+    current = widget_tag(installed)
+    tag = latest(gh, current)
+    if tag == current:
+        print(f"PlasmaPods {current} is up to date.")
+        return
+    print(f"Updating PlasmaPods {current} to {tag}", flush=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        def run(*args):
+            subprocess.run(args, cwd=tmp, check=True)
+
+        run(gh, "release", "download", tag, "--repo", REPO, "--pattern", ARCHIVE)
+        run(gh, "attestation", "verify", ARCHIVE, "--repo", REPO,
+            "--source-ref", f"refs/tags/{tag}", "--deny-self-hosted-runners",
+            "--signer-workflow", f"{REPO}/.github/workflows/check.yml")
+        run("tar", "--no-same-owner", "-xzf", ARCHIVE)
+        metadata = Path(tmp) / "plasmapods/plasmoid/metadata.json"
+        if widget_tag(metadata.read_bytes()) != tag:
+            sys.exit("Unexpected widget version. Update cancelled.")
+        # Compare under the install lock, in case another update finished meanwhile.
+        previous = Path(tmp) / "previous.json"
+        previous.write_bytes(installed)
+        os.environ["PLASMAPODS_UPDATE_FROM"] = str(previous)
+        run("bash", "plasmapods/scripts/install", "--prebuilt")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        sys.exit(f"PlasmaPods update failed: {error}")

@@ -28,21 +28,23 @@ Check the [full model list and verification steps](compatibility.md). To [report
 
 ## Installation
 
-Follow the [source installation steps](../README.md#install-or-update). Run `./scripts/doctor` to check dependencies before installing. The installer also runs this check. The user service starts at each graphical login. The Coppia icon uses 22 logical pixels when space permits.
+Follow the [installation steps](../README.md#install-or-update). The prebuilt archive installs the widget and starts the service now and at each graphical login. If you installed only the old `.plasmoid`, the full archive replaces that local copy. Avoid mixing a local copy with a system package.
 
-**From an archive** · Run `./scripts/package` to build one locally. For a build from [GitHub Releases](https://github.com/Lucenx9/PlasmaPods/releases), [verify the SHA-256 checksum and build provenance](../CONTRIBUTING.md#releases) before extracting it. To install without Rust, run these commands from the extracted directory as your regular user.
+## Updates
 
-```sh
-./scripts/doctor --prebuilt &&
-./scripts/install --prebuilt &&
-systemctl --user daemon-reload &&
-systemctl --user reenable plasmapods.service &&
-systemctl --user restart plasmapods.service
-```
+**Prebuilt archive** · A systemd user timer checks GitHub daily and catches up at login after a missed check. It requires Python 3 and an authenticated GitHub CLI. It downloads only newer versions, verifies build provenance for the tag and updates the widget and service together. Beta installations can receive newer betas. Once you reach a stable version you get only stable releases.
 
-Add **PlasmaPods** in **System Tray Settings** or **Add Widgets**.
+| Action | Command |
+| --- | --- |
+| Check and install now | `systemctl --user start plasmapods-update.service` |
+| Next check | `systemctl --user list-timers plasmapods-update.timer` |
+| Disable | `systemctl --user disable --now plasmapods-update.timer` |
+| Resume | `systemctl --user enable --now plasmapods-update.timer` |
+| Last result | `journalctl --user -u plasmapods-update.service -n 25` |
 
-**System packages** · See the [packaging guide](packaging.md) for Debian, Fedora and Arch. Use one installation method at a time. For a system installation, use `plasmapods-cli` in place of `~/.local/bin/plasmapods-cli` in the examples below.
+Manual updates preserve your timer choice. You can also install a newer verified archive with `./scripts/install --prebuilt`. Preferences and history stay in place. An active service restarts during the update. If the panel still shows the old widget, log out and back in. For authentication errors, run `gh auth login` and retry.
+
+**System packages** · Follow the [packaging guide](packaging.md#system-installation) for Debian, Fedora and Arch. Only the per-user archive includes the timer. Use `plasmapods-cli` in place of `~/.local/bin/plasmapods-cli` in the examples below.
 
 Inspect service logs with `journalctl --user -u plasmapods.service -b`.
 

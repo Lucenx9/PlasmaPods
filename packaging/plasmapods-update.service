@@ -1,0 +1,10 @@
+[Unit]
+Description=Install verified PlasmaPods updates
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/plasmapods-update
+Environment=GH_PROMPT_DISABLED=1 GH_HOST=github.com
+TimeoutStartSec=10min
+NoNewPrivileges=yes
+UMask=0077

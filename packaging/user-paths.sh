@@ -6,6 +6,8 @@ id=io.github.Lucenx9.PlasmaPods
 bin="$HOME/.local/bin"
 dest="$data/plasma/plasmoids/$id"
 unit="$config/systemd/user/plasmapods.service"
+update_unit="$config/systemd/user/plasmapods-update.service"
+timer="$config/systemd/user/plasmapods-update.timer"
 shortcut="$data/kglobalaccel/$id.desktop"
 
 unsafe() {
@@ -24,7 +26,7 @@ for path in "$HOME/.local" "$bin" "$config" "$config/systemd" "$config/systemd/u
     "$data" "$data/kglobalaccel" "$data/plasma" "$data/plasma/plasmoids" "$dest"; do
     [[ ! -L "$path" && ( ! -e "$path" || -d "$path" ) ]] || unsafe "$path"
 done
-for path in "$bin"/plasmapods{,-cli} "$unit" "$shortcut"; do
+for path in "$bin"/plasmapods{,-cli,-update} "$unit" "$update_unit" "$timer" "$shortcut"; do
     [[ ! -L "$path" && ( ! -e "$path" || -f "$path" ) ]] || unsafe "$path"
 done
 # Only replace/remove a widget directory belonging to PlasmaPods.
@@ -32,3 +34,9 @@ if [[ -d "$dest" ]]; then
     [[ -f "$dest/metadata.json" && ! -L "$dest/metadata.json" ]] || unsafe "$dest"
     grep -Fq "\"$id\"" "$dest/metadata.json" || unsafe "$dest"
 fi
+
+# Serialize manual installs, scheduled updates and removal without a stale lock file.
+lock_installation() {
+    exec 9<"${unit%/*}"
+    flock -n 9 || { echo "Another installation is in progress." >&2; exit 1; }
+}

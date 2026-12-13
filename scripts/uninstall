@@ -4,6 +4,11 @@ cd "$(dirname "$0")/.."
 if (( $# )); then echo "Usage: scripts/uninstall" >&2; exit 2; fi
 # shellcheck source=packaging/user-paths.sh
 source packaging/user-paths.sh
-rm -f -- "$bin"/plasmapods{,-cli} "$unit" "$shortcut"
+if [[ -d ${unit%/*} ]]; then lock_installation; fi
+if [[ -f $timer ]]; then
+    systemctl --user disable --now plasmapods-update.timer
+    systemctl --user stop plasmapods-update.service
+fi
+rm -f -- "$bin"/plasmapods{,-cli,-update} "$unit" "$update_unit" "$timer" "$shortcut"
 rm -rf -- "$dest"
 echo "PlasmaPods removed. Preferences and history retained. Run systemctl --user daemon-reload."

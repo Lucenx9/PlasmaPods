@@ -7,12 +7,15 @@ export HOME="$tmp/home"
 mkdir "$HOME"
 id=io.github.Lucenx9.PlasmaPods
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+filename_version=${version/-/.}
 version=${version/-/\~}
 
 check_payload() {
     local root=$1
     test -x "$root/usr/bin/plasmapods"
     test -x "$root/usr/bin/plasmapods-cli"
+    test ! -e "$root/usr/bin/plasmapods-update"
+    test ! -e "$root/usr/lib/systemd/user/plasmapods-update.timer"
     grep -qx 'ExecStart=/usr/bin/plasmapods' "$root/usr/lib/systemd/user/plasmapods.service"
     cmp "packaging/$id.desktop" "$root/usr/share/kglobalaccel/$id.desktop"
     diff -r plasmoid "$root/usr/share/plasma/plasmoids/$id"
@@ -22,7 +25,7 @@ check_payload() {
     test ! -e "$root/etc"
 }
 
-deb="target/plasmapods_${version}-1_amd64.deb"
+deb="target/plasmapods_${filename_version}-1_amd64.deb"
 test "$(dpkg-deb -f "$deb" Package)" = plasmapods
 test "$(dpkg-deb -f "$deb" Version)" = "$version-1"
 test "$(dpkg-deb -f "$deb" Architecture)" = amd64
@@ -30,7 +33,7 @@ dpkg-deb -f "$deb" Depends | grep -q 'plasma-workspace'
 dpkg-deb -x "$deb" "$tmp/deb"
 check_payload "$tmp/deb"
 
-rpm_file="target/plasmapods-$version-1.x86_64.rpm"
+rpm_file="target/plasmapods-$filename_version-1.x86_64.rpm"
 test "$(rpm --dbpath "$tmp/rpmdb" -qp --qf '%{NAME} %{VERSION} %{ARCH}' "$rpm_file")" = "plasmapods $version x86_64"
 rpm --dbpath "$tmp/rpmdb" -qp --requires "$rpm_file" | grep 'plasma-workspace' >/dev/null
 mkdir "$tmp/rpm"

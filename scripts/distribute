@@ -6,7 +6,7 @@ bash tests/package.sh
 ./scripts/native-packages
 bash tests/native-packages.sh
 version=$(./scripts/version check)
-version=${version/-/\~}
+version=${version/-/.}
 work=$(mktemp -d target/dist.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 cp target/plasmapods-linux-x86_64.tar.gz "target/plasmapods_${version}-1_amd64.deb" \

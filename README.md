@@ -2,7 +2,7 @@
 
 **English** · [Italiano](README.it.md) · [Install](#install-or-update) · [Try the demo](#try-it-without-installing) · [User guide](docs/guide.md) · [Compatibility](docs/compatibility.md)
 
-[![Download PlasmaPods 0.1.0-beta.1](docs/branding/download-en.svg)](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.1)
+[![Download PlasmaPods for Linux](docs/branding/download-en.svg)](https://github.com/Lucenx9/PlasmaPods/releases)
 [![Automated checks](https://github.com/Lucenx9/PlasmaPods/actions/workflows/check.yml/badge.svg)](https://github.com/Lucenx9/PlasmaPods/actions/workflows/check.yml)
 [![KDE Plasma 6.3+](docs/branding/plasma.svg)](#requirements)
 [![AGPL-3.0-only](docs/branding/license.svg)](LICENSE)
@@ -21,23 +21,27 @@ Check the battery level of each AirPod and the case, switch noise control modes,
 
 ## Install or update
 
-**No compiler required** · Check the [requirements](#requirements) and download [plasmapods-linux-x86_64.tar.gz](https://github.com/Lucenx9/PlasmaPods/releases/download/v0.1.0-beta.1/plasmapods-linux-x86_64.tar.gz) and [SHA256SUMS](https://github.com/Lucenx9/PlasmaPods/releases/download/v0.1.0-beta.1/SHA256SUMS) into an empty folder. [Verify the build provenance](CONTRIBUTING.md#verify-a-download), then check the SHA-256 checksum and install from that folder as your regular user.
+**Recommended for Linux x86-64** · Install the widget and Rust service together in your home directory. Daily updates are on by default. If you already use a system package, keep using [that method](docs/packaging.md#system-installation).
+
+Check the [requirements](#requirements). You need Python 3 and a current [GitHub CLI](https://cli.github.com/) (tested with 2.86.0). Sign in once with `gh auth login`. Once [beta 2](https://github.com/Lucenx9/PlasmaPods/releases) is published, run these commands in an empty directory without `sudo`.
 
 ```sh
-sha256sum --check --ignore-missing SHA256SUMS &&
-tar -xzf plasmapods-linux-x86_64.tar.gz &&
+tag=v0.1.0-beta.2
+repo=Lucenx9/PlasmaPods
+file=plasmapods-linux-x86_64.tar.gz
+gh release download "$tag" --repo "$repo" --pattern "$file" &&
+gh attestation verify "$file" --repo "$repo" --source-ref "refs/tags/$tag" \
+  --signer-workflow "$repo/.github/workflows/check.yml" --deny-self-hosted-runners &&
+tar -xzf "$file" &&
 cd plasmapods &&
-./scripts/install --prebuilt &&
-systemctl --user daemon-reload &&
-systemctl --user reenable plasmapods.service &&
-systemctl --user restart plasmapods.service
+./scripts/install --prebuilt
 ```
 
-**System packages** · Alternatively, choose the [Debian 13 `.deb` or Fedora `.rpm`](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.1). [Check the package](CONTRIBUTING.md#verify-a-download) before installing. The Arch `PKGBUILD` tracks the development branch. See the [package guide](docs/packaging.md#system-installation) to pin the beta and start the service.
+To install without automatic updates, append `--no-auto-update` to the last command. [Check now, disable or resume updates](docs/guide.md#updates).
 
-**Widget only** · Use [PlasmaPods-0.1.0-beta.1.plasmoid](https://github.com/Lucenx9/PlasmaPods/releases/download/v0.1.0-beta.1/PlasmaPods-0.1.0-beta.1.plasmoid) only if you already have the PlasmaPods 0.1.0-beta.1 Rust service and need the widget. [Check the separate SHA-256 checksum under “Widget only” in the release notes](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.1), then run `kpackagetool6 -t Plasma/Applet -i PlasmaPods-0.1.0-beta.1.plasmoid` from the download folder.
+Pair your AirPods in Plasma and close LibrePods or any other app using the control channel. Add **PlasmaPods** once in **System Tray Settings** or **Add Widgets**.
 
-Pair your AirPods in Plasma and close LibrePods or any other app using the control channel. Add **PlasmaPods** in **System Tray Settings** or **Add Widgets**. Use the same method to update. If the old widget persists, log out and back in.
+**Debian 13, Fedora and Arch** · [System packages](docs/packaging.md#system-installation) also include the widget. Update them through your package manager. Files downloaded from GitHub do not configure a package repository.
 
 ## Requirements
 
@@ -50,7 +54,7 @@ Volume control requires PipeWire Pulse and `pactl` with JSON support. Alerts use
 
 To build, install Git, Rust with Cargo, a C compiler and linker, pkg-config, and libdbus headers. The demo also needs `plasmawindowed`.
 
-From the source directory, run the installation commands above as your regular user, starting at `./scripts/install` and omitting `--prebuilt`.
+Run `./scripts/install` from the source directory as your regular user and follow the printed service instructions. Rebuild from newer sources to update.
 
 Debian 13 with KDE and Rust
 
@@ -66,7 +70,7 @@ sudo apt install git build-essential pkg-config libdbus-1-dev bluez pulseaudio-u
 Install the [build and demo dependencies](#requirements), then run these commands in a Plasma session.
 
 ```sh
-git clone --branch v0.1.0-beta.1 --depth 1 https://github.com/Lucenx9/PlasmaPods.git
+git clone --depth 1 https://github.com/Lucenx9/PlasmaPods.git
 cd PlasmaPods
 ./scripts/demo
 ```
