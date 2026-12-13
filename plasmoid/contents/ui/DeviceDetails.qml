@@ -9,8 +9,19 @@ ColumnLayout {
     property var serials: []
     property int requestId: 0
     property string sentName: ""
+    property int renameId: 0
+    function validName(name) {
+        if (name.length > 255 || /[\x00-\x1f\x7f-\x9f]/.test(name)) return false
+        try {
+            // The device packet carries one byte of UTF-8 length.
+            return encodeURIComponent(name).replace(/%[0-9A-F]{2}/g, "x").length <= 255
+        } catch (error) {
+            return false
+        }
+    }
     function clear() {
         requestId++
+        renameId++
         serials = []
         editor.clear()
         sentName = ""
@@ -19,6 +30,10 @@ ColumnLayout {
     Connections {
         target: details.api
         function onCurrentChanged() { details.clear() }
+        function onStateChanged() {
+            if (details.sentName && details.sentName === details.api.state.name)
+                details.sentName = ""
+        }
     }
     QQC.Label {
         objectName: "earPositions"
@@ -77,7 +92,8 @@ ColumnLayout {
             id: editor
             objectName: "nameEditor"
             Layout.fillWidth: true
-            maximumLength: 255
+            readonly property string candidate: text.trim()
+            readonly property bool valid: details.validName(candidate)
             placeholderText: details.api.state.name || details.api.translate("AirPods name")
             Accessible.name: details.api.translate("AirPods name")
             onAccepted: if (save.enabled) save.clicked()
@@ -86,10 +102,13 @@ ColumnLayout {
             id: save
             objectName: "rename"
             text: details.api.translate("Rename")
-            enabled: editor.text.trim().length > 0 && editor.text.trim() !== details.api.state.name
+            enabled: editor.valid && editor.candidate.length > 0 && editor.candidate !== details.api.state.name
             onClicked: {
-                details.sentName = editor.text.trim()
-                details.api.send("rename", details.sentName)
+                const id = ++details.renameId
+                details.sentName = editor.candidate
+                details.api.send("rename", details.sentName, accepted => {
+                    if (!accepted && id === details.renameId) details.sentName = ""
+                })
                 editor.clear()
             }
         }
@@ -97,7 +116,7 @@ ColumnLayout {
     QQC.Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        visible: !!details.sentName && details.sentName !== details.api.state.name && !details.api.failure
-        text: details.api.translate("Name sent. Waiting for AirPods.")
+        visible: !editor.valid || (!!details.sentName && !details.api.failure)
+        text: details.api.translate(editor.valid ? "Name sent. Waiting for AirPods." : "Invalid AirPods name")
     }
 }
