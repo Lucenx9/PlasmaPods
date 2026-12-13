@@ -11,30 +11,58 @@ QQC.Slider {
     property bool canceled: false
     property bool modified: false
     property int revision: 0
+    // SetFor may finish before Wait delivers the new value.
+    property int requested: -1
+    readonly property real targetValue: requested < 0 ? reportedValue : requested
+    property bool sending: false
+    onReportedValueChanged: if (!sending || reportedValue === requested) requested = -1
+    // A rounded device value may never produce a change notification.
+    Timer {
+        id: readback
+        interval: 4000
+        onTriggered: requested = -1
+    }
     from: 0
     to: 100
     stepSize: 0
     Keys.onLeftPressed: if (!pressed) commit(Math.max(0, Math.round(value) - 1))
     Keys.onRightPressed: if (!pressed) commit(Math.min(100, Math.round(value) + 1))
-    value: reportedValue
+    value: targetValue
 
     function restore() {
-        value = Qt.binding(() => reportedValue)
+        value = Qt.binding(() => targetValue)
     }
     function commit(amount) {
         modified = false
-        if (canceled || !visible || !api.ready || (known && amount === reportedValue)) {
+        if (canceled || !visible || !api.ready || (known && amount === targetValue)) {
             restore()
             return
         }
         const version = ++revision
+        readback.stop()
+        sending = true
+        requested = amount
         api.send(setting, inverted ? 100 - amount : amount, accepted => {
-            if (!accepted && version === revision && !pressed) restore()
+            if (version !== revision) return
+            sending = false
+            if (accepted && requested >= 0) {
+                readback.restart()
+                return
+            }
+            requested = -1
+            if (!pressed) restore()
         })
     }
 
     // SetFor uses the selection at send time. Never carry a drag across pairs.
-    onPairChanged: if (pressed) canceled = true
+    onPairChanged: {
+        revision++
+        readback.stop()
+        sending = false
+        requested = -1
+        if (pressed) canceled = true
+        else restore()
+    }
     onPressedChanged: {
         if (pressed) {
             canceled = false
