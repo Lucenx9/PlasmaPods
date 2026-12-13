@@ -142,8 +142,9 @@ ColumnLayout {
             ["press", "Press speed", ["Standard", view.api.translate("Slower"), view.api.translate("Slowest")], 0],
             ["calls", "Single press on a call", [view.api.translate("Mute/unmute"), view.api.translate("End call")], 0]
         ]
-        RowLayout {
+        GridLayout {
             id: row
+            columns: view.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
             required property var modelData
             readonly property string key: modelData[0]
             readonly property int first: modelData[3]
@@ -158,7 +159,9 @@ ColumnLayout {
             QQC.ComboBox {
                 objectName: row.key
                 Accessible.name: title.text
-                Layout.preferredWidth: Math.min(150, view.width / 2)
+                Layout.fillWidth: row.columns === 1
+                Layout.preferredWidth: Math.max(150, implicitWidth)
+                implicitContentWidthPolicy: QQC.ComboBox.WidestText
                 model: row.modelData[2]
                 currentIndex: (view.api.settings[row.key] ?? row.first - 1) - row.first
                 displayText: currentIndex < 0 ? "—" : currentText
