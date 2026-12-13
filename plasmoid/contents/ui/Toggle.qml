@@ -11,7 +11,7 @@ QQC.AbstractButton {
     property bool known: true
     signal change(bool value)
     Layout.fillWidth: true
-    implicitHeight: 44
+    implicitHeight: Math.max(44, implicitContentHeight + topPadding + bottomPadding)
     Accessible.role: Accessible.CheckBox
     Accessible.checked: enabledValue
     Accessible.description: known ? "" : root.api.translate("Status unavailable")
