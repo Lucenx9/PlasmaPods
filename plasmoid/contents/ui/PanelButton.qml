@@ -1,4 +1,5 @@
 import QtQuick
+import "batterytext.js" as BatteryText
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
@@ -38,7 +39,9 @@ MouseArea {
         font.weight: Font.DemiBold
         fontSizeMode: Text.Fit
         minimumPixelSize: 7
-        color: button.level < 20 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor
+        color: button.level < 20
+               ? BatteryText.readable(Kirigami.Theme.neutralTextColor, Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor)
+               : Kirigami.Theme.textColor
     }
     Kirigami.Icon {
         objectName: "coppia"

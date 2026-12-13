@@ -1,4 +1,5 @@
 import QtQuick
+import "batterytext.js" as BatteryText
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
 import org.kde.kirigami as K
@@ -74,7 +75,7 @@ ColumnLayout {
         QQC.Label {
             visible: root.compact && root.optimized
             text: status.text
-            color: root.ink
+            color: status.color
             font.pixelSize: 12
         }
         QQC.Label {
@@ -110,7 +111,7 @@ ColumnLayout {
         objectName: "optimizedStatus"
         visible: root.optimized && !root.compact
         text: root.api.translate("Optimized")
-        color: root.ink
+        color: BatteryText.readable(root.ink, K.Theme.backgroundColor, K.Theme.textColor)
         font.pixelSize: 12
         Layout.alignment: Qt.AlignHCenter
     }
