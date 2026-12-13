@@ -28,11 +28,15 @@ fn matches_without_process(props: &Value, app: &str) -> bool {
 }
 
 impl Player {
+    fn desktop_id(&self) -> &str {
+        self.desktop.trim_end_matches(".desktop")
+    }
+
     pub(super) fn matches(&self, props: &Value, unique: bool) -> bool {
         if remote_player(&self.desktop) || super::remote_stream(props) {
             return false;
         }
-        let app = self.desktop.trim_end_matches(".desktop");
+        let app = self.desktop_id();
         let fallback = unique && !app.is_empty();
         // A sandbox PID may refer to a different process on the host.
         if let Some(id) = props["pipewire.access.portal.app_id"]
@@ -123,11 +127,16 @@ async fn transport<'a>(bus: &'a Connection, owner: &'a str) -> zbus::Result<Prox
 }
 
 fn owner_of(players: &BTreeMap<String, Player>, stream: &Value) -> Option<String> {
-    let mut matched = players
-        .iter()
-        .filter(|(_, player)| player.matches(&stream["properties"], true));
-    let (owner, _) = matched.next()?;
-    matched.next().is_none().then(|| owner.clone())
+    // A native process ID can identify one instance even when desktop entries coincide.
+    for fallback in [false, true] {
+        let mut matched = players
+            .iter()
+            .filter(|(_, player)| player.matches(&stream["properties"], fallback));
+        if let Some((owner, _)) = matched.next() {
+            return matched.next().is_none().then(|| owner.clone());
+        }
+    }
+    None
 }
 
 async fn playing(
@@ -162,7 +171,7 @@ async fn skip_target(bus: &Connection, sink: &Sink, streams: &[Value]) -> Result
     for (owner, player) in &players {
         let distinct = !players
             .iter()
-            .any(|(id, other)| id != owner && other.desktop == player.desktop);
+            .any(|(id, other)| id != owner && other.desktop_id() == player.desktop_id());
         if !sink.routes_player(streams, player, distinct) {
             continue;
         }
@@ -499,3 +508,7 @@ impl Playback {
 #[cfg(test)]
 #[path = "../../tests/common/speech_window.rs"]
 mod speech_window;
+
+#[cfg(test)]
+#[path = "../../tests/common/ownership.rs"]
+mod ownership;
