@@ -1,4 +1,4 @@
-use super::{Player, owner_of, routed_owner};
+use super::{Player, Sink, owner_of, routed_owner, skip_candidates};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -57,10 +57,17 @@ fn shared_binary_on_speakers_requires_an_exact_airpods_pid() {
         json!({"sink":42,"corked":false,"properties":{"application.process.binary":"vlc"}}),
         json!({"sink":19,"corked":false,"properties":{"application.process.binary":"vlc","application.process.id":"200"}}),
     ];
+    let output = json!({"index":42,"name":"bluez_output.00_11_22_33_44_55.1","volume":{"left":{"value":0}},"mute":false});
+    let sink = Sink::select(&[output], "00:11:22:33:44:55").unwrap();
     assert_eq!(routed_owner(&players, &routes, &routes[0]), None);
+    assert!(skip_candidates(&sink, &routes, &players).is_empty());
     routes[0]["properties"]["application.process.id"] = "100".into();
     assert_eq!(
         routed_owner(&players, &routes, &routes[0]).as_deref(),
         Some("first")
+    );
+    assert_eq!(
+        skip_candidates(&sink, &routes, &players),
+        ["first".to_owned()].into()
     );
 }

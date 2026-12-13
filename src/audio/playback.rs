@@ -1,7 +1,7 @@
 use super::{Sink, pactl, remote_player};
 use anyhow::Result;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use tokio::time::{Duration, Instant};
 use zbus::{Connection, Proxy, fdo::DBusProxy};
 pub struct Player {
@@ -182,23 +182,29 @@ pub(super) async fn playing(
     Ok((status == "Playing").then_some((owner, index)))
 }
 
+fn skip_candidates(
+    sink: &Sink,
+    streams: &[Value],
+    players: &BTreeMap<String, Player>,
+) -> BTreeSet<String> {
+    sink.active_inputs(streams)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|stream| routed_owner(players, streams, stream))
+        .collect()
+}
+
 // A notification may overlap a player. Stem presses need a unique player, whereas
 // automatic pause and later resume also need a unique stream.
 async fn skip_target(bus: &Connection, sink: &Sink, streams: &[Value]) -> Result<Option<String>> {
     let players = players(bus).await?;
     let mut target = None;
-    for (owner, player) in &players {
-        let distinct = !players
-            .iter()
-            .any(|(id, other)| id != owner && other.desktop_id() == player.desktop_id());
-        if !sink.routes_player(streams, player, distinct) {
-            continue;
-        }
-        let status: String = transport(bus, owner)
+    for owner in skip_candidates(sink, streams, &players) {
+        let status: String = transport(bus, &owner)
             .await?
             .get_property("PlaybackStatus")
             .await?;
-        if status == "Playing" && target.replace(owner.clone()).is_some() {
+        if status == "Playing" && target.replace(owner).is_some() {
             return Ok(None);
         }
     }
