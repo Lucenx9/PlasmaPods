@@ -144,3 +144,26 @@ async fn manual_play_then_pause_invalidates_resume() -> Result<()> {
     daemon.kill().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn pause_and_resume_a_native_stream_without_process_metadata() -> Result<()> {
+    let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
+    let (sink, mut stream) = route();
+    stream["properties"] = json!({
+        "application.icon_name": "com.example.Music",
+        "application.name": "Music",
+        "node.name": "Music"
+    });
+    let ticket = pause_routed(&client, &sink, std::slice::from_ref(&stream))
+        .await?
+        .expect("unique native stream");
+    assert_eq!(calls.try_recv()?, "Pause");
+    stream["corked"] = true.into();
+    ticket.resume(&client, &sink, &[stream]).await?;
+    assert_eq!(
+        timeout(Duration::from_secs(2), calls.recv()).await?,
+        Some("Play")
+    );
+    daemon.kill().await?;
+    Ok(())
+}
