@@ -195,3 +195,36 @@ fn match_a_unique_application_id_without_relying_on_display_names() {
     stream["properties"]["pipewire.access.portal.app_id"] = "org.other.Radio".into();
     assert!(!out.routes_player(&[stream], &player, true));
 }
+
+#[test]
+fn identify_pulseaudio_bluetooth_output_by_exact_address() {
+    let sink = json!({"index":8,"name":"bluez_sink.00_11_22_33_44_AA.a2dp_sink",
+        "properties":{"bluetooth.protocol":"a2dp_sink","bluetooth.codec":"sbc"},
+        "volume":{"left":{"value":32768},"right":{"value":32768}},"mute":false});
+    let address = "00:11:22:33:44:aa";
+    let out = Sink::select(std::slice::from_ref(&sink), address).expect("PulseAudio sink missing");
+    assert_eq!((out.volume, out.codec.as_str()), (50, "SBC"));
+    assert!(out.stereo_a2dp);
+    let mut other = sink.clone();
+    other["name"] = "bluez_output.00_11_22_33_44_AA.1".into();
+    assert!(Sink::select(&[sink, other], address).is_none());
+}
+
+#[test]
+fn desktop_suffix_does_not_change_application_identity() {
+    let data = json!({"index":42,"name":"bluez_output.00_11_22_33_44_55.1","volume":{"left":{"value":0}},"mute":false});
+    let out = Sink::select(&[data], "00:11:22:33:44:55").unwrap();
+    let player = Player {
+        pid: 123,
+        desktop: "org.example.Radio".into(),
+    };
+    for key in ["application.id", "pipewire.access.portal.app_id"] {
+        let stream =
+            json!({"sink":42,"corked":false,"properties":{(key):"org.example.Radio.desktop"}});
+        assert!(
+            out.routes_player(std::slice::from_ref(&stream), &player, true),
+            "{key}"
+        );
+        assert!(!out.routes_player(&[stream], &player, false));
+    }
+}

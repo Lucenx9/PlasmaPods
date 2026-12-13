@@ -44,7 +44,7 @@ impl Sink {
         let id = address.replace(':', "_").to_ascii_uppercase();
         let mut matching = list.iter().filter(|x| {
             x["name"].as_str().is_some_and(|name| {
-                name.starts_with("bluez_output.")
+                (name.starts_with("bluez_output.") || name.starts_with("bluez_sink."))
                     && name
                         .split('.')
                         .nth(1)

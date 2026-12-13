@@ -17,7 +17,7 @@ fn matches_without_process(props: &Value, app: &str) -> bool {
         return false;
     }
     if let Some(id) = props["application.id"].as_str().filter(|id| !id.is_empty()) {
-        return id == app;
+        return id.trim_end_matches(".desktop") == app;
     }
     let Some(name) = props["application.name"].as_str() else {
         return false;
@@ -43,7 +43,7 @@ impl Player {
             .as_str()
             .filter(|id| !id.is_empty())
         {
-            return fallback && id == app;
+            return fallback && id.trim_end_matches(".desktop") == app;
         }
         self.matches_native(props, fallback, app)
     }
