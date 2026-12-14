@@ -1151,14 +1151,32 @@ impl App<'_> {
 mod tests {
     use super::*;
 
+    struct SilentLink;
+    impl crate::microphone::Transport for SilentLink {
+        async fn transmit(&self, _: &[u8]) -> Result<()> {
+            panic!("Showing the HD option must not send microphone commands")
+        }
+    }
+
+    #[tokio::test]
+    async fn saved_hd_returns_when_stereo_comes_back_on_the_same_connection() {
+        use crate::microphone::Mode;
+        let mut state = State {
+            remembered_hd: Some(Mode::Stereo),
+            ..Default::default()
+        };
+        state.session.status = "ready";
+        state.session.device.model = Model::lookup("A3048");
+        let mut pending = true;
+        for stereo in [true, false, true] {
+            state.refresh_microphone(&SilentLink, stereo).await.unwrap();
+            assert_eq!(state.due_hd(&mut pending), stereo.then_some(Mode::Stereo));
+            assert_eq!(state.due_hd(&mut pending), None);
+        }
+    }
+
     #[tokio::test]
     async fn hd_microphone_is_offered_without_starting_capture() {
-        struct SilentLink;
-        impl crate::microphone::Transport for SilentLink {
-            async fn transmit(&self, _: &[u8]) -> Result<()> {
-                panic!("Showing the HD option must not send microphone commands")
-            }
-        }
         let mut state = State::default();
         state.session.status = "ready";
         state.refresh_microphone(&SilentLink, true).await.unwrap();
