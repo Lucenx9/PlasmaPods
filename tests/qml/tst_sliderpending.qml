@@ -49,16 +49,64 @@ TestCase {
         compare(commands[1].amount, 50)
     }
 
-    function test_intermediate_report() {
-        slider.setting = "volume"
+    function test_intermediate_report_data() {
+        return test_reverse_data()
+    }
+
+    function test_intermediate_report(data) {
+        slider.setting = data.setting
         slider.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Right)
         keyClick(Qt.Key_Right)
         commands[0].reply({isError: false})
+        if (data.replied) commands[1].reply({isError: false})
         slider.reportedValue = 51
         // A report for the first key must not replace the second key's target.
+        compare(slider.value, 52)
         keyClick(Qt.Key_Left)
-        compare(commands[2].amount, 51)
+        compare(commands[2].amount, data.setting === "level" ? 49 : 51)
+    }
+
+    function test_coalesced_reports_data() {
+        return [
+            {tag: "skip", key: Qt.Key_Right, report: 52, target: 53, external: 51},
+            {tag: "reverse", key: Qt.Key_Left, report: 51, target: 51, external: 52}
+        ]
+    }
+
+    function test_coalesced_reports(data) {
+        slider.setting = "volume"
+        slider.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Right)
+        keyClick(Qt.Key_Right)
+        keyClick(data.key)
+        for (const command of commands) command.reply({isError: false})
+        // Wait can skip earlier steps. A return to a skipped value is fresh.
+        slider.reportedValue = data.report
+        compare(slider.value, data.target)
+        slider.reportedValue = data.external
+        keyClick(Qt.Key_Right)
+        compare(commands[3].amount, data.external + 1)
+    }
+
+    function test_new_session_data() {
+        return [{tag: "switch"}, {tag: "reconnect"}]
+    }
+
+    function test_new_session(data) {
+        slider.setting = "volume"
+        slider.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Right)
+        keyClick(Qt.Key_Right)
+        if (data.tag === "reconnect") bridge.state = {}
+        bridge.state = {status: "ready", current: data.tag === "switch" ? "demo-1" : "demo-0"}
+        compare(slider.value, 50)
+        keyClick(Qt.Key_Left)
+        commands[2].reply({isError: false})
+        commands[1].reply({isError: false})
+        slider.reportedValue = 51
+        compare(slider.value, 51)
+        compare(commands.length, 3)
     }
 
     function test_no_change_notification() {
@@ -78,6 +126,19 @@ TestCase {
         slider.reportedValue = 51
         commands[1].reply({isError: true, error: {message: "Command failed"}})
         commands[0].reply({isError: false})
+        compare(slider.value, 51)
+    }
+
+    function test_rejected_first_step() {
+        slider.setting = "volume"
+        slider.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Right)
+        keyClick(Qt.Key_Right)
+        commands[1].reply({isError: false})
+        commands[0].reply({isError: true, error: {message: "Command failed"}})
+        compare(slider.value, 52)
+        // Model a rejection before the first step was applied.
+        slider.reportedValue = 51
         compare(slider.value, 51)
     }
 
@@ -114,6 +175,7 @@ TestCase {
         if (!data.replied) commands[0].reply({isError: false})
         commands[1].reply({isError: false})
         slider.reportedValue = data.setting === "level" ? 100 - commands[0].amount : commands[0].amount
+        compare(slider.value, 50)
         slider.reportedValue = commands[1].amount
         compare(slider.value, 50)
     }

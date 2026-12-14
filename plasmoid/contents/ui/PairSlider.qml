@@ -15,7 +15,20 @@ QQC.Slider {
     property int requested: -1
     readonly property real targetValue: requested < 0 ? reportedValue : requested
     property bool sending: false
-    onReportedValueChanged: if (!sending || reportedValue === requested) requested = -1
+    // Wait may still deliver earlier targets after the last SetFor succeeds.
+    property var earlierTargets: []
+    onRequestedChanged: if (requested < 0) earlierTargets = []
+    onReportedValueChanged: {
+        // After a reversal the same value can also be an earlier step.
+        // Prefer the latest target because Wait can skip intermediate states.
+        const index = reportedValue === requested ? -1 :
+            earlierTargets.findIndex(target => target.amount === reportedValue)
+        if (index >= 0) {
+            earlierTargets.splice(0, index + 1)
+        } else if (!sending || reportedValue === requested) {
+            requested = -1
+        }
+    }
     // A rounded device value may never produce a change notification.
     Timer {
         id: readback
@@ -38,12 +51,16 @@ QQC.Slider {
             restore()
             return
         }
+        if (requested >= 0) earlierTargets.push({version: revision, amount: requested})
         const version = ++revision
         readback.stop()
         sending = true
         requested = amount
         api.send(setting, inverted ? 100 - amount : amount, accepted => {
-            if (version !== revision) return
+            if (version !== revision) {
+                if (!accepted) earlierTargets = earlierTargets.filter(target => target.version !== version)
+                return
+            }
             sending = false
             if (accepted && requested >= 0) {
                 readback.restart()
