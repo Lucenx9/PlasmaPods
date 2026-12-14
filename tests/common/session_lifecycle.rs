@@ -237,8 +237,7 @@ async fn disabled_allow_off_drops_deferred_off_cycle_restore() -> Result<()> {
             .device
             .receive(&[4, 0, 4, 0, 9, 0, 0x34, 2, 0, 0, 0])
     );
-    let choices = std::mem::take(&mut startup.deferred);
-    startup.deferred = app.replay_controls(choices, None).await;
+    app.retry_deferred(&mut startup, None).await;
     assert!(
         !startup.deferred.contains_key("cycle"),
         "confirmed allowOff=0 must drop deferred Off cycle: {:?}",
@@ -248,7 +247,7 @@ async fn disabled_allow_off_drops_deferred_off_cycle_restore() -> Result<()> {
     // A manual allowOff toggle also cancels any deferred Off cycle from startup.
     startup.deferred.insert("cycle".into(), 7);
     startup.deferred.insert("optimized".into(), 0);
-    app.cancel_deferred(&mut startup, "allowOff");
+    startup.cancel_deferred("allowOff");
     assert!(!startup.deferred.contains_key("cycle"));
     assert_eq!(startup.deferred.get("optimized"), Some(&0));
     Ok(())

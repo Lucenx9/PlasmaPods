@@ -783,9 +783,9 @@ impl App<'_> {
                     deadline = Instant::now() + Duration::from_secs(4);
                 }
                 Some(req) = self.rx.recv() => {
-                    self.consume_restore(&mut startup);
-                    self.cancel_deferred(&mut startup, req.control_key());
-                    if self.request(req, link, &mut deadline).await? {return Ok(());}
+                    let was_pending = self.state.session.pending.is_some();
+                    if self.request(req, link, &mut startup).await? {return Ok(());}
+                    self.update_mode_deadline(was_pending, &mut deadline);
                 }
                 change = self.state.microphone.changed() => self.state.microphone.advance(change, link).await,
                 _ = &mut disconnected => return Ok(()),
@@ -838,7 +838,7 @@ impl App<'_> {
             self.restore_microphone_side(Some(link)).await;
             startup.deferred = self.restore_controls(Some(link)).await;
         } else if !startup.deferred.is_empty() {
-            self.retry_deferred(startup, link).await;
+            self.retry_deferred(startup, Some(link)).await;
         }
         self.schedule_restore(startup);
         Ok(())
@@ -856,29 +856,32 @@ impl App<'_> {
         self.state.session.pending.is_some() || self.state.session.status == "sync"
     }
 
-    async fn request(&mut self, req: Request, link: &Link, deadline: &mut Instant) -> Result<bool> {
-        if req.reply.is_closed() {
-            return Ok(false);
-        }
-        let was_pending = self.state.session.pending.is_some();
-        let result = self.link_request(&req, link).await;
-        let quit = matches!(result, Ok(true));
-        let result = result.map(|_| ());
-        if result.is_ok()
-            && matches!(
-                (req.control_key(), req.value),
-                ("duck" | "duckMode" | "duckResume", _) | ("conversation", 0)
-            )
-        {
-            self.restore_volume().await;
-        }
-        if result.is_ok() && req.key == "pauseLast" {
-            self.playback.cancel_resume();
-        }
+    // Unrelated requests must not extend an outstanding mode change.
+    fn update_mode_deadline(&self, was_pending: bool, deadline: &mut Instant) {
         if !was_pending && self.state.session.pending.is_some() {
             *deadline = Instant::now() + Duration::from_secs(4);
         }
-        self.finish_request(req, result, quit)
+    }
+
+    async fn request(&mut self, req: Request, link: &Link, startup: &mut Startup) -> Result<bool> {
+        if req.reply.is_closed() {
+            return Ok(false);
+        }
+        let result = self.link_request(&req, link).await;
+        // A rejected or stale request must not cancel the active pair's restore.
+        if result.is_ok() {
+            self.consume_restore(startup);
+            startup.cancel_deferred(req.control_key());
+            match (req.control_key(), req.value) {
+                ("duck" | "duckMode" | "duckResume", _) | ("conversation", 0) => {
+                    self.restore_volume().await;
+                }
+                ("pauseLast", _) => self.playback.cancel_resume(),
+                _ => {}
+            }
+        }
+        let quit = matches!(result, Ok(true));
+        self.finish_request(req, result.map(|_| ()), quit)
     }
 
     fn finish_request(&mut self, req: Request, result: Result<()>, quit: bool) -> Result<bool> {

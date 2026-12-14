@@ -15,6 +15,15 @@ impl Request {
     }
 }
 
+impl Startup {
+    pub(super) fn cancel_deferred(&mut self, key: &str) {
+        self.deferred.remove(key);
+        if key == "allowOff" {
+            self.deferred.remove("cycle");
+        }
+    }
+}
+
 impl App<'_> {
     pub(super) async fn choose_control(
         &mut self,
@@ -95,23 +104,17 @@ impl App<'_> {
         self.replay_controls(choices, link).await
     }
 
-    pub(super) fn cancel_deferred(&self, startup: &mut Startup, key: &str) {
-        startup.deferred.remove(key);
-        if key == "allowOff" {
-            startup.deferred.remove("cycle");
-        }
-    }
-
-    pub(super) async fn retry_deferred(&mut self, startup: &mut Startup, link: &Link) {
+    pub(super) async fn retry_deferred(&mut self, startup: &mut Startup, link: Option<&Link>) {
         let choices = std::mem::take(&mut startup.deferred);
-        startup.deferred = self.replay_controls(choices, Some(link)).await;
+        startup.deferred = self.replay_controls(choices, link).await;
     }
 
     fn can_defer(&self, key: &str, value: u8) -> bool {
+        const OFF: u8 = 1;
+        let device = &self.state.session.device;
         match key {
             "optimized" => true,
-            "cycle" if value & !self.state.session.device.cycle_mask() == 1 => {
-                let device = &self.state.session.device;
+            "cycle" if value & !device.cycle_mask() == OFF => {
                 device.supports("allowOff")
                     && self.state.saved_controls.get("allowOff") != Some(&0)
                     && (device.settings.get("allowOff") != Some(&0)
@@ -127,11 +130,7 @@ impl App<'_> {
         }
     }
 
-    pub(super) async fn replay_controls(
-        &mut self,
-        choices: Controls,
-        link: Option<&Link>,
-    ) -> Controls {
+    async fn replay_controls(&mut self, choices: Controls, link: Option<&Link>) -> Controls {
         let mut deferred = Controls::new();
         // Sorted keys apply allowOff before cycle. Only a report can unlock Off or optimized.
         for (key, value) in choices {

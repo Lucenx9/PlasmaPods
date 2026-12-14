@@ -96,6 +96,75 @@ TestCase {
         compare(commands, 0)
     }
 
+    function test_cycle_apply_belongs_to_the_submitted_draft() {
+        const original = bridge.state
+        const apply = findChild(hardware, "applyCycle")
+        const adaptive = findChild(hardware, "cycle8")
+        function selectPair(id) {
+            bridge.state = {status:"ready", current:id, cycle_mask:14, savedControls:{},
+                device:{model:{controls:["cycle"]}, settings:{}}}
+        }
+        try {
+            deferReply = true
+            selectPair("demo-0")
+            showPage(hardware)
+            mouseClick(adaptive)
+            mouseClick(apply)
+            compare(commands, 1)
+            pendingReply({isError:false})
+            verify(adaptive.checked, "Keep the new cycle until the state arrives")
+
+            selectPair("demo-1")
+            mouseClick(adaptive)
+            mouseClick(adaptive)
+            verify(apply.enabled, "An explicit choice can match the default")
+            mouseClick(apply)
+            compare(commands, 2)
+            selectPair("demo-0")
+            mouseClick(adaptive)
+            mouseClick(adaptive)
+            verify(apply.enabled)
+            pendingReply({isError:false})
+            verify(apply.enabled, "A late reply cannot erase another pair's draft")
+            mouseClick(apply)
+            compare(commands, 3)
+            pendingReply({isError:false})
+            verify(!apply.enabled, "The accepted default no longer needs Apply")
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = original
+        }
+    }
+
+    function test_picker_reconnect_and_missing_report() {
+        const original = bridge.state
+        try {
+            deferReply = true
+            showPage(hardware)
+            const field = findChild(hardware, "press")
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            compare(field.currentIndex, 1)
+            const oldReply = pendingReply
+            bridge.state = Object.assign({}, original, {status:"offline"})
+            bridge.state = original
+            compare(field.currentIndex, 0)
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            compare(commands, 2)
+            oldReply({isError:true, error:{message:"Device changed"}})
+            compare(field.currentIndex, 1)
+            pendingReply({isError:false})
+            tryCompare(field, "currentIndex", 0, 5500)
+            compare(commands, 2, "Do not repeat a setting when no report arrives")
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = original
+        }
+    }
+
     function test_picker_resyncs_on_pair_switch_and_unchanged_state() {
         const originalState = bridge.state
         try {

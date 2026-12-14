@@ -123,8 +123,7 @@ TestCase {
                 device: Object.assign({}, original.device, {settings: {}, sent: {}})
             })
             waitForRendering(page, 100)
-            const percent = findChild(page, "chimePercent")
-            const title = percent.parent.children[0]
+            const title = findChild(page, "toneTitle")
             const originalSize = title.font.pixelSize
             try {
                 title.font.pixelSize = 20

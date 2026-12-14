@@ -28,6 +28,8 @@ ColumnLayout {
         readonly property int available: view.api.state.cycle_mask ?? 0
         readonly property int effectiveCycle: view.api.settings.cycle ?? -1
         property int draft: -1
+        property int revision: 0
+        onDraftChanged: revision++
         readonly property int selection: Math.max(0, draft < 0 ? effectiveCycle : draft) & available
         onDeviceChanged: draft = -1
         onVisibleChanged: draft = -1
@@ -71,8 +73,10 @@ ColumnLayout {
                     (cycle.selection & (cycle.selection - 1)) !== 0
                 onClicked: {
                     const value = cycle.selection
+                    const revision = cycle.revision
                     view.api.send("cycle", value, accepted => {
-                        if (accepted && cycle.draft === value) cycle.draft = -1
+                        if (accepted && cycle.revision === revision && cycle.effectiveCycle === value)
+                            cycle.draft = -1
                     })
                 }
             }
@@ -104,6 +108,7 @@ ColumnLayout {
         RowLayout {
             QQC.Label {
                 id: toneTitle
+                objectName: "toneTitle"
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 text: view.api.label("chime", view.api.translate("Tone volume"))
