@@ -470,11 +470,15 @@ impl App<'_> {
     }
 
     fn commit_preferences(&mut self, next: Preferences) -> Result<()> {
+        self.save_preferences(&next)?;
+        self.prefs = next;
+        self.apply_preferences();
+        Ok(())
+    }
+    fn save_preferences(&self, next: &Preferences) -> Result<()> {
         if !self.state.demo {
             next.save().context("Could not save settings")?
         }
-        self.prefs = next;
-        self.apply_preferences();
         Ok(())
     }
     async fn show_demo(&mut self, id: Option<&str>) -> Result<()> {
@@ -769,7 +773,7 @@ impl App<'_> {
         futures_util::pin_mut!(updates);
         let mut frame = [0; 4096];
         let mut stereo = false;
-        let mut restore_hd = self.state.remembered_hd.is_some();
+        let mut restore_hd = true;
         self.conversation = Some(audio::Conversation::new(link.device.address()));
         let mut battery = crate::battery_provider::Provider::new(&link.device);
         let mut sink = audio::monitor(link.device.address());

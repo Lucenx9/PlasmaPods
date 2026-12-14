@@ -9,6 +9,7 @@ python3 tests/translations.py
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+XDG_CONFIG_HOME=/proc/plasmapods-unsaved cargo test --locked --bin plasmapods -- --ignored --exact session::lifecycle::hd_opt_out_holds_when_settings_cannot_be_saved
 cargo test --locked --example mic_frames
 cargo build --locked
 bash tests/bus.sh

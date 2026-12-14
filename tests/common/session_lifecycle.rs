@@ -252,3 +252,28 @@ async fn disabled_allow_off_drops_deferred_off_cycle_restore() -> Result<()> {
     assert_eq!(startup.deferred.get("optimized"), Some(&0));
     Ok(())
 }
+
+// Run by scripts/check with a settings directory that cannot be created.
+#[tokio::test]
+#[ignore = "requires an unwritable XDG_CONFIG_HOME"]
+async fn hd_opt_out_holds_when_settings_cannot_be_saved() {
+    assert!(
+        std::env::var("XDG_CONFIG_HOME")
+            .unwrap()
+            .starts_with("/proc/")
+    );
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    app.state.demo = false;
+    let pair = Pair::simulated(0, Model::lookup("A3048").unwrap());
+    app.state.current = Some(pair.id.clone());
+    app.state.pairs = vec![pair.clone()];
+    app.prefs
+        .remember_hd(pair.preference_key(), Some(crate::microphone::Mode::Stereo));
+    app.apply_preferences();
+    assert!(app.remember_hd(None).is_err());
+    // Stereo returning later on this connection must not bring HD back.
+    assert!(app.state.remembered_hd.is_none());
+    let key = pair.preference_key();
+    assert!(app.prefs.get(Some(&key)).remembered_hd.is_none());
+}
