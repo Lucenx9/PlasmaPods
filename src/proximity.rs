@@ -21,14 +21,14 @@ use zbus::Connection;
 struct Target {
     pair: Pair,
     enrollment: u64,
-    auto_connect: bool,
+    connect_generation: Option<u64>,
     lid_popup: bool,
 }
 impl PartialEq for Target {
     fn eq(&self, other: &Self) -> bool {
         self.enrollment == other.enrollment
             && self.lid_popup == other.lid_popup
-            && self.auto_connect == other.auto_connect
+            && self.connect_generation == other.connect_generation
             && self.pair.name == other.pair.name
             && self.pair.connected == other.pair.connected
             && self.pair.device.as_ref().map(bluer::Device::adapter_name)
@@ -58,6 +58,7 @@ pub struct Service {
     sender: watch::Sender<Snapshots>,
     readings: watch::Receiver<Snapshots>,
     generation: u64,
+    connect_generation: u64,
     save: mpsc::Sender<(Address, Keys, u64)>,
     delete: mpsc::UnboundedSender<(Address, u8)>,
     inhibited: HashSet<Address>,
@@ -101,6 +102,7 @@ impl Service {
         });
         Self {
             generation: 0,
+            connect_generation: 0,
             sender,
             readings,
             settings,
@@ -146,16 +148,36 @@ impl Service {
         if pair.connected && !was_connected {
             self.inhibited.remove(&addr);
         }
-        let auto_connect = opts.auto_connect && !busy && !self.inhibited.contains(&addr);
+        let previous_connect = previous.and_then(|t| t.connect_generation);
+        drop(current);
+        let connect_generation =
+            self.auto_connect_generation(addr, opts.auto_connect && !busy, previous_connect);
         Some((
             addr,
             Target {
                 pair: pair.clone(),
                 enrollment,
-                auto_connect,
+                connect_generation,
                 lid_popup: opts.lid_popup,
             },
         ))
+    }
+
+    // A watch receiver may see only the final value after a brief interruption.
+    // Keep the same generation only while the pair remains eligible.
+    fn auto_connect_generation(
+        &mut self,
+        addr: Address,
+        eligible: bool,
+        previous: Option<u64>,
+    ) -> Option<u64> {
+        if !eligible || self.inhibited.contains(&addr) {
+            return None;
+        }
+        Some(previous.unwrap_or_else(|| {
+            self.connect_generation = self.connect_generation.wrapping_add(1);
+            self.connect_generation
+        }))
     }
 
     pub fn receive(&self, addr: Address, frame: &[u8]) {
@@ -172,7 +194,7 @@ impl Service {
             current
                 .targets
                 .get_mut(&addr)
-                .is_some_and(|target| std::mem::take(&mut target.auto_connect))
+                .is_some_and(|target| target.connect_generation.take().is_some())
         });
     }
 

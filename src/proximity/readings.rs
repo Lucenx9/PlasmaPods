@@ -73,6 +73,7 @@ impl Snapshot {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Observation<'a> {
     pub reading: &'a Reading,
     pub live: bool,

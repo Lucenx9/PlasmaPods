@@ -1,4 +1,4 @@
-use super::wire::Reading;
+use super::{readings::Observation, wire::Reading};
 use bluer::Address;
 use std::collections::{HashMap, VecDeque};
 use tokio::time::{Duration, Instant, timeout};
@@ -8,12 +8,13 @@ pub struct Popup<'a> {
     pub bus: &'a Connection,
     pub language: u8,
     pub name: &'a str,
-    pub auto_connect: bool,
+    pub connect_generation: Option<u64>,
 }
 
 #[derive(Default)]
 pub struct History {
     last_seen: Option<Instant>,
+    pending_connect: Option<u64>,
     last_attempt: Option<Instant>,
     attempted: VecDeque<Address>,
 }
@@ -21,18 +22,34 @@ pub struct History {
 impl History {
     pub fn disconnected(&mut self) {
         self.last_seen = Some(Instant::now());
+        self.pending_connect = None;
     }
 
-    pub async fn nearby(&mut self, popup: &Popup<'_>, addr: Address, reading: &Reading) -> bool {
+    pub async fn nearby(
+        &mut self,
+        popup: &Popup<'_>,
+        addr: Address,
+        observation: Observation<'_>,
+    ) -> bool {
         let now = Instant::now();
         let fresh = self
             .last_seen
             .replace(now)
             .is_none_or(|t| t.elapsed() >= Duration::from_secs(90));
         if fresh {
-            popup.show(reading).await;
+            self.pending_connect = popup.connect_generation;
+            popup.show(observation.reading).await;
+        } else if !observation.live {
+            // A cached value on monitor restart cannot release a deferred attempt.
+            return false;
         }
-        fresh && reading.free && popup.auto_connect && self.reserve(addr, now)
+        if !observation.reading.free {
+            return false;
+        }
+        let Some(pending) = self.pending_connect.take() else {
+            return false;
+        };
+        popup.connect_generation == Some(pending) && self.reserve(addr, now)
     }
 
     fn reserve(&mut self, addr: Address, now: Instant) -> bool {

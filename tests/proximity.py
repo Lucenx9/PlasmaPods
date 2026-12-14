@@ -187,11 +187,32 @@ class Sandbox:
             assert "47%" in self.popup.messages[0] and "90%" in self.popup.messages[0]
             assert not self.buds.attempts
 
+    def advertise(self, data):
+        self._ble.change(ManufacturerData=dbus.Dictionary(
+            {dbus.UInt16(76): dbus.ByteArray(bytes(data))}, signature="qv"
+        ))
+
+    def busy_then_free(self, env):
+        self.popup.messages.clear()
+        busy = bytearray(self.packet)
+        busy[10] = 1
+        self.advertise(busy)
+        index = len(self.radio.monitors)
+        with daemon(env):
+            discovery(self.bus, self.radio, index)
+            wait(lambda: self.popup.messages)
+            assert not self.buds.attempts
+            self.advertise(self.packet)
+            wait(lambda: self.buds.attempts == 1)
+            assert len(self.popup.messages) == 1
+        self.buds.attempts = 0
+
     def nearby(self, env):
         self.wallet.present = True
         self.popup.messages.clear()
+        index = len(self.radio.monitors)
         with daemon(env):
-            active = discovery(self.bus, self.radio, 1)
+            active = discovery(self.bus, self.radio, index)
             wait(lambda: self.buds.attempts == 1)
             assert len(self.popup.messages) == 1
             self.popup.messages.clear()
@@ -214,9 +235,7 @@ class Sandbox:
             if combined:
                 data[1] |= 0x20
                 data = bytes.fromhex("10 01 00") + data + bytes.fromhex("0f 00")
-            self._ble.change(ManufacturerData=dbus.Dictionary(
-                {dbus.UInt16(76): dbus.ByteArray(bytes(data))}, signature="qv"
-            ))
+            self.advertise(data)
 
         assert not json.loads(app.Wait("", dbus_interface=APP))["nearby"], "cached manufacturer data"
         report(0)
@@ -239,7 +258,8 @@ class Sandbox:
         assert not self.popup.messages
 
         # Wake twice to check that login1 and BLE subscriptions are both renewed.
-        for index in (2, 3):
+        for _ in range(2):
+            index = len(self.radio.monitors)
             self.login.PrepareForSleep(True)
             report(1)
             wait(lambda: snapshot()["levels"] == [47, 90, None])
@@ -281,6 +301,7 @@ def exercise(bus, env):
         settings = json.loads(cfg.read_text())
         settings["devices"][PAIR].update(lid_popup=True, auto_connect=True)
         cfg.write_text(json.dumps(settings))
+        sandbox.busy_then_free(env)
         sandbox.nearby(env)
         print(
             "Verified isolated BLE monitor, KWallet, lid events, BLE levels, auto-connect, wake and opt-out"
