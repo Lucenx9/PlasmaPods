@@ -20,6 +20,7 @@ ColumnLayout {
     property bool remember: false
     // Set by Forget until the daemon publishes it, so an early Enable cannot save it again.
     property bool forgetting: false
+    property int forgetId: 0
     readonly property var rememberedHD: api.state.rememberedHD
     onRememberedHDChanged: if (!rememberedHD) forgetting = false
     // Follow the saved choice so enabling HD again keeps it, and forgetting clears it.
@@ -165,8 +166,11 @@ ColumnLayout {
         visible: !!mic.api.state.rememberedHD && !mic.enabledHD
         title: mic.api.translate("Forget automatic HD for these AirPods")
         onClicked: {
+            const id = ++mic.forgetId
             mic.forgetting = true
-            mic.api.send("hdMic", 0, done => { if (!done) mic.forgetting = false })
+            mic.api.send("hdMic", 0, done => {
+                if (!done && id === mic.forgetId) mic.forgetting = false
+            })
         }
     }
     QQC.Label {
