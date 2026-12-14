@@ -47,6 +47,15 @@ struct Log {
     unavailable: bool,
 }
 
+impl Log {
+    fn unavailable() -> Self {
+        Self {
+            unavailable: true,
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct History(HashMap<String, Log>);
 
@@ -182,56 +191,54 @@ impl History {
     }
 
     fn erase_from(&mut self, root: Result<PathBuf>) -> Result<()> {
-        if let Err(error) = root.and_then(|dir| erase_files(&dir)) {
-            // Some files may already be gone. Do not display a stale snapshot.
+        let mut failed = HashMap::new();
+        let result = root.and_then(|dir| erase_files(&dir, &mut failed));
+        if let Err(error) = result {
+            // A directory error can leave any of the known files behind.
             for log in self.0.values_mut() {
-                *log = Log {
-                    unavailable: true,
-                    ..Log::default()
-                };
+                *log = Log::unavailable();
             }
+            self.0.extend(failed);
             return Err(error).context("Battery history unavailable");
         }
-        self.0.clear();
+        self.0 = failed;
+        ensure!(self.0.is_empty(), "Battery history unavailable");
         Ok(())
     }
 
     pub fn clear(&mut self, key: &str, demo: bool) -> Result<()> {
-        if !demo {
-            match fs::remove_file(path(key)?) {
-                Ok(()) => (),
-                Err(error) if error.kind() == ErrorKind::NotFound => (),
-                Err(_) => {
-                    self.0.insert(
-                        key.to_owned(),
-                        Log {
-                            unavailable: true,
-                            ..Log::default()
-                        },
-                    );
-                    anyhow::bail!("Battery history unavailable");
-                }
-            }
+        if !demo && remove_file(path(key)?).is_err() {
+            self.0.insert(key.to_owned(), Log::unavailable());
+            anyhow::bail!("Battery history unavailable");
         }
         self.0.remove(key);
         Ok(())
     }
 }
 
-fn erase_files(dir: &std::path::Path) -> Result<()> {
+fn remove_file(path: PathBuf) -> std::io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+fn erase_files(dir: &std::path::Path, failed: &mut HashMap<String, Log>) -> Result<()> {
     let entries = match fs::read_dir(dir) {
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
         result => result?,
     };
     for entry in entries {
         let path = entry?.path();
-        if path.extension().is_some_and(|ext| ext == "json")
-            && path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .is_some_and(|s| s.parse::<bluer::Address>().is_ok())
-        {
-            fs::remove_file(path)?;
+        let Some(address) = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.parse::<bluer::Address>().ok())
+        else {
+            continue;
+        };
+        if path.extension().is_some_and(|ext| ext == "json") && remove_file(path).is_err() {
+            failed.insert(address.to_string(), Log::unavailable());
         }
     }
     Ok(())
@@ -244,8 +251,9 @@ fn erase_includes_unpaired_history_but_leaves_other_files() -> Result<()> {
     let other = tmp.path().join("other.json");
     fs::write(&history, "[]")?;
     fs::write(&other, "[]")?;
-    erase_files(tmp.path())?;
-    erase_files(tmp.path())?;
+    let mut store = History::default();
+    store.erase_from(Ok(tmp.path().to_owned()))?;
+    store.erase_from(Ok(tmp.path().to_owned()))?;
     assert!(!history.exists() && other.exists());
     Ok(())
 }

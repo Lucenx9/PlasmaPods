@@ -53,3 +53,30 @@ fn failed_erasure_marks_history_unavailable() -> Result<()> {
     assert!(!history.view(Some("demo"), false, false).unavailable);
     Ok(())
 }
+
+#[test]
+fn failed_erasure_preserves_retry_for_an_unloaded_pair() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let blocked = ["00:11:22:33:44:55", "00:11:22:33:44:56"];
+    let file = |key: &str| tmp.path().join(format!("{key}.json"));
+    for key in blocked {
+        fs::create_dir(file(key))?;
+    }
+    let removable = "00:11:22:33:44:57";
+    fs::write(file(removable), "[]")?;
+    let mut history = History::default();
+    history.record(removable, &charged(), true)?;
+    assert!(history.erase_from(Ok(tmp.path().to_owned())).is_err());
+    assert!(!file(removable).exists());
+    let cleared = history.view(Some(removable), true, true);
+    assert!(!cleared.unavailable && cleared.samples.is_empty());
+    for key in blocked {
+        assert!(history.view(Some(key), false, false).unavailable);
+        fs::remove_dir(file(key))?;
+    }
+    history.erase_from(Ok(tmp.path().to_owned()))?;
+    for key in blocked {
+        assert!(!history.view(Some(key), false, false).unavailable);
+    }
+    Ok(())
+}
