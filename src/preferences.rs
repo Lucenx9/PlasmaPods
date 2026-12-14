@@ -208,10 +208,13 @@ impl Preferences {
         })
     }
     pub fn get(&self, device: Option<&str>) -> DevicePrefs {
-        device
+        let mut effective = device
             .and_then(|id| self.devices.get(id))
             .copied()
-            .unwrap_or(self.defaults)
+            .unwrap_or(self.defaults);
+        // Keep the stored resume choice while automatic pausing is off.
+        effective.resume &= effective.pause;
+        effective
     }
     pub fn controls(&self, device: Option<&str>) -> Controls {
         let mut choices = device
@@ -288,10 +291,7 @@ impl DevicePrefs {
         ensure!(v <= 1, "Invalid value");
         let enabled = v == 1;
         match key {
-            "pause" => {
-                self.pause = enabled;
-                self.resume &= enabled;
-            }
+            "pause" => self.pause = enabled,
             "resume" if self.pause => self.resume = enabled,
             "proximity" => {
                 self.proximity = enabled;

@@ -58,6 +58,26 @@ def exercise():
             assert guard.wait(timeout=5) == 0
         expect("true")
 
+    # On a case reconnect A2DP can be ready before this pair’s loopback.
+    sources = Path.home() / "sources.json"
+    sources.write_text(json.dumps([{"properties": {
+        "api.bluez5.address": "AA:11:22:33:44:66", "bluez5.loopback": "true"
+    }}]))
+    with protected_session() as guard:
+        time.sleep(2.7)
+        expect("true")
+        # Publish a complete snapshot while the guard polls the source list.
+        snapshot = sources.with_suffix(".tmp")
+        snapshot.write_text(json.dumps([{"properties": {
+            "node.name": "bluez_input.AA:11:22:33:44:55", "bluez5.loopback": "true"
+        }}]))
+        snapshot.replace(sources)
+        ready(guard)
+        expect("false")
+        guard.stdin.close()
+        assert guard.wait(timeout=5) == 0
+    expect("true")
+
     # Closing both pipes while the setting is being changed must not let
     # SIGPIPE skip the EXIT trap when the helper acknowledges readiness.
     with sp.Popen(["sh", GUARD], stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.DEVNULL) as guard:

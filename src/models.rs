@@ -226,7 +226,8 @@ impl crate::Device {
             return Vec::new();
         }
         let single = !self.headphones && self.worn == Some(1);
-        let reduced = single && self.settings.get("one") != Some(&1);
+        let one_allowed = self.settings.get("one") == Some(&1) && self.sent.get("one") != Some(&0);
+        let reduced = single && !one_allowed;
         let mut modes = vec![3];
         if !reduced {
             modes.push(2);

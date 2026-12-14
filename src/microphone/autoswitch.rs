@@ -25,8 +25,7 @@ pub async fn acquire(pair: Option<Address>) -> Policy {
     let helper = timeout(Duration::from_secs(10), protect(address))
         .await
         .ok()
-        .and_then(Result::ok)
-        .flatten();
+        .and_then(Result::ok);
     let ready = if helper.is_some() {
         Phase::Ready
     } else {
@@ -38,7 +37,16 @@ pub async fn acquire(pair: Option<Address>) -> Policy {
     }
 }
 
-async fn protect(address: Address) -> Result<Option<Child>> {
+// A2DP can appear several seconds before WirePlumber publishes the input.
+// Never use another headset's loopback as consent to change global policy.
+async fn wait_for_loopback(address: Address) -> Result<()> {
+    while !plasmapods::audio::headset_loopback(address).await? {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    Ok(())
+}
+
+async fn protect(address: Address) -> Result<Child> {
     // Don't kill on drop: the helper must outlive the daemon to restore policy.
     let mut helper = Command::new("sh")
         .args(["-c", include_str!("autoswitch.sh")])
@@ -50,12 +58,10 @@ async fn protect(address: Address) -> Result<Option<Child>> {
     ensure!(lines.next_line().await?.as_deref() == Some("locked"));
     // A device-specific opt-out removes this loopback. In that case leave
     // policy alone, including the setting for other Bluetooth headsets.
-    if !plasmapods::audio::headset_loopback(address).await? {
-        return Ok(None);
-    }
+    timeout(Duration::from_secs(5), wait_for_loopback(address)).await??;
     helper.stdin.as_mut().unwrap().write_all(b"pause\n").await?;
     ensure!(lines.next_line().await?.as_deref() == Some("ready"));
-    Ok(Some(helper))
+    Ok(helper)
 }
 
 // Driven by tests/autoswitch.py with a private manager and synthetic source list.
