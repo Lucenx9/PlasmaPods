@@ -1,5 +1,12 @@
 use super::*;
 
+impl History {
+    pub(crate) fn demo_discharge(&mut self, key: &str) -> (u64, &mut Discharge) {
+        let log = self.log(key, true);
+        (log.samples[0].at, &mut log.discharge)
+    }
+}
+
 fn charged() -> Device {
     Device {
         levels: [Some(70), Some(60), None],
