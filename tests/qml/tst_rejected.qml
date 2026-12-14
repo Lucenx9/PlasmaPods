@@ -10,6 +10,7 @@ TestCase {
     width: 380
     height: 750
     property int commands: 0
+    property string lastAmount: ""
     property bool deferReply: false
     property var pendingReply: null
 
@@ -25,6 +26,7 @@ TestCase {
         function watch() {}
         function call(method, args, callback) {
             test.commands++
+            test.lastAmount = args[args.length - 1]
             if (test.deferReply) test.pendingReply = callback
             else callback({isError: true, error: {message: "Command failed"}})
         }
@@ -224,6 +226,74 @@ TestCase {
             pendingReply({isError:false})
             verify(!adaptive.checked && !apply.enabled)
             compare(commands, 3)
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = original
+        }
+    }
+
+    function test_intermediate_picker_report_data() {
+        return [
+            {tag: "pending", steps: [1, 2], pending: true},
+            {tag: "accepted", steps: [1, 2]},
+            {tag: "between-keys", steps: [1, 2], early: true},
+            {tag: "sent-pending", steps: [1, 2], hint: true, pending: true},
+            {tag: "sent-accepted", steps: [1, 2], hint: true},
+            {tag: "first-report", steps: [1, 2], missing: true},
+            {tag: "first-pending", steps: [1], missing: true, pending: true},
+            {tag: "reverse", steps: [1, 0]},
+            {tag: "repeat-pending", steps: [1, 2, 1], pending: true},
+            {tag: "repeat-accepted", steps: [1, 2, 1]}
+        ]
+    }
+
+    function test_intermediate_picker_report(data) {
+        const original = bridge.state
+        const field = findChild(hardware, "press")
+        function report(press, sent = {}) {
+            bridge.state = Object.assign({}, original, {
+                device: Object.assign({}, original.device, {settings: press === undefined ? {} : {press}, sent})
+            })
+        }
+        try {
+            deferReply = true
+            showPage(hardware)
+            if (data.missing) report(undefined)
+            field.forceActiveFocus()
+            const replies = []
+            for (const index of data.steps) {
+                keyClick(index > field.currentIndex ? Qt.Key_Down : Qt.Key_Up)
+                compare(lastAmount, String(index))
+                if (data.hint && commands === 1) {
+                    pendingReply({isError: false})
+                    report(0, {press: index})
+                } else {
+                    replies.push(pendingReply)
+                    if (data.early && commands === 1) report(index)
+                }
+            }
+            const latest = replies.pop()
+            for (const reply of replies) reply({isError: false})
+            if (!data.pending) latest({isError: false})
+
+            const target = data.steps[data.steps.length - 1]
+            // Neither a sent hint nor an unchanged report confirms the last choice.
+            if (!data.early && !data.hint) report(0, data.missing || target === 0 ? {} : {press: target})
+            for (const index of data.steps.slice(0, -1)) report(index)
+            bridge.state = Object.assign({}, bridge.state, {indicator: true})
+            compare(field.currentIndex, target)
+            keyClick(target === 0 ? Qt.Key_Down : Qt.Key_Up)
+            const next = target === 0 ? 1 : target - 1
+            compare(lastAmount, String(next))
+            compare(commands, data.steps.length + 1)
+            if (data.pending) latest({isError: false})
+            pendingReply({isError: false})
+            report(target)
+            compare(field.currentIndex, next)
+            report(next)
+            report(2)
+            compare(field.currentIndex, 2)
         } finally {
             deferReply = false
             pendingReply = null

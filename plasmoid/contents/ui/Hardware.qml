@@ -172,6 +172,7 @@ ColumnLayout {
                 implicitContentWidthPolicy: QQC.ComboBox.WidestText
                 model: row.modelData[2].map(label => view.api.translate(label))
                 reportedIndex: (view.api.settings[row.key] ?? row.first - 1) - row.first
+                confirmedIndex: (view.api.state.device?.settings?.[row.key] ?? row.first - 1) - row.first
                 displayText: currentIndex < 0 ? "—" : currentText
                 onActivated: i => submit(row.key, i + row.first, i)
             }
