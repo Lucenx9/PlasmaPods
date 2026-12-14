@@ -75,6 +75,24 @@ TestCase {
         }
     }
 
+    function test_open_picker_on_pair_switch() {
+        tryCompare(bridge, "ready", true)
+        verify(bridge.state.demo)
+        tryCompare(bridge, "current", "demo-0")
+        const field = findChild(panel, "languagePicker")
+        tryCompare(field, "visible", true)
+        field.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        tryCompare(field.popup, "opened", true)
+        keyClick(Qt.Key_Down)
+        bridge.send("select", "demo-1")
+        tryCompare(bridge, "current", "demo-1")
+        tryCompare(field.popup, "visible", false, 500)
+        const commands = bridge.commandId
+        keyClick(Qt.Key_Return)
+        compare(bridge.commandId, commands)
+    }
+
     function test_switch_pair_data() {
         return [{tag: "toggle", name: "resume"}, {tag: "menu", name: "micPicker"}]
     }

@@ -265,6 +265,39 @@ TestCase {
         }
     }
 
+    function test_picker_popup_session_data() {
+        return [{tag: "switch"}, {tag: "reconnect"}, {tag: "refresh"}]
+    }
+
+    function test_picker_popup_session(data) {
+        const original = bridge.state
+        showPage(hardware)
+        const field = findChild(hardware, "press")
+        try {
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Space)
+            tryCompare(field.popup, "opened", true)
+            keyClick(Qt.Key_Down)
+            compare(field.highlightedIndex, 1)
+
+            if (data.tag === "reconnect")
+                bridge.state = Object.assign({}, original, {status: "offline"})
+            bridge.state = Object.assign({}, original, {
+                current: data.tag === "switch" ? "demo-1" : original.current,
+                device: Object.assign({}, original.device, {settings: {}})
+            })
+            const sameSession = data.tag === "refresh"
+            const open = field.popup.visible
+            keyClick(Qt.Key_Return)
+            compare(commands, sameSession ? 1 : 0)
+            compare(open, sameSession)
+            compare(field.currentIndex, 0)
+        } finally {
+            field.popup.close()
+            bridge.state = original
+        }
+    }
+
     function test_picker_reconnect_and_missing_report() {
         const original = bridge.state
         try {
