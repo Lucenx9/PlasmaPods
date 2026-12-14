@@ -97,9 +97,9 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         text: root.api.state.pending ? root.api.translate("Waiting for AirPods…") :
-              root.api.sent.one === 1 && root.api.state.device?.worn === 1 && !(root.api.state.modes ?? []).includes(2) ?
+              root.api.sent.one === 1 && root.api.state.device?.worn === 1 ?
                   root.api.translate("Waiting for AirPods to confirm noise cancellation with one AirPod.") :
-              root.api.sent.allowOff === 1 && !(root.api.state.modes ?? []).includes(1) ?
+              root.api.sent.allowOff === 1 ?
                   root.api.translate("Waiting for AirPods to allow Off mode.") :
               root.api.ready && !(root.api.state.modes ?? []).includes(2) ? root.api.translate("Wear both AirPods to use Noise Cancellation.") :
               root.api.settings.mode === 4 && root.api.sent.level !== undefined ? root.api.translate("Adaptive level sent") :

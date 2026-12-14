@@ -58,7 +58,7 @@ impl App<'_> {
         }
     }
 
-    // Some firmware only reports settings when notifications are requested.
+    // Requesting notifications again may elicit otherwise missing reports.
     // Coalesce a reconnect batch or slider changes into one readback per burst.
     pub(super) fn schedule_readback(&mut self, key: &str) {
         if self.state.session.device.sent.contains_key(key) {
