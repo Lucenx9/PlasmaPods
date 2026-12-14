@@ -13,6 +13,8 @@ QQC.ComboBox {
         invalidated = true
         popup.close()
     }
+    // KDE uses a Menu here. Keep arrow keys and Return on the ComboBox.
+    popup.focus: false
     popup.onClosed: invalidated = false
     objectName: "pairPicker"
     Accessible.name: api.translate("Choose AirPods")
