@@ -232,6 +232,7 @@ async fn transfer(
         let mut block = Zeroizing::new([0; BLOCK]);
         let mut limit = Duration::from_secs(3);
         let mut last = Instant::now();
+        let mut admitted = Instant::now();
         let mut tick = tokio::time::interval(CADENCE);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -246,15 +247,16 @@ async fn transfer(
                             break;
                         }
                         // pw-cat blocks on an empty pipe and then cannot report
-                        // that the app left. Fill gaps in the audio with silence.
-                        _ = tick.tick() => if last.elapsed() >= GAP {
-                            write(output, &[0; BLOCK]).await?;
+                        // that the app left. Fill gaps in the audio with silence
+                        // without displacing audio that is still queued.
+                        _ = tick.tick() => if last.elapsed() >= GAP && queued(output)? < BLOCK as u64 {
+                            write(output, &[0; BLOCK], &mut admitted).await?;
                         },
                     }
                 }
             }
             last = Instant::now();
-            write(output, &block[..]).await?;
+            write(output, &block[..], &mut admitted).await?;
             if limit > Duration::from_secs(1) {
                 events.send(Phase::Active).await?;
                 limit = Duration::from_secs(1);
@@ -275,16 +277,24 @@ const GAP: Duration = Duration::from_millis(40);
 // arrives late after a radio stall, or piles up while the graph stalls,
 // would otherwise delay the rest of the call. 80 ms of PCM.
 const MAX_QUEUE: u64 = 10 * BLOCK as u64 + 640;
+const STALL: Duration = Duration::from_secs(1);
+
+// Bytes still in the pipe. pw-cat's own read-ahead is not counted.
+fn queued(output: &impl std::os::fd::AsFd) -> Result<u64> {
+    rustix::io::ioctl_fionread(output).context("PipeWire input unavailable")
+}
 
 async fn write(
     output: &mut (impl tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin),
     block: &[u8],
+    admitted: &mut Instant,
 ) -> Result<()> {
-    // Bytes still in the pipe. pw-cat's own read-ahead is not counted.
-    let queued = rustix::io::ioctl_fionread(&*output).context("PipeWire input unavailable")?;
-    if queued + block.len() as u64 > MAX_QUEUE {
+    if queued(output)? + block.len() as u64 > MAX_QUEUE {
+        // Dropping late audio is fine; a reader that never catches up is not.
+        ensure!(admitted.elapsed() < STALL, "PipeWire input stalled");
         return Ok(());
     }
+    *admitted = Instant::now();
     timeout(Duration::from_secs(1), output.write_all(block))
         .await
         .context("PipeWire input stalled")?
@@ -334,11 +344,21 @@ mod tests {
     #[tokio::test]
     async fn late_audio_beyond_80_ms_is_dropped() -> Result<()> {
         // Nothing reads: a stalled graph, or a burst after a radio stall.
-        let (mut tx, rx) = tokio::net::unix::pipe::pipe()?;
+        let (mut tx, mut rx) = tokio::net::unix::pipe::pipe()?;
+        let mut admitted = Instant::now();
         for _ in 0..40 {
-            write(&mut tx, &[1; BLOCK]).await?;
+            write(&mut tx, &[1; BLOCK], &mut admitted).await?;
         }
-        assert_eq!(rustix::io::ioctl_fionread(&rx)?, 10 * BLOCK as u64);
+        assert_eq!(queued(&rx)?, 10 * BLOCK as u64);
+        // A short stall recovers once the reader catches up.
+        let mut drained = [0; BLOCK];
+        rx.read_exact(&mut drained).await?;
+        write(&mut tx, &[1; BLOCK], &mut admitted).await?;
+        assert_eq!(queued(&rx)?, 10 * BLOCK as u64);
+        // A reader that stays stalled ends the capture.
+        admitted -= STALL;
+        let stalled = write(&mut tx, &[1; BLOCK], &mut admitted).await;
+        assert!(stalled.unwrap_err().to_string().contains("stalled"));
         Ok(())
     }
 
