@@ -72,6 +72,10 @@ La modalità di ascolto cambia sullo schermo quando le cuffie la riportano. Anch
 
 PlasmaPods ricorda per ogni coppia gli interruttori, i cursori, i gesti e la modalità di ascolto confermata. Alla riconnessione richiede di nuovo le modifiche supportate. La sola visualizzazione di un valore predefinito non invia comandi. Il ciclo iniziale alterna Riduzione del rumore e Trasparenza. Una pressione silenzia il microfono, due terminano la chiamata. I tempi di pressione e l’intervallo di scorrimento partono da Standard. Il widget assume lo scorrimento del volume attivo, la rotazione normale della Digital Crown e le opzioni Riduzione con un auricolare, Consenti modalità Spento, Volume personalizzato e Rilevamento conversazione disattivate. Il cursore adattivo parte dal centro e i toni dal 75%. «Predefinito del widget» indica una stima. Il 75% dei toni e l’intervallo standard seguono [LibrePods 89356c0](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/android/app/src/main/java/me/kavishdevar/librepods/presentation/screens/AccessibilitySettingsScreen.kt). La posizione centrale e gli stati degli interruttori sono scelte di PlasmaPods. Apple documenta il [ciclo](https://support.apple.com/it-it/108764) e i [gesti in chiamata](https://support.apple.com/it-it/guide/airpods/dev57e5b7e58/27/web/27). Premi un interruttore con «predefinito del widget» per attivarlo o disattivarlo esplicitamente.
 
+Se un comando rimane «inviato», PlasmaPods richiede un aggiornamento alle AirPods dopo una breve pausa. La richiesta non ripete la modifica. Per la riduzione del rumore con un solo auricolare e per la modalità Spento serve la conferma delle cuffie. Alcuni firmware possono rimandarla alla riconnessione.
+
+![Attesa della conferma delle AirPods nella demo](images/listening-confirmation-it.png)
+
 ![Comandi AirPods prima delle letture nella demo](images/default-controls-it.png)
 
 **Comandi AirPods** mostra le azioni disponibili per il modello. Seleziona almeno due modalità da alternare con una pressione lunga e premi Applica. Per includere «Spento» sulle Pro 2 e 3 serve la conferma di «Consenti modalità Spento». Puoi regolare tempi di pressione, scorrimento del volume e intervallo, toni, gesti in chiamata e rotazione della Digital Crown, a seconda del modello. I gesti in chiamata configurano le cuffie.
@@ -86,7 +90,7 @@ In **Audio e riproduzione** puoi scegliere le cuffie come uscita predefinita. Il
 
 Volume e silenziamento agiscono solo sull'uscita Bluetooth identificata dall'indirizzo delle cuffie.
 
-Alla prima configurazione, **Pausa automatica** e **Riprendi quando le indossi di nuovo** sono attive. PlasmaPods mette in pausa la riproduzione quando togli il primo AirPod e può riprenderla se entro 30 secondi torni a indossare lo stesso numero di auricolari. Puoi disattivare la pausa o la ripresa oppure scegliere **Pausa solo quando togli l’ultimo AirPod**. Le impostazioni già salvate restano invariate.
+Alla prima configurazione, **Pausa automatica** e **Riprendi quando le indossi di nuovo** sono attive. PlasmaPods mette in pausa la riproduzione quando togli il primo AirPod e può riprenderla se entro 30 secondi torni a indossare lo stesso numero di auricolari. Puoi disattivare la pausa o la ripresa oppure scegliere **Pausa solo quando togli l’ultimo AirPod**. Disattivando la pausa automatica sospendi anche la ripresa. Quando riattivi la pausa, ritrovi la scelta precedente per la ripresa.
 
 Per la pausa occorrono un solo flusso attivo sulle AirPods e un unico lettore MPRIS locale corrispondente. PlasmaPods controlla prima l’identificativo dell’app nel portale. Per i flussi nativi verifica l’ID del processo o il nome dell’eseguibile.
 

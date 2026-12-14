@@ -260,10 +260,14 @@ impl Link {
     pub async fn subscribe(&self) -> Result<()> {
         self.send(FEATURES).await?;
         sleep(Duration::from_millis(300)).await;
-        self.send(NOTIFY).await?;
+        self.request_reports().await?;
         self.send(&[4, 0, 4, 0, 0x29, 0, 255, 255, 255, 255, 255, 255, 255, 255])
             .await
     }
+    pub async fn request_reports(&self) -> Result<()> {
+        self.send(NOTIFY).await
+    }
+
     pub async fn send(&self, frame: &[u8]) -> Result<()> {
         for attempt in 0..10 {
             match timeout(Duration::from_secs(2), self.socket.send(frame))
