@@ -15,6 +15,8 @@ QtObject {
         return translate(state.hdMic === "starting" ? "Starting the microphone…" : "Microphone in use")
     }
     readonly property var sent: state.device?.sent ?? ({})
+    readonly property string offModeWarning: ready && supports("allowOff")
+        ? translate("Selecting Off turns off Hearing Protection where available.") : ""
     // Display hints only. Capabilities and profile capture require real reports.
     readonly property var defaults: ({
         press: 0, hold: 0, calls: 0, swipeInterval: 1, swipe: 1, crown: 0,

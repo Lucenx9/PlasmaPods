@@ -28,6 +28,7 @@ ColumnLayout {
             objectName: modelData[0]
             visible: view.api.supports(modelData[0])
             text: view.api.label(modelData[0], modelData[1])
+            explanation: objectName === "allowOff" ? view.api.offModeWarning : ""
             known: view.api.settings[modelData[0]] !== undefined
             symbol: modelData[2]
             enabledValue: view.api.settings[modelData[0]] === 1

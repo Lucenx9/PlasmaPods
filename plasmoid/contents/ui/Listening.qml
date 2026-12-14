@@ -45,6 +45,7 @@ ColumnLayout {
                 enabled: !root.api.state.pending && (root.api.state.modes ?? []).includes(mode)
                 opacity: enabled ? 1 : 0.42
                 Accessible.name: mode === 2 ? root.api.translate("Noise Cancellation") : text
+                Accessible.description: mode === 1 ? root.api.offModeWarning : ""
                 Accessible.checked: selected
                 onClicked: root.api.send("mode",mode)
                 background: Rectangle {
@@ -74,6 +75,12 @@ ColumnLayout {
                 }
             }
         }
+    }
+    QQC.Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: root.api.offModeWarning
+        visible: text.length > 0 && root.api.state.device?.settings?.mode === 1
     }
     RowLayout {
         objectName: "adaptiveLevel"
