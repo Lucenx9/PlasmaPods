@@ -58,6 +58,19 @@ QtObject {
         : design === "open" ? Qt.resolvedUrl("../images/case-compact.svg") : Qt.resolvedUrl("../images/case.svg")
     readonly property int batteryCount: headphones ? 1 :
         (state.device?.model || state.device?.levels?.some(n => n != null)) ? 3 : 0
+    readonly property string batteryTooltip: {
+        if (!ready || !batteryCount) return translate("Open PlasmaPods")
+        const device = state.device
+        const parts = headphones ? [translate("Headphones")] :
+            [translate("Left"), translate("Right"), translate("Case")]
+        return parts.map((name, slot) => {
+            const level = device.levels?.[slot]
+            if (level == null) return name + " —"
+            const status = device.optimized?.[slot] ? translate("Optimized") :
+                device.charging?.[slot] ? translate("Charging") : ""
+            return name + " " + level + "%" + (status ? " · " + status : "")
+        }).join("\n")
+    }
     function supports(key) {
         return state.device?.model?.controls?.includes(key) ?? false
     }
