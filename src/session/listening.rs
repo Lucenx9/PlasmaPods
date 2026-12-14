@@ -92,10 +92,11 @@ impl App<'_> {
         else {
             return;
         };
-        if let Some(startup) = startup {
-            self.consume_restore(startup);
-        }
-        if self.apply_preset(preset, link).await.is_err() {
+        if self.apply_preset(preset, link).await.is_ok() {
+            if let Some(startup) = startup {
+                self.consume_restore(startup);
+            }
+        } else {
             self.state.session.error = "Could not apply listening profile".into();
         }
     }
