@@ -5,55 +5,77 @@ QQC.ComboBox {
     id: picker
     required property Bridge api
     required property int reportedIndex
+    property int confirmedIndex: reportedIndex
     readonly property string pair: api.ready ? api.current : ""
     property int revision: 0
     property int submittedIndex: -1
-    readonly property bool sending: submittedIndex >= 0
+    property int initialFallback: -1
+    property var earlierTargets: []
+    readonly property bool sending: submittedIndex >= 0 && !readback.running
     currentIndex: reportedIndex
 
     function sync() {
+        readback.stop()
+        earlierTargets = []
+        submittedIndex = -1
         currentIndex = Qt.binding(() => reportedIndex)
     }
 
     Timer {
         id: readback
         interval: 4000
-        onTriggered: if (!picker.sending) picker.sync()
+        onTriggered: picker.sync()
+    }
+
+    onConfirmedIndexChanged: {
+        if (submittedIndex < 0 || confirmedIndex < 0) return
+        const unchanged = confirmedIndex === initialFallback
+        initialFallback = -1
+        if (unchanged) return
+        // In 1 → 2 → 1 the first report of 1 can still precede 2.
+        // Keep the matching step until the next distinct report.
+        const step = earlierTargets.findIndex(entry => entry.index === confirmedIndex)
+        if (step >= 0) earlierTargets.splice(0, step)
+        else if (sending && confirmedIndex === submittedIndex) earlierTargets = []
+        else sync()
     }
 
     Connections {
         target: picker.api
         function onStateChanged() {
-            if (!picker.sending) {
-                readback.stop()
-                picker.sync()
-            }
+            if (!picker.sending && !picker.earlierTargets.length) picker.sync()
         }
     }
 
     onModelChanged: {
         // Translating the list resets the ComboBox even with a request in flight.
-        if (sending) currentIndex = submittedIndex
+        if (submittedIndex >= 0) currentIndex = submittedIndex
         else sync()
     }
     onPairChanged: {
         if (down) popup.close()
         revision++
-        submittedIndex = -1
-        readback.stop()
         sync()
     }
 
     function submit(key, amount, index = amount) {
+        // Wait can deliver an earlier selection after the latest SetFor succeeds.
+        if (submittedIndex >= 0) earlierTargets.push({version: revision, index: submittedIndex})
+        else initialFallback = confirmedIndex < 0 ? reportedIndex : -1
         const version = ++revision
         readback.stop()
         submittedIndex = index
+        currentIndex = index
         const target = picker
         api.send(key, amount, accepted => {
-            if (!target || version !== target.revision) return
-            const reported = target.reportedIndex === target.submittedIndex
-            target.submittedIndex = -1
-            if (accepted && !reported) readback.restart()
+            if (!target) return
+            if (version !== target.revision) {
+                if (!accepted) target.earlierTargets = target.earlierTargets.filter(entry => entry.version !== version)
+                return
+            }
+            if (accepted && target.submittedIndex >= 0 &&
+                    (target.confirmedIndex !== target.submittedIndex || target.earlierTargets.length))
+                readback.restart()
             else target.sync()
         })
     }
