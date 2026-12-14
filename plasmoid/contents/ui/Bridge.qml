@@ -75,7 +75,12 @@ QtObject {
         const pair = state.pairs?.[index]
         if (!pair) return reportedName ?? ""
         const duplicate = state.pairs.some((other, i) => i !== index && other.name === pair.name)
-        return (reportedName ?? pair.name) + (duplicate ? " (" + (index + 1) + ")" : "")
+        if (!duplicate) return reportedName ?? pair.name
+        // Keep literal aliases like "Buds (1)" distinct from picker numbers.
+        let position = String(index + 1)
+        while (state.pairs.some(other => other.name === pair.name + " (" + position + ")"))
+            position = "#" + position
+        return (reportedName ?? pair.name) + " (" + position + ")"
     }
     function supports(key) {
         return state.device?.model?.controls?.includes(key) ?? false
