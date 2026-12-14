@@ -190,3 +190,65 @@ async fn app_rules_wait_for_the_pending_reconnect_preset() -> Result<()> {
     assert!(!app.rules_enabled(&startup));
     Ok(())
 }
+
+#[tokio::test]
+async fn disabled_allow_off_drops_deferred_off_cycle_restore() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = Pair::simulated(0, model);
+    app.state.pairs = vec![pair.clone()];
+    app.state.current = Some(pair.id.clone());
+    app.state.session.status = "ready";
+    app.state.session.device = plasmapods::Device {
+        model: Some(model),
+        ..Default::default()
+    };
+    // User previously saved Off in cycle, then disabled Allow Off Mode.
+    app.prefs
+        .remember_control(pair.preference_key(), "allowOff", 0);
+    app.prefs
+        .remember_control(pair.preference_key(), "cycle", 7);
+    app.apply_preferences();
+    let deferred = app.restore_controls(None).await;
+    assert!(
+        !deferred.contains_key("cycle"),
+        "cycle requiring Off must not stay deferred when allowOff is explicitly disabled: {deferred:?}"
+    );
+
+    // Even without a saved allowOff, a confirmed allowOff=0 report from the device
+    // means startup must stop deferring a cycle that requires Off.
+    app.prefs = Preferences::default();
+    app.prefs
+        .remember_control(pair.preference_key(), "cycle", 7);
+    app.apply_preferences();
+    app.state.session.device = plasmapods::Device {
+        model: Some(model),
+        ..Default::default()
+    };
+    let mut startup = Startup {
+        deferred: app.restore_controls(None).await,
+        ..Startup::default()
+    };
+    assert_eq!(startup.deferred.get("cycle"), Some(&7));
+    assert!(
+        app.state
+            .session
+            .device
+            .receive(&[4, 0, 4, 0, 9, 0, 0x34, 2, 0, 0, 0])
+    );
+    app.retry_deferred(&mut startup, None).await;
+    assert!(
+        !startup.deferred.contains_key("cycle"),
+        "confirmed allowOff=0 must drop deferred Off cycle: {:?}",
+        startup.deferred
+    );
+
+    // A manual allowOff toggle also cancels any deferred Off cycle from startup.
+    startup.deferred.insert("cycle".into(), 7);
+    startup.deferred.insert("optimized".into(), 0);
+    startup.cancel_deferred("allowOff");
+    assert!(!startup.deferred.contains_key("cycle"));
+    assert_eq!(startup.deferred.get("optimized"), Some(&0));
+    Ok(())
+}

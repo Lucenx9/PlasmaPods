@@ -10,6 +10,8 @@ TestCase {
     width: 380
     height: 750
     property int commands: 0
+    property bool deferReply: false
+    property var pendingReply: null
 
     Pods.Bridge {
         id: bridge
@@ -23,7 +25,8 @@ TestCase {
         function watch() {}
         function call(method, args, callback) {
             test.commands++
-            callback({isError: true, error: {message: "Command failed"}})
+            if (test.deferReply) test.pendingReply = callback
+            else callback({isError: true, error: {message: "Command failed"}})
         }
     }
 
@@ -128,5 +131,196 @@ TestCase {
         const slider = findChild(data.page, data.tag)
         mouseClick(slider, slider.width / 2 + (data.tag === "chime" ? 1 : 0), slider.height / 2)
         compare(commands, 0)
+    }
+
+    function test_cycle_apply_belongs_to_the_submitted_draft() {
+        const original = bridge.state
+        const apply = findChild(hardware, "applyCycle")
+        const adaptive = findChild(hardware, "cycle8")
+        function selectPair(id) {
+            bridge.state = {status:"ready", current:id, cycle_mask:14, savedControls:{},
+                device:{model:{controls:["cycle"]}, settings:{}}}
+        }
+        try {
+            deferReply = true
+            selectPair("demo-0")
+            showPage(hardware)
+            mouseClick(adaptive)
+            mouseClick(apply)
+            compare(commands, 1)
+            pendingReply({isError:false})
+            verify(adaptive.checked, "Keep the new cycle until the state arrives")
+
+            selectPair("demo-1")
+            mouseClick(adaptive)
+            mouseClick(adaptive)
+            verify(apply.enabled, "An explicit choice can match the default")
+            mouseClick(apply)
+            compare(commands, 2)
+            selectPair("demo-0")
+            mouseClick(adaptive)
+            mouseClick(adaptive)
+            verify(apply.enabled)
+            pendingReply({isError:false})
+            verify(apply.enabled, "A late reply cannot erase another pair's draft")
+            mouseClick(apply)
+            compare(commands, 3)
+            pendingReply({isError:false})
+            verify(!apply.enabled, "The accepted default no longer needs Apply")
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = original
+        }
+    }
+
+    function test_saved_cycle_waits_for_off_permission() {
+        const original = bridge.state
+        const off = findChild(hardware, "cycle1")
+        function report(permission, mask) {
+            bridge.state = {status:"ready", current:"demo-0", cycle_mask:mask,
+                savedControls:{allowOff:1, cycle:7}, device:{
+                    model:{controls:["cycle","allowOff"]}, settings:{allowOff:permission}}}
+        }
+        try {
+            report(0, 14)
+            showPage(hardware)
+            verify(!off.visible && !off.checked)
+            report(1, 15)
+            verify(off.visible && off.checked)
+            verify(!findChild(hardware, "applyCycle").enabled)
+            compare(commands, 0)
+        } finally {
+            bridge.state = original
+        }
+    }
+
+    function test_cycle_rejection_missing_report_and_reconnect() {
+        const original = bridge.state
+        const apply = findChild(hardware, "applyCycle")
+        const adaptive = findChild(hardware, "cycle8")
+        const state = {status:"ready", current:"demo-0", cycle_mask:14,
+            device:{model:{controls:["cycle"]}, settings:{cycle:6}}}
+        try {
+            deferReply = true
+            bridge.state = state
+            showPage(hardware)
+            mouseClick(adaptive)
+            mouseClick(apply)
+            pendingReply({isError:true, error:{message:"Command failed"}})
+            verify(adaptive.checked && apply.enabled, "Keep a rejected edit for retry")
+            mouseClick(apply)
+            pendingReply({isError:false})
+            bridge.state = Object.assign({}, state)
+            verify(adaptive.checked)
+            tryCompare(adaptive, "checked", false, 5500)
+            verify(!apply.enabled)
+            compare(commands, 2)
+
+            mouseClick(adaptive)
+            mouseClick(apply)
+            bridge.state = Object.assign({}, state, {status:"offline"})
+            bridge.state = state
+            pendingReply({isError:false})
+            verify(!adaptive.checked && !apply.enabled)
+            compare(commands, 3)
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = original
+        }
+    }
+
+    function test_picker_language_during_command() {
+        const original = bridge.state
+        try {
+            deferReply = true
+            showPage(hardware)
+            const field = findChild(hardware, "press")
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            compare(field.currentIndex, 1)
+            bridge.state = Object.assign({}, original, {language:2})
+            waitForRendering(hardware, 100)
+            const translated = findChild(hardware, "press")
+            verify(translated.activeFocus, "Language change lost keyboard focus")
+            compare(translated.currentIndex, 1)
+            compare(translated.currentText, bridge.translate("Slower"))
+            pendingReply({isError:true, error:{message:"Command failed"}})
+            compare(translated.currentIndex, 0)
+            compare(bridge.lastError, "Command failed")
+
+            keyClick(Qt.Key_Down)
+            // The state notification can arrive before the command reply.
+            bridge.state = Object.assign({}, original, {device:Object.assign({}, original.device,
+                {settings:{press:1}})})
+            pendingReply({isError:false})
+            compare(translated.currentIndex, 1)
+            compare(translated.currentText, "Slower")
+            compare(commands, 2)
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = original
+        }
+    }
+
+    function test_picker_reconnect_and_missing_report() {
+        const original = bridge.state
+        try {
+            deferReply = true
+            showPage(hardware)
+            const field = findChild(hardware, "press")
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            compare(field.currentIndex, 1)
+            const oldReply = pendingReply
+            bridge.state = Object.assign({}, original, {status:"offline"})
+            bridge.state = original
+            compare(field.currentIndex, 0)
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            compare(commands, 2)
+            oldReply({isError:true, error:{message:"Device changed"}})
+            compare(field.currentIndex, 1)
+            pendingReply({isError:false})
+            tryCompare(field, "currentIndex", 0, 5500)
+            compare(commands, 2, "Do not repeat a setting when no report arrives")
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = original
+        }
+    }
+
+    function test_picker_resyncs_on_pair_switch_and_unchanged_state() {
+        const originalState = bridge.state
+        try {
+            deferReply = true
+            pendingReply = null
+            showPage(hardware)
+            const field = findChild(hardware, "press")
+            compare(field.currentIndex, 0)
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            compare(commands, 1)
+            compare(field.currentIndex, 1)
+            // Switch to another pair whose press is also 0 while command is in flight.
+            bridge.state = Object.assign({}, originalState, {current: "demo-1"})
+            compare(field.currentIndex, 0, "picker kept previous pair selection")
+            pendingReply({isError: false})
+            compare(field.currentIndex, 0)
+            // Accepted command whose subsequent state snapshot still reports 0 must resync.
+            keyClick(Qt.Key_Down)
+            compare(commands, 2)
+            compare(field.currentIndex, 1)
+            pendingReply({isError: false})
+            bridge.state = Object.assign({}, bridge.state)
+            compare(field.currentIndex, 0, "picker did not resync with unchanged report")
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = originalState
+        }
     }
 }

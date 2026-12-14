@@ -80,6 +80,8 @@ Se un comando rimane «inviato», PlasmaPods richiede un aggiornamento alle AirP
 
 **Comandi AirPods** mostra le azioni disponibili per il modello. Seleziona almeno due modalità da alternare con una pressione lunga e premi Applica. Per includere «Spento» sulle Pro 2 e 3 serve la conferma di «Consenti modalità Spento». Puoi regolare tempi di pressione, scorrimento del volume e intervallo, toni, gesti in chiamata e rotazione della Digital Crown, a seconda del modello. I gesti in chiamata configurano le cuffie.
 
+Se hai salvato una sequenza che include «Spento», PlasmaPods attende la conferma delle AirPods prima di ripristinarla. Se cambi manualmente «Consenti modalità Spento», annulli il ripristino in attesa. [Vedi i comandi con il testo di «Volume dei toni» ingrandito](images/controls-large-it.png).
+
 ## Profili di ascolto
 
 **Profili di ascolto** salva per ogni coppia quattro configurazioni per musica, lavoro, viaggio e gioco. Ogni profilo comprende la modalità e i valori confermati di livello adattivo, volume personalizzato e rilevamento conversazione. Salva il profilo prima di assegnargli una regola. Scegli **Assegna l’app in riproduzione** oppure inserisci l’ID a mano. Il servizio usa in ordine di priorità l’ID del portale, l’ID dell’app nel server audio e il nome dell’eseguibile. Se mancano tutti e tre e anche il PID, icona, nome dell’app e nome del nodo devono identificare un unico lettore MPRIS locale che riproduce un solo flusso sulle AirPods. Con le regole attive il servizio controlla circa ogni tre secondi quale applicazione riproduce sulle AirPods. Applica il profilo quando identifica un’unica app e rispetta le modifiche manuali anche dopo una pausa, finché cambia app o si riconnettono le cuffie. Rimuovere la regola conserva il profilo.

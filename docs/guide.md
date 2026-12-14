@@ -80,6 +80,8 @@ If a setting still shows “sent” after a short pause, PlasmaPods requests fre
 
 **AirPods controls** lists the actions for your model. Choose at least two listening modes for a long press, then press Apply. On Pro 2 and 3, Off needs a confirmed Allow Off Mode setting. Available controls include press timing, volume swipe and interval, tone volume, call gestures and the direction of the Digital Crown. Call gestures are headphone settings.
 
+If you saved a cycle that includes Off, PlasmaPods waits for the AirPods to confirm permission before restoring it. Changing Allow Off Mode yourself cancels that pending restore. [See the controls with a larger tone volume label](images/controls-large-en.png).
+
 ## Listening profiles
 
 **Listening profiles** stores confirmed settings for Music, Work, Travel and Gaming per pair. A profile holds the listening mode and any confirmed adaptive level, personalized volume and conversation setting. Save one before adding a rule. The optional rule checks the active audio application about every three seconds. Click **Assign the playing app**, or enter the ID manually. The service uses the portal application ID first, then the audio application ID and finally the executable name. If all three and the process ID are missing, the icon, app name and node name must identify a single local MPRIS player playing one stream on these AirPods. A single identifiable app on these AirPods can trigger a profile. Manual changes persist across pauses until another identifiable app plays or the pair reconnects. Removing a rule keeps the profile.

@@ -16,6 +16,15 @@ impl Request {
     }
 }
 
+impl Startup {
+    pub(super) fn cancel_deferred(&mut self, key: &str) {
+        self.deferred.remove(key);
+        if key == "allowOff" {
+            self.deferred.remove("cycle");
+        }
+    }
+}
+
 impl App<'_> {
     pub(super) async fn choose_control(
         &mut self,
@@ -111,9 +120,34 @@ impl App<'_> {
         self.replay_controls(choices, link).await
     }
 
-    pub(super) async fn retry_deferred(&mut self, startup: &mut Startup, link: &Link) {
+    pub(super) async fn retry_deferred(&mut self, startup: &mut Startup, link: Option<&Link>) {
         let choices = std::mem::take(&mut startup.deferred);
-        startup.deferred = self.replay_controls(choices, Some(link)).await;
+        startup.deferred = self.replay_controls(choices, link).await;
+    }
+
+    fn can_defer(&self, key: &str, value: u8) -> bool {
+        const OFF: u8 = 1;
+        let device = &self.state.session.device;
+        match key {
+            "optimized" => true,
+            "cycle" if value & !device.cycle_mask() == OFF => {
+                // An initial Off-disabled report can precede the reply to a saved
+                // enable. Keep waiting in that case. Only command() can unlock Off.
+                let permission = self
+                    .state
+                    .saved_controls
+                    .get("allowOff")
+                    .or_else(|| device.settings.get("allowOff"));
+                device.supports("allowOff") && permission != Some(&0)
+            }
+            _ => false,
+        }
+    }
+
+    fn defer_control(&self, deferred: &mut Controls, key: String, value: u8) {
+        if self.can_defer(&key, value) {
+            deferred.insert(key, value);
+        }
     }
 
     async fn replay_controls(&mut self, choices: Controls, link: Option<&Link>) -> Controls {
@@ -125,7 +159,7 @@ impl App<'_> {
                 continue;
             }
             if device.command(&key, value).is_none() {
-                deferred.insert(key, value);
+                self.defer_control(&mut deferred, key, value);
                 continue;
             }
             if self.control(&key, value, link).await.is_err() {
