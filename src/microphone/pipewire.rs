@@ -2,7 +2,7 @@
 //! disk buffers, or changes to the default input. All child pipes are private.
 use super::{Packet, Phase, framing};
 use anyhow::{Context, Result, bail, ensure};
-use std::process::Stdio;
+use std::{process::Stdio, time::Instant};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, Command},
@@ -230,6 +230,7 @@ async fn transfer(
     start.send(Phase::Starting);
     let pump = async {
         let mut block = Zeroizing::new([0; 960]); // 480 mono samples
+        let mut queue = Queue(Instant::now());
         {
             // pw-cat blocks on an empty pipe and then cannot report that the
             // app left. Feed silence at the device cadence until audio arrives.
@@ -242,18 +243,18 @@ async fn transfer(
                         result.context("PCM timeout")?.context("Decoder stopped")?;
                         break;
                     }
-                    _ = tick.tick() => write(output, &[0; 960]).await?,
+                    _ = tick.tick() => write(output, &mut queue, &[0; 960]).await?,
                 }
             }
         }
-        write(output, &block[..]).await?;
+        write(output, &mut queue, &block[..]).await?;
         events.send(Phase::Active).await?;
         loop {
             timeout(Duration::from_secs(1), pcm.read_exact(&mut block[..]))
                 .await
                 .context("PCM timeout")?
                 .context("Decoder stopped")?;
-            write(output, &block[..]).await?;
+            write(output, &mut queue, &block[..]).await?;
         }
     };
     tokio::select! {
@@ -262,7 +263,30 @@ async fn transfer(
     }
 }
 
-async fn write(output: &mut ChildStdin, block: &[u8]) -> Result<()> {
+// The AirPods and the PipeWire graph run at the same rate, so a late burst
+// after a radio stall never drains and would delay the rest of the call.
+// ponytail: wall-clock estimate of the PCM queued for pw-cat, assuming the
+// graph consumes in real time. Measure the pipe instead if clock drift matters.
+const MAX_QUEUE: Duration = Duration::from_millis(80);
+const BLOCK: Duration = Duration::from_micros(7500); // 480 samples at 64 kHz
+
+struct Queue(Instant);
+
+impl Queue {
+    // Drop the newest block rather than add lasting delay.
+    fn admit(&mut self, now: Instant) -> bool {
+        if self.0.saturating_duration_since(now) >= MAX_QUEUE {
+            return false;
+        }
+        self.0 = self.0.max(now) + BLOCK;
+        true
+    }
+}
+
+async fn write(output: &mut ChildStdin, queue: &mut Queue, block: &[u8]) -> Result<()> {
+    if !queue.admit(Instant::now()) {
+        return Ok(());
+    }
     timeout(Duration::from_secs(1), output.write_all(block))
         .await
         .context("PipeWire input stalled")?
@@ -307,6 +331,18 @@ mod tests {
         assert!(consumer_left("stream state changed streaming -> error").is_err());
         assert!(consumer_left("stream state changed streaming -> paused").unwrap());
         assert!(!consumer_left("other output").unwrap());
+    }
+
+    #[test]
+    fn a_burst_after_a_radio_stall_adds_bounded_delay() {
+        let start = Instant::now();
+        let at = |ms: f64| start + Duration::from_secs_f64(ms / 1000.0);
+        let mut queue = Queue(start);
+        assert!((0..100).all(|i| queue.admit(at(f64::from(i) * 7.5))));
+        // The radio stalls for 300 ms, then the late blocks arrive at once.
+        let late = (0..40).filter(|_| queue.admit(at(1050.0))).count();
+        assert_eq!(late, 11);
+        assert!((1..100).all(|i| queue.admit(at(1050.0 + f64::from(i) * 7.5))));
     }
 
     struct Login;
