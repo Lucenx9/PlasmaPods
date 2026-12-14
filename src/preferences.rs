@@ -44,6 +44,8 @@ pub struct DevicePrefs {
     pub preset: Option<Preset>,
     #[serde(default)]
     pub remembered_hd: Option<crate::microphone::Mode>,
+    #[serde(default)]
+    pub microphone_side: Option<u8>,
 }
 
 /// Only the listening settings explicitly confirmed by a device are saved.
@@ -114,6 +116,7 @@ impl Default for DevicePrefs {
             duck: 0,
             preset: None,
             remembered_hd: None,
+            microphone_side: None,
         }
     }
 }
@@ -157,6 +160,7 @@ impl Preferences {
         prefs.defaults.export_battery = false;
         prefs.defaults.preset = None;
         prefs.defaults.remembered_hd = None;
+        prefs.defaults.microphone_side = None;
         if prefs.language > 2 {
             prefs.language = 0
         }
@@ -203,6 +207,12 @@ impl Preferences {
             }
         }
         Ok(())
+    }
+    pub fn set_microphone_side(&mut self, device: String, side: u8) {
+        self.devices
+            .entry(device)
+            .or_insert(self.defaults)
+            .microphone_side = Some(side);
     }
     pub fn remember_hd(&mut self, device: String, mode: Option<crate::microphone::Mode>) {
         self.devices

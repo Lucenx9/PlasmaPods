@@ -3,6 +3,36 @@ use crate::microphone::{Mode, Request as HdRequest};
 use anyhow::{Context, Result, ensure};
 
 impl App<'_> {
+    pub(super) async fn choose_microphone_side(
+        &mut self,
+        side: u8,
+        link: Option<&Link>,
+    ) -> Result<()> {
+        let address = self.preference_key().context("Device unavailable")?;
+        self.control("microphone", side, link).await?;
+        if self.state.microphone_side == Some(side) {
+            return Ok(());
+        }
+        let mut next = self.prefs.clone();
+        next.set_microphone_side(address, side);
+        self.commit_preferences(next)
+    }
+
+    pub(super) async fn restore_microphone_side(&mut self, link: Option<&Link>) {
+        // Only replay an explicit choice. Automatic is the fallback when
+        // neither the device nor the user has supplied a side.
+        let Some(side) = self.state.microphone_side else {
+            return;
+        };
+        let device = &self.state.session.device;
+        if !device.supports("microphone") || device.settings.get("microphone") == Some(&side) {
+            return;
+        }
+        if self.control("microphone", side, link).await.is_err() {
+            self.state.session.error = "Could not send command".into();
+        }
+    }
+
     pub(super) async fn restore_hd(&mut self, link: &Link, pending: &mut bool) -> Result<()> {
         if *pending && self.state.microphone.can_enable() {
             *pending = false;

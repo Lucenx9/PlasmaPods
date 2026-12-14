@@ -19,6 +19,8 @@ struct State {
     microphone: crate::microphone::Microphone,
     #[serde(rename = "rememberedHD")]
     remembered_hd: Option<crate::microphone::Mode>,
+    #[serde(rename = "microphoneSide")]
+    microphone_side: Option<u8>,
     demo: bool,
     pairs: Vec<Pair>,
     current: Option<String>,
@@ -347,6 +349,7 @@ impl App<'_> {
         self.state.session.set_alerts(prefs.alerts);
         self.state.restore = prefs.preset.is_some();
         self.state.remembered_hd = prefs.remembered_hd;
+        self.state.microphone_side = prefs.microphone_side.filter(|side| *side <= 2);
         self.state.profiles = self
             .preference_key()
             .and_then(|id| self.prefs.profiles.get(&id).cloned())
@@ -469,6 +472,7 @@ impl App<'_> {
         self.state
             .simulate(pair.demo.context("Device unavailable")?);
         self.state.name = pair.name;
+        self.restore_microphone_side(None).await;
         self.restore_listening(None).await;
         Ok(())
     }
@@ -819,10 +823,13 @@ impl App<'_> {
             link.subscribe().await?;
         }
         // Allow initial reports to settle once, unless a manual command intervenes.
-        let waiting_for_model = startup.allow_restore && self.state.session.device.model.is_none();
+        let waiting_for_model = self.state.session.device.model.is_none();
         self.report(link, data).await;
         if waiting_for_model && self.state.session.device.model.is_some() {
-            startup.restore_at = Some(Instant::now() + Duration::from_secs(1));
+            self.restore_microphone_side(Some(link)).await;
+            if startup.allow_restore {
+                startup.restore_at = Some(Instant::now() + Duration::from_secs(1));
+            }
         }
         Ok(())
     }
@@ -1030,6 +1037,7 @@ impl App<'_> {
             "Controls unavailable"
         );
         match (req.key.as_str(), link) {
+            ("microphone", _) => self.choose_microphone_side(req.value, link).await,
             ("hdMic" | "hdMicStereo" | "sessionHD" | "rememberHD", _) => {
                 self.hd_request(req, link).await
             }

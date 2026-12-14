@@ -32,6 +32,42 @@ TestCase {
         return hd
     }
 
+    function test_default_side() {
+        bridge.state = {status: "ready", current: "first", language: 2, hdMic: "ready",
+                        device: {model: {controls: ["microphone"]}}}
+        compare(findChild(mic, "micPicker").text, "Automatico · HD")
+        compare(findChild(mic, "micLabel").text, "Microfono · predefinito")
+        openHD()
+        const automatic = findChild(mic, "micSide0")
+        verify(automatic.checked)
+        compare(bridge.commands, [])
+        mouseClick(automatic)
+        compare(bridge.commands, [["microphone", 0]])
+    }
+
+    function test_saved_and_reported_side() {
+        const model = {controls: ["microphone"]}
+        bridge.state = {status: "ready", current: "first", language: 2, hdMic: "off",
+                        microphoneSide: 1, device: {model: model}}
+        const label = findChild(mic, "micLabel")
+        const picker = findChild(mic, "micPicker")
+        compare(picker.text, "Destro")
+        compare(label.text, "Microfono · salvato")
+        bridge.state = Object.assign({}, bridge.state, {device: {model, sent: {microphone: 1}}})
+        compare(label.text, "Microfono · inviato")
+        bridge.state = Object.assign({}, bridge.state, {device: {model, settings: {microphone: 2}}})
+        compare(picker.text, "Sinistro")
+        compare(label.text, "Microfono")
+        openHD()
+        const left = findChild(mic, "micSide2")
+        const right = findChild(mic, "micSide1")
+        verify(left.checked && !right.checked)
+        compare(right.text, "Destro · salvato")
+        compare(left.text, "Sinistro")
+        mouseClick(left)
+        compare(bridge.commands, [["microphone", 2]])
+    }
+
     function test_profiles_data() {
         return [{tag: "AirPods 4", number: "A3053", sides: true},
                 {tag: "AirPods Pro 2", number: "A3047", sides: true},

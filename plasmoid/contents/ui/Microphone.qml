@@ -11,7 +11,9 @@ ColumnLayout {
     readonly property string phase: api.state.hdMic ?? ""
     readonly property bool enabledHD: api.micEnabled
     readonly property var choices: ["Automatic", "Right", "Left"].map(label => api.translate(label))
-    readonly property string side: choices[api.settings.microphone] ?? "—"
+    readonly property var savedSide: api.state.microphoneSide
+    readonly property int selectedSide: api.settings.microphone ?? savedSide ?? 0
+    readonly property string side: choices[selectedSide]
     property bool choosing: false
     readonly property int plainMode: 1
     readonly property int stereoMode: 2
@@ -31,9 +33,15 @@ ColumnLayout {
         Layout.fillWidth: true
         QQC.Label {
             id: label
+            objectName: "micLabel"
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: mic.api.label("microphone", mic.api.translate("Microphone"))
+            text: {
+                const title = mic.api.translate("Microphone")
+                if (!mic.sides || mic.api.settings.microphone !== undefined)
+                    return mic.api.label("microphone", title)
+                return title + " · " + (mic.savedSide == null ? mic.api.translate("default") : mic.api.translate("saved"))
+            }
         }
         QQC.Button {
             id: picker
@@ -69,12 +77,13 @@ ColumnLayout {
                         required property int index
                         required property string modelData
                         objectName: "micSide" + index
-                        text: modelData
+                        text: mic.savedSide === index ? modelData + " · " + mic.api.translate("saved") : modelData
                         checkable: true
-                        checked: mic.api.settings.microphone === index
+                        checked: mic.selectedSide === index
                         onTriggered: {
-                            checked = Qt.binding(() => mic.api.settings.microphone === index)
-                            if (!checked) mic.api.send("microphone", index)
+                            checked = Qt.binding(() => mic.selectedSide === index)
+                            if (mic.api.settings.microphone !== index || mic.savedSide !== index)
+                                mic.api.send("microphone", index)
                         }
                     }
                 }
