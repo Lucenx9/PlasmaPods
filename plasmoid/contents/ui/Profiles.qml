@@ -40,6 +40,7 @@ ColumnLayout {
     onVisibleChanged: loadRule()
 
     QQC.ComboBox {
+        popup.focus: false
         Layout.fillWidth: true
         Accessible.name: root.api.translate("Listening profiles")
         model: ["Music", "Work", "Travel", "Gaming"].map(s => root.api.translate(s))

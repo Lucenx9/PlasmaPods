@@ -370,6 +370,8 @@ TestCase {
         }
     }
 
+    property Transition pickerExit: Transition { PauseAnimation { duration: 100 } }
+
     function test_picker_popup_session_data() {
         return [{tag: "switch"}, {tag: "reconnect"}, {tag: "refresh"}]
     }
@@ -378,6 +380,8 @@ TestCase {
         const original = bridge.state
         showPage(hardware)
         const field = findChild(hardware, "press")
+        const exit = field.popup.exit
+        field.popup.exit = pickerExit
         try {
             field.forceActiveFocus()
             keyClick(Qt.Key_Space)
@@ -387,20 +391,30 @@ TestCase {
 
             if (data.tag === "reconnect") {
                 bridge.state = Object.assign({}, original, {status: "offline"})
-                compare(field.popup.visible, false)
+                compare(field.popup.opened, false)
             }
             bridge.state = Object.assign({}, original, {
                 current: data.tag === "switch" ? "demo-1" : original.current,
                 device: Object.assign({}, original.device, {settings: {}})
             })
             const sameSession = data.tag === "refresh"
-            const open = field.popup.visible
+            const open = field.popup.opened
+            verify(field.popup.visible)
             keyClick(Qt.Key_Return)
             compare(commands, sameSession ? 1 : 0)
+            if (sameSession) compare(lastAmount, "1")
             compare(open, sameSession)
             compare(field.currentIndex, 0)
+            tryCompare(field.popup, "visible", false)
+            if (!sameSession) {
+                field.forceActiveFocus()
+                keyClick(Qt.Key_Down)
+                compare(commands, 1)
+            }
         } finally {
             field.popup.close()
+            tryCompare(field.popup, "visible", false)
+            field.popup.exit = exit
             bridge.state = original
         }
     }
