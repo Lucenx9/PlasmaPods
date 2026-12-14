@@ -95,6 +95,11 @@ impl App<'_> {
     }
 
     pub(super) async fn after_request(&mut self, req: &Request, quit: bool, startup: &mut Startup) {
+        if req.key == "forgetPair" {
+            startup.deferred.clear();
+            self.consume_restore(startup);
+            return;
+        }
         if req.consumes_restore() {
             self.consume_restore(startup);
         } else if !quit {
@@ -165,7 +170,9 @@ impl App<'_> {
     }
 
     pub(super) async fn retry_deferred(&mut self, startup: &mut Startup, link: Option<&Link>) {
-        let choices = std::mem::take(&mut startup.deferred);
+        let mut choices = std::mem::take(&mut startup.deferred);
+        // Preferences can be erased even if deleting a separate history file failed.
+        choices.retain(|key, value| self.state.saved_controls.get(key) == Some(value));
         startup.deferred = self.replay_controls(choices, link).await;
     }
 

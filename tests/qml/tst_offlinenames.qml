@@ -45,6 +45,21 @@ TestCase {
         }
         return null
     }
+    function test_forget_distinguishes_offline_pairs_and_cancels_on_reorder() {
+        const first = {id:"one", name:"Buds"}
+        const second = {id:"two", name:"Buds"}
+        bridge.state = {status:"multiple", language:1, pairs:[first, second]}
+        waitForRendering(panel, 100)
+        const button = findChild(findChild(panel, "offlinePicker").parent, "forgetPair")
+        verify(button.visible)
+        compare(button.Accessible.name, "Forget pair… · Buds (1)")
+        const dialog = findChild(button.parent, "confirmForget")
+        button.clicked()
+        tryCompare(dialog, "opened", true)
+        bridge.state = {status:"multiple", language:1, pairs:[second, first]}
+        tryCompare(dialog, "visible", false)
+        compare(calls, 0)
+    }
     function test_name() {
         const name = "L&X " + "Pods".repeat(48)
         bridge.state = {status:"offline", pairs:[{id:"one", name}], nearby_ids:["one"]}

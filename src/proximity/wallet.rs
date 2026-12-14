@@ -61,10 +61,9 @@ async fn entry(
             }
         }
         Operation::Delete => {
-            if proxy.call::<_, _, bool>("hasEntry", &params).await? {
-                let status: i32 = proxy.call("removeEntry", &params).await?;
-                ensure!(status == 0);
-            }
+            // Both hasEntry and keyDoesNotExist can report absence on a lookup error.
+            let status: i32 = proxy.call("removeEntry", &params).await?;
+            ensure!(status == 0);
         }
     }
     Ok(None)

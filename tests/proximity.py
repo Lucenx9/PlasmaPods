@@ -55,10 +55,16 @@ class Buds(Node):
 
 class Wallet(dbus.service.Object):
     present = True
+    locked = False
 
     @dbus.service.method(WALLET, in_signature="", out_signature="s")
     def localWallet(self):
         return "temporary"
+
+    @dbus.service.method(WALLET, in_signature="sss", out_signature="b")
+    def keyDoesNotExist(self, wallet, folder, key):
+        # KWallet also returns true when listing a locked wallet fails.
+        return self.locked or not self.present
 
     @dbus.service.method(WALLET, in_signature="sxs", out_signature="i")
     def open(self, name, window, app):
@@ -71,11 +77,14 @@ class Wallet(dbus.service.Object):
 
     @dbus.service.method(WALLET, in_signature="isss", out_signature="b")
     def hasEntry(self, handle, folder, key, app):
-        return self.present
+        # A failed listEntries also looks like an absent key.
+        return self.present and not self.locked
 
     @dbus.service.method(WALLET, in_signature="isss", out_signature="i")
     def removeEntry(self, handle, folder, key, app):
         assert key == PAIR
+        if self.locked:
+            return -1
         self.present = False
         return 0
 
@@ -325,6 +334,58 @@ class Sandbox:
         wait(lambda: self.popup.messages)
         assert "removed" in self.popup.messages[0] and self.buds.attempts == 1
 
+    @staticmethod
+    def reject_unreadable_settings(app, target, cfg, history):
+        original = cfg.read_bytes()
+        cfg.write_text("{")
+        try:
+            app.SetFor(target, "forgetPair", target, dbus_interface=APP)
+        except dbus.DBusException as error:
+            assert "Could not save settings" in str(error)
+        else:
+            raise AssertionError("Replaced unreadable settings")
+        assert cfg.read_text() == "{" and history.exists()
+        cfg.write_bytes(original)
+
+    def forget_pair(self, env, cfg):
+        other = "00:11:22:33:44:01"
+        prefs = json.loads(cfg.read_text())
+        folder = Path(env["XDG_STATE_HOME"], "plasmapods", "history")
+        folder.mkdir(parents=True, exist_ok=True)
+        for key in (PAIR, other):
+            prefs["devices"][key] = dict(pause=False, popup=True, history=True)
+            prefs["controls"][key] = dict(level=35)
+            prefs["profiles"][key] = [dict(settings=dict(mode=3), app=None)] * 4
+            (folder / f"{key}.json").write_text("[]")
+        cfg.write_text(json.dumps(prefs))
+        self.wallet.present = self.wallet.locked = True
+        # Blocking widget calls must not hold the connection serving BlueZ and KWallet.
+        client = dbus.bus.BusConnection(env["DBUS_SESSION_BUS_ADDRESS"], mainloop=dbus.mainloop.NULL_MAIN_LOOP)
+        with daemon(env):
+            wait(lambda: client.name_has_owner(APP))
+            app = client.get_object(APP, "/PlasmaPods", introspect=False)
+
+            def state():
+                data = json.loads(app.Wait("", dbus_interface=APP))
+                assert PAIR not in json.dumps(data)
+                return data
+
+            wait(lambda: state()["status"] == "offline")
+            target = state()["current"]
+            self.reject_unreadable_settings(app, target, cfg, folder / f"{PAIR}.json")
+            app.SetFor(target, "forgetPair", target, dbus_interface=APP)
+            wait(lambda: state()["keyRemovals"].get(target) == "failed")
+            assert self.wallet.present and self.buds.values["Paired"]
+            assert not (folder / f"{PAIR}.json").exists()
+            assert (folder / f"{other}.json").exists()
+            saved = json.loads(cfg.read_text())
+            for group in ("devices", "controls", "profiles"):
+                assert PAIR not in saved[group] and other in saved[group]
+            self.wallet.locked = False
+            app.SetFor(target, "retryKeys", target, dbus_interface=APP)
+            wait(lambda: not self.wallet.present and not state()["keyRemovals"])
+            assert json.loads(cfg.read_text()) == saved
+
 
 def exercise(bus, env):
     sandbox = Sandbox(bus)
@@ -340,6 +401,7 @@ def exercise(bus, env):
         sandbox.busy_then_free(env)
         sandbox.busy_then_free(env, resume=True)
         sandbox.nearby(env)
+        sandbox.forget_pair(env, cfg)
         print(
             "Verified isolated BLE monitor, KWallet, lid events, BLE levels, auto-connect, wake and opt-out"
         )
@@ -354,7 +416,7 @@ if __name__ == "__main__":
         cfg.parent.mkdir()
         opts = dict(pause=False, popup=True, proximity=True)
         cfg.write_text(json.dumps(dict(pause=False, popup=True, language=1, devices={PAIR: opts})))
-        env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_DATA_HOME=tmp, XDG_DATA_DIRS=tmp)
+        env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_STATE_HOME=tmp, XDG_DATA_HOME=tmp, XDG_DATA_DIRS=tmp)
         with subprocess.Popen(
             ["dbus-daemon", "--session", "--nofork", "--print-address=1"],
             stdout=subprocess.PIPE,

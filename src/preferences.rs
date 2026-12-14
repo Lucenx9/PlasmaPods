@@ -184,6 +184,16 @@ impl Preferences {
         }
         Ok(prefs)
     }
+
+    pub fn without_pair(&self, key: &str, demo: bool) -> Result<Self> {
+        // The startup fallback for unreadable settings contains no other pairs.
+        let mut next = if demo { self.clone() } else { Self::read()? };
+        next.devices.remove(key);
+        next.controls.remove(key);
+        next.profiles.remove(key);
+        Ok(next)
+    }
+
     pub fn disable_history(&mut self) {
         for prefs in self.devices.values_mut() {
             prefs.history = false;

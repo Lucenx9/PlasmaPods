@@ -1,0 +1,84 @@
+import QtQuick
+import QtTest
+import "../../plasmoid/contents/ui" as Pods
+
+TestCase {
+    id: test
+    name: "ForgetPair"
+    visible: true
+    when: windowShown
+    width: 335
+    height: 562
+    property var commands: []
+    Pods.Bridge {
+        id: bridge
+        function watch() {}
+        function call(method, args, callback) {
+            test.commands.push([method, args])
+            callback({isError:false})
+        }
+    }
+    Pods.Diagnostics { id: page; api: bridge; width: test.width - 32; x:16 }
+    function select(id, language, removals) {
+        bridge.state = {current:id, name:"Pods & <L>", status:"ready", language,
+                        device:{levels:[null,null,null]}, keyRemovals:removals}
+    }
+    function init() {
+        commands = []
+        select("first", 1, {})
+        waitForRendering(page, 100)
+    }
+    function openConfirmation() {
+        const button = findChild(page, "forgetPair")
+        verify(!!button && button.visible)
+        mouseClick(button)
+        const dialog = findChild(page, "confirmForget")
+        tryCompare(dialog, "opened", true)
+        return dialog
+    }
+    function test_cancel_and_switch() {
+        const dialog = openConfirmation()
+        tryVerify(() => findChild(dialog, "cancelForget").activeFocus)
+        keyClick(Qt.Key_Escape)
+        tryCompare(dialog, "visible", false)
+        openConfirmation()
+        select("second", 1, {})
+        tryCompare(dialog, "visible", false)
+        compare(commands.length, 0)
+    }
+    function test_reconnect_cancels_confirmation() {
+        const dialog = openConfirmation()
+        bridge.state = Object.assign({}, bridge.state, {status:"offline"})
+        tryCompare(dialog, "visible", false)
+        select("first", 1, {})
+        tryVerify(() => findChild(page, "forgetPair").visible)
+        verify(!dialog.visible)
+        compare(commands.length, 0)
+    }
+    function test_confirm_data() { return [{tag:"it", lang:2}, {tag:"en", lang:1}] }
+    function test_confirm(data) {
+        select("first", data.lang, {})
+        const dialog = openConfirmation()
+        const caption = findChild(dialog, "forgetName")
+        compare(caption.text, "Pods & <L>")
+        compare(caption.textFormat, Text.PlainText)
+        const remove = findChild(dialog, "eraseData")
+        verify(remove.width >= remove.implicitWidth)
+        verify(dialog.width <= test.width && dialog.height <= test.height)
+        compare(commands.length, 0)
+        mouseClick(remove)
+        tryCompare(dialog, "visible", false)
+        compare(commands, [["SetFor", ["first", "forgetPair", "first"]]])
+    }
+    function test_retry_only_keys() {
+        select("first", 2, {first:"pending"})
+        verify(!findChild(page, "forgetPair").enabled)
+        select("first", 2, {first:"failed"})
+        const retry = findChild(page, "retryKeys")
+        tryCompare(retry, "visible", true)
+        mouseClick(retry)
+        compare(commands, [["SetFor", ["first", "retryKeys", "first"]]])
+        select("second", 2, {first:"failed"})
+        verify(!retry.visible)
+    }
+}

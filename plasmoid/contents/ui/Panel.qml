@@ -11,6 +11,7 @@ Flickable {
     readonly property var device: state.device
     readonly property var values: api.settings
     readonly property bool ready: api.ready
+    readonly property bool showOfflinePairs: ["offline","unavailable","multiple"].includes(state.status)
     readonly property string title: state.name || "PlasmaPods"
     readonly property string sub: [state.demo ? "Demo" : "", placement(), state.codec].filter(Boolean).join(" · ")
     function placement() {
@@ -255,12 +256,13 @@ Flickable {
             NearbyReadings { api: panel.api }
             PairPicker {
                 api: panel.api
+                id: offlinePicker
                 objectName: "offlinePicker"
-                visible: panel.api.multiple && ["offline","multiple","unavailable"].includes(panel.state.status)
+                visible: panel.api.multiple && panel.showOfflinePairs
                 Layout.fillWidth: true
             }
             Repeater {
-                model: ["offline","unavailable","multiple"].includes(panel.state.status) ?
+                model: panel.showOfflinePairs ?
                        (panel.state.pairs ?? []).filter(pair => panel.state.nearby_ids?.includes(pair.id)) : []
                 QQC.Button {
                     required property var modelData
@@ -285,6 +287,17 @@ Flickable {
                 visible: ["offline","unpaired","radio","unavailable"].includes(panel.state.status)
                 text: panel.state.status === "offline" ? panel.api.translate("Connect") : panel.api.translate("Retry")
                 onClicked: panel.api.send(panel.state.status === "offline" ? "connect" : "refresh",1)
+            }
+            Repeater {
+                model: panel.showOfflinePairs ? (panel.state.pairs?.length ?? 0) : 0
+                ForgetPair {
+                    required property int index
+                    api: panel.api
+                    pairId: panel.state.pairs?.[index]?.id ?? ""
+                    pairName: offlinePicker.pairName(index)
+                    showName: panel.api.multiple
+                    visible: !!pairId && (!panel.api.current || panel.api.current === pairId)
+                }
             }
         }
     }

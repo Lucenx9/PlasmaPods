@@ -1,5 +1,6 @@
 mod connection;
 mod controls;
+mod forget;
 mod hd;
 mod listening;
 
@@ -40,6 +41,8 @@ struct State {
     history: crate::history::View,
     proximity: bool,
     nearby_ids: Vec<String>,
+    #[serde(rename = "keyRemovals")]
+    key_removals: std::collections::BTreeMap<String, crate::proximity::Removal>,
     nearby: crate::proximity::Snapshots,
     #[serde(rename = "lidPopup")]
     lid_popup: bool,
@@ -308,7 +311,9 @@ impl App<'_> {
             .filter(|pair| self.prefs.get(Some(&pair.preference_key())).proximity)
             .map(|pair| pair.id.clone())
             .collect();
+        // Acknowledge the shared wakeup before reading the wallet worker's result.
         self.state.nearby = self.nearby.snapshots(&self.state.nearby_ids);
+        self.state.key_removals = self.nearby.removals(&self.state.pairs);
         self.state.history = self.history.view(
             self.preference_key().as_deref(),
             self.state.history_enabled,
@@ -384,23 +389,6 @@ impl App<'_> {
             self.playback.cancel_resume()
         }
     }
-    fn forget(&mut self, id: Option<&str>) -> Result<()> {
-        let pair = self.pair(id)?;
-        let key = pair.preference_key();
-        let pair_id = pair.id.clone();
-        ensure!(self.prefs.get(Some(&key)).proximity, "Command unavailable");
-        let mut next = self.prefs.clone();
-        next.update(Some(key), "proximity", 0)?;
-        if let Some(device) = &pair.device {
-            next.save().context("Could not save settings")?;
-            self.nearby.forget(device.address(), self.state.language);
-        }
-        self.nearby.clear(&pair_id);
-        self.prefs = next;
-        self.apply_preferences();
-        self.publish()
-    }
-
     fn record_battery(&mut self) -> Result<()> {
         if self.state.history_enabled {
             let key = self.preference_key().context("Device unavailable")?;
@@ -525,6 +513,7 @@ impl App<'_> {
         match req.key.as_str() {
             "demoLid" => self.demo_lid(req.value),
             "history" | "clearHistory" | "eraseAllHistory" => self.history_command(req),
+            "forgetPair" | "retryKeys" => self.erase_pair(req, None).await,
             "forget" if self.state.session.status != "ready" => self.forget(req.text.as_deref()),
             "select" if self.state.already_selected(req) => Ok(()),
             "select" => self.show_demo(req.text.as_deref()).await,
@@ -718,6 +707,11 @@ impl App<'_> {
             "history" | "clearHistory" | "eraseAllHistory" => {
                 self.history_command(req)?;
                 self.publish()
+            }
+            "forgetPair" | "retryKeys" => {
+                let result = self.erase_pair(req, None).await;
+                self.publish()?;
+                result
             }
             "forget" => self.forget(req.text.as_deref()),
             "select" => self.select(req).await,
@@ -1074,6 +1068,7 @@ impl App<'_> {
             ("profileSave" | "profileDelete" | "profileRule" | "profileDetect", _) => {
                 self.edit_profile(req, link).await
             }
+            ("forgetPair" | "retryKeys", _) => self.erase_pair(req, link).await,
             ("forget", _) => self.forget(req.text.as_deref()),
             ("proximity", _) if req.value == 0 => self.forget(req.target.as_deref()),
             ("proximity", Some(link)) => {

@@ -53,6 +53,20 @@ impl Settings {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Removal {
+    Pending,
+    Failed,
+    Removed,
+}
+
+struct DeleteKeys {
+    addr: Address,
+    language: u8,
+    result: watch::Sender<Removal>,
+}
+
 pub struct Service {
     settings: watch::Sender<Settings>,
     sender: watch::Sender<Snapshots>,
@@ -60,14 +74,15 @@ pub struct Service {
     generation: u64,
     connect_generation: u64,
     save: mpsc::Sender<(Address, Keys, u64)>,
-    delete: mpsc::UnboundedSender<(Address, u8)>,
+    delete: mpsc::UnboundedSender<DeleteKeys>,
+    removals: BTreeMap<Address, watch::Receiver<Removal>>,
     inhibited: HashSet<Address>,
 }
 impl Service {
     pub fn new(bus: &Connection) -> Self {
         let (settings, mut changed) = watch::channel(Settings::default());
         let (save, mut responses) = mpsc::channel(8);
-        let (delete, mut forget) = mpsc::unbounded_channel();
+        let (delete, mut forget) = mpsc::unbounded_channel::<DeleteKeys>();
         let (sender, readings) = watch::channel(Snapshots::new());
         let mut worker = Worker {
             publisher: readings::Publisher {
@@ -84,7 +99,10 @@ impl Service {
             loop {
                 tokio::select! {
                     biased;
-                    Some((addr,language))=forget.recv()=>{scan.history.remove(&addr);worker.remove(addr,language).await;},
+                    Some(request) = forget.recv() => {
+                        scan.history.remove(&request.addr);
+                        worker.remove(request).await;
+                    }
                     event=changed.changed()=>{
                         if event.is_err(){break}
                         active.transition(changed.borrow_and_update().clone(), &mut scan.history);
@@ -108,6 +126,7 @@ impl Service {
             settings,
             save,
             delete,
+            removals: BTreeMap::new(),
             inhibited: HashSet::new(),
         }
     }
@@ -141,6 +160,7 @@ impl Service {
         if !opts.proximity {
             return None;
         }
+        self.removals.remove(&addr);
         let current = self.settings.borrow();
         let previous = current.targets.get(&addr);
         let was_connected = previous.is_some_and(|old| old.pair.connected);
@@ -205,7 +225,33 @@ impl Service {
         self.settings.send_modify(|current| {
             current.targets.remove(&addr);
         });
-        let _ = self.delete.send((addr, language));
+        let (result, status) = watch::channel(Removal::Pending);
+        self.removals.insert(addr, status);
+        if let Err(e) = self.delete.send(DeleteKeys {
+            addr,
+            language,
+            result,
+        }) {
+            e.0.result.send_replace(Removal::Failed);
+        }
+    }
+
+    pub fn removal_failed(&self, addr: Address) -> bool {
+        self.removals
+            .get(&addr)
+            .is_some_and(|status| *status.borrow() == Removal::Failed)
+    }
+
+    // Only opaque pair IDs may cross the widget boundary.
+    pub fn removals(&self, pairs: &[Pair]) -> BTreeMap<String, Removal> {
+        pairs
+            .iter()
+            .filter_map(|pair| {
+                let addr = pair.device.as_ref()?.address();
+                let status = *self.removals.get(&addr)?.borrow();
+                (status != Removal::Removed).then(|| (pair.id.clone(), status))
+            })
+            .collect()
     }
 }
 
@@ -216,13 +262,24 @@ struct Worker {
     waiting: HashSet<Address>,
 }
 impl Worker {
-    async fn remove(&mut self, addr: Address, language: u8) {
+    async fn remove(&mut self, request: DeleteKeys) {
+        let DeleteKeys {
+            addr,
+            language,
+            result,
+        } = request;
         self.loaded.remove(&addr);
         self.waiting.remove(&addr);
-        if wallet::access(&self.bus, addr, Operation::Delete)
+        let removed = wallet::access(&self.bus, addr, Operation::Delete)
             .await
-            .is_ok()
-        {
+            .is_ok();
+        result.send_replace(if removed {
+            Removal::Removed
+        } else {
+            Removal::Failed
+        });
+        self.publisher.sender.send_modify(|_| {});
+        if removed {
             notice::status(
                 &self.bus,
                 language,
@@ -234,8 +291,8 @@ impl Worker {
             notice::status(
                 &self.bus,
                 language,
-                "Proximity disabled. Remove the entry in KWallet manually.",
-                "Prossimità disattivata. Rimuovi la voce in KWallet manualmente.",
+                "KWallet could not confirm key removal. Retry in PlasmaPods.",
+                "KWallet non ha confermato la rimozione delle chiavi. Riprova in PlasmaPods.",
             )
             .await;
         }

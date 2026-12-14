@@ -50,6 +50,12 @@ With auto-connect enabled for a pair, a first free report can trigger an immedia
 
 During the same sighting, the initial BlueZ value after a monitor restart or private address change cannot extend the sighting or trigger the pending attempt. If the pair becomes free at that moment and its [advertised data stays identical](https://github.com/bluez/bluez/blob/5.88/src/shared/ad.c#L827-L847), BlueZ may send no further update before the deadline. The [availability flag](https://github.com/librepods-org/librepods/blob/672e65ad36eebf21ff1c1a508066f9197ee56d17/linux-rust/src/bluetooth/le.rs#L167-L169) and lid state are inferred from the protocol and tested with synthetic packets. Hardware behavior remains unverified.
 
+## Forget a pair
+
+Open **AirPods Settings → Device and diagnostics → Forget pair…** or choose the named pair on the disconnected screen. Check the name before confirming **Delete data**. This permanently deletes the pair’s saved controls, preferences, listening profiles, app assignments and battery history. It stops HD capture for that pair, clears nearby readings and requests deletion of its proximity keys from KWallet. Bluetooth pairing, global widget settings and other pairs stay intact.
+
+KWallet may ask you to unlock it even if proximity is off. If KWallet cannot confirm deletion, unlock the wallet and choose **Retry key removal**. This only retries deletion of that pair’s keys. To remove the keys while keeping the pair’s other settings, disable proximity instead.
+
 ## Appearance
 
 The expanded view and settings use the same illustrations. AirPods 1 and 2 share a long stem and tall case. AirPods 3 use a shorter stem. AirPods 4, 4 ANC and 5 share an open design and compact case. Pro 1 and 2 share a silicone tip illustration. Pro 3 have a separate illustration. Both Max generations use one headphone gauge. Case artwork follows the model family, even if a different case is in use.
