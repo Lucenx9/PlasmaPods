@@ -229,32 +229,36 @@ async fn transfer(
     }
     start.send(Phase::Starting);
     let pump = async {
-        let mut block = Zeroizing::new([0; 960]); // 480 mono samples
-        let mut queue = Queue(Instant::now());
-        {
-            // pw-cat blocks on an empty pipe and then cannot report that the
-            // app left. Feed silence at the device cadence until audio arrives.
-            let first = timeout(Duration::from_secs(3), pcm.read_exact(&mut block[..]));
-            tokio::pin!(first);
-            let mut tick = tokio::time::interval(Duration::from_micros(7500));
-            loop {
-                tokio::select! {
-                    result = &mut first => {
-                        result.context("PCM timeout")?.context("Decoder stopped")?;
-                        break;
+        let mut block = Zeroizing::new([0; BLOCK]);
+        let mut limit = Duration::from_secs(3);
+        let mut last = Instant::now();
+        let mut tick = tokio::time::interval(CADENCE);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            {
+                let next = timeout(limit, pcm.read_exact(&mut block[..]));
+                tokio::pin!(next);
+                loop {
+                    tokio::select! {
+                        biased;
+                        result = &mut next => {
+                            result.context("PCM timeout")?.context("Decoder stopped")?;
+                            break;
+                        }
+                        // pw-cat blocks on an empty pipe and then cannot report
+                        // that the app left. Fill gaps in the audio with silence.
+                        _ = tick.tick() => if last.elapsed() >= GAP {
+                            write(output, &[0; BLOCK]).await?;
+                        },
                     }
-                    _ = tick.tick() => write(output, &mut queue, &[0; 960]).await?,
                 }
             }
-        }
-        write(output, &mut queue, &block[..]).await?;
-        events.send(Phase::Active).await?;
-        loop {
-            timeout(Duration::from_secs(1), pcm.read_exact(&mut block[..]))
-                .await
-                .context("PCM timeout")?
-                .context("Decoder stopped")?;
-            write(output, &mut queue, &block[..]).await?;
+            last = Instant::now();
+            write(output, &block[..]).await?;
+            if limit > Duration::from_secs(1) {
+                events.send(Phase::Active).await?;
+                limit = Duration::from_secs(1);
+            }
         }
     };
     tokio::select! {
@@ -263,28 +267,22 @@ async fn transfer(
     }
 }
 
-// The AirPods and the PipeWire graph run at the same rate, so a late burst
-// after a radio stall never drains and would delay the rest of the call.
-// ponytail: wall-clock estimate of the PCM queued for pw-cat, assuming the
-// graph consumes in real time. Measure the pipe instead if clock drift matters.
-const MAX_QUEUE: Duration = Duration::from_millis(80);
-const BLOCK: Duration = Duration::from_micros(7500); // 480 samples at 64 kHz
+const BLOCK: usize = 960; // 480 mono samples at 64 kHz
+const CADENCE: Duration = Duration::from_micros(7500);
+// Longer than the 15 ms between two-unit packets, with room for jitter.
+const GAP: Duration = Duration::from_millis(40);
+// The AirPods and the PipeWire graph run at the same rate, so audio that
+// arrives late after a radio stall, or piles up while the graph stalls,
+// would otherwise delay the rest of the call. 80 ms of PCM.
+const MAX_QUEUE: u64 = 10 * BLOCK as u64 + 640;
 
-struct Queue(Instant);
-
-impl Queue {
-    // Drop the newest block rather than add lasting delay.
-    fn admit(&mut self, now: Instant) -> bool {
-        if self.0.saturating_duration_since(now) >= MAX_QUEUE {
-            return false;
-        }
-        self.0 = self.0.max(now) + BLOCK;
-        true
-    }
-}
-
-async fn write(output: &mut ChildStdin, queue: &mut Queue, block: &[u8]) -> Result<()> {
-    if !queue.admit(Instant::now()) {
+async fn write(
+    output: &mut (impl tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin),
+    block: &[u8],
+) -> Result<()> {
+    // Bytes still in the pipe. pw-cat's own read-ahead is not counted.
+    let queued = rustix::io::ioctl_fionread(&*output).context("PipeWire input unavailable")?;
+    if queued + block.len() as u64 > MAX_QUEUE {
         return Ok(());
     }
     timeout(Duration::from_secs(1), output.write_all(block))
@@ -333,16 +331,15 @@ mod tests {
         assert!(!consumer_left("other output").unwrap());
     }
 
-    #[test]
-    fn a_burst_after_a_radio_stall_adds_bounded_delay() {
-        let start = Instant::now();
-        let at = |ms: f64| start + Duration::from_secs_f64(ms / 1000.0);
-        let mut queue = Queue(start);
-        assert!((0..100).all(|i| queue.admit(at(f64::from(i) * 7.5))));
-        // The radio stalls for 300 ms, then the late blocks arrive at once.
-        let late = (0..40).filter(|_| queue.admit(at(1050.0))).count();
-        assert_eq!(late, 11);
-        assert!((1..100).all(|i| queue.admit(at(1050.0 + f64::from(i) * 7.5))));
+    #[tokio::test]
+    async fn late_audio_beyond_80_ms_is_dropped() -> Result<()> {
+        // Nothing reads: a stalled graph, or a burst after a radio stall.
+        let (mut tx, rx) = tokio::net::unix::pipe::pipe()?;
+        for _ in 0..40 {
+            write(&mut tx, &[1; BLOCK]).await?;
+        }
+        assert_eq!(rustix::io::ioctl_fionread(&rx)?, 10 * BLOCK as u64);
+        Ok(())
     }
 
     struct Login;
@@ -485,12 +482,17 @@ mod tests {
         sleep(Duration::from_millis(300)).await;
         reader.kill().await?;
         assert_eq!(rx.recv().await, Some(Phase::Ready));
-        for _ in 0..2 {
+        // The second app leaves during a gap in the audio.
+        for frames in [400, 40] {
             let mut reader = consumer().await?;
             assert_eq!(rx.recv().await, Some(Phase::Starting));
-            let feed = stream(input.clone(), 400);
+            let mut feed = stream(input.clone(), frames);
             assert_eq!(rx.recv().await, Some(Phase::Active));
             capture(&mut reader).await?;
+            if frames == 40 {
+                (&mut feed).await?;
+                sleep(Duration::from_millis(300)).await;
+            }
             reader.kill().await?;
             assert_eq!(rx.recv().await, Some(Phase::Ready));
             feed.abort();

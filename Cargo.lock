@@ -564,6 +564,7 @@ dependencies = [
  "anyhow",
  "bluer",
  "futures-util",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
