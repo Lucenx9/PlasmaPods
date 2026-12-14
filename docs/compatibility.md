@@ -17,6 +17,8 @@ All profiles are **experimental**. The checks use synthetic packets, including e
 | AirPods Max 1 | A2096 A3184 | ANC and Transparency | Simulated |
 | AirPods Max 2 | A3454 | Adaptive | Simulated |
 
+PlasmaPods requests at least Medium L2CAP security before opening the AACP channel for every model. The model number arrives over that channel. [LibrePods #617](https://github.com/librepods-org/librepods/pull/617) reports that an A2096 started sending battery and model information after this change. Our test checks the local socket before connecting. Hardware behavior remains unverified here. If the kernel rejects the security request, the control session fails without changing the audio profile.
+
 A battery status of 5 preserves the reported charge and marks optimized charging. Only AirPods Pro 3 expose the charge limit control and only after a valid report for 0x3B. Pro 2 can display the optimized state. See [Apple’s charging guide](https://support.apple.com/en-us/119912) and [protocol references](../NOTICE). This distinction has synthetic coverage only.
 
 Adaptive includes ANC, Transparency, Adaptive Audio, Personalized Volume and Conversation Awareness. Max uses a single battery gauge. An unknown device retains available readings and host audio controls. Device settings stay hidden until the service receives a recognized model number. The Bluetooth name never selects a profile. Support requires BlueZ to advertise AACP and the headphones to answer the handshake.

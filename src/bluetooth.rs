@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use bluer::{
     AddressType, Device, Session, Uuid,
-    l2cap::{SeqPacket, SocketAddr},
+    l2cap::{Security, SecurityLevel, SeqPacket, Socket, SocketAddr},
 };
 use tokio::time::{Duration, sleep, timeout};
 
@@ -227,6 +227,21 @@ pub async fn finish_after_read_error(
         .map_err(|_| error)
 }
 
+fn control_socket() -> std::io::Result<Socket<SeqPacket>> {
+    let socket = Socket::new_seq_packet()?;
+    socket.bind(SocketAddr::any_br_edr())?;
+    // Max can withhold the first model and battery reports on a Low channel.
+    // Set the minimum before connecting, when the model is still unknown.
+    let security = socket.security()?;
+    if security.level < SecurityLevel::Medium {
+        socket.set_security(Security {
+            level: SecurityLevel::Medium,
+            ..security
+        })?;
+    }
+    Ok(socket)
+}
+
 #[derive(Clone)]
 pub struct Link {
     pub device: Device,
@@ -237,7 +252,7 @@ impl Link {
         let address = SocketAddr::new(device.address(), AddressType::BrEdr, 0x1001);
         let link = Self {
             device,
-            socket: SeqPacket::connect(address).await?.into(),
+            socket: control_socket()?.connect(address).await?.into(),
         };
         timeout(Duration::from_secs(10), link.wait_ready())
             .await
@@ -297,6 +312,27 @@ impl Link {
 mod tests {
     use super::*;
     use futures_util::{FutureExt, stream};
+
+    #[tokio::test]
+    async fn aacp_requests_medium_security_before_connecting() -> std::io::Result<()> {
+        use rustix::io::Errno;
+
+        // A local socket needs no adapter or peer. Some CI kernels omit Bluetooth.
+        let socket = match control_socket() {
+            Err(error)
+                if matches!(
+                    Errno::from_io_error(&error),
+                    Some(Errno::AFNOSUPPORT | Errno::PROTONOSUPPORT)
+                ) =>
+            {
+                eprintln!("Skipping L2CAP socket check on a kernel without Bluetooth");
+                return Ok(());
+            }
+            result => result?,
+        };
+        assert!(socket.security()?.level >= SecurityLevel::Medium);
+        Ok(())
+    }
 
     fn event(property: DeviceProperty) -> impl futures_util::Stream<Item = DeviceEvent> {
         stream::iter([DeviceEvent::PropertyChanged(property)]).chain(stream::pending())

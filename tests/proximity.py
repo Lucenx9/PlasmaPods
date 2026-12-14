@@ -109,6 +109,11 @@ def discovery(bus, radio, index):
 
     def registered():
         nodes = manager.GetManagedObjects(dbus_interface="org.freedesktop.DBus.ObjectManager")
+        for interfaces in nodes.values():
+            if MONITOR in interfaces:
+                patterns = interfaces[MONITOR]["Patterns"]
+                assert any(offset == 0 and kind == 0xff and bytes(prefix) == b"\x4c\x00"
+                           for offset, kind, prefix in patterns)
         return [p for p, v in nodes.items() if MONITOR in v]
 
     wait(registered)
@@ -201,11 +206,14 @@ class Sandbox:
             assert state["device"]["levels"] == [None] * 3 and PAIR not in json.dumps(state)
             return state["nearby"][state["current"]]
 
-        def report(lid, flip=False):
+        def report(lid, flip=False, *, combined=False):
             data = bytearray(self.packet)
             data[8] = lid
             if flip:
                 data[5] = 0
+            if combined:
+                data[1] |= 0x20
+                data = bytes.fromhex("10 01 00") + data + bytes.fromhex("0f 00")
             self._ble.change(ManufacturerData=dbus.Dictionary(
                 {dbus.UInt16(76): dbus.ByteArray(bytes(data))}, signature="qv"
             ))
@@ -218,7 +226,7 @@ class Sandbox:
         assert initial["charging"] == [False, True, False]
         assert initial["openedAt"] is None
         assert abs(initial["seenAt"] - time.time() * 1000) < 5000
-        report(8, flip=True)
+        report(8, flip=True, combined=True)
         wait(lambda: snapshot()["levels"] == [90, 47, None])
         assert snapshot()["openedAt"] is None
         report(0)
@@ -243,7 +251,7 @@ class Sandbox:
 
             # DeviceFound returns before BlueZ has installed its signal listener.
             def fresh_reading():
-                report(1, flip=True)
+                report(1, flip=True, combined=True)
                 return snapshot()["levels"] == [90, 47, None]
 
             wait(fresh_reading)

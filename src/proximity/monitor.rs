@@ -124,7 +124,9 @@ impl Scan<'_> {
         ensure!(adapter.is_powered().await?);
         let manager = adapter.monitor().await?;
         let options = Monitor {
-            patterns: Some(vec![Pattern::new(0xff, 0, &[0x4c, 0, 7, 25, 1])]),
+            // The paired record may follow another Apple record. Resolve the
+            // private address in found() before subscribing to this advertiser.
+            patterns: Some(vec![Pattern::new(0xff, 0, &[0x4c, 0])]),
             ..Monitor::default()
         };
         let mut monitor = timeout(Duration::from_secs(10), manager.register(options)).await??;
