@@ -168,9 +168,21 @@ TestCase {
         }
     }
 
+    property var initial
     function init() {
         tryCompare(bridge, "ready", true)
         verify(bridge.state.demo === true, "This test requires the demo service")
+        if (!initial) initial = bridge.state
+    }
+    function cleanupTestCase() {
+        if (!initial || !bridge.state.demo || bridge.current !== initial.current) return
+        // Other test cases share this demo and exercise the original controls.
+        if (bridge.settings.level !== initial.device.settings.level)
+            bridge.send("level", initial.device.settings.level)
+        if (bridge.state.duck !== initial.duck) bridge.send("duck", initial.duck)
+        if (bridge.state.pause !== initial.pause) bridge.send("pause", Number(initial.pause))
+        tryVerify(() => bridge.settings.level === initial.device.settings.level &&
+            bridge.state.duck === initial.duck && bridge.state.pause === initial.pause)
     }
     readonly property bool italian: Qt.locale().name.startsWith("it")
     function test_listening_profiles() {
@@ -566,6 +578,7 @@ TestCase {
         }
     }
     function test_adaptive_noise_direction() {
+        verify(waitForPolish(panel.Window.window))
         const slider = findChild(panel, "noiseAllowed")
         compare(slider.value, 58)
         slider.forceActiveFocus()
