@@ -162,10 +162,12 @@ TestCase {
         verify(remember.enabledValue)
         mouseClick(findChild(mic, "forgetHD"))
         compare(bridge.commands, [["hdMic", 0]])
-        bridge.state = Object.assign({}, bridge.state, {rememberedHD: null})
+        // Enabling before the daemon publishes the change must not save it again.
         verify(!remember.enabledValue)
         mouseClick(findChild(mic, "plainHD"))
         compare(bridge.commands[1], ["sessionHD", 1])
+        bridge.state = Object.assign({}, bridge.state, {rememberedHD: null})
+        verify(!remember.enabledValue)
     }
 
     function test_saved_choice_follows_the_selected_pair() {

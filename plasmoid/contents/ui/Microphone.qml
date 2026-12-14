@@ -159,7 +159,11 @@ ColumnLayout {
         objectName: "forgetHD"
         visible: !!mic.api.state.rememberedHD && !mic.enabledHD
         title: mic.api.translate("Forget automatic HD for these AirPods")
-        onClicked: mic.api.send("hdMic", 0)
+        onClicked: {
+            // Do not wait for the daemon: enabling right away must not save it again.
+            mic.remember = false
+            mic.api.send("hdMic", 0)
+        }
     }
     QQC.Label {
         objectName: "micStatus"
