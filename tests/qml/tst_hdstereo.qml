@@ -60,7 +60,10 @@ TestCase {
         compare(label.text, "Microfono")
         openHD()
         const left = findChild(mic, "micSide2")
-        verify(left.checked)
+        const right = findChild(mic, "micSide1")
+        verify(left.checked && !right.checked)
+        compare(right.text, "Destro · salvato")
+        compare(left.text, "Sinistro")
         mouseClick(left)
         compare(bridge.commands, [["microphone", 2]])
     }

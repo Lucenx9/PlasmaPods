@@ -77,7 +77,7 @@ ColumnLayout {
                         required property int index
                         required property string modelData
                         objectName: "micSide" + index
-                        text: modelData
+                        text: mic.savedSide === index ? modelData + " · " + mic.api.translate("saved") : modelData
                         checkable: true
                         checked: mic.selectedSide === index
                         onTriggered: {
