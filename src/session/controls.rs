@@ -131,10 +131,14 @@ impl App<'_> {
         match key {
             "optimized" => true,
             "cycle" if value & !device.cycle_mask() == OFF => {
-                device.supports("allowOff")
-                    && self.state.saved_controls.get("allowOff") != Some(&0)
-                    && (device.settings.get("allowOff") != Some(&0)
-                        || device.sent.get("allowOff") == Some(&1))
+                // An initial Off-disabled report can precede the reply to a saved
+                // enable. Keep waiting in that case. Only command() can unlock Off.
+                let permission = self
+                    .state
+                    .saved_controls
+                    .get("allowOff")
+                    .or_else(|| device.settings.get("allowOff"));
+                device.supports("allowOff") && permission != Some(&0)
             }
             _ => false,
         }

@@ -112,7 +112,7 @@ ColumnLayout {
             model: [view.api.translate("Unchanged"),"15%","25%","40%","60%"]
             reportedIndex: limits.indexOf(view.api.state.duck ?? 0)
             displayText: currentIndex < 0 ? view.api.state.duck + "%" : currentText
-            onActivated: i => submit("duck", limits[i])
+            onActivated: i => submit("duck", limits[i], i)
         }
     }
     Toggle {

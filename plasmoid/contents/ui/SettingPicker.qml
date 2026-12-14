@@ -7,7 +7,8 @@ QQC.ComboBox {
     required property int reportedIndex
     readonly property string pair: api.ready ? api.current : ""
     property int revision: 0
-    property bool sending: false
+    property int submittedIndex: -1
+    readonly property bool sending: submittedIndex >= 0
     currentIndex: reportedIndex
 
     function sync() {
@@ -30,23 +31,29 @@ QQC.ComboBox {
         }
     }
 
-    onModelChanged: sync()
+    onModelChanged: {
+        // Translating the list resets the ComboBox even with a request in flight.
+        if (sending) currentIndex = submittedIndex
+        else sync()
+    }
     onPairChanged: {
         revision++
-        sending = false
+        submittedIndex = -1
         readback.stop()
         sync()
     }
 
-    function submit(key, amount) {
+    function submit(key, amount, index = amount) {
         const version = ++revision
         readback.stop()
-        sending = true
+        submittedIndex = index
+        const target = picker
         api.send(key, amount, accepted => {
-            if (version !== revision) return
-            sending = false
-            if (accepted) readback.restart()
-            else sync()
+            if (!target || version !== target.revision) return
+            const reported = target.reportedIndex === target.submittedIndex
+            target.submittedIndex = -1
+            if (accepted && !reported) readback.restart()
+            else target.sync()
         })
     }
 }

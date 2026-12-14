@@ -24,12 +24,20 @@ ColumnLayout {
         id: cycle
         visible: view.api.supports("cycle")
         Layout.fillWidth: true
-        readonly property string device: view.api.current
+        readonly property string device: view.api.ready ? view.api.current : ""
         readonly property int available: view.api.state.cycle_mask ?? 0
         readonly property int effectiveCycle: view.api.settings.cycle ?? -1
         property int draft: -1
         property int revision: 0
-        onDraftChanged: revision++
+        onDraftChanged: {
+            revision++
+            cycleReadback.stop()
+        }
+        Timer {
+            id: cycleReadback
+            interval: 4000
+            onTriggered: cycle.draft = -1
+        }
         readonly property int selection: Math.max(0, draft < 0 ? effectiveCycle : draft) & available
         onDeviceChanged: draft = -1
         onVisibleChanged: draft = -1
@@ -73,10 +81,12 @@ ColumnLayout {
                     (cycle.selection & (cycle.selection - 1)) !== 0
                 onClicked: {
                     const value = cycle.selection
-                    const revision = cycle.revision
+                    const revision = ++cycle.revision
+                    cycleReadback.stop()
                     view.api.send("cycle", value, accepted => {
-                        if (accepted && cycle.revision === revision && cycle.effectiveCycle === value)
-                            cycle.draft = -1
+                        if (!accepted || cycle.revision !== revision) return
+                        if (cycle.effectiveCycle === value) cycle.draft = -1
+                        else cycleReadback.restart()
                     })
                 }
             }
@@ -134,10 +144,10 @@ ColumnLayout {
 
     Repeater {
         model: [
-            ["swipeInterval", "Swipe interval", ["Standard", view.api.translate("Longer"), view.api.translate("Longest")], 1],
-            ["hold", "Press and Hold", ["Standard", view.api.translate("Short"), view.api.translate("Shorter")], 0],
-            ["press", "Press speed", ["Standard", view.api.translate("Slower"), view.api.translate("Slowest")], 0],
-            ["calls", "Single press on a call", [view.api.translate("Mute/unmute"), view.api.translate("End call")], 0]
+            ["swipeInterval", "Swipe interval", ["Standard", "Longer", "Longest"], 1],
+            ["hold", "Press and Hold", ["Standard", "Short", "Shorter"], 0],
+            ["press", "Press speed", ["Standard", "Slower", "Slowest"], 0],
+            ["calls", "Single press on a call", ["Mute/unmute", "End call"], 0]
         ]
         GridLayout {
             id: row
@@ -160,10 +170,10 @@ ColumnLayout {
                 Layout.fillWidth: row.columns === 1
                 Layout.preferredWidth: Math.max(150, implicitWidth)
                 implicitContentWidthPolicy: QQC.ComboBox.WidestText
-                model: row.modelData[2]
+                model: row.modelData[2].map(label => view.api.translate(label))
                 reportedIndex: (view.api.settings[row.key] ?? row.first - 1) - row.first
                 displayText: currentIndex < 0 ? "—" : currentText
-                onActivated: i => submit(row.key, i + row.first)
+                onActivated: i => submit(row.key, i + row.first, i)
             }
         }
     }
