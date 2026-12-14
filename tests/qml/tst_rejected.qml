@@ -280,8 +280,10 @@ TestCase {
             keyClick(Qt.Key_Down)
             compare(field.highlightedIndex, 1)
 
-            if (data.tag === "reconnect")
+            if (data.tag === "reconnect") {
                 bridge.state = Object.assign({}, original, {status: "offline"})
+                compare(field.popup.visible, false)
+            }
             bridge.state = Object.assign({}, original, {
                 current: data.tag === "switch" ? "demo-1" : original.current,
                 device: Object.assign({}, original.device, {settings: {}})
