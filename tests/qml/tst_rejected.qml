@@ -238,6 +238,8 @@ TestCase {
             {tag: "pending", steps: [1, 2], pending: true},
             {tag: "accepted", steps: [1, 2]},
             {tag: "between-keys", steps: [1, 2], early: true},
+            {tag: "sent-pending", steps: [1, 2], hint: true, pending: true},
+            {tag: "sent-accepted", steps: [1, 2], hint: true},
             {tag: "first-report", steps: [1, 2], missing: true},
             {tag: "first-pending", steps: [1], missing: true, pending: true},
             {tag: "reverse", steps: [1, 0]},
@@ -263,8 +265,13 @@ TestCase {
             for (const index of data.steps) {
                 keyClick(index > field.currentIndex ? Qt.Key_Down : Qt.Key_Up)
                 compare(lastAmount, String(index))
-                replies.push(pendingReply)
-                if (data.early && replies.length === 1) report(index)
+                if (data.hint && commands === 1) {
+                    pendingReply({isError: false})
+                    report(0, {press: index})
+                } else {
+                    replies.push(pendingReply)
+                    if (data.early && commands === 1) report(index)
+                }
             }
             const latest = replies.pop()
             for (const reply of replies) reply({isError: false})
@@ -272,7 +279,7 @@ TestCase {
 
             const target = data.steps[data.steps.length - 1]
             // Neither a sent hint nor an unchanged report confirms the last choice.
-            if (!data.early) report(0, data.missing || target === 0 ? {} : {press: target})
+            if (!data.early && !data.hint) report(0, data.missing || target === 0 ? {} : {press: target})
             for (const index of data.steps.slice(0, -1)) report(index)
             bridge.state = Object.assign({}, bridge.state, {indicator: true})
             compare(field.currentIndex, target)

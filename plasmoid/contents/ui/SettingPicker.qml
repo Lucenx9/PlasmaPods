@@ -43,7 +43,9 @@ QQC.ComboBox {
     Connections {
         target: picker.api
         function onStateChanged() {
-            if (!picker.sending && !picker.earlierTargets.length) picker.sync()
+            // A matching sent hint may arrive before the first device report.
+            if (!picker.sending && !picker.earlierTargets.length &&
+                    picker.reportedIndex !== picker.submittedIndex) picker.sync()
         }
     }
 
