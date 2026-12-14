@@ -8,7 +8,7 @@ QtObject {
     property var state: ({})
     readonly property bool ready: state.status === "ready"
     readonly property bool capturing: ready && ["starting","active"].includes(state.hdMic)
-    readonly property bool micEnabled: ready && ["opening", "ready", "starting", "active"].includes(state.hdMic)
+    readonly property bool micEnabled: ready && ["opening", "ready", "unmanaged", "starting", "active"].includes(state.hdMic)
     readonly property string captureStatus: {
         if (!capturing) return ""
         if (state.demo) return translate("Demo · Microphone simulated")

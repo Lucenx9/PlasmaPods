@@ -164,6 +164,7 @@ const italian = {
     "Cancel": "Annulla",
     "HD microphone (Experimental)": "Microfono HD (Experimental)",
     "Preparing the microphone…": "Preparazione del microfono…",
+    "Select PlasmaPods HD in your app. Automatic headset switching is managed by the system.": "Seleziona PlasmaPods HD nell’app. Il sistema gestisce il passaggio automatico al vivavoce.",
     "Select PlasmaPods HD as the input in your app.": "Seleziona PlasmaPods HD come ingresso nell’app.",
     "Starting the microphone…": "Attivazione del microfono…",
     "Demo · Microphone simulated": "Demo · Microfono simulato",

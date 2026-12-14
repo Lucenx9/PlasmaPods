@@ -135,6 +135,7 @@ ColumnLayout {
             switch (mic.phase) {
             case "": return mic.api.translate("HD needs stereo (A2DP). Close apps using the Bluetooth microphone, then try again.")
             case "opening": return mic.api.translate("Preparing the microphone…")
+            case "unmanaged": return mic.api.translate("Select PlasmaPods HD in your app. Automatic headset switching is managed by the system.")
             case "ready": return mic.api.translate("Select PlasmaPods HD as the input in your app.")
             case "starting":
             case "active": return mic.api.captureStatus

@@ -54,6 +54,15 @@ TestCase {
         verify(!choice.visible)
     }
 
+    function test_without_policy() {
+        bridge.state = Object.assign({}, bridge.state, {hdMic: "unmanaged"})
+        verify(bridge.micEnabled)
+        const status = findChild(mic, "micStatus")
+        verify(status.visible && status.text.includes("PlasmaPods HD"))
+        mouseClick(openHD())
+        compare(bridge.commands, [["hdMic", 0]])
+    }
+
     function test_cancel() {
         mouseClick(openHD())
         const cancel = findChild(mic, "cancelHD")

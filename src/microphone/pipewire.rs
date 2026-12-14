@@ -86,8 +86,8 @@ pub async fn run(packets: Packets, events: Events, protect: Option<bluer::Addres
         biased;
         _ = sleep.next() => Ok(()),
         result = async {
-            let _guard = super::autoswitch::acquire(protect).await?;
-            serve(packets, events).await
+            let policy = super::autoswitch::acquire(protect).await;
+            serve(packets, events, policy.ready).await
         } => result,
     }
 }
@@ -106,12 +106,12 @@ async fn sleep_signals() -> Result<zbus::proxy::SignalStream<'static>> {
     Ok(sleep)
 }
 
-async fn serve(packets: Packets, events: Events) -> Result<()> {
+async fn serve(packets: Packets, events: Events, ready: Phase) -> Result<()> {
     let mut pw = source().context("pw-cat unavailable")?;
     let mut lines = BufReader::new(pw.stderr.take().context("Missing events")?).lines();
     let output = pw.stdin.take().context("Missing source")?;
     // Only the state of this child counts. Fail closed on unknown output formats.
-    wait_for_consumer(&mut lines, &events)
+    wait_for_consumer(&mut lines, &events, ready)
         .await
         .context("PipeWire source unavailable")?;
     tokio::select! {
@@ -138,6 +138,7 @@ fn consumer_left(line: &str) -> Result<bool> {
 async fn wait_for_consumer(
     lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
     events: &Events,
+    phase: Phase,
 ) -> Result<()> {
     let mut attached = false;
     let ready = tokio::time::sleep(Duration::from_secs(3));
@@ -148,7 +149,7 @@ async fn wait_for_consumer(
             line = lines.next_line() => match line?.context("Source closed")?.as_str() {
                 "stream state changed connecting -> paused" => {
                     attached = true;
-                    events.send(Phase::Ready).await?;
+                    events.send(phase).await?;
                 }
                 "stream state changed paused -> streaming" if attached => return Ok(()),
                 line if attached && line.starts_with("stream state changed ") => bail!("PipeWire source failed"),
@@ -217,7 +218,7 @@ mod tests {
         let transitions = b"stream state changed connecting -> paused\nstream state changed paused -> error\nstream state changed paused -> streaming\n";
         let (events, mut rx) = mpsc::channel(4);
         assert!(
-            wait_for_consumer(&mut transitions.as_slice().lines(), &events)
+            wait_for_consumer(&mut transitions.as_slice().lines(), &events, Phase::Ready)
                 .await
                 .is_err()
         );

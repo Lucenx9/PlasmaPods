@@ -7,7 +7,7 @@ setting() { timeout -k 1 2 wpctl settings "$key" "$@" </dev/null; }
 
 # Serialize cleanup against a new request. Keep the helper alive through
 # systemd's group SIGTERM until the daemon closes its end of the pipe.
-trap '' HUP INT TERM
+trap '' HUP INT TERM PIPE
 exec 9>>"${XDG_RUNTIME_DIR:?}/plasmapods-autoswitch.lock"
 flock -w 4 9
 printf 'locked\n'

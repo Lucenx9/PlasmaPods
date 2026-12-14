@@ -36,9 +36,16 @@ pub enum Phase {
     Off,
     Opening,
     Ready,
+    Unmanaged,
     Starting,
     Active,
     Failed,
+}
+
+pub enum Request {
+    Off,
+    Enable,
+    KeepStereo,
 }
 
 #[derive(Default, Serialize)]
@@ -107,22 +114,24 @@ impl Microphone {
         Ok(())
     }
 
-    pub async fn set(&mut self, value: u8, link: Option<&Link>, keep_stereo: bool) -> Result<()> {
-        ensure!(self.phase.is_some() && value <= 1, "Command unavailable");
+    pub async fn set(&mut self, request: Request, link: Option<&Link>) -> Result<()> {
+        ensure!(self.phase.is_some(), "Command unavailable");
         let Some(link) = link else {
-            self.phase = Some(if value == 1 {
+            self.phase = Some(if matches!(request, Request::Enable) {
                 Phase::Active
             } else {
                 Phase::Off
             });
             return Ok(());
         };
-        if value == 0 {
+        if matches!(request, Request::Off) {
             self.stop(link).await;
         } else if self.worker.is_none() {
             self.phase = Some(Phase::Opening);
             self.shutdown_link = Some(link.clone());
-            self.worker = Some(Worker::new(keep_stereo.then(|| link.device.address())));
+            self.worker = Some(Worker::new(
+                matches!(request, Request::KeepStereo).then(|| link.device.address()),
+            ));
         }
         Ok(())
     }
@@ -299,7 +308,7 @@ mod tests {
         assert_eq!(*radio.sent.borrow(), [START, STOP]);
         assert!(packets.is_closed());
         assert_eq!(mic.phase, None);
-        assert!(mic.set(1, None, false).await.is_err());
+        assert!(mic.set(Request::Enable, None).await.is_err());
         mic.available(&radio, true).await.unwrap();
         assert_eq!(mic.phase, Some(Phase::Off));
     }
