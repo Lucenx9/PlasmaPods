@@ -345,6 +345,11 @@ mod tests {
     async fn late_audio_beyond_80_ms_is_dropped() -> Result<()> {
         // Nothing reads: a stalled graph, or a burst after a radio stall.
         let (mut tx, mut rx) = tokio::net::unix::pipe::pipe()?;
+        // The default size can be smaller once per-user pipe limits are reached.
+        if rustix::pipe::fcntl_setpipe_size(&tx, 16 * 1024).is_err() {
+            eprintln!("skipped: cannot size the pipe for 80 ms of audio");
+            return Ok(());
+        }
         let mut admitted = Instant::now();
         for _ in 0..40 {
             write(&mut tx, &[1; BLOCK], &mut admitted).await?;
