@@ -51,6 +51,45 @@ TestCase {
         bridge.send("language", 1)
         compare(page.sentName, "")
     }
+    function test_retry_after_rejection() {
+        const editor = findChild(page, "nameEditor")
+        const save = findChild(page, "rename")
+        editor.text = " Caffè "
+        editor.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Return)
+        compare(page.sentName, "Caffè")
+        verify(!save.enabled)
+        respond({isError: true, error: {message: "Could not send command"}})
+        compare(editor.text, " Caffè ")
+        verify(save.enabled)
+        keyClick(Qt.Key_Return)
+        compare(page.sentName, "Caffè")
+        respond({isError: false})
+        compare(editor.text, "")
+    }
+    function test_new_draft_survives_reply() {
+        const editor = findChild(page, "nameEditor")
+        rename("First")
+        editor.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_X)
+        verify(findChild(page, "rename").enabled)
+        // Returning to the submitted text is still a new edit.
+        keyClick(Qt.Key_Backspace)
+        compare(editor.text, "First")
+        respond({isError: false})
+        report("First")
+        compare(editor.text, "First")
+    }
+    function test_pair_change_during_rename() {
+        rename("First")
+        bridge.state = {status: "ready", current: "demo-1", name: "Other"}
+        const editor = findChild(page, "nameEditor")
+        compare(editor.text, "")
+        editor.text = "First"
+        verify(findChild(page, "rename").enabled)
+        respond({isError: false})
+        compare(editor.text, "First")
+    }
     function test_confirmed() {
         rename("Accepted")
         respond({isError: false})
