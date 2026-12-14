@@ -34,14 +34,11 @@ impl App<'_> {
     }
 
     pub(super) async fn restore_hd(&mut self, link: &Link, pending: &mut bool) -> Result<()> {
-        if *pending && self.state.microphone.can_enable() {
-            *pending = false;
-            if let Some(mode) = self.state.remembered_hd {
-                self.state
-                    .microphone
-                    .set(HdRequest::Session(mode), Some(link))
-                    .await?;
-            }
+        if let Some(mode) = self.state.due_hd(pending) {
+            self.state
+                .microphone
+                .set(HdRequest::Session(mode), Some(link))
+                .await?;
         }
         Ok(())
     }
@@ -79,5 +76,20 @@ impl App<'_> {
             _ => anyhow::bail!("Command unavailable"),
         };
         self.state.microphone.set(request, link).await
+    }
+}
+
+impl super::State {
+    // Losing stereo removes the source without forgetting a saved choice.
+    // Try it again whenever stereo returns on the same connection.
+    pub(super) fn due_hd(&self, pending: &mut bool) -> Option<Mode> {
+        if !self.microphone.offered() {
+            *pending = true;
+        }
+        if !(*pending && self.microphone.can_enable()) {
+            return None;
+        }
+        *pending = false;
+        self.remembered_hd
     }
 }

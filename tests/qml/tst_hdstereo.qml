@@ -140,6 +140,18 @@ TestCase {
         compare(bridge.commands[1], ["hdMic", 0])
     }
 
+    function test_saved_choice_is_kept_when_enabling_again() {
+        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "stereo"})
+        // The previous test ends with a menu click. Avoid a synthesized double click.
+        wait(Qt.styleHints.mouseDoubleClickInterval)
+        mouseClick(openHD())
+        const remember = findChild(mic, "rememberHD")
+        tryVerify(() => remember.visible)
+        verify(remember.enabledValue)
+        mouseClick(findChild(mic, "keepStereo"))
+        compare(bridge.commands, [["rememberHD", 2]])
+    }
+
     function test_forget_when_stereo_unavailable() {
         bridge.state = Object.assign({}, bridge.state, {hdMic: null, rememberedHD: "stereo"})
         const forget = findChild(mic, "forgetHD")

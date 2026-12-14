@@ -18,7 +18,8 @@ ColumnLayout {
     readonly property int plainMode: 1
     readonly property int stereoMode: 2
     property bool remember: false
-    onChoosingChanged: remember = false
+    // Start from the saved choice so enabling HD again keeps it.
+    onChoosingChanged: remember = !!api.state.rememberedHD
     visible: sides || phase !== "" || (api.ready && api.state.hdMic === null && !!api.state.device?.model)
     onPhaseChanged: choosing = false
     Layout.fillWidth: true

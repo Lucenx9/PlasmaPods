@@ -42,7 +42,7 @@ pub enum Phase {
     Failed,
 }
 
-#[derive(Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Plain,
@@ -138,6 +138,10 @@ impl Microphone {
         }
         ensure!(!self.uncertain_stop, "Microphone stop not confirmed");
         Ok(())
+    }
+
+    pub fn offered(&self) -> bool {
+        self.phase.is_some()
     }
 
     pub fn can_enable(&self) -> bool {
