@@ -98,7 +98,7 @@ Per la pausa occorrono un solo flusso attivo sulle AirPods e un unico lettore MP
 
 Se mancano entrambi, PlasmaPods confronta `application.id` del flusso audio con la voce `DesktopEntry` del lettore MPRIS. Se manca anche questo identificativo, il nome dell’icona deve corrispondere alla voce desktop e i nomi dell’app e del nodo audio devono coincidere con l’ultima parte della voce. Il solo nome visualizzato non basta. Se i metadati mancano o sono ambigui la pausa può non funzionare, in particolare con Flatpak, Snap, Chromium ed Electron.
 
-PlasmaPods può riavviare solo un lettore che ha messo in pausa, con lo stesso flusso sulla stessa uscita e senza altri flussi attivi. Alcuni lettori eliminano il flusso in pausa e impediscono la ripresa.
+PlasmaPods può riavviare solo un lettore che ha messo in pausa, con lo stesso flusso sulla stessa uscita e senza altri flussi attivi. Al reinserimento, se Chromium conferma la pausa tramite MPRIS, PlasmaPods può riprendere il video anche mentre il browser mantiene attivo il flusso per alcuni secondi in silenzio. Alcuni lettori eliminano il flusso in pausa e impediscono la ripresa.
 
 Su AirPods 4 ANC, 5, Pro 2 e Pro 3 puoi attivare due o tre pressioni per passare al brano successivo o precedente. Il widget ricorda la scelta per questa coppia. Usala solo se il Bluetooth non cambia già traccia. PlasmaPods inoltra i comandi quando identifica un solo lettore MPRIS attivo sulle AirPods.
 

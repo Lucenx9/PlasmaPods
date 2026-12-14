@@ -74,7 +74,13 @@ impl Player {
     }
 }
 
-async fn media_owners(proxy: &DBusProxy<'_>) -> Result<BTreeMap<String, bool>> {
+#[derive(Default)]
+struct MediaOwner {
+    remote: bool,
+    chromium: bool,
+}
+
+async fn media_owners(proxy: &DBusProxy<'_>) -> Result<BTreeMap<String, MediaOwner>> {
     let names = proxy.list_names().await?;
     let mut owners = BTreeMap::new();
     for name in names
@@ -86,25 +92,37 @@ async fn media_owners(proxy: &DBusProxy<'_>) -> Result<BTreeMap<String, bool>> {
             Err(zbus::fdo::Error::NameHasNoOwner(_)) => continue,
             Err(error) => return Err(error.into()),
         };
-        *owners.entry(owner).or_insert(false) |= remote_player(name.as_str());
+        let service = owners.entry(owner).or_insert_with(MediaOwner::default);
+        service.remote |= remote_player(name.as_str());
+        service.chromium |= name
+            .strip_prefix("org.mpris.MediaPlayer2.chromium.instance")
+            .is_some_and(|pid| pid.parse::<u32>().is_ok());
     }
     Ok(owners)
 }
 
-async fn players(bus: &Connection) -> Result<BTreeMap<String, Player>> {
+#[derive(Default)]
+struct Players {
+    local: BTreeMap<String, Player>,
+    chromium: BTreeSet<String>,
+}
+
+async fn players(bus: &Connection) -> Result<Players> {
     let proxy = DBusProxy::new(bus).await?;
-    let mut players = BTreeMap::new();
-    for (owner, remote) in media_owners(&proxy).await? {
-        if remote {
+    let mut players = Players::default();
+    for (owner, service) in media_owners(&proxy).await? {
+        if service.remote {
             continue;
         }
-        match Player::lookup(bus, &proxy, &owner).await {
-            Ok(player) => {
-                players.insert(owner, player);
-            }
+        let player = match Player::lookup(bus, &proxy, &owner).await {
+            Ok(player) => player,
             Err(_) if !proxy.name_has_owner(owner.as_str().try_into()?).await? => continue,
             Err(error) => return Err(error),
+        };
+        if service.chromium {
+            players.chromium.insert(owner.clone());
         }
+        players.local.insert(owner, player);
     }
     Ok(players)
 }
@@ -174,7 +192,7 @@ pub(super) async fn playing(
         return Ok(None);
     };
     let players = players(bus).await?;
-    let Some(owner) = routed_owner(&players, streams, stream) else {
+    let Some(owner) = routed_owner(&players.local, streams, stream) else {
         return Ok(None);
     };
     let proxy = transport(bus, &owner).await?;
@@ -199,7 +217,7 @@ fn skip_candidates(
 async fn skip_target(bus: &Connection, sink: &Sink, streams: &[Value]) -> Result<Option<String>> {
     let players = players(bus).await?;
     let mut target = None;
-    for owner in skip_candidates(sink, streams, &players) {
+    for owner in skip_candidates(sink, streams, &players.local) {
         let status: String = transport(bus, &owner)
             .await?
             .get_property("PlaybackStatus")
@@ -299,28 +317,59 @@ impl Drop for Paused {
     }
 }
 
+enum ResumeTrigger {
+    Reinsertion,
+    Conversation,
+}
+
 impl Paused {
     fn active(&self) -> bool {
         !self.monitor.is_finished() && self.when.elapsed() < Duration::from_secs(30)
     }
 
     pub fn matches(&self, sink: &Sink, streams: &[Value]) -> bool {
-        self.active()
-            && self.output == sink.name
-            && self.index == sink.index
-            && streams.iter().all(|s| s["corked"] == true)
-            && streams
-                .iter()
-                .any(|s| s["index"] == self.stream && s["sink"] == self.index)
+        self.paused_stream(sink, streams, false).is_some()
+    }
+
+    fn paused_stream<'a>(
+        &self,
+        sink: &Sink,
+        streams: &'a [Value],
+        chromium: bool,
+    ) -> Option<&'a Value> {
+        if !self.active() || (&self.output, self.index) != (&sink.name, sink.index) {
+            return None;
+        }
+        let stream = self.original_input(streams)?;
+        (stream["corked"].as_bool()? || chromium).then_some(stream)
+    }
+
+    // The original input must be present exactly once. Every other input must be idle.
+    fn original_input<'a>(&self, streams: &'a [Value]) -> Option<&'a Value> {
+        let mut candidates = streams
+            .iter()
+            .filter(|s| s["index"] == self.stream || s["corked"] != true);
+        let stream = candidates.next()?;
+        if candidates.next().is_some() {
+            return None;
+        }
+        (stream["index"] == self.stream && stream["sink"] == self.index).then_some(stream)
     }
 
     pub async fn resume(self, bus: &Connection, sink: &Sink, streams: &[Value]) -> Result<()> {
-        self.resume_with(bus, async { Ok((sink.clone(), streams.to_vec())) })
-            .await
+        self.resume_with(bus, ResumeTrigger::Reinsertion, async {
+            Ok((sink.clone(), streams.to_vec()))
+        })
+        .await
     }
 
-    async fn resume_on(self, bus: &Connection, address: bluer::Address) -> Result<()> {
-        self.resume_with(bus, async {
+    async fn resume_on(
+        self,
+        bus: &Connection,
+        address: bluer::Address,
+        trigger: ResumeTrigger,
+    ) -> Result<()> {
+        self.resume_with(bus, trigger, async {
             Ok((Sink::find(address).await?, streams().await?))
         })
         .await
@@ -329,24 +378,27 @@ impl Paused {
     async fn resume_with(
         self,
         bus: &Connection,
+        trigger: ResumeTrigger,
         route: impl Future<Output = Result<(Sink, Vec<Value>)>>,
     ) -> Result<()> {
         if !self.active() {
             return Ok(());
         }
         let players = players(bus).await?;
-        if !players.contains_key(&self.owner) {
+        if !players.local.contains_key(&self.owner) {
             return Ok(());
         }
+        // Chromium can feed silence for ten seconds after reporting Paused.
+        let chromium =
+            matches!(trigger, ResumeTrigger::Reinsertion) && players.chromium.contains(&self.owner);
         let proxy = transport(bus, &self.owner).await?;
         if proxy.get_property::<String>("PlaybackStatus").await? != "Paused" {
             return Ok(());
         }
         // The paused input may move while the MPRIS calls are in flight.
         let (sink, streams) = route.await?;
-        let stream = streams.iter().find(|s| s["index"] == self.stream);
-        if self.matches(&sink, &streams)
-            && stream.and_then(|s| owner_of(&players, s)).as_ref() == Some(&self.owner)
+        if let Some(stream) = self.paused_stream(&sink, &streams, chromium)
+            && owner_of(&players.local, stream).as_ref() == Some(&self.owner)
         {
             proxy.call_noreply("Play", &()).await?;
         }
@@ -473,7 +525,9 @@ impl Playback {
                 if let Some((_, Some(ticket))) = self.speech.take()
                     && resume
                 {
-                    ticket.resume_on(bus, worker.address).await?;
+                    ticket
+                        .resume_on(bus, worker.address, ResumeTrigger::Conversation)
+                        .await?;
                 }
             }
             2 => self.pause_speech(bus, worker.address, speech).await?,
@@ -529,7 +583,9 @@ impl Playback {
                 let Some((_, ticket)) = self.recent.take() else {
                     return Ok(());
                 };
-                ticket.resume_on(bus, address).await?;
+                ticket
+                    .resume_on(bus, address, ResumeTrigger::Reinsertion)
+                    .await?;
             }
         }
         Ok(())

@@ -105,6 +105,24 @@ async fn mixed_audio_blocks_autopause_but_stem_can_target_one_player() -> Result
 }
 
 #[tokio::test]
+async fn paused_status_alone_cannot_resume_an_active_non_chromium_stream() -> Result<()> {
+    let (mut daemon, _player, bus, mut calls) = mpris::setup(true).await?;
+    let (sink, stream) = route();
+    let ticket = pause_routed(&bus, &sink, std::slice::from_ref(&stream))
+        .await?
+        .unwrap();
+    assert_eq!(calls.try_recv()?, "Pause");
+    ticket.resume(&bus, &sink, &[stream]).await?;
+    assert!(
+        timeout(Duration::from_millis(150), calls.recv())
+            .await
+            .is_err()
+    );
+    daemon.kill().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn successful_pause_call_without_a_paused_player_never_allows_resume() -> Result<()> {
     let (mut daemon, _player, client, mut calls) = mpris::setup(false).await?;
     let (sink, stream) = route();

@@ -98,7 +98,7 @@ To pause playback, PlasmaPods needs one active stream on the AirPods and exactly
 
 If both process details are missing, PlasmaPods compares the audio stream’s `application.id` with the player’s MPRIS `DesktopEntry`. If the stream also lacks that ID, the icon name must match the desktop entry, and the application and node names must agree with the last part of the entry. A display name alone is insufficient. Missing or ambiguous metadata can prevent pausing, particularly with Flatpak, Snap, Chromium and Electron.
 
-PlasmaPods can resume only a player it paused, with the same stream on the same output and no active audio streams. Players that destroy paused streams cannot resume automatically.
+PlasmaPods can resume only a player it paused, with the same stream on the same output and no other active audio streams. When you put an AirPod back in, PlasmaPods can resume a video if Chromium confirms the pause over MPRIS, even while the browser keeps its stream running silently for a few seconds. Players that destroy paused streams cannot resume automatically.
 
 On AirPods 4 ANC, 5, Pro 2 and Pro 3 you can enable double and triple presses for next and previous track. The widget remembers this opt-in per pair. Enable only if native Bluetooth controls do not already skip tracks. PlasmaPods forwards presses to one unambiguous active MPRIS player.
 
