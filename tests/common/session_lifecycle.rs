@@ -253,6 +253,264 @@ async fn disabled_allow_off_drops_deferred_off_cycle_restore() -> Result<()> {
     Ok(())
 }
 
+fn preset_for(model: Model, mode: u8) -> Result<crate::preferences::Preset> {
+    let mut capture = Session::new("ready", false);
+    capture.device = plasmapods::Device {
+        model: Some(model),
+        ..Default::default()
+    };
+    for frame in [
+        [4, 0, 4, 0, 9, 0, 0x0d, mode, 0, 0, 0],
+        [4, 0, 4, 0, 9, 0, 0x2e, 50, 0, 0, 0],
+        [4, 0, 4, 0, 9, 0, 0x26, 1, 0, 0, 0],
+        [4, 0, 4, 0, 9, 0, 0x28, 2, 0, 0, 0],
+    ] {
+        assert!(capture.device.receive(&frame));
+    }
+    crate::preferences::Preset::capture(&capture)
+}
+
+fn ready_pair(app: &mut App<'_>, model: Model) -> Pair {
+    let pair = Pair::simulated(0, model);
+    app.state.pairs = vec![pair.clone()];
+    app.state.current = Some(pair.id.clone());
+    app.state.session.status = "ready";
+    app.state.session.device = plasmapods::Device {
+        model: Some(model),
+        ..Default::default()
+    };
+    pair
+}
+
+#[tokio::test]
+async fn pinned_off_preset_waits_for_mode_and_allow_off() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    app.prefs
+        .set_preset(pair.preference_key(), Some(preset_for(model, 1)?));
+    app.prefs
+        .remember_control(pair.preference_key(), "allowOff", 1);
+    app.apply_preferences();
+
+    let mut startup = app.startup()?;
+    app.state.session.sent("allowOff", 1);
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_none());
+
+    assert!(
+        app.state
+            .session
+            .device
+            .receive(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
+    );
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_none());
+
+    assert!(
+        app.state
+            .session
+            .device
+            .receive(&[4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0])
+    );
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_some());
+
+    // Losing allowOff during the settling window cancels restore_at.
+    assert!(
+        app.state
+            .session
+            .device
+            .receive(&[4, 0, 4, 0, 9, 0, 0x34, 2, 0, 0, 0])
+    );
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_none());
+
+    assert!(
+        app.state
+            .session
+            .device
+            .receive(&[4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0])
+    );
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_some());
+    app.consume_restore(&mut startup);
+    app.restore_listening(None).await;
+    assert_eq!(app.state.session.device.settings.get("mode"), Some(&1));
+    Ok(())
+}
+
+#[tokio::test]
+async fn pinned_anc_preset_waits_for_single_bud_permission() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    app.prefs
+        .set_preset(pair.preference_key(), Some(preset_for(model, 2)?));
+    app.apply_preferences();
+
+    let mut startup = app.startup()?;
+    // If mode arrives before wear, a single-bud wear report during settling cancels restore_at.
+    assert!(
+        app.state
+            .session
+            .device
+            .receive(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
+    );
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_some());
+    assert!(app.state.session.device.receive(&[4, 0, 4, 0, 6, 0, 0, 1]));
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_none());
+
+    assert!(
+        app.state
+            .session
+            .device
+            .receive(&[4, 0, 4, 0, 9, 0, 0x1b, 1, 0, 0, 0])
+    );
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_some());
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_app_profile_keeps_waiting_reconnect_restore() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    let off = preset_for(model, 1)?;
+    app.prefs.set_preset(pair.preference_key(), Some(off));
+    let mut capture = Session::new("ready", false);
+    capture.device = plasmapods::Device {
+        model: Some(model),
+        ..Default::default()
+    };
+    assert!(
+        capture
+            .device
+            .receive(&[4, 0, 4, 0, 9, 0, 0x0d, 1, 0, 0, 0])
+    );
+    app.prefs
+        .profiles
+        .entry(pair.preference_key())
+        .or_default()
+        .save(1, &capture)?;
+    app.prefs
+        .profiles
+        .entry(pair.preference_key())
+        .or_default()
+        .bind("1:music")?;
+    app.apply_preferences();
+
+    let mut startup = app.startup()?;
+    assert!(
+        app.state
+            .session
+            .device
+            .receive(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
+    );
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_none());
+
+    // App rule requiring Off fails while allowOff is unconfirmed; reconnect restore must survive.
+    app.on_application(Some("music".into()), None, Some(&mut startup))
+        .await;
+    assert!(startup.allow_restore);
+    assert!(!app.restore.0.contains(&pair.id));
+
+    assert!(
+        app.state
+            .session
+            .device
+            .receive(&[4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0])
+    );
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_some());
+    Ok(())
+}
+
+#[tokio::test]
+async fn unrelated_requests_keep_pending_listening_restore() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    app.state.simulate(model);
+    app.prefs.remember_control(pair.preference_key(), "mode", 2);
+    app.apply_preferences();
+
+    let mut startup = app.startup()?;
+    app.schedule_restore(&mut startup);
+    let scheduled = startup.restore_at.expect("saved mode arms restore_at");
+
+    for (key, value, text) in [
+        ("volume", 55, None),
+        ("language", 2, None),
+        ("clearHistory", 1, None),
+        ("select", 0, Some(pair.id.clone())),
+    ] {
+        let (mut req, reply) = request(key, value);
+        req.target = Some(pair.id.clone());
+        req.text = text;
+        assert!(!app.request(req, None, &mut startup).await?);
+        reply.await??;
+        assert!(startup.allow_restore, "{key} canceled restore");
+        assert_eq!(startup.restore_at, Some(scheduled));
+        assert!(!app.restore.0.contains(&pair.id));
+    }
+
+    // Disabling allowOff during settling cancels a pending Off restore immediately.
+    app.prefs.remember_control(pair.preference_key(), "mode", 1);
+    app.apply_preferences();
+    assert!(
+        app.state
+            .session
+            .device
+            .receive(&[4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0])
+    );
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_some());
+    let (mut req, reply) = request("remember.allowOff", 0);
+    req.target = Some(pair.id.clone());
+    assert!(!app.request(req, None, &mut startup).await?);
+    reply.await??;
+    assert!(startup.restore_at.is_none());
+    assert!(startup.allow_restore);
+    Ok(())
+}
+
+#[tokio::test]
+async fn listening_and_restore_requests_consume_pending_restore() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    app.state.simulate(model);
+
+    for (key, value) in [("remember.mode", 3), ("restore", 0)] {
+        app.restore = Restore::default();
+        app.prefs
+            .set_preset(pair.preference_key(), Some(preset_for(model, 2)?));
+        app.apply_preferences();
+        let mut startup = app.startup()?;
+        app.schedule_restore(&mut startup);
+        assert!(startup.restore_at.is_some());
+
+        let (mut req, reply) = request(key, value);
+        req.target = Some(pair.id.clone());
+        assert!(!app.request(req, None, &mut startup).await?);
+        reply.await??;
+        assert!(!startup.allow_restore, "{key} did not consume restore");
+        assert!(startup.restore_at.is_none());
+        assert!(app.restore.0.contains(&pair.id));
+    }
+    Ok(())
+}
+
 // Run by scripts/check with a settings directory that cannot be created.
 #[tokio::test]
 #[ignore = "requires an unwritable XDG_CONFIG_HOME"]
