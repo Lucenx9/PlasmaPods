@@ -23,7 +23,6 @@ pub async fn access(bus: &Connection, addr: Address, op: Operation<'_>) -> Resul
         )
         .await?;
         let wallet: String = proxy.call("localWallet", &()).await?;
-        // Even for deletion, open first. keyDoesNotExist can mean a failed lookup.
         let handle: i32 = proxy.call("open", &(wallet, 0_i64, APP)).await?;
         ensure!(handle >= 0);
         let result = entry(&proxy, handle, &addr.to_string(), op).await;
@@ -62,10 +61,9 @@ async fn entry(
             }
         }
         Operation::Delete => {
-            if proxy.call::<_, _, bool>("hasEntry", &params).await? {
-                let status: i32 = proxy.call("removeEntry", &params).await?;
-                ensure!(status == 0);
-            }
+            // Both hasEntry and keyDoesNotExist can report absence on a lookup error.
+            let status: i32 = proxy.call("removeEntry", &params).await?;
+            ensure!(status == 0);
         }
     }
     Ok(None)

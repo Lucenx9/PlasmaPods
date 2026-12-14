@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
-import org.kde.kirigami as K
 
 ColumnLayout {
     id: view
@@ -47,7 +46,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         visible: text.length > 0
         text: view.removal === "pending" ? view.api.translate("Removing proximity keys from KWallet…") :
-              view.removal === "failed" ? view.api.translate("KWallet could not confirm removal of the proximity keys.") :
+              view.removal === "failed" ? view.api.translate("KWallet could not confirm removal of the proximity keys. If you never enabled proximity, no action is needed.") :
               success.running ? view.api.translate("Local settings and battery history deleted.") : ""
     }
     QQC.Button {

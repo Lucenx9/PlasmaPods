@@ -46,6 +46,15 @@ TestCase {
         tryCompare(dialog, "visible", false)
         compare(commands.length, 0)
     }
+    function test_reconnect_cancels_confirmation() {
+        const dialog = openConfirmation()
+        bridge.state = Object.assign({}, bridge.state, {status:"offline"})
+        tryCompare(dialog, "visible", false)
+        select("first", 1, {})
+        tryVerify(() => findChild(page, "forgetPair").visible)
+        verify(!dialog.visible)
+        compare(commands.length, 0)
+    }
     function test_confirm_data() { return [{tag:"it", lang:2}, {tag:"en", lang:1}] }
     function test_confirm(data) {
         select("first", data.lang, {})

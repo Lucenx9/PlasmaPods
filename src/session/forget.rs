@@ -38,8 +38,11 @@ impl App<'_> {
             self.nearby.forget(addr, self.state.language);
             return Ok(());
         }
-        let mut next = self.prefs.clone();
-        next.forget_pair(&key);
+        ensure!(req.key == "forgetPair", "Command unavailable");
+        let next = self
+            .prefs
+            .without_pair(&key, self.state.demo)
+            .context("Could not save settings")?;
         self.commit_preferences(next)?;
         if let Some(addr) = address {
             self.nearby.forget(addr, self.state.language);

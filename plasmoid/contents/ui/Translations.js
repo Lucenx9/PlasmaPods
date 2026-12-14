@@ -171,7 +171,7 @@ const italian = {
     "Bluetooth pairing and other devices are unchanged.": "L’abbinamento Bluetooth e gli altri dispositivi resteranno invariati.",
     "Delete data": "Elimina dati",
     "Removing proximity keys from KWallet…": "Rimozione delle chiavi di prossimità da KWallet…",
-    "KWallet could not confirm removal of the proximity keys.": "KWallet non ha confermato la rimozione delle chiavi di prossimità.",
+    "KWallet could not confirm removal of the proximity keys. If you never enabled proximity, no action is needed.": "KWallet non ha confermato la rimozione delle chiavi di prossimità. Se non hai mai attivato la prossimità, non devi fare nulla.",
     "Local settings and battery history deleted.": "Impostazioni locali e cronologia della batteria eliminate.",
     "Retry key removal": "Riprova a rimuovere le chiavi",
     "Cancel": "Annulla",

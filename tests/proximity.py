@@ -77,7 +77,8 @@ class Wallet(dbus.service.Object):
 
     @dbus.service.method(WALLET, in_signature="isss", out_signature="b")
     def hasEntry(self, handle, folder, key, app):
-        return self.present
+        # A failed listEntries also looks like an absent key.
+        return self.present and not self.locked
 
     @dbus.service.method(WALLET, in_signature="isss", out_signature="i")
     def removeEntry(self, handle, folder, key, app):
@@ -333,6 +334,19 @@ class Sandbox:
         wait(lambda: self.popup.messages)
         assert "removed" in self.popup.messages[0] and self.buds.attempts == 1
 
+    @staticmethod
+    def reject_unreadable_settings(app, target, cfg, history):
+        original = cfg.read_bytes()
+        cfg.write_text("{")
+        try:
+            app.SetFor(target, "forgetPair", target, dbus_interface=APP)
+        except dbus.DBusException as error:
+            assert "Could not save settings" in str(error)
+        else:
+            raise AssertionError("Replaced unreadable settings")
+        assert cfg.read_text() == "{" and history.exists()
+        cfg.write_bytes(original)
+
     def forget_pair(self, env, cfg):
         other = "00:11:22:33:44:01"
         prefs = json.loads(cfg.read_text())
@@ -358,6 +372,7 @@ class Sandbox:
 
             wait(lambda: state()["status"] == "offline")
             target = state()["current"]
+            self.reject_unreadable_settings(app, target, cfg, folder / f"{PAIR}.json")
             app.SetFor(target, "forgetPair", target, dbus_interface=APP)
             wait(lambda: state()["keyRemovals"].get(target) == "failed")
             assert self.wallet.present and self.buds.values["Paired"]
