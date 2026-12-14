@@ -130,6 +130,6 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         opacity: 0.8
-        text: view.api.translate("Saves the confirmed listening mode, adaptive level, personalized volume and conversation setting. Turn off to clear.")
+        text: view.api.translate("Pin the confirmed listening settings for reconnects. While pinned, changes to those settings are temporary. Turn off to clear the snapshot.")
     }
 }

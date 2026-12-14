@@ -5,10 +5,13 @@ use tokio::time::{Duration, timeout};
 
 impl App<'_> {
     pub(super) async fn restore_listening(&mut self, link: Option<&Link>) {
-        let Some(preset) = self.prefs.get(self.preference_key().as_deref()).preset else {
-            return;
+        let preset = self.prefs.get(self.preference_key().as_deref()).preset;
+        let result = if let Some(preset) = preset {
+            self.send_changes(preset, link).await
+        } else {
+            self.restore_manual_mode(link).await
         };
-        if self.send_changes(preset, link).await.is_err() {
+        if result.is_err() {
             self.state.session.error = "Could not restore listening settings".into();
         }
     }
@@ -76,7 +79,12 @@ impl App<'_> {
         Ok(())
     }
 
-    pub(super) async fn on_application(&mut self, app: Option<String>, link: Option<&Link>) {
+    pub(super) async fn on_application(
+        &mut self,
+        app: Option<String>,
+        link: Option<&Link>,
+        startup: Option<&mut super::Startup>,
+    ) {
         let Some(preset) = self
             .trigger
             .change(app)
@@ -84,6 +92,9 @@ impl App<'_> {
         else {
             return;
         };
+        if let Some(startup) = startup {
+            self.consume_restore(startup);
+        }
         if self.apply_preset(preset, link).await.is_err() {
             self.state.session.error = "Could not apply listening profile".into();
         }

@@ -24,7 +24,7 @@ QQC.AbstractButton {
         function onCurrentChanged() { options.close() }
     }
     onVisibleChanged: if (!visible) options.close()
-    onClicked: known ? change(!enabledValue) : options.popup()
+    onClicked: known && !api.isDefault(objectName) ? change(!enabledValue) : options.popup()
     QQC.Menu {
         id: options
         objectName: "toggleOptions"

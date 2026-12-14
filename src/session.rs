@@ -1,4 +1,5 @@
 mod connection;
+mod controls;
 mod hd;
 mod listening;
 
@@ -21,6 +22,10 @@ struct State {
     remembered_hd: Option<crate::microphone::Mode>,
     #[serde(rename = "microphoneSide")]
     microphone_side: Option<u8>,
+    #[serde(rename = "savedControls")]
+    saved_controls: crate::preferences::Controls,
+    #[serde(skip)]
+    save_pending_mode: bool,
     demo: bool,
     pairs: Vec<Pair>,
     current: Option<String>,
@@ -247,6 +252,7 @@ pub async fn run(
 #[derive(Default)]
 struct Startup {
     subscribed: bool,
+    deferred: crate::preferences::Controls,
     allow_restore: bool,
     restore_at: Option<Instant>,
 }
@@ -349,6 +355,7 @@ impl App<'_> {
         self.state.session.set_alerts(prefs.alerts);
         self.state.restore = prefs.preset.is_some();
         self.state.remembered_hd = prefs.remembered_hd;
+        self.state.saved_controls = self.prefs.controls(self.preference_key().as_deref());
         self.state.microphone_side = prefs.microphone_side.filter(|side| *side <= 2);
         self.state.profiles = self
             .preference_key()
@@ -473,6 +480,7 @@ impl App<'_> {
             .simulate(pair.demo.context("Device unavailable")?);
         self.state.name = pair.name;
         self.restore_microphone_side(None).await;
+        self.restore_controls(None).await;
         self.restore_listening(None).await;
         Ok(())
     }
@@ -513,7 +521,7 @@ impl App<'_> {
             }
             _ if self.state.session.status != "ready" => anyhow::bail!("AirPods disconnected"),
             "demoApp" => {
-                self.on_application(req.text.clone().filter(|s| !s.is_empty()), None)
+                self.on_application(req.text.clone().filter(|s| !s.is_empty()), None, None)
                     .await;
                 Ok(())
             }
@@ -776,6 +784,7 @@ impl App<'_> {
                 }
                 Some(req) = self.rx.recv() => {
                     self.consume_restore(&mut startup);
+                    startup.deferred.remove(req.control_key());
                     if self.request(req, link, &mut deadline).await? {return Ok(());}
                 }
                 change = self.state.microphone.changed() => self.state.microphone.advance(change, link).await,
@@ -786,7 +795,7 @@ impl App<'_> {
                     }
                 }
                 Some(app) = applications.next(), if self.rules_enabled(&startup) => {
-                    self.on_application(app, Some(link)).await;
+                    self.on_application(app, Some(link), Some(&mut startup)).await;
                     deadline = Instant::now() + Duration::from_secs(4);
                 }
                 _ = self.nearby.changed() => {},
@@ -827,10 +836,11 @@ impl App<'_> {
         self.report(link, data).await;
         if waiting_for_model && self.state.session.device.model.is_some() {
             self.restore_microphone_side(Some(link)).await;
-            if startup.allow_restore {
-                startup.restore_at = Some(Instant::now() + Duration::from_secs(1));
-            }
+            startup.deferred = self.restore_controls(Some(link)).await;
+        } else if !startup.deferred.is_empty() {
+            self.retry_deferred(startup, link).await;
         }
+        self.schedule_restore(startup);
         Ok(())
     }
 
@@ -856,7 +866,7 @@ impl App<'_> {
         let result = result.map(|_| ());
         if result.is_ok()
             && matches!(
-                (req.key.as_str(), req.value),
+                (req.control_key(), req.value),
                 ("duck" | "duckMode" | "duckResume", _) | ("conversation", 0)
             )
         {
@@ -894,7 +904,7 @@ impl App<'_> {
         self.apply(req, Some(link)).await?;
         if self.state.profiles.automated()
             && matches!(
-                req.key.as_str(),
+                req.control_key(),
                 "profileApply" | "mode" | "level" | "personal" | "conversation"
             )
         {
@@ -947,9 +957,11 @@ impl App<'_> {
             .await;
             return;
         }
+        let pending = self.state.session.pending;
         let Some(event) = self.state.session.report(frame) else {
             return;
         };
+        self.confirm_manual_mode(pending);
         self.update_readings(frame);
         if event.connected {
             self.on_ready(link).await;
@@ -1076,7 +1088,10 @@ impl App<'_> {
                 self.rename(req.text.as_deref().context("Invalid value")?, link)
                     .await
             }
-            _ => self.control(&req.key, req.value, link).await,
+            _ => match req.remembered_control() {
+                Some(key) => self.choose_control(key, req.value, link).await,
+                None => self.control(&req.key, req.value, link).await,
+            },
         }
     }
 
@@ -1118,6 +1133,7 @@ impl App<'_> {
                 self.state.session.pending.is_none(),
                 "Listening mode change in progress"
             );
+            self.state.save_pending_mode = false;
         }
         if let Some(link) = link {
             link.send(&frame).await.context("Could not send command")?;

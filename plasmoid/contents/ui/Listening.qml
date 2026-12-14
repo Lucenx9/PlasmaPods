@@ -7,8 +7,20 @@ ColumnLayout {
     id: root
     required property Bridge api
     spacing: 7
+    readonly property string adaptiveLabel: api.label("level", api.translate("Ambient noise allowed"))
 
-    QQC.Label { text: root.api.translate("Noise Control"); font.bold: true }
+    QQC.Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        font.bold: true
+        text: {
+            const title = root.api.translate("Noise Control")
+            const saved = root.api.state.savedControls?.mode
+            if (!saved || root.api.settings.mode !== undefined) return title
+            const names = ["", "Off", "Noise Cancellation", "Transparency", "Adaptive"]
+            return title + " · " + root.api.translate(names[saved]) + " · " + root.api.translate("saved")
+        }
+    }
     RowLayout {
         Layout.fillWidth: true
         spacing: 3
@@ -72,7 +84,7 @@ ColumnLayout {
             objectName: "noiseAllowed"
             Layout.fillWidth: true
             api: root.api
-            Accessible.name: root.api.translate("Ambient noise allowed")
+            Accessible.name: root.adaptiveLabel
             reportedValue: 100 - (root.api.settings.level ?? 0)
             live: false
             setting: "level"
@@ -86,7 +98,8 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: root.api.state.pending ? root.api.translate("Waiting for AirPods…") :
               root.api.ready && !(root.api.state.modes ?? []).includes(2) ? root.api.translate("Wear both AirPods to use Noise Cancellation.") :
-              root.api.supports("level") && root.api.settings.mode === 4 && root.api.settings.level === undefined ? root.api.translate("Adaptive level unavailable") :
-              root.api.settings.mode === 4 && root.api.sent.level !== undefined ? root.api.translate("Adaptive level sent") : ""
+              root.api.settings.mode === 4 && root.api.sent.level !== undefined ? root.api.translate("Adaptive level sent") :
+              root.api.settings.mode === 4 && root.api.state.device?.settings?.level === undefined ?
+                  root.adaptiveLabel : ""
     }
 }

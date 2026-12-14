@@ -15,7 +15,19 @@ QtObject {
         return translate(state.hdMic === "starting" ? "Starting the microphone…" : "Microphone in use")
     }
     readonly property var sent: state.device?.sent ?? ({})
-    readonly property var settings: Object.assign({}, state.device?.settings ?? {}, sent)
+    // Display hints only. Capabilities and profile capture require real reports.
+    readonly property var defaults: ({
+        press: 0, hold: 0, calls: 0, swipeInterval: 1, swipe: 1, crown: 0,
+        cycle: 6, chime: 75, level: 50, one: 0, allowOff: 0, personal: 0, conversation: 0
+    })
+    readonly property var settings: {
+        const values = {}
+        for (const key of state.device?.model?.controls ?? []) {
+            if (defaults[key] !== undefined)
+                values[key] = state.savedControls?.[key] ?? defaults[key]
+        }
+        return Object.assign(values, state.device?.settings ?? {}, sent)
+    }
     readonly property string systemLanguage: Qt.uiLanguage || Qt.locale().uiLanguages[0] || "en"
     readonly property bool italian: state.language === 2 ||
         (!state.language && /^it($|[-_])/i.test(systemLanguage))
@@ -55,8 +67,16 @@ QtObject {
         return translate(Object.prototype.hasOwnProperty.call(Translations.italian, source) ?
                          source : "Command failed. Try again.")
     }
+    function isDefault(key) {
+        return defaults[key] !== undefined && supports(key) && state.savedControls?.[key] === undefined &&
+            state.device?.settings?.[key] === undefined && sent[key] === undefined
+    }
     function label(key, title) {
-        return sent[key] === undefined ? title : title + " · " + translate("sent")
+        if (sent[key] !== undefined) return title + " · " + translate("sent")
+        if (state.device?.settings?.[key] !== undefined || settings[key] === undefined) return title
+        if (state.savedControls?.[key] !== undefined) return title + " · " + translate("saved")
+        const source = key === "cycle" || key === "calls" ? translate("default") : translate("widget default")
+        return title + " · " + source
     }
     property string lastError: ""
     readonly property string failure: errorMessage(lastError)
@@ -93,7 +113,8 @@ QtObject {
     function send(key, value, finished) {
         const id = ++commandId
         lastError = ""
-        const args = [key, String(value)]
+        const remember = current && state.savedControls && supports(key) && key !== "microphone"
+        const args = [remember ? "remember." + key : key, String(value)]
         if (current) args.unshift(current)
         call(current ? "SetFor" : "Set", args, reply => {
             if (finished) finished(!reply.isError)

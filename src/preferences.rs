@@ -58,6 +58,21 @@ pub struct Preset {
 }
 
 impl Preset {
+    fn entries(self) -> [(&'static str, Option<u8>); 4] {
+        [
+            ("personal", self.personal),
+            ("conversation", self.conversation),
+            ("level", self.level),
+            ("mode", Some(self.mode)),
+        ]
+    }
+
+    pub fn covers(self, key: &str) -> bool {
+        self.entries()
+            .iter()
+            .any(|(name, value)| *name == key && value.is_some())
+    }
+
     pub fn capture(session: &plasmapods::Session) -> Result<Self> {
         let device = &session.device;
         let confirmed = |key| {
@@ -79,21 +94,16 @@ impl Preset {
     }
 
     pub fn changes(self, device: &plasmapods::Device) -> Vec<(&'static str, u8)> {
-        [
-            ("personal", self.personal),
-            ("conversation", self.conversation),
-            ("level", self.level),
-            ("mode", Some(self.mode)),
-        ]
-        .into_iter()
-        .filter_map(|(key, desired)| {
-            let value = desired?;
-            let actual = device.settings.get(key)?;
-            let pending = device.sent.get(key).is_some_and(|sent| *sent != value);
-            ((*actual != value || pending) && device.command(key, value).is_some())
-                .then_some((key, value))
-        })
-        .collect()
+        self.entries()
+            .into_iter()
+            .filter_map(|(key, desired)| {
+                let value = desired?;
+                let actual = device.settings.get(key)?;
+                let pending = device.sent.get(key).is_some_and(|sent| *sent != value);
+                ((*actual != value || pending) && device.command(key, value).is_some())
+                    .then_some((key, value))
+            })
+            .collect()
     }
 }
 
@@ -121,6 +131,8 @@ impl Default for DevicePrefs {
     }
 }
 
+pub type Controls = BTreeMap<String, u8>;
+
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Preferences {
     #[serde(flatten)]
@@ -131,6 +143,8 @@ pub struct Preferences {
     pub indicator: bool,
     #[serde(default)]
     devices: BTreeMap<String, DevicePrefs>,
+    #[serde(default)]
+    controls: BTreeMap<String, Controls>,
     #[serde(default)]
     pub profiles: BTreeMap<String, crate::profiles::Profiles>,
 }
@@ -161,6 +175,10 @@ impl Preferences {
         prefs.defaults.preset = None;
         prefs.defaults.remembered_hd = None;
         prefs.defaults.microphone_side = None;
+        for controls in prefs.controls.values_mut() {
+            controls.remove("microphone");
+            plasmapods::Device::validate_settings(controls);
+        }
         if prefs.language > 2 {
             prefs.language = 0
         }
@@ -195,6 +213,24 @@ impl Preferences {
             .copied()
             .unwrap_or(self.defaults)
     }
+    pub fn controls(&self, device: Option<&str>) -> Controls {
+        let mut choices = device
+            .and_then(|id| self.controls.get(id))
+            .cloned()
+            .unwrap_or_default();
+        if let Some(snapshot) = self.get(device).preset {
+            choices.retain(|key, _| !snapshot.covers(key));
+        }
+        choices
+    }
+
+    pub fn remember_control(&mut self, device: String, key: &str, value: u8) {
+        self.controls
+            .entry(device)
+            .or_default()
+            .insert(key.to_owned(), value);
+    }
+
     pub fn update(&mut self, device: Option<String>, key: &str, v: u8) -> Result<()> {
         match key {
             "language" if v <= 2 => self.language = v,

@@ -34,7 +34,7 @@ QQC.Slider {
     }
     function commit(amount) {
         modified = false
-        if (canceled || !visible || !api.ready || (known && amount === targetValue)) {
+        if (canceled || !visible || !api.ready || (known && amount === targetValue && !api.isDefault(setting))) {
             restore()
             return
         }
