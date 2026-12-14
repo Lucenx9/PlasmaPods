@@ -76,6 +76,7 @@ async fn exercise() -> Result<()> {
     assert_eq!(fs::read_to_string("default")?, "alsa_output.builtin\n");
     sink.set("output", 1).await?;
     assert!(Sink::monitored(pair).await?.default_output);
+    check_browser_reinsertion(pair).await?;
     check_active_app(pair).await?;
     check_stalled_player(pair).await?;
     let worker = Conversation::new(pair);
@@ -319,6 +320,50 @@ async fn check_resume_route(pair: bluer::Address) -> Result<()> {
             .await
             .is_err(),
         "Play sent after the paused stream moved to the speakers"
+    );
+    daemon.kill().await?;
+    Ok(())
+}
+
+async fn check_browser_reinsertion(pair: bluer::Address) -> Result<()> {
+    use plasmapods::audio::{Playback, Wear};
+    use serde_json::json;
+
+    let (mut daemon, browser, bus, mut calls) = mpris::setup(true).await?;
+    browser
+        .request_name(format!(
+            "org.mpris.MediaPlayer2.chromium.instance{}",
+            std::process::id()
+        ))
+        .await?;
+    let mut playback = Playback::default();
+    let video = json!({"index":7,"sink":42,"corked":false,"properties":{
+        "application.process.id": std::process::id().to_string()
+    }});
+    let remove = || Wear::Removed {
+        before: 2,
+        resume: true,
+    };
+    fs::write("streams", format!("[{video}]\n"))?;
+    playback.wear(&bus, pair, remove()).await?;
+    assert_eq!(calls.try_recv()?, "Pause");
+    // Chromium reports Paused while the mixer still feeds silence to the same input.
+    playback.wear(&bus, pair, Wear::Reinserted(2)).await?;
+    assert_eq!(
+        timeout(Duration::from_secs(1), calls.recv())
+            .await
+            .expect("missing Play after reinsertion"),
+        Some("Play")
+    );
+    playback.wear(&bus, pair, remove()).await?;
+    assert_eq!(calls.try_recv()?, "Pause");
+    let other = json!({"index":8,"sink":19,"corked":false});
+    fs::write("streams", format!("[{video},{other}]\n"))?;
+    playback.wear(&bus, pair, Wear::Reinserted(2)).await?;
+    assert!(
+        timeout(Duration::from_millis(150), calls.recv())
+            .await
+            .is_err()
     );
     daemon.kill().await?;
     Ok(())
