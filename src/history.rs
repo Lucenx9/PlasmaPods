@@ -117,12 +117,17 @@ impl History {
     }
 
     pub fn record(&mut self, key: &str, device: &Device, demo: bool) -> Result<()> {
+        self.log(key, demo)
+            .discharge
+            .record(device, std::time::Duration::from_secs(now()));
+        self.snapshot(key, device.levels, demo)
+    }
+
+    pub fn snapshot(&mut self, key: &str, levels: [Option<u8>; 3], demo: bool) -> Result<()> {
         let log = self.log(key, demo);
         let at = now();
-        log.discharge
-            .record(device, std::time::Duration::from_secs(at));
         if log.unavailable
-            || device.levels == [None; 3]
+            || levels == [None; 3]
             || log
                 .samples
                 .back()
@@ -131,10 +136,7 @@ impl History {
             return Ok(());
         }
         let mut next = log.samples.clone();
-        next.push_back(Sample {
-            at,
-            levels: device.levels,
-        });
+        next.push_back(Sample { at, levels });
         if next.len() > LIMIT {
             next.pop_front();
         }

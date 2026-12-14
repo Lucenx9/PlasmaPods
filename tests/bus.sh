@@ -155,6 +155,9 @@ call Set ss proximity 0
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["proximity"] and not s["autoConnect"]'
 call Set ss restore 0
 call Set ss history 1
+"$cli" history clear
+call Set ss history 1
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["history_enabled"] and not s["history"]["samples"], "repeated consent recorded a cached reading"'
 "$cli" disconnect
 "$cli" history clear
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["history_enabled"] and not s["history"]["samples"]'

@@ -283,6 +283,31 @@ fn ready_pair(app: &mut App<'_>, model: Model) -> Pair {
 }
 
 #[tokio::test]
+async fn initial_snapshot_does_not_count_as_a_fresh_report() -> Result<()> {
+    use std::time::Duration;
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    let device = &mut app.state.session.device;
+    assert!(device.receive(&[4, 0, 4, 0, 4, 0, 1, 4, 1, 70, 2, 0]));
+    app.history_command(&request("history", 1).0)?;
+    let (at, discharge) = app.history.demo_discharge(&pair.preference_key());
+    for (offset, level) in [(450, 68), (900, 66), (1350, 64)] {
+        let device = &mut app.state.session.device;
+        assert!(device.receive(&[4, 0, 4, 0, 4, 0, 1, 4, 1, level, 2, 0]));
+        let time = Duration::from_secs(at + offset);
+        discharge.record(device, time);
+        let expected = if offset == 1350 {
+            Some((16, 240))
+        } else {
+            None
+        };
+        assert_eq!(discharge.estimate(0, time), expected);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn pinned_off_preset_waits_for_mode_and_allow_off() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);

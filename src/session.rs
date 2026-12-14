@@ -418,18 +418,19 @@ impl App<'_> {
             return self.history.erase_all(self.state.demo);
         }
         let key = self.preference_key().context("Device unavailable")?;
-        match (req.key.as_str(), req.value) {
-            ("clearHistory", 1) => self.history.clear(&key, self.state.demo),
-            ("history", 0) => {
+        match (req.key.as_str(), req.value, self.state.session.status) {
+            ("clearHistory", 1, _) => self.history.clear(&key, self.state.demo),
+            ("history", 0, _) => {
                 self.preference("history", 0)?;
                 self.history.clear(&key, self.state.demo)
             }
-            ("history", 1) if self.state.session.status == "ready" => {
-                if !self.state.history_enabled {
-                    self.history.clear(&key, self.state.demo)?;
-                }
+            ("history", 1, "ready") if self.state.history_enabled => Ok(()),
+            ("history", 1, "ready") => {
+                self.history.clear(&key, self.state.demo)?;
                 self.preference("history", 1)?;
-                self.record_battery()
+                // Cached levels can populate the chart but aren't a new report.
+                self.history
+                    .snapshot(&key, self.state.session.device.levels, self.state.demo)
             }
             _ => anyhow::bail!("Invalid value"),
         }
