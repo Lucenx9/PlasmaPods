@@ -37,6 +37,7 @@ QQC.ComboBox {
         else sync()
     }
     onPairChanged: {
+        if (down) popup.close()
         revision++
         submittedIndex = -1
         readback.stop()

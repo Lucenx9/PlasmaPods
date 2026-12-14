@@ -14,6 +14,17 @@ impl Request {
     pub(super) fn control_key(&self) -> &str {
         self.remembered_control().unwrap_or(&self.key)
     }
+
+    pub(super) fn is_listening(&self) -> bool {
+        matches!(
+            self.control_key(),
+            "profileApply" | "mode" | "level" | "personal" | "conversation"
+        )
+    }
+
+    pub(super) fn consumes_restore(&self) -> bool {
+        self.is_listening() || self.key == "restore"
+    }
 }
 
 impl Startup {
@@ -83,13 +94,29 @@ impl App<'_> {
         }
     }
 
+    pub(super) async fn after_request(&mut self, req: &Request, quit: bool, startup: &mut Startup) {
+        if req.consumes_restore() {
+            self.consume_restore(startup);
+        } else if !quit {
+            self.schedule_restore(startup);
+        }
+        startup.cancel_deferred(req.control_key());
+        match (req.control_key(), req.value) {
+            ("duck" | "duckMode" | "duckResume", _) | ("conversation", 0) => {
+                self.restore_volume().await;
+            }
+            ("pauseLast", _) => self.playback.cancel_resume(),
+            _ => {}
+        }
+    }
+
     pub(super) fn schedule_restore(&self, startup: &mut Startup) {
         if !startup.allow_restore || self.state.session.device.model.is_none() {
             return;
         }
         // Late reports can unlock the saved mode. Start the settling interval once
         // it is available and cancel it again if a prerequisite disappears.
-        if self.state.restore || self.manual_mode().is_some() {
+        if self.restore_mode().is_some() {
             startup
                 .restore_at
                 .get_or_insert_with(|| Instant::now() + Duration::from_secs(1));
@@ -98,12 +125,29 @@ impl App<'_> {
         }
     }
 
-    fn manual_mode(&self) -> Option<u8> {
+    fn mode_ready(&self, mode: u8) -> Option<u8> {
         let device = &self.state.session.device;
-        let mode = *self.state.saved_controls.get("mode")?;
         device.settings.get("mode")?;
         device.command("mode", mode)?;
         Some(mode)
+    }
+
+    fn restore_mode(&self) -> Option<u8> {
+        let mode = self
+            .prefs
+            .get(self.preference_key().as_deref())
+            .preset
+            .map(|preset| preset.mode)
+            .or_else(|| self.state.saved_controls.get("mode").copied())?;
+        self.mode_ready(mode)
+    }
+
+    fn manual_mode(&self) -> Option<u8> {
+        self.state
+            .saved_controls
+            .get("mode")
+            .copied()
+            .and_then(|mode| self.mode_ready(mode))
     }
 
     pub(super) async fn restore_manual_mode(&mut self, link: Option<&Link>) -> Result<()> {

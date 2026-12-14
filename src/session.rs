@@ -798,7 +798,7 @@ impl App<'_> {
                 }
                 Some(req) = self.rx.recv() => {
                     let was_pending = self.state.session.pending.is_some();
-                    if self.request(req, link, &mut startup).await? {return Ok(());}
+                    if self.request(req, Some(link), &mut startup).await? {return Ok(());}
                     self.update_mode_deadline(was_pending, &mut deadline);
                 }
                 change = self.state.microphone.changed() => self.state.microphone.advance(change, link).await,
@@ -877,24 +877,23 @@ impl App<'_> {
         }
     }
 
-    async fn request(&mut self, req: Request, link: &Link, startup: &mut Startup) -> Result<bool> {
+    async fn request(
+        &mut self,
+        req: Request,
+        link: Option<&Link>,
+        startup: &mut Startup,
+    ) -> Result<bool> {
         if req.reply.is_closed() {
             return Ok(false);
         }
         let result = self.link_request(&req, link).await;
-        // A rejected or stale request must not cancel the active pair's restore.
-        if result.is_ok() {
-            self.consume_restore(startup);
-            startup.cancel_deferred(req.control_key());
-            match (req.control_key(), req.value) {
-                ("duck" | "duckMode" | "duckResume", _) | ("conversation", 0) => {
-                    self.restore_volume().await;
-                }
-                ("pauseLast", _) => self.playback.cancel_resume(),
-                _ => {}
-            }
-        }
         let quit = matches!(result, Ok(true));
+        // A rejected, stale, or unrelated request must not cancel the active pair's restore.
+        if result.is_ok() {
+            self.after_request(&req, quit, startup).await;
+        } else {
+            self.schedule_restore(startup);
+        }
         self.finish_request(req, result.map(|_| ()), quit)
     }
 
@@ -907,30 +906,27 @@ impl App<'_> {
         Ok(quit)
     }
 
-    async fn link_request(&mut self, req: &Request, link: &Link) -> Result<bool> {
+    async fn link_request(&mut self, req: &Request, link: Option<&Link>) -> Result<bool> {
         self.check_target(req)?;
         if self.state.already_selected(req) {
             return Ok(false);
         }
         if req.key == "select" {
             self.pair(req.text.as_deref())?;
-            self.state.microphone.stop(link).await;
+            if let Some(link) = link {
+                self.state.microphone.stop(link).await;
+            }
             self.select(req).await?;
             return Ok(true);
         }
-        self.apply(req, Some(link)).await?;
-        if self.state.profiles.automated()
-            && matches!(
-                req.control_key(),
-                "profileApply" | "mode" | "level" | "personal" | "conversation"
-            )
-        {
+        self.apply(req, link).await?;
+        if self.state.profiles.automated() && req.is_listening() {
             self.trigger.manual();
         }
         Ok(req.key == "disconnect")
     }
 
-    async fn restore_volume(&mut self) {
+    pub(super) async fn restore_volume(&mut self) {
         self.playback.cancel_conversation();
         if let Some(worker) = &self.conversation {
             worker.limit(100, false).await

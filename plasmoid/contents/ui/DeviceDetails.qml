@@ -9,6 +9,7 @@ ColumnLayout {
     property var serials: []
     property int requestId: 0
     property string sentName: ""
+    property string pendingName: ""
     property int renameId: 0
     function validName(name) {
         if (name.length > 255 || /[\x00-\x1f\x7f-\x9f]/.test(name)) return false
@@ -25,6 +26,7 @@ ColumnLayout {
         serials = []
         editor.clear()
         sentName = ""
+        pendingName = ""
     }
     onVisibleChanged: if (!visible) clear()
     Connections {
@@ -92,6 +94,8 @@ ColumnLayout {
             id: editor
             objectName: "nameEditor"
             Layout.fillWidth: true
+            property int revision: 0
+            onTextChanged: ++revision
             readonly property string candidate: text.trim()
             readonly property bool valid: details.validName(candidate)
             placeholderText: details.api.state.name || details.api.translate("AirPods name")
@@ -102,14 +106,19 @@ ColumnLayout {
             id: save
             objectName: "rename"
             text: details.api.translate("Rename")
-            enabled: editor.valid && editor.candidate.length > 0 && editor.candidate !== details.api.state.name
+            enabled: editor.valid && editor.candidate.length > 0 &&
+                editor.candidate !== details.api.state.name && editor.candidate !== details.pendingName
             onClicked: {
                 const id = ++details.renameId
+                const revision = editor.revision
+                details.pendingName = editor.candidate
                 details.sentName = editor.candidate
                 details.api.send("rename", details.sentName, accepted => {
-                    if (!accepted && id === details.renameId) details.sentName = ""
+                    if (id !== details.renameId) return
+                    details.pendingName = ""
+                    if (!accepted) details.sentName = ""
+                    else if (editor.revision === revision && !editor.inputMethodComposing) editor.clear()
                 })
-                editor.clear()
             }
         }
     }
