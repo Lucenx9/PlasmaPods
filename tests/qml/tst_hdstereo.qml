@@ -12,8 +12,12 @@ TestCase {
     Pods.Bridge {
         id: bridge
         property var commands: []
+        property var forgetReply
         function watch() {}
-        function send(key, value, finished) { commands.push([key, value]) }
+        function send(key, value, finished) {
+            commands.push([key, value])
+            if (key === "hdMic" && value === 0) forgetReply = finished
+        }
     }
     Pods.Microphone { id: mic; api: bridge; width: parent.width }
 
@@ -168,6 +172,34 @@ TestCase {
         compare(bridge.commands[1], ["sessionHD", 1])
         bridge.state = Object.assign({}, bridge.state, {rememberedHD: null})
         verify(!remember.enabledValue)
+    }
+
+    function test_forget_reply_data() {
+        return [{tag: "retry"}, {tag: "switch"}, {tag: "reconnect"}, {tag: "current"}]
+    }
+
+    function test_forget_reply(data) {
+        bridge.state = Object.assign({}, bridge.state, {current: "demo-0", rememberedHD: "plain"})
+        const forget = findChild(mic, "forgetHD")
+        forget.clicked()
+        const firstReply = bridge.forgetReply
+        const original = bridge.state
+        if (data.tag === "switch")
+            bridge.state = Object.assign({}, original, {current: "demo-1"})
+        if (data.tag === "reconnect") {
+            bridge.state = {status: "offline"}
+            bridge.state = original
+        }
+        forget.clicked()
+        compare(bridge.commands, [["hdMic", 0], ["hdMic", 0]])
+        mouseClick(openHD())
+        const remember = findChild(mic, "rememberHD")
+        tryVerify(() => remember.visible && !remember.enabledValue)
+        const current = data.tag === "current"
+        const reply = current ? bridge.forgetReply : firstReply
+        reply(false)
+        mouseClick(findChild(mic, "plainHD"))
+        compare(bridge.commands[2], [current ? "rememberHD" : "sessionHD", 1])
     }
 
     function test_forget_holds_when_chooser_opens_before_update() {
