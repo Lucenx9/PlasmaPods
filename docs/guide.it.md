@@ -150,7 +150,11 @@ Questo comando rimuove la regola e conserva il profilo.
 ~/.local/bin/plasmapods-cli rule music -
 ```
 
-In **Audio e riproduzione → Microfono** puoi scegliere il lato. Con cuffie riconosciute e uscita stereo A2DP puoi attivare **Microfono HD (Experimental)** dallo stesso menu. Se l’app apre prima il microfono Bluetooth, scegli **Attiva HD e mantieni lo stereo**. Il passaggio automatico al vivavoce può essere sospeso per tutte le cuffie Bluetooth fino allo spegnimento dell’HD. Per lasciare invariate le impostazioni di WirePlumber scegli **Attiva HD senza modifiche**. Seleziona **PlasmaPods HD** nell’app. L’HD resta disponibile tra le chiamate. Controlla l’indicatore quando riagganci perché un’app può tenere aperto il microfono. Per riutilizzare la stessa modalità alle prossime connessioni, seleziona **Ricorda questa scelta alla riconnessione di queste AirPods** prima di attivare l’HD. Premi il microfono nel widget per disattivare l’HD e cancellare la preferenza. La modalità sperimentale è disattivata per impostazione predefinita. Vedi la [guida alla prova e ai comandi facoltativi per KDE Connect](microphone.md).
+In **Audio e riproduzione → Microfono** puoi scegliere **Automatico**, **Destro** o **Sinistro**. PlasmaPods ricorda la scelta per queste AirPods e la invia alla riconnessione. Se manca sia la scelta sia una lettura dalle cuffie, il widget mostra **Automatico** come valore predefinito. Il lato è indipendente dall’HD.
+
+![Lato del microfono predefinito nel widget simulato](images/mic-side-it.png)
+
+Con cuffie riconosciute e uscita stereo A2DP puoi attivare **Microfono HD (Experimental)** dallo stesso menu. Se l’app apre prima il microfono Bluetooth, scegli **Attiva HD e mantieni lo stereo**. Il passaggio automatico al vivavoce può essere sospeso per tutte le cuffie Bluetooth fino allo spegnimento dell’HD. Per lasciare invariate le impostazioni di WirePlumber scegli **Attiva HD senza modifiche**. Seleziona **PlasmaPods HD** nell’app. L’HD resta disponibile tra le chiamate. Controlla l’indicatore quando riagganci perché un’app può tenere aperto il microfono. Per riutilizzare la stessa modalità alle prossime connessioni, seleziona **Ricorda questa scelta alla riconnessione di queste AirPods** prima di attivare l’HD. Premi il microfono nel widget per disattivare l’HD e cancellare la preferenza. La modalità sperimentale è disattivata per impostazione predefinita. Vedi la [guida alla prova e ai comandi facoltativi per KDE Connect](microphone.md).
 
 ![Opzioni per il microfono HD nel widget simulato](images/hd-stereo-it.png)
 

@@ -13,6 +13,12 @@ The standard service offers the HD microphone in the widget. It starts off unles
 
 The service never selects a default input or resets the output. WirePlumber can still choose the source automatically, especially if it is the only input or was previously selected. The stop button is available as soon as the source is armed. If audio is missing or playback changes, turn off the microphone. Keep the system's normal audio configuration. Report the model and firmware without addresses, serials, recordings or packet dumps.
 
+## Microphone side
+
+[Apple documents Automatic as the default](https://support.apple.com/108764). The widget shows this fallback without writing to the AirPods. Choosing a side explicitly, including Automatic, saves it for the selected pair after the command is sent. PlasmaPods requests it again when it recognizes the pair on a new control connection, unless the device already reported the same value. The side command follows [LibrePods control 0x01](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md#L69-L71).
+
+The microphone label shows **default** for the fallback, **saved** for a stored choice without a reading, and **sent** while waiting for confirmation. A report from the AirPods replaces the displayed value and clears the label suffix. Turning HD off keeps the side preference.
+
 ## Keeping stereo in calls
 
 ![HD microphone options in a simulated widget](images/hd-stereo-en.png)
