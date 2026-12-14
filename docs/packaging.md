@@ -4,9 +4,9 @@ Choose one installation method. A copy in your home directory can shadow the sys
 
 ## User installation
 
-Follow the [English](../README.md#install-or-update) or [Italian](../README.it.md) guide. Run the scripts as your desktop user. For a downloaded tarball, [verify its checksum and build provenance](../CONTRIBUTING.md#releases) before extracting it. Run `./scripts/doctor --prebuilt` inside the extracted folder. For a source build, run `./scripts/doctor`. The installer runs the same checks automatically.
+Follow the [installation steps in the README](../README.md#install-or-update). Run the scripts as your desktop user. For a downloaded tarball, [verify its checksum and build provenance](../CONTRIBUTING.md#releases) before extracting it. Run `./scripts/doctor --prebuilt` inside the extracted folder. For a source build, run `./scripts/doctor`. The installer runs the same checks automatically.
 
-The prebuilt installer starts the service and enables [daily updates](guide.md#updates) on first install. For an offline install of an already verified archive, use `./scripts/install --prebuilt --no-auto-update`. A source build installs files only. Run the printed commands to activate it and rebuild manually for updates.
+The prebuilt installer starts the service and enables daily updates on first install. For an offline install of an already verified archive, use `./scripts/install --prebuilt --no-auto-update`. A source build installs files only. Run the printed commands to activate it and rebuild manually for updates.
 
 The doctor checks cover the installation files, required commands and either build dependencies or shared libraries for the two executables. They do not connect to your session, Bluetooth or audio server. Check the QML modules and Plasma version listed in the README separately.
 
@@ -34,7 +34,7 @@ systemctl --user restart plasmapods.service
 
 Add **PlasmaPods** in System Tray Settings or Add Widgets. Log out and back in if Plasma still shows the old widget.
 
-Before removal, disable proximity for each pair and wait for KWallet confirmation. Remove the widget in Plasma and run `systemctl --user disable --now plasmapods.service`. Use the remove command above for system packages or `./scripts/uninstall` for a user installation. Finish with `systemctl --user daemon-reload`. See [Uninstall](../README.md#uninstall) for optional removal of preferences and battery history.
+Before removal, disable proximity for each pair and wait for KWallet confirmation. Remove the widget in Plasma and run `systemctl --user disable --now plasmapods.service`. Use the remove command above for system packages or `./scripts/uninstall` for a user installation. Finish with `systemctl --user daemon-reload`. The [user uninstaller](../README.md#uninstall) keeps preferences and battery history.
 
 ## Build and verify the release files
 
