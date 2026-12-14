@@ -784,7 +784,7 @@ impl App<'_> {
                 }
                 Some(req) = self.rx.recv() => {
                     self.consume_restore(&mut startup);
-                    startup.deferred.remove(req.control_key());
+                    self.cancel_deferred(&mut startup, req.control_key());
                     if self.request(req, link, &mut deadline).await? {return Ok(());}
                 }
                 change = self.state.microphone.changed() => self.state.microphone.advance(change, link).await,

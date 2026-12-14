@@ -69,7 +69,12 @@ ColumnLayout {
                 text: view.api.translate("Apply")
                 enabled: cycle.draft >= 0 && (cycle.selection !== cycle.effectiveCycle || view.api.isDefault("cycle")) &&
                     (cycle.selection & (cycle.selection - 1)) !== 0
-                onClicked: view.api.send("cycle", cycle.selection)
+                onClicked: {
+                    const value = cycle.selection
+                    view.api.send("cycle", value, accepted => {
+                        if (accepted && cycle.draft === value) cycle.draft = -1
+                    })
+                }
             }
         }
         K.Separator { Layout.fillWidth: true }
@@ -100,6 +105,7 @@ ColumnLayout {
             QQC.Label {
                 id: toneTitle
                 Layout.fillWidth: true
+                wrapMode: Text.Wrap
                 text: view.api.label("chime", view.api.translate("Tone volume"))
             }
             QQC.Label {

@@ -114,4 +114,28 @@ TestCase {
         bridge.send("chime", 75)
         tryVerify(() => bridge.settings.chime === 75)
     }
+
+    function test_tone_title_wraps_at_large_text() {
+        const original = bridge.state
+        try {
+            bridge.state = Object.assign({}, original, {
+                language: 2, savedControls: {},
+                device: Object.assign({}, original.device, {settings: {}, sent: {}})
+            })
+            waitForRendering(page, 100)
+            const percent = findChild(page, "chimePercent")
+            const title = percent.parent.children[0]
+            const originalSize = title.font.pixelSize
+            try {
+                title.font.pixelSize = 20
+                waitForRendering(page, 100)
+                verify(title.paintedWidth <= title.width + 1,
+                       "tone title overflows percent: " + title.paintedWidth + " > " + title.width)
+            } finally {
+                title.font.pixelSize = originalSize
+            }
+        } finally {
+            bridge.state = original
+        }
+    }
 }

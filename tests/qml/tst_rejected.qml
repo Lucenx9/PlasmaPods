@@ -10,6 +10,8 @@ TestCase {
     width: 380
     height: 750
     property int commands: 0
+    property bool deferReply: false
+    property var pendingReply: null
 
     Pods.Bridge {
         id: bridge
@@ -23,7 +25,8 @@ TestCase {
         function watch() {}
         function call(method, args, callback) {
             test.commands++
-            callback({isError: true, error: {message: "Command failed"}})
+            if (test.deferReply) test.pendingReply = callback
+            else callback({isError: true, error: {message: "Command failed"}})
         }
     }
 
@@ -91,5 +94,36 @@ TestCase {
         const slider = findChild(data.page, data.tag)
         mouseClick(slider, slider.width / 2 + (data.tag === "chime" ? 1 : 0), slider.height / 2)
         compare(commands, 0)
+    }
+
+    function test_picker_resyncs_on_pair_switch_and_unchanged_state() {
+        const originalState = bridge.state
+        try {
+            deferReply = true
+            pendingReply = null
+            showPage(hardware)
+            const field = findChild(hardware, "press")
+            compare(field.currentIndex, 0)
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            compare(commands, 1)
+            compare(field.currentIndex, 1)
+            // Switch to another pair whose press is also 0 while command is in flight.
+            bridge.state = Object.assign({}, originalState, {current: "demo-1"})
+            compare(field.currentIndex, 0, "picker kept previous pair selection")
+            pendingReply({isError: false})
+            compare(field.currentIndex, 0)
+            // Accepted command whose subsequent state snapshot still reports 0 must resync.
+            keyClick(Qt.Key_Down)
+            compare(commands, 2)
+            compare(field.currentIndex, 1)
+            pendingReply({isError: false})
+            bridge.state = Object.assign({}, bridge.state)
+            compare(field.currentIndex, 0, "picker did not resync with unchanged report")
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = originalState
+        }
     }
 }

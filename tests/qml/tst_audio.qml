@@ -40,4 +40,37 @@ TestCase {
         tryVerify(() => !bridge.state.duckResume && level.visible && !resume.visible)
         verify(mode.x + mode.width <= audio.width)
     }
+
+    function test_conversation_pickers_keep_selection_across_language_changes() {
+        tryCompare(bridge, "ready", true)
+        verify(bridge.state.demo === true)
+        const mode = findChild(audio, "duckMode")
+        const level = findChild(audio, "duck")
+        const originalLang = bridge.state.language
+        const originalMode = bridge.state.duckMode
+        const originalDuck = bridge.state.duck
+        try {
+            bridge.send("language", 1)
+            tryVerify(() => bridge.state.language === 1)
+            mode.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            tryVerify(() => bridge.state.duckMode === 1)
+            level.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            tryVerify(() => bridge.state.duck === 25)
+            compare(mode.currentIndex, 1)
+            compare(level.currentIndex, 2)
+            bridge.send("language", 2)
+            tryVerify(() => bridge.state.language === 2)
+            compare(mode.currentIndex, 1, "duckMode reset when language changed")
+            compare(level.currentIndex, 2, "duck reset when language changed")
+        } finally {
+            bridge.send("duckMode", originalMode)
+            bridge.send("duck", originalDuck)
+            bridge.send("language", originalLang)
+            tryVerify(() => bridge.state.language === originalLang &&
+                bridge.state.duckMode === originalMode && bridge.state.duck === originalDuck)
+        }
+    }
 }
