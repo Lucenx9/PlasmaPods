@@ -1,5 +1,6 @@
 //! Experimental 0x58 uplink. The selected ear (command 0x01) is independent
 //! of the transport. Never persist consent or carry it into another session.
+mod autoswitch;
 mod framing;
 mod pipewire;
 use crate::bluetooth::Link;
@@ -35,9 +36,16 @@ pub enum Phase {
     Off,
     Opening,
     Ready,
+    Unmanaged,
     Starting,
     Active,
     Failed,
+}
+
+pub enum Request {
+    Off,
+    Enable,
+    KeepStereo,
 }
 
 #[derive(Default, Serialize)]
@@ -67,11 +75,11 @@ impl Drop for Worker {
 }
 
 impl Worker {
-    fn new() -> Self {
+    fn new(protect: Option<bluer::Address>) -> Self {
         let (input, packets) = mpsc::channel(8);
         let (tx, events) = mpsc::channel(4);
         let task = tokio::spawn(async move {
-            let result = pipewire::run(packets, tx.clone()).await;
+            let result = pipewire::run(packets, tx.clone(), protect).await;
             let phase = match result {
                 Ok(()) => Phase::Off,
                 Err(error) => {
@@ -106,22 +114,24 @@ impl Microphone {
         Ok(())
     }
 
-    pub async fn set(&mut self, value: u8, link: Option<&Link>) -> Result<()> {
-        ensure!(self.phase.is_some() && value <= 1, "Command unavailable");
+    pub async fn set(&mut self, request: Request, link: Option<&Link>) -> Result<()> {
+        ensure!(self.phase.is_some(), "Command unavailable");
         let Some(link) = link else {
-            self.phase = Some(if value == 1 {
+            self.phase = Some(if matches!(request, Request::Enable) {
                 Phase::Active
             } else {
                 Phase::Off
             });
             return Ok(());
         };
-        if value == 0 {
+        if matches!(request, Request::Off) {
             self.stop(link).await;
         } else if self.worker.is_none() {
             self.phase = Some(Phase::Opening);
             self.shutdown_link = Some(link.clone());
-            self.worker = Some(Worker::new());
+            self.worker = Some(Worker::new(
+                matches!(request, Request::KeepStereo).then(|| link.device.address()),
+            ));
         }
         Ok(())
     }
@@ -298,7 +308,7 @@ mod tests {
         assert_eq!(*radio.sent.borrow(), [START, STOP]);
         assert!(packets.is_closed());
         assert_eq!(mic.phase, None);
-        assert!(mic.set(1, None).await.is_err());
+        assert!(mic.set(Request::Enable, None).await.is_err());
         mic.available(&radio, true).await.unwrap();
         assert_eq!(mic.phase, Some(Phase::Off));
     }

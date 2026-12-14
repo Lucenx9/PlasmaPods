@@ -1,15 +1,29 @@
 # High-quality microphone over PipeWire
 
-The standard service offers the HD microphone in the widget. It starts off for each connection. The demo simulates the control without using a microphone. No AirPods model or firmware has passed a live capture test in PlasmaPods yet.
+The standard service offers the HD microphone in the widget. It starts off for each connection. The demo simulates the control without using a microphone. One manual session on AirPods Pro 2 (A3047) confirmed HD capture in Discord with AAC playback after temporarily pausing automatic headset switching. Other models, firmware versions and long calls remain unverified.
 
 ## Try it
 
 1. For a simulation run `./scripts/demo A3048 A3053 A2096`. For an **experimental live session** you need a recognized pair, a stereo A2DP output, PipeWire with `pw-cat`, PipeWire Pulse with `pactl`, FFmpeg with AAC-ELD decoding, and systemd-logind.
-2. Open **Settings → Audio and playback → Microphone**. Choose Automatic, Right or Left where supported. In the same menu, check **HD microphone (Experimental)** to make the virtual input available. This allows local apps with input access to use it. The side setting is independent. Max models have no side selector.
+2. Open **Settings → Audio and playback → Microphone**. Choose Automatic, Right or Left where supported. In the same menu, select **HD microphone (Experimental)**. Choose **Enable HD and keep stereo** for apps that first open the Bluetooth microphone, or **Enable HD without changes** to leave routing policy alone. This allows local apps with input access to use it. The side setting is independent. Max models have no side selector.
 3. Choose **PlasmaPods HD** in the application. When a client starts the source, PlasmaPods requests microphone audio. Watch for the microphone icon in the panel. The widget reports active capture after the decoder produces samples. A level meter or audio processor can count as a client.
 4. Use the microphone button in the widget header or uncheck **HD microphone (Experimental)** to stop. After streaming, closing the last client disarms the source. Pair changes, loss of A2DP, suspend and disconnect also disarm it.
 
 The service never selects a default input or resets the output. WirePlumber can still choose the source automatically, especially if it is the only input or was previously selected. The stop button is available as soon as the source is armed. If audio is missing or playback changes, turn off the microphone. Keep the system's normal audio configuration. Report the model and firmware without addresses, serials, recordings or packet dumps.
+
+## Keeping stereo in calls
+
+![HD microphone options in a simulated widget](images/hd-stereo-en.png)
+
+An app can open the Bluetooth input before switching to PlasmaPods HD. WirePlumber can then switch to hands-free mode and remove stereo playback. If HD is unavailable, release the Bluetooth input in the app, wait for stereo to return, then enable HD again. The restore delay defaults to four seconds on [WirePlumber 0.5.19](https://pipewire.pages.freedesktop.org/wireplumber/resources/releases.html).
+
+**Enable HD and keep stereo** grants permission for this HD session only. If the selected pair exposes a WirePlumber headset loopback, PlasmaPods temporarily turns off `bluetooth.autoswitch-to-headset-profile` for **all Bluetooth headsets** in the session. This can change the default input. Check the app’s input before speaking. The option requires `wpctl`, `flock`, `timeout` and a user runtime directory. If protection is unavailable, the widget reports that the system manages switching and offers the regular HD source. The regular HD option and the demo never change this setting.
+
+The helper uses runtime settings only. It leaves an existing opt-out alone and checks the current and saved values before restoring on stop, disconnect, suspend or daemon exit. A pipe also closes if the daemon crashes. Restoration is best effort if the helper itself is forcibly killed or WirePlumber becomes unreachable. If needed, check `wpctl settings bluetooth.autoswitch-to-headset-profile` and restore your previous value. The helper cannot distinguish a second identical runtime write from its own.
+
+On builds containing [WirePlumber commit 5ee3fdc](https://github.com/PipeWire/wireplumber/commit/5ee3fdc93681329de62aa7e73788dc34841e2804), a [per-device rule](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html) can already disable autoswitch for the pair. If no loopback is present, PlasmaPods leaves other headsets alone. The stock [0.5.19 code](https://github.com/PipeWire/wireplumber/blob/0.5.19/src/scripts/monitors/bluez/create-loopback-node.lua#L116) only checks the global setting. PlasmaPods does not install persistent rules or restart WirePlumber.
+
+Run `python3 tests/autoswitch.py` with WirePlumber 0.5.19 and PipeWire to check policy restoration on a private session bus and a policy-only manager without hardware. The test uses no audio streams.
 
 ## Compatibility and transport
 

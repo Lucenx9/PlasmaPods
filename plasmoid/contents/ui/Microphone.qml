@@ -12,15 +12,17 @@ ColumnLayout {
     readonly property bool enabledHD: api.micEnabled
     readonly property var choices: ["Automatic", "Right", "Left"].map(label => api.translate(label))
     readonly property string side: choices[api.settings.microphone] ?? "—"
-    visible: sides || phase !== ""
+    property bool choosing: false
+    visible: sides || phase !== "" || (api.ready && api.state.hdMic === null && !!api.state.device?.model)
+    onPhaseChanged: choosing = false
     Layout.fillWidth: true
     spacing: K.Units.smallSpacing
 
     Connections {
         target: mic.api
-        function onCurrentChanged() { options.close() }
+        function onCurrentChanged() { mic.choosing = false; options.close() }
     }
-    onVisibleChanged: if (!visible) options.close()
+    onVisibleChanged: if (!visible) { choosing = false; options.close() }
     RowLayout {
         Layout.fillWidth: true
         QQC.Label {
@@ -45,7 +47,7 @@ ColumnLayout {
                 id: options
                 objectName: "micOptions"
                 property int returnReason: Qt.PopupFocusReason
-                width: mic.phase === "" ? implicitWidth : Math.max(implicitWidth, hdOption.implicitWidth + leftPadding + rightPadding)
+                width: Math.max(implicitWidth, hdOption.implicitWidth + leftPadding + rightPadding)
                 x: picker.width - width
                 y: picker.height
                 margins: K.Units.smallSpacing
@@ -73,39 +75,71 @@ ColumnLayout {
                     }
                 }
                 QQC.MenuSeparator {
-                    visible: mic.sides && mic.phase !== ""
+                    visible: mic.sides
                     height: visible ? implicitHeight : 0
                 }
                 QQC.MenuItem {
                     id: hdOption
                     objectName: "hdMic"
                     text: mic.api.translate("HD microphone (Experimental)")
-                    visible: mic.phase !== ""
-                    height: visible ? implicitHeight : 0
-                    enabled: visible
+                    enabled: mic.phase !== ""
                     checkable: true
                     checked: mic.enabledHD
                     onTriggered: {
                         checked = Qt.binding(() => mic.enabledHD)
-                        mic.api.send("hdMic", Number(!mic.enabledHD))
+                        if (mic.enabledHD || mic.api.state.demo)
+                            mic.api.send("hdMic", Number(!mic.enabledHD))
+                        else
+                            mic.choosing = !mic.choosing
                     }
                 }
             }
         }
     }
+    ColumnLayout {
+        visible: mic.choosing
+        Layout.fillWidth: true
+        QQC.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: mic.api.translate("Keep stereo? While HD is on, WirePlumber may pause automatic switching to hands-free mode for all Bluetooth headsets. Your default input may change.")
+        }
+        SettingsButton {
+            objectName: "keepStereo"
+            title: mic.api.translate("Enable HD and keep stereo")
+            onClicked: mic.start("hdMicStereo")
+        }
+        SettingsButton {
+            objectName: "plainHD"
+            title: mic.api.translate("Enable HD without changes")
+            onClicked: mic.start("hdMic")
+        }
+        SettingsButton {
+            objectName: "cancelHD"
+            title: mic.api.translate("Cancel")
+            onClicked: mic.choosing = false
+        }
+    }
+    function start(command) {
+        if (!visible || !choosing || !phase || enabledHD) return
+        choosing = false
+        api.send(command, 1)
+    }
     QQC.Label {
         objectName: "micStatus"
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        visible: text.length > 0
+        visible: !mic.choosing && text.length > 0
         color: mic.phase === "failed" ? K.Theme.negativeTextColor : K.Theme.textColor
         text: {
             switch (mic.phase) {
+            case "": return mic.api.translate("HD needs stereo (A2DP). Close apps using the Bluetooth microphone, then try again.")
             case "opening": return mic.api.translate("Preparing the microphone…")
+            case "unmanaged": return mic.api.translate("Select PlasmaPods HD in your app. Automatic headset switching is managed by the system.")
             case "ready": return mic.api.translate("Select PlasmaPods HD as the input in your app.")
             case "starting":
             case "active": return mic.api.captureStatus
-            case "failed": return mic.api.translate("HD unavailable. Check PipeWire and FFmpeg or try again.")
+            case "failed": return mic.api.translate("HD unavailable. Check PipeWire and FFmpeg or try HD without changes.")
             default: return ""
             }
         }

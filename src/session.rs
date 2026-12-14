@@ -1024,7 +1024,16 @@ impl App<'_> {
             "Controls unavailable"
         );
         match (req.key.as_str(), link) {
-            ("hdMic", _) => self.state.microphone.set(req.value, link).await,
+            ("hdMic" | "hdMicStereo", _) => {
+                use crate::microphone::Request;
+                let request = match (req.key.as_str(), req.value) {
+                    ("hdMic", 0) => Request::Off,
+                    ("hdMic", 1) => Request::Enable,
+                    ("hdMicStereo", 1) if link.is_some() => Request::KeepStereo,
+                    _ => anyhow::bail!("Command unavailable"),
+                };
+                self.state.microphone.set(request, link).await
+            }
             ("profileApply", _) => {
                 self.apply_preset(self.state.profiles.get(req.value)?, link)
                     .await

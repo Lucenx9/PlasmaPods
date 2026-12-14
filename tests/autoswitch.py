@@ -1,0 +1,125 @@
+"""Run with python3 tests/autoswitch.py. Only the private policy manager is used."""
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+KEY = "bluetooth.autoswitch-to-headset-profile"
+GUARD = Path(__file__).resolve().parents[1] / "src/microphone/autoswitch.sh"
+
+
+def setting(*args):
+    return sp.check_output(["wpctl", "settings", KEY, *args], text=True, stderr=sp.DEVNULL).strip()
+
+
+def expect(value):
+    for _ in range(60):
+        try:
+            if setting().split()[1] == value:
+                return
+        except (sp.CalledProcessError, IndexError):
+            pass
+        time.sleep(0.05)
+    raise AssertionError(f"Expected {value}, got {setting()}")
+
+
+def protected_session():
+    return sp.Popen([os.environ["POLICY_TEST"], "--ignored", "--exact", "--nocapture",
+                     "microphone::autoswitch::private_policy"], stdin=sp.PIPE, stdout=sp.PIPE)
+
+
+def ready(parent):
+    for line in parent.stdout:
+        if b"policy ready" in line:
+            return
+    raise AssertionError("HD session did not acquire the policy")
+
+
+def exercise():
+    expect("true")
+    with sp.Popen(["sh", GUARD], stdin=sp.PIPE, stdout=sp.PIPE) as guard:
+        assert guard.stdout.readline() == b"locked\n"
+        guard.stdin.close()
+        assert guard.wait(timeout=5) == 0
+    expect("true")
+    with protected_session() as guard:
+        ready(guard)
+        expect("false")
+        guard.stdin.close()
+        assert guard.wait(timeout=5) == 0
+    expect("true")
+
+    # Closing both pipes while the setting is being changed must not let
+    # SIGPIPE skip the EXIT trap when the helper acknowledges readiness.
+    with sp.Popen(["sh", GUARD], stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.DEVNULL) as guard:
+        assert guard.stdout.readline() == b"locked\n"
+        guard.stdout.close()
+        guard.stdin.write(b"pause\n")
+        guard.stdin.close()
+        guard.wait(timeout=5)
+    expect("true")
+
+    # A parent killed without running its cleanup still closes the control pipe.
+    with protected_session() as parent:
+        ready(parent)
+        expect("false")
+        parent.kill()
+        parent.wait(timeout=5)
+        expect("true")
+
+    # A preference saved by the user during HD must survive restoration.
+    with protected_session() as guard:
+        ready(guard)
+        sp.run(["wpctl", "settings", "--save", KEY, "false"], check=True,
+               stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        assert "Saved: false" in setting()
+        guard.stdin.close()
+        assert guard.wait(timeout=5) == 0
+    expect("false")
+    with protected_session() as guard:
+        ready(guard)
+        guard.stdin.close()
+        assert guard.wait(timeout=5) == 0
+    expect("false")
+    print("WirePlumber restored after stop and parent crash, existing opt-out preserved")
+
+
+def isolated():
+    os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = os.environ["DBUS_SESSION_BUS_ADDRESS"]
+    with sp.Popen(["pipewire"], stderr=sp.DEVNULL) as pw:
+        try:
+            for _ in range(50):
+                if Path(os.environ["PIPEWIRE_RUNTIME_DIR"], "pipewire-0").is_socket():
+                    break
+                time.sleep(0.05)
+            with sp.Popen(["wireplumber", "-p", "policy"], stderr=sp.DEVNULL) as manager:
+                try:
+                    exercise()
+                finally:
+                    manager.terminate()
+        finally:
+            pw.terminate()
+
+
+if __name__ == "__main__":
+    build = sp.check_output(["cargo", "test", "--locked", "--bin", "plasmapods",
+                             "--no-run", "--message-format=json-render-diagnostics"],
+                            cwd=GUARD.parents[2], text=True)
+    test_bin, = [item["executable"] for item in map(json.loads, build.splitlines())
+                 if item.get("executable")]
+    with tempfile.TemporaryDirectory() as tmp:
+        pactl = Path(tmp, "pactl")
+        pactl.write_text("""#!/bin/sh
+echo '[{"properties":{"api.bluez5.address":"AA:11:22:33:44:55","bluez5.loopback":"true"}}]'
+""")
+        pactl.chmod(0o700)
+        env = dict(POLICY_TEST=test_bin, PLASMAPODS_POLICY_LAB=tmp, HOME=tmp,
+                   XDG_RUNTIME_DIR=tmp, XDG_CONFIG_HOME=tmp, XDG_STATE_HOME=tmp,
+                   PIPEWIRE_RUNTIME_DIR=tmp, PIPEWIRE_REMOTE="pipewire-0", LC_ALL="C", PIPEWIRE_DEBUG="0",
+                   PATH=tmp + os.pathsep + os.environ["PATH"])
+        sp.run(["dbus-run-session", "--", sys.executable, "-B", "-c",
+                "from autoswitch import isolated; isolated()"], env=env,
+               cwd=Path(__file__).parent, check=True, timeout=25)

@@ -150,7 +150,9 @@ Questo comando rimuove la regola e conserva il profilo.
 ~/.local/bin/plasmapods-cli rule music -
 ```
 
-In **Audio e riproduzione → Microfono** puoi scegliere il lato. Con cuffie riconosciute e uscita stereo A2DP puoi attivare **Microfono HD (Experimental)** dallo stesso menu. Seleziona **PlasmaPods HD** nell’app. Per interrompere la cattura premi il microfono nel widget. La modalità è disattivata per impostazione predefinita e resta da verificare su cuffie reali. Vedi la [guida alla prova e ai comandi facoltativi per KDE Connect](microphone.md).
+In **Audio e riproduzione → Microfono** puoi scegliere il lato. Con cuffie riconosciute e uscita stereo A2DP puoi attivare **Microfono HD (Experimental)** dallo stesso menu. Se l’app apre prima il microfono Bluetooth, scegli **Attiva HD e mantieni lo stereo**. Il passaggio automatico al vivavoce può essere sospeso per tutte le cuffie Bluetooth fino allo spegnimento dell’HD. Per lasciare invariate le impostazioni di WirePlumber scegli **Attiva HD senza modifiche**. Seleziona **PlasmaPods HD** nell’app. Per interrompere la cattura premi il microfono nel widget. La modalità sperimentale è disattivata per impostazione predefinita. Vedi la [guida alla prova e ai comandi facoltativi per KDE Connect](microphone.md).
+
+![Opzioni per il microfono HD nel widget simulato](images/hd-stereo-it.png)
 
 ## Verifica
 
