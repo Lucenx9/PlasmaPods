@@ -77,6 +77,7 @@ impl Snapshot {
 pub(super) struct Observation<'a> {
     pub reading: &'a Reading,
     pub live: bool,
+    pub observed_at: tokio::time::Instant,
 }
 
 pub(super) struct Publisher {
@@ -126,6 +127,7 @@ impl Service {
             Observation {
                 reading: &reading,
                 live: true,
+                observed_at: tokio::time::Instant::now(),
             },
             animate,
         );

@@ -192,19 +192,46 @@ class Sandbox:
             {dbus.UInt16(76): dbus.ByteArray(bytes(data))}, signature="qv"
         ))
 
-    def busy_then_free(self, env):
+    def busy_then_free(self, env, *, resume=False):
         self.popup.messages.clear()
         busy = bytearray(self.packet)
         busy[10] = 1
         self.advertise(busy)
         index = len(self.radio.monitors)
         with daemon(env):
-            discovery(self.bus, self.radio, index)
+            active = discovery(self.bus, self.radio, index)
             wait(lambda: self.popup.messages)
             assert not self.buds.attempts
+            app = self.bus.get_object(APP, "/PlasmaPods", introspect=False)
+
+            def levels():
+                state = json.loads(app.Wait("", dbus_interface=APP))
+                return state["nearby"].get(state["current"], {}).get("levels")
+
+            if resume:
+                self.login.PrepareForSleep(False)
+                wait(lambda: active in self.radio.removed)
+                self.advertise(self.packet)
+                discovery(self.bus, self.radio, index + 1)
+                closed = bytearray(self.packet)
+                closed[8] = 8
+
+                def closed_report_received():
+                    # DeviceFound can return before the subscription is ready.
+                    self.advertise(closed)
+                    return levels() == [47, 90, None]
+
+                wait(closed_report_received)
+                assert not self.buds.attempts
             self.advertise(self.packet)
             wait(lambda: self.buds.attempts == 1)
+            flipped = bytearray(self.packet)
+            flipped[5] = 0
+            self.advertise(flipped)
+            wait(lambda: levels() == [90, 47, None])
+            assert self.buds.attempts == 1
             assert len(self.popup.messages) == 1
+        self.advertise(self.packet)
         self.buds.attempts = 0
 
     def nearby(self, env):
@@ -302,6 +329,7 @@ def exercise(bus, env):
         settings["devices"][PAIR].update(lid_popup=True, auto_connect=True)
         cfg.write_text(json.dumps(settings))
         sandbox.busy_then_free(env)
+        sandbox.busy_then_free(env, resume=True)
         sandbox.nearby(env)
         print(
             "Verified isolated BLE monitor, KWallet, lid events, BLE levels, auto-connect, wake and opt-out"
