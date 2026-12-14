@@ -16,6 +16,34 @@ async fn pactl(args: &[&str]) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
+pub async fn headset_loopback(address: bluer::Address) -> Result<bool> {
+    let data = pactl(&["--format=json", "list", "sources"]).await?;
+    let sources: Vec<Value> = serde_json::from_slice(&data)?;
+    Ok(has_loopback(&sources, &address.to_string()))
+}
+
+fn has_loopback(sources: &[Value], address: &str) -> bool {
+    sources.iter().any(|source| {
+        let props = &source["properties"];
+        props["bluez5.loopback"] == "true"
+            && props["api.bluez5.address"]
+                .as_str()
+                .is_some_and(|id| id.eq_ignore_ascii_case(address))
+    })
+}
+
+#[test]
+fn only_the_selected_wireplumber_loopback_needs_protection() {
+    let sources = [
+        serde_json::json!({"properties": {"api.bluez5.address": "AA:11:22:33:44:55"}}),
+        serde_json::json!({"properties": {
+            "api.bluez5.address": "AA:11:22:33:44:66", "bluez5.loopback": "true"
+        }}),
+    ];
+    assert!(!has_loopback(&sources, "AA:11:22:33:44:55"));
+    assert!(has_loopback(&sources, "aa:11:22:33:44:66"));
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sink {
     name: String,

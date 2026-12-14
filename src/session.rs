@@ -1024,7 +1024,10 @@ impl App<'_> {
             "Controls unavailable"
         );
         match (req.key.as_str(), link) {
-            ("hdMic", _) => self.state.microphone.set(req.value, link).await,
+            ("hdMic", _) => self.state.microphone.set(req.value, link, false).await,
+            ("hdMicStereo", Some(_)) if req.value == 1 => {
+                self.state.microphone.set(1, link, true).await
+            }
             ("profileApply", _) => {
                 self.apply_preset(self.state.profiles.get(req.value)?, link)
                     .await

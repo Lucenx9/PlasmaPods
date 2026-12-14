@@ -76,7 +76,7 @@ fn decoder() -> Result<Child> {
         .spawn()?)
 }
 
-pub async fn run(packets: Packets, events: Events) -> Result<()> {
+pub async fn run(packets: Packets, events: Events, protect: Option<bluer::Address>) -> Result<()> {
     use futures_util::StreamExt;
     let mut sleep = timeout(Duration::from_secs(3), sleep_signals())
         .await
@@ -85,7 +85,10 @@ pub async fn run(packets: Packets, events: Events) -> Result<()> {
     tokio::select! {
         biased;
         _ = sleep.next() => Ok(()),
-        result = serve(packets,events) => result,
+        result = async {
+            let _guard = super::autoswitch::acquire(protect).await?;
+            serve(packets, events).await
+        } => result,
     }
 }
 
@@ -236,7 +239,7 @@ mod tests {
     async fn check_suspend(bus: &zbus::Connection) -> Result<()> {
         let (_input, packets) = mpsc::channel(8);
         let (events, mut rx) = mpsc::channel(4);
-        let worker = tokio::spawn(run(packets, events));
+        let worker = tokio::spawn(run(packets, events, None));
         assert_eq!(rx.recv().await, Some(Phase::Ready));
         bus.emit_signal(
             None::<&str>,
@@ -285,7 +288,7 @@ mod tests {
             .await?;
         let (input, packets) = mpsc::channel(8);
         let (events, mut rx) = mpsc::channel(4);
-        let worker = tokio::spawn(run(packets, events));
+        let worker = tokio::spawn(run(packets, events, None));
         assert_eq!(rx.recv().await, Some(Phase::Ready));
         assert!(
             timeout(Duration::from_millis(100), rx.recv())
