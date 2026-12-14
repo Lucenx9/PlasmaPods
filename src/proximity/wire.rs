@@ -14,6 +14,27 @@ pub struct Reading {
     pub lid_open: bool,
 }
 
+// Apple manufacturer data can contain several records. The upper three
+// length bits are flags (LibrePods #859, 6486178). Require an unambiguous,
+// complete encrypted record before letting it drive proximity actions.
+fn paired_record(mut data: &[u8]) -> Option<&[u8]> {
+    let mut found = None;
+    while !data.is_empty() {
+        let [kind, size, rest @ ..] = data else {
+            return None;
+        };
+        let (payload, tail) = rest.split_at_checked(usize::from(size & 0x1f))?;
+        if *kind == 7 && payload.first() == Some(&1) {
+            if found.is_some() || payload.len() != 25 {
+                return None;
+            }
+            found = Some(payload);
+        }
+        data = tail;
+    }
+    found
+}
+
 impl Keys {
     // Bluetooth ah uses the IRK in little-endian order. BlueZ displays prand first.
     pub fn resolves(&self, addr: Address) -> bool {
@@ -30,7 +51,7 @@ impl Keys {
     }
 
     pub fn read(&self, addr: Address, data: &[u8]) -> Option<Reading> {
-        let [7, 25, 1, _, _, flags, _, _, lid, _, state, ciphertext @ ..] = data else {
+        let [1, _, _, flags, _, _, lid, _, state, ciphertext @ ..] = paired_record(data)? else {
             return None;
         };
         if !self.resolves(addr) {
@@ -122,27 +143,54 @@ pub(super) mod tests {
         frame[11..27].fill(0);
         assert!(Keys::from_response(&frame).is_none());
     }
-    #[test]
-    fn only_a_paired_frame_at_a_resolving_address_yields_valid_levels() {
-        // Independent AES-128-ECB vectors produced with OpenSSL using increasing bytes.
+
+    fn paired_advertisement() -> (Keys, Address, [u8; 27]) {
+        // Independent AES-128-ECB vector produced with OpenSSL using increasing bytes.
         let keys = Keys::from_response(&response()).unwrap();
         let addr = bluer::Address([0x51, 0x52, 0x53, 0x6b, 0xec, 0x81]);
-        let mut data = [
+        let data = [
             7, 25, 1, 0x14, 0x20, 0x20, 0, 0, 0, 0, 0, 0xb6, 0xb9, 0xb5, 0xd9, 0xf7, 0x99, 0x1c,
             0x9b, 0x29, 0xb0, 0x6d, 0x3d, 0x77, 0x76, 0xf4, 0x1b,
         ];
-        let reading = keys.read(addr, &data).unwrap();
+        (keys, addr, data)
+    }
+
+    fn assert_paired_reading(keys: &Keys, addr: Address, data: &[u8]) {
+        let reading = keys.read(addr, data).unwrap();
         assert_eq!(reading.levels, [Some((47, false)), Some((90, true)), None]);
-        assert!(reading.free);
-        assert!(reading.lid_open);
+        assert!(reading.free && reading.lid_open);
+        let mut unknown = addr;
+        unknown[3] ^= 1;
+        assert!(keys.read(unknown, data).is_none());
+    }
+
+    #[test]
+    fn paired_battery_record_can_have_flags_and_neighbors() {
+        let (keys, addr, mut packet) = paired_advertisement();
+        for flags in (0..=0xe0).step_by(32) {
+            packet[1] = 25 | flags;
+            assert_paired_reading(&keys, addr, &packet);
+            let records = [&[16, 1, 0][..], &packet, &[15, 0]].concat();
+            assert_paired_reading(&keys, addr, &records);
+        }
+        for malformed in [
+            [&[16, 27][..], &packet].concat(),
+            [&packet[..], &[15, 1]].concat(),
+            [&packet[..], &packet].concat(),
+        ] {
+            assert!(keys.read(addr, &malformed).is_none());
+        }
+    }
+
+    #[test]
+    fn only_a_paired_frame_at_a_resolving_address_yields_valid_levels() {
+        let (keys, addr, mut data) = paired_advertisement();
+        assert_paired_reading(&keys, addr, &data);
         data[8] = 0xff;
         assert!(!keys.read(addr, &data).unwrap().lid_open);
         data[8] = 0xf7;
         assert!(keys.read(addr, &data).unwrap().lid_open);
         assert!(keys.read(addr, &data[..26]).is_none());
-        let mut unknown = addr;
-        unknown[3] ^= 1;
-        assert!(keys.read(unknown, &data).is_none());
         data[5] = 0;
         data[10] = 4;
         let flipped = keys.read(addr, &data).unwrap();
