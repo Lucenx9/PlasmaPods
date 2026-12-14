@@ -191,6 +191,8 @@ const italian = {
     "Ambient noise allowed": "Rumore ambientale consentito",
     "More noise": "Più rumore",
     "Waiting for AirPods…": "In attesa delle cuffie…",
+    "Waiting for AirPods to confirm noise cancellation with one AirPod.": "In attesa che le AirPods confermino la riduzione del rumore con un auricolare.",
+    "Waiting for AirPods to allow Off mode.": "In attesa che le AirPods consentano la modalità Spento.",
     "Wear both AirPods to use Noise Cancellation.": "Per la riduzione del rumore indossa entrambi gli auricolari.",
     "Adaptive level sent": "Livello adattivo inviato",
     "L": "S",

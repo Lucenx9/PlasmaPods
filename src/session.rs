@@ -26,6 +26,8 @@ struct State {
     saved_controls: crate::preferences::Controls,
     #[serde(skip)]
     save_pending_mode: bool,
+    #[serde(skip)]
+    readback_at: Option<Instant>,
     demo: bool,
     pairs: Vec<Pair>,
     current: Option<String>,
@@ -249,6 +251,13 @@ pub async fn run(
     result
 }
 
+async fn wait_until(deadline: Option<Instant>) {
+    match deadline {
+        Some(when) => tokio::time::sleep_until(when).await,
+        None => std::future::pending().await,
+    }
+}
+
 #[derive(Default)]
 struct Startup {
     subscribed: bool,
@@ -348,7 +357,7 @@ impl App<'_> {
     fn apply_preferences(&mut self) {
         let prefs = self.prefs.get(self.preference_key().as_deref());
         self.state.session.pause = prefs.pause;
-        self.state.resume = prefs.pause && prefs.resume;
+        self.state.resume = prefs.resume;
         self.state.duck = prefs.duck.min(99);
         self.state.history_enabled = prefs.history && self.state.current.is_some();
         self.state.popup = prefs.popup;
@@ -777,7 +786,8 @@ impl App<'_> {
                         Err(error) => return bluetooth::finish_after_read_error(error, &mut disconnected).await,
                     }
                 }
-                _ = tokio::time::sleep_until(startup.restore_at.unwrap_or(deadline)), if startup.restore_at.is_some() => {
+                _ = wait_until(self.state.readback_at), if self.state.session.pending.is_none() => self.request_missing_reports(link).await,
+                _ = wait_until(startup.restore_at) => {
                     self.consume_restore(&mut startup);
                     self.restore_listening(Some(link)).await;
                     deadline = Instant::now() + Duration::from_secs(4);
@@ -1143,6 +1153,7 @@ impl App<'_> {
         }
         if link.is_some() || key == "stem" {
             self.state.session.sent(key, value);
+            self.schedule_readback(key);
         } else {
             self.state.session.report(&frame);
         }
@@ -1154,14 +1165,32 @@ impl App<'_> {
 mod tests {
     use super::*;
 
+    struct SilentLink;
+    impl crate::microphone::Transport for SilentLink {
+        async fn transmit(&self, _: &[u8]) -> Result<()> {
+            panic!("Showing the HD option must not send microphone commands")
+        }
+    }
+
+    #[tokio::test]
+    async fn saved_hd_returns_when_stereo_comes_back_on_the_same_connection() {
+        use crate::microphone::Mode;
+        let mut state = State {
+            remembered_hd: Some(Mode::Stereo),
+            ..Default::default()
+        };
+        state.session.status = "ready";
+        state.session.device.model = Model::lookup("A3048");
+        let mut pending = true;
+        for stereo in [true, false, true] {
+            state.refresh_microphone(&SilentLink, stereo).await.unwrap();
+            assert_eq!(state.due_hd(&mut pending), stereo.then_some(Mode::Stereo));
+            assert_eq!(state.due_hd(&mut pending), None);
+        }
+    }
+
     #[tokio::test]
     async fn hd_microphone_is_offered_without_starting_capture() {
-        struct SilentLink;
-        impl crate::microphone::Transport for SilentLink {
-            async fn transmit(&self, _: &[u8]) -> Result<()> {
-                panic!("Showing the HD option must not send microphone commands")
-            }
-        }
         let mut state = State::default();
         state.session.status = "ready";
         state.refresh_microphone(&SilentLink, true).await.unwrap();

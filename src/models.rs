@@ -204,9 +204,13 @@ impl crate::Device {
         frame.extend_from_slice(name.as_bytes());
         Some(frame)
     }
+    fn confirmed_enabled(&self, key: &str) -> bool {
+        // A rapid off/on sequence can leave a stale positive report.
+        self.settings.get(key) == Some(&1) && !self.sent.contains_key(key)
+    }
+
     fn off_allowed(&self) -> bool {
-        !self.supports("allowOff")
-            || (self.settings.get("allowOff") == Some(&1) && self.sent.get("allowOff") != Some(&0))
+        !self.supports("allowOff") || self.confirmed_enabled("allowOff")
     }
 
     pub fn cycle_mask(&self) -> u8 {
@@ -226,7 +230,7 @@ impl crate::Device {
             return Vec::new();
         }
         let single = !self.headphones && self.worn == Some(1);
-        let reduced = single && self.settings.get("one") != Some(&1);
+        let reduced = single && !self.confirmed_enabled("one");
         let mut modes = vec![3];
         if !reduced {
             modes.push(2);

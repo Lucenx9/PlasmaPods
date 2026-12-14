@@ -230,27 +230,43 @@ async fn transfer(
     start.send(Phase::Starting);
     let pump = async {
         let mut block = Zeroizing::new([0; 960]); // 480 mono samples
-        let mut first = true;
+        {
+            // pw-cat blocks on an empty pipe and then cannot report that the
+            // app left. Feed silence at the device cadence until audio arrives.
+            let first = timeout(Duration::from_secs(3), pcm.read_exact(&mut block[..]));
+            tokio::pin!(first);
+            let mut tick = tokio::time::interval(Duration::from_micros(7500));
+            loop {
+                tokio::select! {
+                    result = &mut first => {
+                        result.context("PCM timeout")?.context("Decoder stopped")?;
+                        break;
+                    }
+                    _ = tick.tick() => write(output, &[0; 960]).await?,
+                }
+            }
+        }
+        write(output, &block[..]).await?;
+        events.send(Phase::Active).await?;
         loop {
-            let limit = Duration::from_secs(if first { 3 } else { 1 });
-            timeout(limit, pcm.read_exact(&mut block[..]))
+            timeout(Duration::from_secs(1), pcm.read_exact(&mut block[..]))
                 .await
                 .context("PCM timeout")?
                 .context("Decoder stopped")?;
-            timeout(Duration::from_secs(1), output.write_all(&block[..]))
-                .await
-                .context("PipeWire input stalled")?
-                .context("PipeWire input closed")?;
-            if first {
-                events.send(Phase::Active).await?;
-                first = false;
-            }
+            write(output, &block[..]).await?;
         }
     };
     tokio::select! {
         result = pump => result,
         result = feed(input, packets) => result,
     }
+}
+
+async fn write(output: &mut ChildStdin, block: &[u8]) -> Result<()> {
+    timeout(Duration::from_secs(1), output.write_all(block))
+        .await
+        .context("PipeWire input stalled")?
+        .context("PipeWire input closed")
 }
 
 async fn feed(mut input: ChildStdin, packets: &mut Packets) -> Result<()> {
@@ -302,11 +318,7 @@ mod tests {
         }
     }
 
-    async fn check_suspend(bus: &zbus::Connection) -> Result<()> {
-        let (_input, packets) = mpsc::channel(8);
-        let (events, mut rx) = mpsc::channel(4);
-        let worker = tokio::spawn(run(packets, events, None, None));
-        assert_eq!(rx.recv().await, Some(Phase::Ready));
+    async fn suspend(bus: &zbus::Connection) -> Result<()> {
         bus.emit_signal(
             None::<&str>,
             "/org/freedesktop/login1",
@@ -315,6 +327,15 @@ mod tests {
             &(true,),
         )
         .await?;
+        Ok(())
+    }
+
+    async fn check_suspend(bus: &zbus::Connection) -> Result<()> {
+        let (_input, packets) = mpsc::channel(8);
+        let (events, mut rx) = mpsc::channel(4);
+        let worker = tokio::spawn(run(packets, events, None, None));
+        assert_eq!(rx.recv().await, Some(Phase::Ready));
+        suspend(bus).await?;
         timeout(Duration::from_secs(2), worker).await???;
         Ok(())
     }
@@ -338,20 +359,58 @@ mod tests {
         Ok(())
     }
 
+    // A linked app reading the virtual source, as a call would.
+    async fn consumer() -> Result<Child> {
+        let reader = Command::new("pw-cat").args([
+            "-r","--raw","--rate=64000","--channels=1","--format=s16","--target=0","-P",
+            "{ node.name = MicReader adapter.auto-port-config = { mode = dsp monitor = false position = preserve } }","-"
+        ]).stdout(Stdio::piped()).kill_on_drop(true).spawn()?;
+        link_consumer().await?;
+        Ok(reader)
+    }
+
+    async fn capture(reader: &mut Child) -> Result<()> {
+        let mut samples = [0; 8192];
+        let pcm = reader.stdout.as_mut().context("No samples")?;
+        timeout(Duration::from_secs(2), pcm.read_exact(&mut samples)).await??;
+        Ok(())
+    }
+
+    // Synthetic silent packets at the device cadence of 480 samples per 7.5 ms.
+    fn stream(input: mpsc::Sender<Packet>, frames: u32) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(async move {
+            let mut packet = framing::AUDIO.to_vec();
+            packet.resize(22, 0);
+            packet.extend([0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0]);
+            let mut tick = tokio::time::interval(Duration::from_micros(7500));
+            for i in 0..frames {
+                tick.tick().await;
+                packet[22..26].copy_from_slice(&(i * 480).to_le_bytes());
+                if input.send(Zeroizing::new(packet.clone())).await.is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    async fn lab() -> Result<zbus::Connection> {
+        ensure!(std::env::var("PLASMAPODS_MIC_LAB")? == std::env::var("PIPEWIRE_RUNTIME_DIR")?);
+        ensure!(
+            std::env::var("DBUS_SYSTEM_BUS_ADDRESS")? == std::env::var("DBUS_SESSION_BUS_ADDRESS")?
+        );
+        Ok(zbus::connection::Builder::session()
+            .name("org.freedesktop.login1")
+            .serve_at("/org/freedesktop/login1", Login)
+            .build()
+            .await?)
+    }
+
     // Run by scripts/mic-lab only. It creates a private server, no session
     // manager, no hardware nodes, and an independent stereo playback route.
     #[tokio::test]
     #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
     async fn private_source() -> Result<()> {
-        ensure!(std::env::var("PLASMAPODS_MIC_LAB")? == std::env::var("PIPEWIRE_RUNTIME_DIR")?);
-        ensure!(
-            std::env::var("DBUS_SYSTEM_BUS_ADDRESS")? == std::env::var("DBUS_SESSION_BUS_ADDRESS")?
-        );
-        let bus = zbus::connection::Builder::session()
-            .name("org.freedesktop.login1")
-            .serve_at("/org/freedesktop/login1", Login)
-            .build()
-            .await?;
+        let bus = lab().await?;
         let (input, packets) = mpsc::channel(8);
         let (events, mut rx) = mpsc::channel(4);
         let worker = tokio::spawn(run(packets, events, None, None));
@@ -361,35 +420,47 @@ mod tests {
                 .await
                 .is_err()
         );
-        let mut consumer = Command::new("pw-cat").args([
-            "-r","--raw","--rate=64000","--channels=1","--format=s16","--target=0","-P",
-            "{ node.name = MicReader adapter.auto-port-config = { mode = dsp monitor = false position = preserve } }","-"
-        ]).stdout(Stdio::piped()).kill_on_drop(true).spawn()?;
-        link_consumer().await?;
+        let mut reader = consumer().await?;
         assert_eq!(rx.recv().await, Some(Phase::Starting));
-        let mut packet = framing::AUDIO.to_vec();
-        packet.resize(22, 0);
-        packet.extend([0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0]);
-        let feed = tokio::spawn(async move {
-            let mut tick = tokio::time::interval(Duration::from_micros(7500));
-            for i in 0..800u32 {
-                tick.tick().await;
-                packet[22..26].copy_from_slice(&(i * 480).to_le_bytes());
-                if input.send(Zeroizing::new(packet.clone())).await.is_err() {
-                    break;
-                }
-            }
-        });
+        let feed = stream(input, 800);
         assert_eq!(rx.recv().await, Some(Phase::Active));
-        let mut samples = [0; 8192];
-        timeout(
-            Duration::from_secs(2),
-            consumer.stdout.take().unwrap().read_exact(&mut samples),
-        )
-        .await??;
-        consumer.kill().await?;
+        capture(&mut reader).await?;
+        reader.kill().await?;
         timeout(Duration::from_secs(2), worker).await???;
         feed.await?;
         check_suspend(&bus).await
+    }
+
+    // The source stays available between calls. Run by scripts/mic-lab only.
+    #[tokio::test]
+    #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+    async fn reusable_source() -> Result<()> {
+        let bus = lab().await?;
+        let (input, packets) = mpsc::channel(8);
+        // Like the session, receive each phase before the next one is sent.
+        let (events, mut rx) = mpsc::channel(1);
+        let (demand, _) = watch::channel(false);
+        let worker = tokio::spawn(run(packets, events, None, Some(demand)));
+        assert_eq!(rx.recv().await, Some(Phase::Ready));
+        // An app can leave before the AirPods send any audio, after the
+        // source has started waiting for samples.
+        let mut reader = consumer().await?;
+        assert_eq!(rx.recv().await, Some(Phase::Starting));
+        sleep(Duration::from_millis(300)).await;
+        reader.kill().await?;
+        assert_eq!(rx.recv().await, Some(Phase::Ready));
+        for _ in 0..2 {
+            let mut reader = consumer().await?;
+            assert_eq!(rx.recv().await, Some(Phase::Starting));
+            let feed = stream(input.clone(), 400);
+            assert_eq!(rx.recv().await, Some(Phase::Active));
+            capture(&mut reader).await?;
+            reader.kill().await?;
+            assert_eq!(rx.recv().await, Some(Phase::Ready));
+            feed.abort();
+        }
+        suspend(&bus).await?;
+        timeout(Duration::from_secs(2), worker).await???;
+        Ok(())
     }
 }

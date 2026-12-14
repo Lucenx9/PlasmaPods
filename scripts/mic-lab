@@ -55,7 +55,7 @@ for _ in {1..50}; do
         # Point the logind mock and watcher at the same private bus.
         PLASMAPODS_MIC_LAB="$runtime" timeout 15 dbus-run-session -- bash -ec '
             export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
-            exec "$1" --ignored --exact microphone::pipewire::tests::private_source
+            exec "$1" --ignored --test-threads=1 microphone::pipewire::tests::
         ' lab "$test_bin"
         pw-dump | jq -e '[.[] | select(.info.props["node.name"] == "PlasmaPods_HD")] | length == 0' >/dev/null
         exit 0

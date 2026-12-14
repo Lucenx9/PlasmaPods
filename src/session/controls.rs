@@ -1,6 +1,7 @@
 use super::{App, Link, Request, Startup};
 use crate::preferences::Controls;
 use anyhow::{Context, Result};
+use tokio::time::{Duration, Instant};
 
 impl Request {
     // Existing Set and SetFor integrations keep their session-only commands.
@@ -66,8 +67,23 @@ impl App<'_> {
         }
     }
 
+    // Requesting notifications again may elicit otherwise missing reports.
+    // Coalesce a reconnect batch or slider changes into one readback per burst.
+    pub(super) fn schedule_readback(&mut self, key: &str) {
+        if self.state.session.device.sent.contains_key(key) {
+            self.state.readback_at = Some(Instant::now() + Duration::from_millis(350));
+        }
+    }
+
+    pub(super) async fn request_missing_reports(&mut self, link: &Link) {
+        self.state.readback_at = None;
+        if !self.state.session.device.sent.is_empty() {
+            // A missing response leaves the choice marked sent. Never repeat the write.
+            let _ = link.request_reports().await;
+        }
+    }
+
     pub(super) fn schedule_restore(&self, startup: &mut Startup) {
-        use tokio::time::{Duration, Instant};
         if !startup.allow_restore || self.state.session.device.model.is_none() {
             return;
         }

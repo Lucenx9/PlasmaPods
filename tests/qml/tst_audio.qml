@@ -11,6 +11,29 @@ TestCase {
     Pods.Bridge { id: bridge }
     Pods.Playback { id: audio; api: bridge; width: parent.width }
 
+    function test_resume_survives_disabling_pause() {
+        tryCompare(bridge, "ready", true)
+        verify(bridge.state.demo === true)
+        const resume = findChild(audio, "resume")
+        for (const choice of [true, false]) {
+            bridge.send("resume", Number(choice))
+            tryCompare(resume, "enabledValue", choice)
+            bridge.send("pause", 0)
+            tryVerify(() => !bridge.state.pause && !resume.visible && !bridge.state.resume)
+            bridge.send("select", "demo-1")
+            tryCompare(bridge, "current", "demo-1")
+            verify(bridge.state.pause && bridge.state.resume)
+            bridge.send("select", "demo-0")
+            tryCompare(bridge, "current", "demo-0")
+            verify(!bridge.state.resume)
+            bridge.send("pause", 1)
+            tryVerify(() => resume.visible)
+            compare(resume.enabledValue, choice)
+        }
+        bridge.send("resume", 1)
+        tryVerify(() => bridge.state.resume)
+    }
+
     function test_removal_and_speech_choices() {
         tryCompare(bridge, "ready", true)
         verify(bridge.state.demo === true)

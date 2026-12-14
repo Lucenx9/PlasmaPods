@@ -41,17 +41,54 @@ TestCase {
         commands = 0
     }
 
+    function hasMessage(text) {
+        return listening.children.some(item => item.visible && item.text === bridge.translate(text))
+    }
+
+    function test_wait_for_listening_permissions() {
+        showPage(listening)
+        const original = bridge.state
+        function report(settings, sent, modes) {
+            bridge.state = {status:"ready", current:"demo-0", modes, device:{
+                model:{controls:["mode","one","allowOff","level"]}, worn:1, settings, sent}}
+        }
+        try {
+            report({one:0, mode:3}, {one:1}, [3])
+            verify(hasMessage("Waiting for AirPods to confirm noise cancellation with one AirPod."))
+            verify(!findChild(listening, "mode2").enabled)
+            report({one:1, mode:3}, {allowOff:1}, [3,2,4])
+            verify(findChild(listening, "mode2").enabled)
+            verify(!findChild(listening, "mode1").enabled)
+            verify(hasMessage("Waiting for AirPods to allow Off mode."))
+            report({one:1, allowOff:1, mode:3}, {}, [3,2,4,1])
+            verify(findChild(listening, "mode1").enabled)
+            verify(!hasMessage("Waiting for AirPods to allow Off mode."))
+            // Rapid off/on can leave a previous positive report on screen.
+            const previous = {one:1, allowOff:1, mode:3}
+            report(previous, {one:0, allowOff:0}, [3])
+            verify(!findChild(listening, "mode2").enabled)
+            verify(!findChild(listening, "mode1").enabled)
+            report(previous, {one:1}, [3,2,4,1])
+            verify(hasMessage("Waiting for AirPods to confirm noise cancellation with one AirPod."))
+            report(previous, {allowOff:1}, [3,2,4,1])
+            verify(hasMessage("Waiting for AirPods to allow Off mode."))
+            report({one:0, allowOff:0, mode:3}, {}, [3])
+            verify(hasMessage("Wear both AirPods to use Noise Cancellation."))
+            compare(commands, 0)
+        } finally {
+            bridge.state = original
+        }
+    }
+
     function test_adaptive_feedback() {
         showPage(listening)
         const original = bridge.state
-        const hasMessage = () => listening.children.some(item =>
-            item.visible && item.text === bridge.translate("Adaptive level sent"))
         try {
             for (const mode of [4, 2, 3]) {
                 bridge.state = Object.assign({}, original, {
                     device: Object.assign({}, original.device, {sent: {level: 55, mode}})
                 })
-                compare(hasMessage(), mode === 4)
+                compare(hasMessage("Adaptive level sent"), mode === 4)
             }
         } finally {
             bridge.state = original

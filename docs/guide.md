@@ -72,6 +72,10 @@ Listening modes change when the AirPods report them. A change via the stem also 
 
 PlasmaPods remembers your switches, sliders, gestures and confirmed listening mode per pair. It requests supported changes again on reconnect. A value shown by default never triggers a write. The initial cycle is Noise Cancellation and Transparency, with one press to mute and two to end a call. Press timing and swipe interval start at Standard. The widget assumes volume swipe on, regular Crown direction, and one-ear cancellation, Allow Off Mode, Personalized Volume and Conversation Awareness off. The adaptive slider starts in the middle and tone volume at 75%. **Widget default** marks a display assumption. The 75% tone level and standard swipe interval follow [LibrePods 89356c0](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/android/app/src/main/java/me/kavishdevar/librepods/presentation/screens/AccessibilitySettingsScreen.kt). The midpoint and switch positions are PlasmaPods choices. Apple documents the [cycle](https://support.apple.com/en-us/108764) and [call gestures](https://support.apple.com/guide/airpods/dev57e5b7e58/27/web/27). Select a switch marked **widget default** to explicitly enable or disable it.
 
+If a setting still shows “sent” after a short pause, PlasmaPods requests fresh reports from the AirPods without repeating the change. Noise Cancellation with one AirPod and Off mode still require confirmation. Some firmware may only report a setting on reconnect.
+
+![Waiting for confirmation in the demo](images/listening-confirmation-en.png)
+
 ![AirPods controls before any reports in the demo](images/default-controls-en.png)
 
 **AirPods controls** lists the actions for your model. Choose at least two listening modes for a long press, then press Apply. On Pro 2 and 3, Off needs a confirmed Allow Off Mode setting. Available controls include press timing, volume swipe and interval, tone volume, call gestures and the direction of the Digital Crown. Call gestures are headphone settings.
@@ -86,7 +90,7 @@ PlasmaPods remembers your switches, sliders, gestures and confirmed listening mo
 
 Volume and mute target the Bluetooth output matching the AirPods address.
 
-On a fresh setup, **Auto Pause** and **Resume when worn again** are on. PlasmaPods pauses when you remove the first AirPod. Playback can resume within 30 seconds once you’re wearing the same number of AirPods as before. You can turn off either feature or choose **Pause only when the last AirPod is removed**. Existing settings stay unchanged.
+On a fresh setup, **Auto Pause** and **Resume when worn again** are on. PlasmaPods pauses when you remove the first AirPod. Playback can resume within 30 seconds once you’re wearing the same number of AirPods as before. You can turn off either feature or choose **Pause only when the last AirPod is removed**. Turning off Auto Pause suspends automatic resume. Turning it back on restores your previous resume choice for this pair.
 
 To pause playback, PlasmaPods needs one active stream on the AirPods and exactly one matching local MPRIS player. It checks the portal app ID first. For native streams it checks the process ID or executable name.
 
@@ -158,7 +162,7 @@ Choose **Automatic**, **Right** or **Left** under **Audio and playback → Micro
 
 ![Default microphone side in the simulated widget](images/mic-side-en.png)
 
-With a recognized pair and stereo A2DP output, you can enable **HD microphone (Experimental)** in the same menu. If your app opens the Bluetooth microphone first, choose **Enable HD and keep stereo**. This may pause automatic hands-free switching for all Bluetooth headsets until HD stops. Choose **Enable HD without changes** to leave WirePlumber alone. Select **PlasmaPods HD** in your app. HD stays available between calls. Check the indicator after hanging up because an app can keep the microphone open. To reuse the same mode on future connections of this pair, turn on **Remember this choice when these AirPods reconnect** before enabling HD. Press the microphone in the widget to turn off HD and forget the choice. This experimental mode is off by default. See the [experiment and optional KDE Connect commands](microphone.md).
+With a recognized pair and stereo A2DP output, you can enable **HD microphone (Experimental)** in the same menu. If your app opens the Bluetooth microphone first, choose **Enable HD and keep stereo**. This may pause automatic hands-free switching for all Bluetooth headsets until HD stops. Choose **Enable HD without changes** to leave WirePlumber alone. Select **PlasmaPods HD** in your app. HD stays available between calls. Check the indicator after hanging up because an app can keep the microphone open. To reuse the same mode on future connections of this pair, turn on **Remember this choice when these AirPods reconnect** before enabling HD. The switch stays on while a choice is saved. Press the microphone in the widget to turn off HD and forget the choice. This experimental mode is off by default. See the [experiment and optional KDE Connect commands](microphone.md).
 
 ## Verification
 
