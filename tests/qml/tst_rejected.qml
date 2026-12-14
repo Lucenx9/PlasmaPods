@@ -66,6 +66,11 @@ TestCase {
                 verify(!hasMessage(warning))
                 bridge.state = Object.assign({}, bridge.state, {device:{model, settings:{allowOff:1, mode:1}}})
                 verify(hasMessage(warning))
+                bridge.state = {status:"offline", current:"pro3", language}
+                verify(!hasMessage(warning))
+                bridge.state = {status:"ready", current:"pro3", language, modes:[2,3], device:{model, settings:{}}}
+                verify(!hasMessage(warning))
+                verify(!findChild(listening, "mode1").enabled)
                 bridge.state = {status:"ready", current:"max", language, modes:[1,2,3],
                     device:{model:{controls:["mode"]}, settings:{mode:1}}}
                 verify(!hasMessage(warning))
