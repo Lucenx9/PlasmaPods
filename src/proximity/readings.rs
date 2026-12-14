@@ -78,6 +78,18 @@ pub(super) struct Observation<'a> {
     pub reading: &'a Reading,
     pub live: bool,
     pub observed_at: tokio::time::Instant,
+    pub wall_time: SystemTime,
+}
+
+impl<'a> Observation<'a> {
+    pub fn new(reading: &'a Reading, live: bool) -> Self {
+        Self {
+            reading,
+            live,
+            observed_at: tokio::time::Instant::now(),
+            wall_time: SystemTime::now(),
+        }
+    }
 }
 
 pub(super) struct Publisher {
@@ -121,16 +133,7 @@ impl Service {
             free: false,
             lid_open: open,
         };
-        record(
-            &self.sender,
-            id,
-            Observation {
-                reading: &reading,
-                live: true,
-                observed_at: tokio::time::Instant::now(),
-            },
-            animate,
-        );
+        record(&self.sender, id, Observation::new(&reading, true), animate);
     }
 
     pub fn clear(&self, id: &str) {

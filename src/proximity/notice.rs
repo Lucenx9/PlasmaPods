@@ -13,10 +13,28 @@ pub struct Popup<'a> {
     pub connect_generation: Option<u64>,
 }
 
+struct PendingConnect {
+    generation: u64,
+    started: Instant,
+    wall_time: std::time::SystemTime,
+}
+
+impl PendingConnect {
+    fn valid_at(&self, report: Observation<'_>) -> bool {
+        // Linux pauses the monotonic clock during suspend. Check both clocks so
+        // neither a long sleep nor a clock adjustment can extend the window.
+        report.observed_at.duration_since(self.started) < DEFERRED_CONNECT_WINDOW
+            && report
+                .wall_time
+                .duration_since(self.wall_time)
+                .is_ok_and(|age| age < DEFERRED_CONNECT_WINDOW)
+    }
+}
+
 #[derive(Default)]
 pub struct History {
     last_seen: Option<Instant>,
-    pending_connect: Option<(u64, Instant)>,
+    pending_connect: Option<PendingConnect>,
     last_attempt: Option<Instant>,
     attempted: VecDeque<Address>,
 }
@@ -44,22 +62,24 @@ impl History {
         }
         self.last_seen = Some(now);
         if fresh {
-            self.pending_connect = popup.connect_generation.map(|generation| (generation, now));
+            self.pending_connect = popup.connect_generation.map(|generation| PendingConnect {
+                generation,
+                started: now,
+                wall_time: observation.wall_time,
+            });
             popup.show(observation.reading).await;
         } else if !observation.reading.lid_open {
             return false;
         }
         observation.reading.free
-            && self.take_pending(popup.connect_generation, now)
+            && self.take_pending(popup.connect_generation, observation)
             && self.reserve(addr, now)
     }
 
-    fn take_pending(&mut self, current: Option<u64>, now: Instant) -> bool {
+    fn take_pending(&mut self, current: Option<u64>, report: Observation<'_>) -> bool {
         self.pending_connect
             .take()
-            .is_some_and(|(generation, started)| {
-                current == Some(generation) && now.duration_since(started) < DEFERRED_CONNECT_WINDOW
-            })
+            .is_some_and(|pending| current == Some(pending.generation) && pending.valid_at(report))
     }
 
     fn reserve(&mut self, addr: Address, now: Instant) -> bool {

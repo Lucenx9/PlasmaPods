@@ -34,6 +34,17 @@ class Radio(Node):
         self.removed.append(path)
 
 
+class Advertiser(Node):
+    reads = 0
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="ss", out_signature="v")
+    def Get(self, interface, name):
+        value = super().Get(interface, name)
+        if name == "ManufacturerData":
+            self.reads += 1
+        return value
+
+
 class Buds(Node):
     attempts = 0
 
@@ -156,7 +167,7 @@ class Sandbox:
             "07 19 01 14 20 20 00 00 00 00 00 b6 b9 b5 d9 f7 99 1c 9b 29 b0 6d 3d 77 76 f4 1b"
         )
         self.packet = packet
-        self._ble = Node(
+        self._ble = Advertiser(
             bus,
             BLE,
             device,
@@ -212,16 +223,14 @@ class Sandbox:
                 self.login.PrepareForSleep(False)
                 wait(lambda: active in self.radio.removed)
                 self.advertise(self.packet)
+                reads = self._ble.reads
                 discovery(self.bus, self.radio, index + 1)
+                # The monitor subscribes before reading the initial ManufacturerData.
+                wait(lambda: self._ble.reads > reads)
                 closed = bytearray(self.packet)
                 closed[8] = 8
-
-                def closed_report_received():
-                    # DeviceFound can return before the subscription is ready.
-                    self.advertise(closed)
-                    return levels() == [47, 90, None]
-
-                wait(closed_report_received)
+                self.advertise(closed)
+                wait(lambda: levels() == [47, 90, None])
                 assert not self.buds.attempts
             self.advertise(self.packet)
             wait(lambda: self.buds.attempts == 1)

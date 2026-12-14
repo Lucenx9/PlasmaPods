@@ -274,14 +274,30 @@ fn live(reading: &wire::Reading, observed_at: Instant) -> readings::Observation<
         reading,
         live: true,
         observed_at,
+        wall_time: std::time::SystemTime::UNIX_EPOCH,
     }
 }
 
 fn cached(reading: &wire::Reading, observed_at: Instant) -> readings::Observation<'_> {
     readings::Observation {
-        reading,
         live: false,
-        observed_at,
+        ..live(reading, observed_at)
+    }
+}
+
+async fn check_live_reports(
+    popup: &notice::Popup<'_>,
+    reports: &[(u64, Address, &wire::Reading, bool)],
+) {
+    let mut history = notice::History::default();
+    let start = Instant::now();
+    for &(seconds, addr, reading, expected) in reports {
+        let report = live(reading, start + Duration::from_secs(seconds));
+        assert_eq!(
+            history.nearby(popup, addr, report).await,
+            expected,
+            "at {seconds}s"
+        );
     }
 }
 
@@ -291,21 +307,33 @@ async fn busy_reports_cannot_renew_a_deferred_attempt() {
     let notices = desktop(&bus).await;
     let popup = auto_connect_popup(&bus);
     let addr = Address([1; 6]);
-    let start = Instant::now();
     for (deadline, allowed) in [(119, true), (120, false)] {
+        check_live_reports(
+            &popup,
+            &[
+                (0, addr, &BUSY, false),
+                (60, addr, &BUSY, false),
+                (deadline, addr, &FREE, allowed),
+            ],
+        )
+        .await;
+    }
+    assert_eq!(notices.len(), 2);
+}
+
+#[tokio::test]
+async fn long_suspend_expires_the_attempt_even_when_the_monotonic_clock_pauses() {
+    let (_daemon, bus) = private_bus().await;
+    let notices = desktop(&bus).await;
+    let popup = auto_connect_popup(&bus);
+    let addr = Address([1; 6]);
+    let now = Instant::now();
+    for (sleep, allowed) in [(30, true), (3600, false)] {
         let mut history = notice::History::default();
-        for (seconds, reading, expected) in [
-            (0, &BUSY, false),
-            (60, &BUSY, false),
-            (deadline, &FREE, allowed),
-        ] {
-            let report = live(reading, start + Duration::from_secs(seconds));
-            assert_eq!(
-                history.nearby(&popup, addr, report).await,
-                expected,
-                "at {seconds}s"
-            );
-        }
+        let mut resumed = live(&FREE, now);
+        resumed.wall_time += Duration::from_secs(sleep);
+        assert!(!history.nearby(&popup, addr, live(&BUSY, now)).await);
+        assert_eq!(history.nearby(&popup, addr, resumed).await, allowed);
     }
     assert_eq!(notices.len(), 2);
 }
@@ -401,27 +429,22 @@ async fn deferred_attempt_respects_cooldown_and_recent_addresses_and_is_consumed
     let popup = auto_connect_popup(&bus);
     let first = Address([1; 6]);
     let second = Address([2; 6]);
-    let start = Instant::now();
     for (delay, addr, allowed) in [
         (119, second, false),
         (120, first, false),
         (120, second, true),
     ] {
-        let mut history = notice::History::default();
-        for (seconds, rpa, reading, expected) in [
-            (0, first, &FREE, true),
-            (90, second, &BUSY, false),
-            (delay, addr, &FREE, allowed),
-            // A denied attempt cannot retry after cooldown on an unseen address.
-            (121, Address([3; 6]), &FREE, false),
-        ] {
-            let report = live(reading, start + Duration::from_secs(seconds));
-            assert_eq!(
-                history.nearby(&popup, rpa, report).await,
-                expected,
-                "at {seconds}s"
-            );
-        }
+        check_live_reports(
+            &popup,
+            &[
+                (0, first, &FREE, true),
+                (90, second, &BUSY, false),
+                (delay, addr, &FREE, allowed),
+                // A denied attempt cannot retry after cooldown on an unseen address.
+                (121, Address([3; 6]), &FREE, false),
+            ],
+        )
+        .await;
     }
 }
 

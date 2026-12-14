@@ -13,7 +13,7 @@ use bluer::{
 };
 use futures_util::stream::{self, BoxStream};
 use std::collections::BTreeMap;
-use tokio::time::{Duration, Instant, sleep, timeout};
+use tokio::time::{Duration, sleep, timeout};
 use tokio_stream::StreamMap;
 
 type Advertisement = (Vec<u8>, bool);
@@ -194,11 +194,7 @@ impl Scan<'_> {
         {
             return;
         }
-        let observation = super::readings::Observation {
-            reading: &reading,
-            live,
-            observed_at: Instant::now(),
-        };
+        let observation = super::readings::Observation::new(&reading, live);
         if !self.publisher.report(addr, target, observation) {
             return;
         }
