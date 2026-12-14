@@ -18,8 +18,7 @@ PlasmoidItem {
     ]
     toolTipTextFormat: Text.PlainText
     toolTipMainText: bridge.captureStatus || bridge.state.name || "PlasmaPods"
-    toolTipSubText: bridge.ready && bridge.batteryCount ? (bridge.headphones ? [bridge.translate("Headphones")] : [bridge.translate("L"), bridge.translate("R"), bridge.translate("Case")]).map((n, i) => n + " " +
-        (bridge.state.device.levels[i] === null ? "—" : bridge.state.device.levels[i] + "%")).join("  ·  ") : bridge.translate("Open PlasmaPods")
+    toolTipSubText: bridge.batteryTooltip
     compactRepresentation: PanelButton {
         level: bridge.panelLevel
         capturing: bridge.capturing
