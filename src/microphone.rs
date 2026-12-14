@@ -7,7 +7,7 @@ use crate::bluetooth::Link;
 use anyhow::{Result, ensure};
 use serde::Serialize;
 use tokio::{
-    sync::mpsc,
+    sync::{mpsc, watch},
     task::JoinHandle,
     time::{Duration, timeout},
 };
@@ -84,6 +84,7 @@ struct Worker {
     task: JoinHandle<()>,
     events: mpsc::Receiver<Phase>,
     input: mpsc::Sender<Packet>,
+    demand: Option<watch::Receiver<bool>>,
 }
 
 impl Drop for Worker {
@@ -97,8 +98,9 @@ impl Worker {
         let (input, packets) = mpsc::channel(8);
         // The previous idle transition must be received before another START.
         let (tx, events) = mpsc::channel(1);
+        let (notify, demand) = reusable.then(|| watch::channel(false)).unzip();
         let task = tokio::spawn(async move {
-            let result = pipewire::run(packets, tx.clone(), protect, reusable).await;
+            let result = pipewire::run(packets, tx.clone(), protect, notify).await;
             let phase = match result {
                 Ok(()) => Phase::Off,
                 Err(error) => {
@@ -113,7 +115,12 @@ impl Worker {
             task,
             events,
             input,
+            demand,
         }
+    }
+
+    fn has_consumer(&self) -> bool {
+        !self.input.is_closed() && self.demand.as_ref().is_none_or(|demand| *demand.borrow())
     }
 }
 
@@ -209,7 +216,7 @@ impl Microphone {
                 .as_ref()
                 .filter(|_| self.requested())
                 .map(|w| w.input.clone()),
-            recover: self.phase.is_some() && self.worker.is_none() && !self.stop_sent,
+            recover: self.phase.is_some() && !self.requested() && !self.stop_sent,
         }
     }
 
@@ -224,7 +231,7 @@ impl Microphone {
 
     async fn start(&mut self, link: &impl Transport) {
         // Ignore stale demand and keep the receiver alive for the terminal event.
-        if self.worker.as_ref().is_none_or(|w| w.input.is_closed()) {
+        if !self.worker.as_ref().is_some_and(Worker::has_consumer) {
             return;
         }
         self.phase = Some(Phase::Starting);
@@ -313,6 +320,7 @@ mod tests {
             task: tokio::spawn(std::future::pending()),
             events,
             input,
+            demand: None,
         };
         (
             Microphone {

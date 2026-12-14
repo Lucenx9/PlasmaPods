@@ -26,9 +26,37 @@ TestCase {
         mouseClick(findChild(mic, "micPicker"))
         const menu = findChild(mic, "micOptions")
         tryCompare(menu, "opened", true)
+        waitForRendering(menu.contentItem)
         const hd = findChild(menu, "hdMic")
         verify(hd.visible)
         return hd
+    }
+
+    function test_profiles_data() {
+        return [{tag: "AirPods 4", number: "A3053", sides: true},
+                {tag: "AirPods Pro 2", number: "A3047", sides: true},
+                {tag: "AirPods Pro 3", number: "A3063", sides: true},
+                {tag: "AirPods Max", number: "A2096", sides: false}]
+    }
+
+    function test_profiles(data) {
+        const model = {number: data.number, controls: data.sides ? ["microphone"] : []}
+        bridge.state = Object.assign({}, bridge.state, {device: {model: model, settings: {microphone: 0}}})
+        compare(mic.sides, data.sides)
+        mouseClick(openHD())
+        const choice = findChild(mic, "keepStereo")
+        tryVerify(() => choice.visible && choice.enabled)
+        waitForPolish(mic)
+        mouseClick(choice)
+        compare(bridge.commands, [["sessionHD", 2]])
+        bridge.state = Object.assign({}, bridge.state, {hdMic: "unmanaged"})
+        verify(bridge.micEnabled && !bridge.capturing)
+    }
+
+    function test_unknown_model() {
+        bridge.state = Object.assign({}, bridge.state, {device: {model: null}, hdMic: null})
+        verify(!mic.visible)
+        compare(bridge.commands.length, 0)
     }
 
     function test_headset() {
@@ -40,7 +68,7 @@ TestCase {
     }
 
     function test_consent_data() {
-        return [{tag: "protect", button: "keepStereo", mode: 2},
+        return [{tag: "stereo", button: "keepStereo", mode: 2},
                 {tag: "plain", button: "plainHD", mode: 1}]
     }
 
@@ -55,8 +83,7 @@ TestCase {
     }
 
     function test_keep_available_data() {
-        return [{tag: "plain", button: "plainHD", mode: 1},
-                {tag: "stereo", button: "keepStereo", mode: 2}]
+        return test_consent_data()
     }
 
     function test_keep_available(data) {
@@ -67,7 +94,7 @@ TestCase {
         verify(remember.enabledValue)
         mouseClick(findChild(mic, data.button))
         compare(bridge.commands, [["rememberHD", data.mode]])
-        bridge.state = Object.assign({}, bridge.state, {hdMic: "active", rememberedHD: data.mode === 2 ? "stereo" : "plain"})
+        bridge.state = Object.assign({}, bridge.state, {hdMic: "active", rememberedHD: data.tag})
         verify(bridge.capturing)
         bridge.state = Object.assign({}, bridge.state, {hdMic: "ready"})
         verify(!bridge.capturing && bridge.micEnabled)

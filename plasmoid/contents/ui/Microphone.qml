@@ -13,6 +13,8 @@ ColumnLayout {
     readonly property var choices: ["Automatic", "Right", "Left"].map(label => api.translate(label))
     readonly property string side: choices[api.settings.microphone] ?? "—"
     property bool choosing: false
+    readonly property int plainMode: 1
+    readonly property int stereoMode: 2
     property bool remember: false
     onChoosingChanged: remember = false
     visible: sides || phase !== "" || (api.ready && api.state.hdMic === null && !!api.state.device?.model)
@@ -122,12 +124,12 @@ ColumnLayout {
         SettingsButton {
             objectName: "keepStereo"
             title: mic.api.translate("Enable HD and keep stereo")
-            onClicked: mic.start(2)
+            onClicked: mic.start(mic.stereoMode)
         }
         SettingsButton {
             objectName: "plainHD"
             title: mic.api.translate("Enable HD without changes")
-            onClicked: mic.start(1)
+            onClicked: mic.start(mic.plainMode)
         }
         SettingsButton {
             objectName: "cancelHD"
