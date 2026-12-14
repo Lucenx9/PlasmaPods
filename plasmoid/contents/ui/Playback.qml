@@ -61,7 +61,7 @@ ColumnLayout {
         symbol: "media-skip-forward"
         text: view.api.translate("Double press for next, triple for previous")
         enabledValue: view.api.state.device?.stem ?? false
-        onChange: v => view.api.send("rememberStem", Number(v))
+        onChange: v => view.api.send("stem", Number(v))
     }
     GridLayout {
         columns: view.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2

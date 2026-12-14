@@ -1,6 +1,19 @@
-use super::{App, Link, Startup};
+use super::{App, Link, Request, Startup};
 use crate::preferences::Controls;
 use anyhow::{Context, Result};
+
+impl Request {
+    // Existing Set and SetFor integrations keep their session-only commands.
+    pub(super) fn remembered_control(&self) -> Option<&str> {
+        self.key
+            .strip_prefix("remember.")
+            .filter(|key| *key != "microphone")
+    }
+
+    pub(super) fn control_key(&self) -> &str {
+        self.remembered_control().unwrap_or(&self.key)
+    }
+}
 
 impl App<'_> {
     pub(super) async fn choose_control(
@@ -44,12 +57,32 @@ impl App<'_> {
         }
     }
 
-    pub(super) async fn restore_manual_mode(&mut self, link: Option<&Link>) -> Result<()> {
+    pub(super) fn schedule_restore(&self, startup: &mut Startup) {
+        use tokio::time::{Duration, Instant};
+        if !startup.allow_restore || self.state.session.device.model.is_none() {
+            return;
+        }
+        // Late reports can unlock the saved mode. Start the settling interval once
+        // it is available and cancel it again if a prerequisite disappears.
+        if self.state.restore || self.manual_mode().is_some() {
+            startup
+                .restore_at
+                .get_or_insert_with(|| Instant::now() + Duration::from_secs(1));
+        } else {
+            startup.restore_at = None;
+        }
+    }
+
+    fn manual_mode(&self) -> Option<u8> {
         let device = &self.state.session.device;
-        let Some(&mode) = self.state.saved_controls.get("mode") else {
-            return Ok(());
-        };
-        if device.settings.contains_key("mode") && device.command("mode", mode).is_some() {
+        let mode = *self.state.saved_controls.get("mode")?;
+        device.settings.get("mode")?;
+        device.command("mode", mode)?;
+        Some(mode)
+    }
+
+    pub(super) async fn restore_manual_mode(&mut self, link: Option<&Link>) -> Result<()> {
+        if let Some(mode) = self.manual_mode() {
             self.control("mode", mode, link).await?;
         }
         Ok(())

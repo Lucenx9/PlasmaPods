@@ -67,10 +67,16 @@ QtObject {
         return translate(Object.prototype.hasOwnProperty.call(Translations.italian, source) ?
                          source : "Command failed. Try again.")
     }
+    function isDefault(key) {
+        return defaults[key] !== undefined && supports(key) && state.savedControls?.[key] === undefined &&
+            state.device?.settings?.[key] === undefined && sent[key] === undefined
+    }
     function label(key, title) {
         if (sent[key] !== undefined) return title + " · " + translate("sent")
         if (state.device?.settings?.[key] !== undefined || settings[key] === undefined) return title
-        return title + " · " + translate(state.savedControls?.[key] !== undefined ? "saved" : "default")
+        if (state.savedControls?.[key] !== undefined) return title + " · " + translate("saved")
+        const source = key === "cycle" || key === "calls" ? translate("default") : translate("widget default")
+        return title + " · " + source
     }
     property string lastError: ""
     readonly property string failure: errorMessage(lastError)
@@ -107,7 +113,8 @@ QtObject {
     function send(key, value, finished) {
         const id = ++commandId
         lastError = ""
-        const args = [key, String(value)]
+        const remember = current && state.savedControls && supports(key) && key !== "microphone"
+        const args = [remember ? "remember." + key : key, String(value)]
         if (current) args.unshift(current)
         call(current ? "SetFor" : "Set", args, reply => {
             if (finished) finished(!reply.isError)

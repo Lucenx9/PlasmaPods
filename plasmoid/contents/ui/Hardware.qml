@@ -67,7 +67,7 @@ ColumnLayout {
             QQC.Button {
                 objectName: "applyCycle"
                 text: view.api.translate("Apply")
-                enabled: cycle.draft >= 0 && cycle.selection !== cycle.effectiveCycle &&
+                enabled: cycle.draft >= 0 && (cycle.selection !== cycle.effectiveCycle || view.api.isDefault("cycle")) &&
                     (cycle.selection & (cycle.selection - 1)) !== 0
                 onClicked: view.api.send("cycle", cycle.selection)
             }

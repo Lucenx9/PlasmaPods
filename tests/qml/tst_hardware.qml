@@ -21,7 +21,7 @@ TestCase {
         const apply = findChild(page, "applyCycle")
         try {
             bridge.state = Object.assign({}, original, {
-                cycle_mask: 14, device: Object.assign({}, original.device, { settings: { allowOff: 0 } })
+                cycle_mask: 14, savedControls:{}, device: Object.assign({}, original.device, { settings: { allowOff: 0 } })
             })
             tryVerify(() => !findChild(page, "cycle1").visible)
             verify(!apply.enabled)
@@ -31,6 +31,9 @@ TestCase {
             mouseClick(findChild(page, "cycle8"))
             verify(apply.enabled)
             compare(bridge.settings.cycle, 6)
+            mouseClick(findChild(page, "cycle8"))
+            mouseClick(findChild(page, "cycle2"))
+            verify(apply.enabled, "An explicit choice can match the default")
         } finally {
             bridge.state = original
         }
@@ -51,7 +54,7 @@ TestCase {
         try {
             for (const language of [1, 2]) {
                 bridge.state = Object.assign({}, original, {
-                    language, device: Object.assign({}, original.device, {
+                    language, savedControls:{}, device: Object.assign({}, original.device, {
                         settings: {}, sent: {swipe: 1, swipeInterval: 3}
                     })
                 })
@@ -63,7 +66,8 @@ TestCase {
                 for (const key of ["press", "hold", "calls"]) {
                     const field = findChild(page, key)
                     compare(field.currentIndex, 0)
-                    verify(field.Accessible.name.endsWith(bridge.translate("default")))
+                    const source = key === "calls" ? "default" : "widget default"
+                    verify(field.Accessible.name.endsWith(bridge.translate(source)))
                     verify(field.mapToItem(page, field.width, 0).x <= page.width + 1)
                 }
                 compare(findChild(page, "chimePercent").text, "75%")

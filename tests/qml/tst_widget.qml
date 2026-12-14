@@ -467,6 +467,28 @@ TestCase {
         }
     }
 
+    function test_pinned_settings_preserve_individual_choices() {
+        const original = bridge.settings.personal
+        const preferred = 1 - original
+        try {
+            bridge.send("personal", preferred)
+            tryVerify(() => bridge.settings.personal === preferred)
+            bridge.send("restore", 1)
+            tryVerify(() => bridge.state.restore)
+            bridge.send("personal", original)
+            tryVerify(() => bridge.settings.personal === original)
+            bridge.send("restore", 0)
+            tryVerify(() => !bridge.state.restore)
+            bridge.send("disconnect", 1)
+            tryVerify(() => !bridge.ready)
+            bridge.send("connect", 1)
+            tryVerify(() => bridge.ready)
+            compare(bridge.state.device.settings.personal, preferred)
+        } finally {
+            bridge.send("personal", original)
+            tryVerify(() => bridge.settings.personal === original)
+        }
+    }
     function test_widget_choices_per_pair() {
         const choices = {press:2, hold:1, calls:1, chime:0, swipe:0, swipeInterval:3,
                          one:1, allowOff:0, cycle:14, personal:1, conversation:0, level:21, mode:3}
@@ -516,13 +538,17 @@ TestCase {
             verify(findChild(panel, "conversation").visible)
             const toggle = findChild(panel, "conversation")
             verify(toggle.known && !toggle.enabledValue)
-            verify(toggle.text.endsWith(bridge.translate("default")))
+            verify(toggle.text.endsWith(bridge.translate("widget default")))
+            toggle.clicked()
+            const options = findChild(toggle, "toggleOptions")
+            tryCompare(options, "opened", true)
+            options.close()
             compare(findChild(panel, "adaptiveLevel").visible, true)
             compare(findChild(panel, "noiseAllowed").value, 50)
             for (const key of ["personal", "allowOff", "one"]) {
                 const control = findChild(panel, key)
                 verify(control.known && !control.enabledValue)
-                verify(control.text.endsWith(bridge.translate("default")))
+                verify(control.text.endsWith(bridge.translate("widget default")))
             }
             verify(!findChild(panel, "mode1").enabled)
             bridge.state = Object.assign({}, bridge.state, {savedControls:{one:1, personal:0, conversation:1}})

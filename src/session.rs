@@ -521,7 +521,7 @@ impl App<'_> {
             }
             _ if self.state.session.status != "ready" => anyhow::bail!("AirPods disconnected"),
             "demoApp" => {
-                self.on_application(req.text.clone().filter(|s| !s.is_empty()), None)
+                self.on_application(req.text.clone().filter(|s| !s.is_empty()), None, None)
                     .await;
                 Ok(())
             }
@@ -784,7 +784,7 @@ impl App<'_> {
                 }
                 Some(req) = self.rx.recv() => {
                     self.consume_restore(&mut startup);
-                    startup.deferred.remove(&req.key);
+                    startup.deferred.remove(req.control_key());
                     if self.request(req, link, &mut deadline).await? {return Ok(());}
                 }
                 change = self.state.microphone.changed() => self.state.microphone.advance(change, link).await,
@@ -795,7 +795,7 @@ impl App<'_> {
                     }
                 }
                 Some(app) = applications.next(), if self.rules_enabled(&startup) => {
-                    self.on_application(app, Some(link)).await;
+                    self.on_application(app, Some(link), Some(&mut startup)).await;
                     deadline = Instant::now() + Duration::from_secs(4);
                 }
                 _ = self.nearby.changed() => {},
@@ -837,12 +837,10 @@ impl App<'_> {
         if waiting_for_model && self.state.session.device.model.is_some() {
             self.restore_microphone_side(Some(link)).await;
             startup.deferred = self.restore_controls(Some(link)).await;
-            if startup.allow_restore {
-                startup.restore_at = Some(Instant::now() + Duration::from_secs(1));
-            }
         } else if !startup.deferred.is_empty() {
             self.retry_deferred(startup, link).await;
         }
+        self.schedule_restore(startup);
         Ok(())
     }
 
@@ -868,7 +866,7 @@ impl App<'_> {
         let result = result.map(|_| ());
         if result.is_ok()
             && matches!(
-                (req.key.as_str(), req.value),
+                (req.control_key(), req.value),
                 ("duck" | "duckMode" | "duckResume", _) | ("conversation", 0)
             )
         {
@@ -906,7 +904,7 @@ impl App<'_> {
         self.apply(req, Some(link)).await?;
         if self.state.profiles.automated()
             && matches!(
-                req.key.as_str(),
+                req.control_key(),
                 "profileApply" | "mode" | "level" | "personal" | "conversation"
             )
         {
@@ -1090,10 +1088,10 @@ impl App<'_> {
                 self.rename(req.text.as_deref().context("Invalid value")?, link)
                     .await
             }
-            // The original stem command forwards media keys for this session only.
-            ("stem", _) => self.control("stem", req.value, link).await,
-            ("rememberStem", _) => self.choose_control("stem", req.value, link).await,
-            _ => self.choose_control(&req.key, req.value, link).await,
+            _ => match req.remembered_control() {
+                Some(key) => self.choose_control(key, req.value, link).await,
+                None => self.control(&req.key, req.value, link).await,
+            },
         }
     }
 

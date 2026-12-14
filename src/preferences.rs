@@ -58,14 +58,19 @@ pub struct Preset {
 }
 
 impl Preset {
+    fn entries(self) -> [(&'static str, Option<u8>); 4] {
+        [
+            ("personal", self.personal),
+            ("conversation", self.conversation),
+            ("level", self.level),
+            ("mode", Some(self.mode)),
+        ]
+    }
+
     pub fn covers(self, key: &str) -> bool {
-        match key {
-            "mode" => true,
-            "level" => self.level.is_some(),
-            "personal" => self.personal.is_some(),
-            "conversation" => self.conversation.is_some(),
-            _ => false,
-        }
+        self.entries()
+            .iter()
+            .any(|(name, value)| *name == key && value.is_some())
     }
 
     pub fn capture(session: &plasmapods::Session) -> Result<Self> {
@@ -89,21 +94,16 @@ impl Preset {
     }
 
     pub fn changes(self, device: &plasmapods::Device) -> Vec<(&'static str, u8)> {
-        [
-            ("personal", self.personal),
-            ("conversation", self.conversation),
-            ("level", self.level),
-            ("mode", Some(self.mode)),
-        ]
-        .into_iter()
-        .filter_map(|(key, desired)| {
-            let value = desired?;
-            let actual = device.settings.get(key)?;
-            let pending = device.sent.get(key).is_some_and(|sent| *sent != value);
-            ((*actual != value || pending) && device.command(key, value).is_some())
-                .then_some((key, value))
-        })
-        .collect()
+        self.entries()
+            .into_iter()
+            .filter_map(|(key, desired)| {
+                let value = desired?;
+                let actual = device.settings.get(key)?;
+                let pending = device.sent.get(key).is_some_and(|sent| *sent != value);
+                ((*actual != value || pending) && device.command(key, value).is_some())
+                    .then_some((key, value))
+            })
+            .collect()
     }
 }
 
@@ -214,10 +214,14 @@ impl Preferences {
             .unwrap_or(self.defaults)
     }
     pub fn controls(&self, device: Option<&str>) -> Controls {
-        device
+        let mut choices = device
             .and_then(|id| self.controls.get(id))
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if let Some(snapshot) = self.get(device).preset {
+            choices.retain(|key, _| !snapshot.covers(key));
+        }
+        choices
     }
 
     pub fn remember_control(&mut self, device: String, key: &str, value: u8) {
@@ -253,12 +257,6 @@ impl Preferences {
             .remembered_hd = mode;
     }
     pub fn set_preset(&mut self, device: String, preset: Option<Preset>) {
-        // A pinned listening snapshot replaces the individual choices it covers.
-        if let Some(snapshot) = preset
-            && let Some(controls) = self.controls.get_mut(&device)
-        {
-            controls.retain(|key, _| !snapshot.covers(key));
-        }
         self.devices.entry(device).or_insert(self.defaults).preset = preset;
     }
     pub fn save(&self) -> Result<()> {

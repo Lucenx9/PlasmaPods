@@ -197,6 +197,7 @@ const italian = {
     "R": "D",
     "Open PlasmaPods": "Apri PlasmaPods",
     "default": "predefinito",
+    "widget default": "predefinito del widget",
     "saved": "salvato",
     "sent": "inviato",
     "Language": "Lingua",

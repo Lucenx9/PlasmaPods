@@ -79,7 +79,12 @@ impl App<'_> {
         Ok(())
     }
 
-    pub(super) async fn on_application(&mut self, app: Option<String>, link: Option<&Link>) {
+    pub(super) async fn on_application(
+        &mut self,
+        app: Option<String>,
+        link: Option<&Link>,
+        startup: Option<&mut super::Startup>,
+    ) {
         let Some(preset) = self
             .trigger
             .change(app)
@@ -87,6 +92,9 @@ impl App<'_> {
         else {
             return;
         };
+        if let Some(startup) = startup {
+            self.consume_restore(startup);
+        }
         if self.apply_preset(preset, link).await.is_err() {
             self.state.session.error = "Could not apply listening profile".into();
         }
