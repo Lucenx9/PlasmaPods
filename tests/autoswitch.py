@@ -45,12 +45,18 @@ def exercise():
         guard.stdin.close()
         assert guard.wait(timeout=5) == 0
     expect("true")
-    with protected_session() as guard:
-        ready(guard)
-        expect("false")
-        guard.stdin.close()
-        assert guard.wait(timeout=5) == 0
-    expect("true")
+    # WirePlumber builds can expose the address on the card only. The
+    # loopback still carries the selected pair in its full node name.
+    for identity in [{"api.bluez5.address": "AA:11:22:33:44:55"},
+                     {"node.name": "bluez_input.AA:11:22:33:44:55"}]:
+        source = {"properties": {"bluez5.loopback": "true", **identity}}
+        (Path.home() / "sources.json").write_text(json.dumps([source]))
+        with protected_session() as guard:
+            ready(guard)
+            expect("false")
+            guard.stdin.close()
+            assert guard.wait(timeout=5) == 0
+        expect("true")
 
     # Closing both pipes while the setting is being changed must not let
     # SIGPIPE skip the EXIT trap when the helper acknowledges readiness.
@@ -113,7 +119,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         pactl = Path(tmp, "pactl")
         pactl.write_text("""#!/bin/sh
-echo '[{"properties":{"api.bluez5.address":"AA:11:22:33:44:55","bluez5.loopback":"true"}}]'
+cat "$HOME/sources.json"
 """)
         pactl.chmod(0o700)
         env = dict(POLICY_TEST=test_bin, PLASMAPODS_POLICY_LAB=tmp, HOME=tmp,

@@ -13,6 +13,10 @@ ColumnLayout {
     readonly property var choices: ["Automatic", "Right", "Left"].map(label => api.translate(label))
     readonly property string side: choices[api.settings.microphone] ?? "—"
     property bool choosing: false
+    readonly property int plainMode: 1
+    readonly property int stereoMode: 2
+    property bool remember: false
+    onChoosingChanged: remember = false
     visible: sides || phase !== "" || (api.ready && api.state.hdMic === null && !!api.state.device?.model)
     onPhaseChanged: choosing = false
     Layout.fillWidth: true
@@ -104,15 +108,28 @@ ColumnLayout {
             wrapMode: Text.Wrap
             text: mic.api.translate("Keep stereo? While HD is on, WirePlumber may pause automatic switching to hands-free mode for all Bluetooth headsets. Your default input may change.")
         }
+        QQC.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: mic.api.translate("HD stays available between calls. Apps can start capture whenever they use this input. Turn off HD to remove it and forget your choice.")
+        }
+        Toggle {
+            objectName: "rememberHD"
+            api: mic.api
+            enabledValue: mic.remember
+            text: mic.api.translate("Remember this choice when these AirPods reconnect")
+            symbol: "view-refresh"
+            onChange: value => mic.remember = value
+        }
         SettingsButton {
             objectName: "keepStereo"
             title: mic.api.translate("Enable HD and keep stereo")
-            onClicked: mic.start("hdMicStereo")
+            onClicked: mic.start(mic.stereoMode)
         }
         SettingsButton {
             objectName: "plainHD"
             title: mic.api.translate("Enable HD without changes")
-            onClicked: mic.start("hdMic")
+            onClicked: mic.start(mic.plainMode)
         }
         SettingsButton {
             objectName: "cancelHD"
@@ -120,10 +137,17 @@ ColumnLayout {
             onClicked: mic.choosing = false
         }
     }
-    function start(command) {
+    function start(mode) {
         if (!visible || !choosing || !phase || enabledHD) return
+        const command = remember ? "rememberHD" : "sessionHD"
         choosing = false
-        api.send(command, 1)
+        api.send(command, mode)
+    }
+    SettingsButton {
+        objectName: "forgetHD"
+        visible: !!mic.api.state.rememberedHD && !mic.enabledHD
+        title: mic.api.translate("Forget automatic HD for these AirPods")
+        onClicked: mic.api.send("hdMic", 0)
     }
     QQC.Label {
         objectName: "micStatus"

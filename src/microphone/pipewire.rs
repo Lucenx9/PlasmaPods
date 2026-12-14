@@ -6,7 +6,7 @@ use std::process::Stdio;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, Command},
-    sync::mpsc,
+    sync::{mpsc, watch},
     time::{Duration, timeout},
 };
 use zeroize::{Zeroize, Zeroizing};
@@ -14,8 +14,17 @@ use zeroize::{Zeroize, Zeroizing};
 type Events = mpsc::Sender<Phase>;
 type Packets = mpsc::Receiver<Packet>;
 
-fn source() -> Result<Child> {
-    Ok(Command::new("pw-cat")
+fn source(reusable: bool) -> Result<Child> {
+    // pw-cat uses fread on stdin. Disable read-ahead so queued PCM can be
+    // discarded on pause without recreating the app's selected source.
+    let mut command = if reusable {
+        let mut wrapper = Command::new("stdbuf");
+        wrapper.args(["-i0", "pw-cat"]);
+        wrapper
+    } else {
+        Command::new("pw-cat")
+    };
+    Ok(command
         .args([
             "-p",
             "-v",
@@ -76,7 +85,12 @@ fn decoder() -> Result<Child> {
         .spawn()?)
 }
 
-pub async fn run(packets: Packets, events: Events, protect: Option<bluer::Address>) -> Result<()> {
+pub async fn run(
+    packets: Packets,
+    events: Events,
+    protect: Option<bluer::Address>,
+    demand: Option<watch::Sender<bool>>,
+) -> Result<()> {
     use futures_util::StreamExt;
     let mut sleep = timeout(Duration::from_secs(3), sleep_signals())
         .await
@@ -87,7 +101,7 @@ pub async fn run(packets: Packets, events: Events, protect: Option<bluer::Addres
         _ = sleep.next() => Ok(()),
         result = async {
             let policy = super::autoswitch::acquire(protect).await;
-            serve(packets, events, policy.ready).await
+            serve(packets, events, policy.ready, demand).await
         } => result,
     }
 }
@@ -106,30 +120,75 @@ async fn sleep_signals() -> Result<zbus::proxy::SignalStream<'static>> {
     Ok(sleep)
 }
 
-async fn serve(packets: Packets, events: Events, ready: Phase) -> Result<()> {
-    let mut pw = source().context("pw-cat unavailable")?;
+async fn serve(
+    mut packets: Packets,
+    events: Events,
+    ready: Phase,
+    demand: Option<watch::Sender<bool>>,
+) -> Result<()> {
+    let mut pw = source(demand.is_some()).context("pw-cat unavailable")?;
     let mut lines = BufReader::new(pw.stderr.take().context("Missing events")?).lines();
-    let output = pw.stdin.take().context("Missing source")?;
+    let mut output = pw.stdin.take().context("Missing source")?;
     // Only the state of this child counts. Fail closed on unknown output formats.
     wait_for_consumer(&mut lines, &events, ready)
         .await
         .context("PipeWire source unavailable")?;
-    tokio::select! {
-        result = transfer(output, packets, events) => result,
-        result = async {
-            while let Some(line) = lines.next_line().await.context("PipeWire stream read failed")? {
-                if consumer_left(&line)? {
-                    return Ok(());
-                }
-            }
-            bail!("PipeWire source closed")
-        } => result,
+    loop {
+        tokio::select! {
+            biased;
+            result = wait_for_transition(&mut lines, "streaming -> paused") => result?,
+            result = transfer(&mut output, &mut packets, &events, demand.as_ref()) => return result,
+        }
+        let Some(demand) = &demand else {
+            return Ok(());
+        };
+        // A short-lived app can leave before the session processes Starting.
+        demand.send_replace(false);
+        // Keep the source and WirePlumber guard, but drop the decoder and
+        // ask the transport to stop before accepting a new consumer.
+        events.send(ready).await?;
+        discard_pcm(&output).context("Could not clear idle microphone")?;
+        wait_for_transition(&mut lines, "paused -> streaming").await?;
     }
 }
 
-fn consumer_left(line: &str) -> Result<bool> {
+fn discard_pcm(output: &ChildStdin) -> std::io::Result<()> {
+    use std::{io::Read, os::fd::AsRawFd};
+    // Open a separate nonblocking reader on our own anonymous pipe. The
+    // producer has stopped, and pw-cat must retain its blocking descriptor.
+    let reader = tokio::net::unix::pipe::OpenOptions::new()
+        .open_receiver(format!("/proc/self/fd/{}", output.as_raw_fd()))?;
+    let mut pipe = std::fs::File::from(reader.into_nonblocking_fd()?);
+    let mut block = Zeroizing::new([0; 4096]);
+    loop {
+        match pipe.read(&mut block[..]) {
+            Ok(0) => return Ok(()),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+async fn wait_for_transition(
+    lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
+    expected: &str,
+) -> Result<()> {
+    while let Some(line) = lines
+        .next_line()
+        .await
+        .context("PipeWire stream read failed")?
+    {
+        if transition(&line, expected)? {
+            return Ok(());
+        }
+    }
+    bail!("PipeWire source closed")
+}
+
+fn transition(line: &str, expected: &str) -> Result<bool> {
     match line.strip_prefix("stream state changed ") {
-        Some("streaming -> paused") => Ok(true),
+        Some(state) if state == expected => Ok(true),
         Some(_) => bail!("Unexpected PipeWire stream transition"),
         None => Ok(false),
     }
@@ -140,30 +199,35 @@ async fn wait_for_consumer(
     events: &Events,
     phase: Phase,
 ) -> Result<()> {
-    let mut attached = false;
-    let ready = tokio::time::sleep(Duration::from_secs(3));
-    tokio::pin!(ready);
-    loop {
-        tokio::select! {
-            _ = &mut ready, if !attached => bail!("Source unavailable"),
-            line = lines.next_line() => match line?.context("Source closed")?.as_str() {
-                "stream state changed connecting -> paused" => {
-                    attached = true;
-                    events.send(phase).await?;
-                }
-                "stream state changed paused -> streaming" if attached => return Ok(()),
-                line if attached && line.starts_with("stream state changed ") => bail!("PipeWire source failed"),
-                _ => {}
+    timeout(Duration::from_secs(3), async {
+        while let Some(line) = lines.next_line().await? {
+            if line == "stream state changed connecting -> paused" {
+                return Ok(());
             }
         }
-    }
+        bail!("Source closed")
+    })
+    .await??;
+    events.send(phase).await?;
+    wait_for_transition(lines, "paused -> streaming").await
 }
 
-async fn transfer(mut output: ChildStdin, packets: Packets, events: Events) -> Result<()> {
+async fn transfer(
+    output: &mut ChildStdin,
+    packets: &mut Packets,
+    events: &Events,
+    demand: Option<&watch::Sender<bool>>,
+) -> Result<()> {
     let mut ff = decoder().context("FFmpeg unavailable")?;
     let input = ff.stdin.take().context("No decoder input")?;
     let mut pcm = ff.stdout.take().context("No decoder output")?;
-    events.send(Phase::Starting).await?;
+    let start = events.reserve().await?;
+    // Discard encoded frames queued before the previous STOP.
+    while packets.try_recv().is_ok() {}
+    if let Some(demand) = demand {
+        demand.send_replace(true);
+    }
+    start.send(Phase::Starting);
     let pump = async {
         let mut block = Zeroizing::new([0; 960]); // 480 mono samples
         let mut first = true;
@@ -189,7 +253,7 @@ async fn transfer(mut output: ChildStdin, packets: Packets, events: Events) -> R
     }
 }
 
-async fn feed(mut input: ChildStdin, mut packets: Packets) -> Result<()> {
+async fn feed(mut input: ChildStdin, packets: &mut Packets) -> Result<()> {
     let mut data = Zeroizing::new(Vec::new());
     framing::header(&mut *data)?;
     let mut index = 0;
@@ -223,6 +287,7 @@ mod tests {
                 .is_err()
         );
         assert_eq!(rx.recv().await, Some(Phase::Ready));
+        let consumer_left = |line: &str| transition(line, "streaming -> paused");
         assert!(consumer_left("stream state changed streaming -> error").is_err());
         assert!(consumer_left("stream state changed streaming -> paused").unwrap());
         assert!(!consumer_left("other output").unwrap());
@@ -240,7 +305,7 @@ mod tests {
     async fn check_suspend(bus: &zbus::Connection) -> Result<()> {
         let (_input, packets) = mpsc::channel(8);
         let (events, mut rx) = mpsc::channel(4);
-        let worker = tokio::spawn(run(packets, events, None));
+        let worker = tokio::spawn(run(packets, events, None, None));
         assert_eq!(rx.recv().await, Some(Phase::Ready));
         bus.emit_signal(
             None::<&str>,
@@ -289,7 +354,7 @@ mod tests {
             .await?;
         let (input, packets) = mpsc::channel(8);
         let (events, mut rx) = mpsc::channel(4);
-        let worker = tokio::spawn(run(packets, events, None));
+        let worker = tokio::spawn(run(packets, events, None, None));
         assert_eq!(rx.recv().await, Some(Phase::Ready));
         assert!(
             timeout(Duration::from_millis(100), rx.recv())

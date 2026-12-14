@@ -1,0 +1,53 @@
+use super::{App, Link, Request};
+use crate::microphone::{Mode, Request as HdRequest};
+use anyhow::{Context, Result, ensure};
+
+impl App<'_> {
+    pub(super) async fn restore_hd(&mut self, link: &Link, pending: &mut bool) -> Result<()> {
+        if *pending && self.state.microphone.can_enable() {
+            *pending = false;
+            if let Some(mode) = self.state.remembered_hd {
+                self.state
+                    .microphone
+                    .set(HdRequest::Session(mode), Some(link))
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    fn remember_hd(&mut self, mode: Option<Mode>) -> Result<()> {
+        if mode == self.state.remembered_hd {
+            return Ok(());
+        }
+        let address = self.preference_key().context("Device unavailable")?;
+        let mut next = self.prefs.clone();
+        next.remember_hd(address, mode);
+        self.commit_preferences(next)
+    }
+
+    pub(super) async fn hd_request(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
+        let request = match (req.key.as_str(), req.value) {
+            ("hdMic", 0) if self.state.remembered_hd.is_some() => {
+                // Always shut down capture, even if saving the opt-out fails.
+                self.state
+                    .microphone
+                    .stop(link.context("Device unavailable")?)
+                    .await;
+                return self.remember_hd(None);
+            }
+            ("hdMic", 0) => HdRequest::Off,
+            // Older clients only granted permission for one call.
+            ("hdMic", 1) => HdRequest::Enable,
+            ("hdMicStereo", 1) if link.is_some() => HdRequest::KeepStereo,
+            ("sessionHD" | "rememberHD", value) if link.is_some() => {
+                ensure!(self.state.microphone.can_enable(), "Command unavailable");
+                let mode = Mode::from_value(value)?;
+                self.remember_hd((req.key == "rememberHD").then_some(mode))?;
+                HdRequest::Session(mode)
+            }
+            _ => anyhow::bail!("Command unavailable"),
+        };
+        self.state.microphone.set(request, link).await
+    }
+}

@@ -25,10 +25,20 @@ pub async fn headset_loopback(address: bluer::Address) -> Result<bool> {
 fn has_loopback(sources: &[Value], address: &str) -> bool {
     sources.iter().any(|source| {
         let props = &source["properties"];
-        props["bluez5.loopback"] == "true"
-            && props["api.bluez5.address"]
+        if props["bluez5.loopback"] != "true" {
+            return false;
+        }
+        if let Some(id) = props.get("api.bluez5.address") {
+            return id
                 .as_str()
-                .is_some_and(|id| id.eq_ignore_ascii_case(address))
+                .is_some_and(|id| id.eq_ignore_ascii_case(address));
+        }
+        // Some WirePlumber builds set the address only on the card. The
+        // loopback is named bluez_input.<address>, sanitized by Pulse.
+        let name = props.get("node.name").unwrap_or(&source["name"]);
+        name.as_str()
+            .and_then(|name| name.strip_prefix("bluez_input."))
+            .is_some_and(|id| id.replace('_', ":").eq_ignore_ascii_case(address))
     })
 }
 
@@ -42,6 +52,17 @@ fn only_the_selected_wireplumber_loopback_needs_protection() {
     ];
     assert!(!has_loopback(&sources, "AA:11:22:33:44:55"));
     assert!(has_loopback(&sources, "aa:11:22:33:44:66"));
+    let mut legacy = serde_json::json!({
+        "name":"bluez_input.aa_11_22_33_44_55", "properties":{"bluez5.loopback":"true"}
+    });
+    let selected = "AA:11:22:33:44:55";
+    assert!(has_loopback(std::slice::from_ref(&legacy), selected));
+    assert!(!has_loopback(
+        std::slice::from_ref(&legacy),
+        "AA:11:22:33:44:66"
+    ));
+    legacy["properties"]["api.bluez5.address"] = "AA:11:22:33:44:66".into();
+    assert!(!has_loopback(&[legacy], selected));
 }
 
 #[derive(Debug, Clone, PartialEq)]
