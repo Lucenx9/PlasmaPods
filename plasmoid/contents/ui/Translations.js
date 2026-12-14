@@ -154,6 +154,7 @@ const italian = {
     "Retry": "Riprova",
     "Noise Cancellation with One AirPod": "Riduzione con un auricolare",
     "Allow Off Mode": "Consenti modalità Spento",
+    "Selecting Off turns off Hearing Protection where available.": "Selezionando Spento, disattivi la protezione udito dove disponibile.",
     "Personalized Volume": "Volume personalizzato",
     "Connection Notification": "Avviso di connessione",
     "High quality": "Alta qualità",

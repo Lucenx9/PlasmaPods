@@ -9,6 +9,7 @@ QQC.AbstractButton {
     required property string symbol
     required property bool enabledValue
     property bool known: true
+    property string explanation: ""
     signal change(bool value)
     Layout.fillWidth: true
     leftPadding: 6
@@ -18,7 +19,7 @@ QQC.AbstractButton {
     implicitHeight: Math.max(44, implicitContentHeight + topPadding + bottomPadding)
     Accessible.role: Accessible.CheckBox
     Accessible.checked: enabledValue
-    Accessible.description: known ? "" : root.api.translate("Status unavailable")
+    Accessible.description: known ? explanation : root.api.translate("Status unavailable")
     Connections {
         target: root.api
         function onCurrentChanged() { options.close() }
@@ -41,7 +42,7 @@ QQC.AbstractButton {
         spacing: 10
         K.Icon { source: root.symbol; isMask: true; color: K.Theme.textColor; implicitWidth: 22; implicitHeight: 22 }
         QQC.Label {
-            text: root.text
+            text: root.explanation ? root.text + "\n" + root.explanation : root.text
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: root.enabled ? K.Theme.textColor : Qt.alpha(root.K.Theme.textColor, 0.68)

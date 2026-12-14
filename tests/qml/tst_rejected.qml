@@ -47,6 +47,36 @@ TestCase {
         return listening.children.some(item => item.visible && item.text === bridge.translate(text))
     }
 
+    function test_off_mode_hearing_warning_tracks_the_pair_and_confirmed_mode() {
+        const original = bridge.state
+        const warning = "Selecting Off turns off Hearing Protection where available."
+        try {
+            for (const language of [1, 2]) {
+                showPage(playback)
+                const model = { controls: ["mode", "allowOff"] }
+                bridge.state = {status:"ready", current:"pro2", language, modes:[2,3], device:{model, settings:{}}}
+                const toggle = findChild(playback, "allowOff")
+                compare(toggle.Accessible.description, bridge.translate(warning))
+                verify(toggle.text.endsWith(bridge.translate("widget default")))
+                verify(!findChild(listening, "mode1").enabled)
+                showPage(listening)
+                verify(!hasMessage(warning))
+                bridge.state = {status:"ready", current:"pro3", language, modes:[1,2,3], device:{model, settings:{allowOff:1, mode:3}}}
+                compare(findChild(listening, "mode1").Accessible.description, bridge.translate(warning))
+                verify(!hasMessage(warning))
+                bridge.state = Object.assign({}, bridge.state, {device:{model, settings:{allowOff:1, mode:1}}})
+                verify(hasMessage(warning))
+                bridge.state = {status:"ready", current:"max", language, modes:[1,2,3],
+                    device:{model:{controls:["mode"]}, settings:{mode:1}}}
+                verify(!hasMessage(warning))
+                compare(findChild(listening, "mode1").Accessible.description, "")
+                compare(commands, 0)
+            }
+        } finally {
+            bridge.state = original
+        }
+    }
+
     function test_wait_for_listening_permissions() {
         showPage(listening)
         const original = bridge.state
