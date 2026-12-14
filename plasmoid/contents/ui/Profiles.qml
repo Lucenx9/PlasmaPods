@@ -7,10 +7,10 @@ ColumnLayout {
     id: root
     required property Bridge api
     spacing: 10
-    readonly property var profile: api.state.profiles?.[selector.currentIndex]
+    property int slot: 1
+    readonly property var profile: api.state.profiles?.[slot - 1]
     readonly property var saved: profile?.settings
     readonly property string bindingId: profile?.app ?? ""
-    readonly property int slot: selector.currentIndex + 1
     readonly property var labels: ["", "Off", "Noise Cancellation", "Transparency", "Adaptive"]
     onBindingIdChanged: rule.text = bindingId
     onSavedChanged: if (!saved) rule.clear()
@@ -18,10 +18,12 @@ ColumnLayout {
     onVisibleChanged: rule.text = bindingId
 
     QQC.ComboBox {
-        id: selector
         Layout.fillWidth: true
         Accessible.name: root.api.translate("Listening profiles")
         model: ["Music", "Work", "Travel", "Gaming"].map(s => root.api.translate(s))
+        // Translating the model resets currentIndex. Only user input should change profiles.
+        onActivated: index => root.slot = index + 1
+        onModelChanged: currentIndex = root.slot - 1
     }
     QQC.Label {
         Layout.fillWidth: true
