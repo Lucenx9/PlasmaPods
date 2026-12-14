@@ -205,12 +205,12 @@ impl Scan<'_> {
             bus: self.bus,
             language: self.language,
             name: &target.pair.name,
-            auto_connect: target.auto_connect,
+            connect_generation: target.connect_generation,
         };
         if history
             .entry(addr)
             .or_default()
-            .nearby(&popup, rpa, &reading)
+            .nearby(&popup, rpa, observation)
             .await
         {
             // Connect only through the paired classic device. Pair::connect rechecks AACP.

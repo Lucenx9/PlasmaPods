@@ -139,12 +139,16 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
         free: true,
         lid_open: true,
     };
+    let observation = readings::Observation {
+        reading: &reading,
+        live: true,
+    };
     let address = bluer::Address([0x51, 0x52, 0x53, 0x6b, 0xec, 0x81]);
     let popup = notice::Popup {
         bus: &bus,
         language: 2,
         name: "<AirPods>",
-        auto_connect: true,
+        connect_generation: Some(1),
     };
     let pair = Pair::simulated(0, plasmapods::Model::lookup("A3048").unwrap());
     let mut active = Settings::default();
@@ -153,25 +157,25 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
         Target {
             pair,
             enrollment: 1,
-            auto_connect: false,
+            connect_generation: None,
             lid_popup: false,
         },
     );
     let mut offline = active.clone();
     let target = offline.targets.get_mut(&address).unwrap();
     target.pair.connected = false;
-    target.auto_connect = true;
+    target.connect_generation = Some(1);
     let mut recent = BTreeMap::new();
     active.transition(offline, &mut recent);
     let interrupted = recent.entry(address).or_default();
-    assert!(!interrupted.nearby(&popup, address, &reading).await);
+    assert!(!interrupted.nearby(&popup, address, observation).await);
     assert!(
         !interrupted
-            .nearby(&popup, bluer::Address([2; 6]), &reading)
+            .nearby(&popup, bluer::Address([2; 6]), observation)
             .await
     );
     assert!(rx.try_recv().is_err());
-    assert!(history.nearby(&popup, address, &reading).await);
+    assert!(history.nearby(&popup, address, observation).await);
     let (title, body) = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
         .await
         .unwrap()
@@ -179,14 +183,91 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
     assert!(title.contains("vicinanze"));
     assert!(body.contains("47%") && body.contains("90%"));
     assert!(!body.contains("Custodia") && !body.contains("<AirPods>"));
-    assert!(!history.nearby(&popup, address, &reading).await);
+    assert!(!history.nearby(&popup, address, observation).await);
     assert!(
         !history
-            .nearby(&popup, bluer::Address([2; 6]), &reading)
+            .nearby(&popup, bluer::Address([2; 6]), observation)
             .await
     );
     assert!(rx.try_recv().is_err());
 }
+
+#[tokio::test]
+async fn lost_eligibility_and_manual_disconnect_invalidate_pending_connections() {
+    let (_daemon, bus) = private_bus().await;
+    let mut service = Service::new(&bus);
+    let addr = Address([1; 6]);
+    let first = service.auto_connect_generation(addr, true, None);
+    assert!(first.is_some());
+    assert_eq!(service.auto_connect_generation(addr, true, first), first);
+
+    // Another connected pair or revoked consent makes this pair ineligible.
+    let blocked = service.auto_connect_generation(addr, false, first);
+    assert!(blocked.is_none());
+    let restored = service.auto_connect_generation(addr, true, blocked);
+    assert!(restored.is_some() && restored != first);
+    service.inhibit(addr);
+    assert!(
+        service
+            .auto_connect_generation(addr, true, restored)
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn deferred_connect_requires_a_live_report_and_uninterrupted_eligibility() {
+    let (_daemon, bus) = private_bus().await;
+    let mut notices = desktop(&bus).await;
+    let popup = notice::Popup {
+        bus: &bus,
+        language: 1,
+        name: "AirPods",
+        connect_generation: Some(1),
+    };
+    let addr = bluer::Address([1; 6]);
+    let busy = wire::Reading {
+        levels: [Some((47, false)), None, None],
+        free: false,
+        lid_open: true,
+    };
+    let free = wire::Reading { free: true, ..busy };
+    let cached = readings::Observation {
+        reading: &free,
+        live: false,
+    };
+    let initial = readings::Observation {
+        reading: &busy,
+        ..cached
+    };
+    let live = readings::Observation {
+        live: true,
+        ..cached
+    };
+    let mut history = notice::History::default();
+    assert!(!history.nearby(&popup, addr, initial).await);
+    assert!(!history.nearby(&popup, addr, cached).await);
+    assert!(history.nearby(&popup, addr, live).await);
+    assert!(!history.nearby(&popup, addr, live).await);
+    assert!(notices.try_recv().is_ok());
+    assert!(notices.try_recv().is_err());
+
+    let mut disconnected = notice::History::default();
+    assert!(!disconnected.nearby(&popup, addr, initial).await);
+    disconnected.disconnected();
+    assert!(!disconnected.nearby(&popup, addr, live).await);
+
+    // Permission may be revoked and restored between two BLE reports.
+    for connect_generation in [None, Some(2)] {
+        let mut interrupted = notice::History::default();
+        assert!(!interrupted.nearby(&popup, addr, initial).await);
+        let updated = notice::Popup {
+            connect_generation,
+            ..popup
+        };
+        assert!(!interrupted.nearby(&updated, addr, live).await);
+    }
+}
+
 #[tokio::test]
 async fn disabling_proximity_forgets_material_and_late_responses_cannot_reenroll() {
     let (_daemon, bus) = private_bus().await;
@@ -249,7 +330,7 @@ async fn wake_rechecks_readings_even_when_the_only_pair_is_connected() {
         Target {
             pair: Pair::simulated(0, plasmapods::Model::lookup("A3048").unwrap()),
             enrollment: 1,
-            auto_connect: false,
+            connect_generation: None,
             lid_popup: false,
         },
     );
