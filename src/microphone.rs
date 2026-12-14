@@ -1,5 +1,5 @@
 //! Experimental 0x58 uplink. The selected ear (command 0x01) is independent
-//! of the transport. Never persist consent or carry it into another session.
+//! of the transport. Only an explicit per-pair choice survives a reconnect.
 mod autoswitch;
 mod framing;
 mod pipewire;
@@ -42,10 +42,28 @@ pub enum Phase {
     Failed,
 }
 
+#[derive(Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Plain,
+    Stereo,
+}
+
+impl Mode {
+    pub fn from_value(value: u8) -> Result<Self> {
+        match value {
+            1 => Ok(Self::Plain),
+            2 => Ok(Self::Stereo),
+            _ => anyhow::bail!("Invalid value"),
+        }
+    }
+}
+
 pub enum Request {
     Off,
     Enable,
     KeepStereo,
+    Session(Mode),
 }
 
 #[derive(Default, Serialize)]
@@ -75,11 +93,12 @@ impl Drop for Worker {
 }
 
 impl Worker {
-    fn new(protect: Option<bluer::Address>) -> Self {
+    fn new(protect: Option<bluer::Address>, reusable: bool) -> Self {
         let (input, packets) = mpsc::channel(8);
-        let (tx, events) = mpsc::channel(4);
+        // The previous idle transition must be received before another START.
+        let (tx, events) = mpsc::channel(1);
         let task = tokio::spawn(async move {
-            let result = pipewire::run(packets, tx.clone(), protect).await;
+            let result = pipewire::run(packets, tx.clone(), protect, reusable).await;
             let phase = match result {
                 Ok(()) => Phase::Off,
                 Err(error) => {
@@ -114,6 +133,10 @@ impl Microphone {
         Ok(())
     }
 
+    pub fn can_enable(&self) -> bool {
+        matches!(self.phase, Some(Phase::Off | Phase::Failed))
+    }
+
     pub async fn set(&mut self, request: Request, link: Option<&Link>) -> Result<()> {
         ensure!(self.phase.is_some(), "Command unavailable");
         let Some(link) = link else {
@@ -130,7 +153,12 @@ impl Microphone {
             self.phase = Some(Phase::Opening);
             self.shutdown_link = Some(link.clone());
             self.worker = Some(Worker::new(
-                matches!(request, Request::KeepStereo).then(|| link.device.address()),
+                matches!(
+                    request,
+                    Request::KeepStereo | Request::Session(Mode::Stereo)
+                )
+                .then(|| link.device.address()),
+                matches!(request, Request::Session(_)),
             ));
         }
         Ok(())
@@ -194,23 +222,27 @@ impl Microphone {
         }
     }
 
-    pub async fn advance(&mut self, mut next: Phase, link: &impl Transport) {
-        if next == Phase::Starting {
-            // The input can close before the worker publishes its terminal event.
-            // Ignore stale demand and keep the event receiver alive for Failed or Off.
-            if self.worker.as_ref().is_none_or(|w| w.input.is_closed()) {
-                return;
-            }
-            self.phase = Some(next);
-            if !matches!(
-                timeout(Duration::from_secs(1), link.transmit(START)).await,
-                Ok(Ok(()))
-            ) {
-                next = Phase::Failed;
-            }
+    async fn start(&mut self, link: &impl Transport) {
+        // Ignore stale demand and keep the receiver alive for the terminal event.
+        if self.worker.as_ref().is_none_or(|w| w.input.is_closed()) {
+            return;
         }
-        if matches!(next, Phase::Off | Phase::Failed) {
+        self.phase = Some(Phase::Starting);
+        if !matches!(
+            timeout(Duration::from_secs(1), link.transmit(START)).await,
+            Ok(Ok(()))
+        ) {
             self.stop(link).await;
+            self.phase = Some(Phase::Failed);
+        }
+    }
+
+    pub async fn advance(&mut self, next: Phase, link: &impl Transport) {
+        match next {
+            Phase::Starting => return self.start(link).await,
+            Phase::Off | Phase::Failed => self.stop(link).await,
+            Phase::Ready | Phase::Unmanaged if self.requested() => self.send_stop(link).await,
+            _ => {}
         }
         self.phase = Some(next);
     }

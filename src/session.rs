@@ -1,4 +1,5 @@
 mod connection;
+mod hd;
 mod listening;
 
 use crate::{
@@ -16,6 +17,8 @@ use tokio::sync::{mpsc, watch};
 struct State {
     #[serde(flatten)]
     microphone: crate::microphone::Microphone,
+    #[serde(rename = "rememberedHD")]
+    remembered_hd: Option<crate::microphone::Mode>,
     demo: bool,
     pairs: Vec<Pair>,
     current: Option<String>,
@@ -343,6 +346,7 @@ impl App<'_> {
         self.state.popup = prefs.popup;
         self.state.session.set_alerts(prefs.alerts);
         self.state.restore = prefs.preset.is_some();
+        self.state.remembered_hd = prefs.remembered_hd;
         self.state.profiles = self
             .preference_key()
             .and_then(|id| self.prefs.profiles.get(&id).cloned())
@@ -744,6 +748,7 @@ impl App<'_> {
         futures_util::pin_mut!(updates);
         let mut frame = [0; 4096];
         let mut stereo = false;
+        let mut restore_hd = self.state.remembered_hd.is_some();
         self.conversation = Some(audio::Conversation::new(link.device.address()));
         let mut battery = crate::battery_provider::Provider::new(&link.device);
         let mut sink = audio::monitor(link.device.address());
@@ -792,6 +797,7 @@ impl App<'_> {
                 _ = tokio::time::sleep_until(deadline), if self.waiting() => self.state.session.expire()?,
             }
             self.state.refresh_microphone(link, stereo).await?;
+            self.restore_hd(link, &mut restore_hd).await?;
             battery.update(self.state.export_battery, &self.state.session.device);
             self.publish()?;
         }
@@ -1024,15 +1030,8 @@ impl App<'_> {
             "Controls unavailable"
         );
         match (req.key.as_str(), link) {
-            ("hdMic" | "hdMicStereo", _) => {
-                use crate::microphone::Request;
-                let request = match (req.key.as_str(), req.value) {
-                    ("hdMic", 0) => Request::Off,
-                    ("hdMic", 1) => Request::Enable,
-                    ("hdMicStereo", 1) if link.is_some() => Request::KeepStereo,
-                    _ => anyhow::bail!("Command unavailable"),
-                };
-                self.state.microphone.set(request, link).await
+            ("hdMic" | "hdMicStereo" | "sessionHD" | "rememberHD", _) => {
+                self.hd_request(req, link).await
             }
             ("profileApply", _) => {
                 self.apply_preset(self.state.profiles.get(req.value)?, link)

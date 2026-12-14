@@ -150,7 +150,7 @@ This command removes the rule and keeps the profile.
 ~/.local/bin/plasmapods-cli rule music -
 ```
 
-Choose the side under **Audio and playback → Microphone**. With a recognized pair and stereo A2DP output, you can enable **HD microphone (Experimental)** in the same menu. If your app opens the Bluetooth microphone first, choose **Enable HD and keep stereo**. This may pause automatic hands-free switching for all Bluetooth headsets until HD stops. Choose **Enable HD without changes** to leave WirePlumber alone. Select **PlasmaPods HD** in your app. Press the microphone in the widget to stop. This experimental mode is off by default. See the [experiment and optional KDE Connect commands](microphone.md).
+Choose the side under **Audio and playback → Microphone**. With a recognized pair and stereo A2DP output, you can enable **HD microphone (Experimental)** in the same menu. If your app opens the Bluetooth microphone first, choose **Enable HD and keep stereo**. This may pause automatic hands-free switching for all Bluetooth headsets until HD stops. Choose **Enable HD without changes** to leave WirePlumber alone. Select **PlasmaPods HD** in your app. HD stays available between calls. Check the indicator after hanging up because an app can keep the microphone open. To reuse the same mode on future connections of this pair, turn on **Remember this choice when these AirPods reconnect** before enabling HD. Press the microphone in the widget to turn off HD and forget the choice. This experimental mode is off by default. See the [experiment and optional KDE Connect commands](microphone.md).
 
 ## Verification
 

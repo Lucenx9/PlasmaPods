@@ -1,4 +1,4 @@
-//! Optional, one-shot consent. The helper owns restoration even if our
+//! One temporary override per enabled HD session. The helper owns restoration even if our
 //! process dies. Dropping its stdin signals the end of the HD session.
 use super::Phase;
 use anyhow::{Result, ensure};
