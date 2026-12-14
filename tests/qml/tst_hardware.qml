@@ -30,7 +30,7 @@ TestCase {
             verify(!apply.enabled)
             mouseClick(findChild(page, "cycle8"))
             verify(apply.enabled)
-            verify(bridge.settings.cycle === undefined)
+            compare(bridge.settings.cycle, 6)
         } finally {
             bridge.state = original
         }
@@ -46,7 +46,7 @@ TestCase {
         tryVerify(() => bridge.settings.cycle === 6)
     }
 
-    function test_settings_show_unknown_and_unconfirmed_values() {
+    function test_settings_show_defaults_and_unconfirmed_values() {
         const original = bridge.state
         try {
             for (const language of [1, 2]) {
@@ -60,12 +60,18 @@ TestCase {
                 verify(swipe.enabledValue)
                 verify(swipe.text.endsWith(bridge.translate("sent")))
                 compare(findChild(page, "swipeInterval").currentIndex, 2)
-                for (const key of ["press", "calls"]) {
+                for (const key of ["press", "hold", "calls"]) {
                     const field = findChild(page, key)
-                    compare(field.displayText, "—")
+                    compare(field.currentIndex, 0)
+                    verify(field.Accessible.name.endsWith(bridge.translate("default")))
                     verify(field.mapToItem(page, field.width, 0).x <= page.width + 1)
                 }
-                compare(findChild(page, "chimePercent").text, "—")
+                compare(findChild(page, "chimePercent").text, "75%")
+                compare(bridge.settings.cycle, 6)
+                verify(findChild(page, "cycle2").checked && findChild(page, "cycle4").checked)
+                verify(!findChild(page, "applyCycle").enabled)
+                compare(bridge.settings.crown, undefined)
+                compare(bridge.state.device.settings.press, undefined)
                 verify(!findChild(page, "crown").visible)
             }
         } finally {

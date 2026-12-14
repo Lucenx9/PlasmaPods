@@ -58,6 +58,16 @@ pub struct Preset {
 }
 
 impl Preset {
+    pub fn covers(self, key: &str) -> bool {
+        match key {
+            "mode" => true,
+            "level" => self.level.is_some(),
+            "personal" => self.personal.is_some(),
+            "conversation" => self.conversation.is_some(),
+            _ => false,
+        }
+    }
+
     pub fn capture(session: &plasmapods::Session) -> Result<Self> {
         let device = &session.device;
         let confirmed = |key| {
@@ -121,6 +131,8 @@ impl Default for DevicePrefs {
     }
 }
 
+pub type Controls = BTreeMap<String, u8>;
+
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Preferences {
     #[serde(flatten)]
@@ -131,6 +143,8 @@ pub struct Preferences {
     pub indicator: bool,
     #[serde(default)]
     devices: BTreeMap<String, DevicePrefs>,
+    #[serde(default)]
+    controls: BTreeMap<String, Controls>,
     #[serde(default)]
     pub profiles: BTreeMap<String, crate::profiles::Profiles>,
 }
@@ -161,6 +175,10 @@ impl Preferences {
         prefs.defaults.preset = None;
         prefs.defaults.remembered_hd = None;
         prefs.defaults.microphone_side = None;
+        for controls in prefs.controls.values_mut() {
+            controls.remove("microphone");
+            plasmapods::Device::validate_settings(controls);
+        }
         if prefs.language > 2 {
             prefs.language = 0
         }
@@ -195,6 +213,20 @@ impl Preferences {
             .copied()
             .unwrap_or(self.defaults)
     }
+    pub fn controls(&self, device: Option<&str>) -> Controls {
+        device
+            .and_then(|id| self.controls.get(id))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn remember_control(&mut self, device: String, key: &str, value: u8) {
+        self.controls
+            .entry(device)
+            .or_default()
+            .insert(key.to_owned(), value);
+    }
+
     pub fn update(&mut self, device: Option<String>, key: &str, v: u8) -> Result<()> {
         match key {
             "language" if v <= 2 => self.language = v,
@@ -221,6 +253,12 @@ impl Preferences {
             .remembered_hd = mode;
     }
     pub fn set_preset(&mut self, device: String, preset: Option<Preset>) {
+        // A pinned listening snapshot replaces the individual choices it covers.
+        if let Some(snapshot) = preset
+            && let Some(controls) = self.controls.get_mut(&device)
+        {
+            controls.retain(|key, _| !snapshot.covers(key));
+        }
         self.devices.entry(device).or_insert(self.defaults).preset = preset;
     }
     pub fn save(&self) -> Result<()> {

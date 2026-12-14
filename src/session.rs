@@ -1,4 +1,5 @@
 mod connection;
+mod controls;
 mod hd;
 mod listening;
 
@@ -21,6 +22,10 @@ struct State {
     remembered_hd: Option<crate::microphone::Mode>,
     #[serde(rename = "microphoneSide")]
     microphone_side: Option<u8>,
+    #[serde(rename = "savedControls")]
+    saved_controls: crate::preferences::Controls,
+    #[serde(skip)]
+    save_pending_mode: bool,
     demo: bool,
     pairs: Vec<Pair>,
     current: Option<String>,
@@ -247,6 +252,7 @@ pub async fn run(
 #[derive(Default)]
 struct Startup {
     subscribed: bool,
+    deferred: crate::preferences::Controls,
     allow_restore: bool,
     restore_at: Option<Instant>,
 }
@@ -349,6 +355,7 @@ impl App<'_> {
         self.state.session.set_alerts(prefs.alerts);
         self.state.restore = prefs.preset.is_some();
         self.state.remembered_hd = prefs.remembered_hd;
+        self.state.saved_controls = self.prefs.controls(self.preference_key().as_deref());
         self.state.microphone_side = prefs.microphone_side.filter(|side| *side <= 2);
         self.state.profiles = self
             .preference_key()
@@ -473,6 +480,7 @@ impl App<'_> {
             .simulate(pair.demo.context("Device unavailable")?);
         self.state.name = pair.name;
         self.restore_microphone_side(None).await;
+        self.restore_controls(None).await;
         self.restore_listening(None).await;
         Ok(())
     }
@@ -776,6 +784,7 @@ impl App<'_> {
                 }
                 Some(req) = self.rx.recv() => {
                     self.consume_restore(&mut startup);
+                    startup.deferred.remove(&req.key);
                     if self.request(req, link, &mut deadline).await? {return Ok(());}
                 }
                 change = self.state.microphone.changed() => self.state.microphone.advance(change, link).await,
@@ -827,9 +836,12 @@ impl App<'_> {
         self.report(link, data).await;
         if waiting_for_model && self.state.session.device.model.is_some() {
             self.restore_microphone_side(Some(link)).await;
+            startup.deferred = self.restore_controls(Some(link)).await;
             if startup.allow_restore {
                 startup.restore_at = Some(Instant::now() + Duration::from_secs(1));
             }
+        } else if !startup.deferred.is_empty() {
+            self.retry_deferred(startup, link).await;
         }
         Ok(())
     }
@@ -947,9 +959,11 @@ impl App<'_> {
             .await;
             return;
         }
+        let pending = self.state.session.pending;
         let Some(event) = self.state.session.report(frame) else {
             return;
         };
+        self.confirm_manual_mode(pending);
         self.update_readings(frame);
         if event.connected {
             self.on_ready(link).await;
@@ -1076,7 +1090,10 @@ impl App<'_> {
                 self.rename(req.text.as_deref().context("Invalid value")?, link)
                     .await
             }
-            _ => self.control(&req.key, req.value, link).await,
+            // The original stem command forwards media keys for this session only.
+            ("stem", _) => self.control("stem", req.value, link).await,
+            ("rememberStem", _) => self.choose_control("stem", req.value, link).await,
+            _ => self.choose_control(&req.key, req.value, link).await,
         }
     }
 
@@ -1118,6 +1135,7 @@ impl App<'_> {
                 self.state.session.pending.is_none(),
                 "Listening mode change in progress"
             );
+            self.state.save_pending_mode = false;
         }
         if let Some(link) = link {
             link.send(&frame).await.context("Could not send command")?;

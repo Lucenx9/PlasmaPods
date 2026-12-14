@@ -61,7 +61,7 @@ ColumnLayout {
         symbol: "media-skip-forward"
         text: view.api.translate("Double press for next, triple for previous")
         enabledValue: view.api.state.device?.stem ?? false
-        onChange: v => view.api.send("stem", Number(v))
+        onChange: v => view.api.send("rememberStem", Number(v))
     }
     GridLayout {
         columns: view.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
@@ -130,6 +130,6 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         opacity: 0.8
-        text: view.api.translate("Saves the confirmed listening mode, adaptive level, personalized volume and conversation setting. Turn off to clear.")
+        text: view.api.translate("Pin the confirmed listening settings for reconnects. While pinned, changes to those settings are temporary. Turn off to clear the snapshot.")
     }
 }

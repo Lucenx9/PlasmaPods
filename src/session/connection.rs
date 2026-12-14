@@ -94,7 +94,8 @@ impl App<'_> {
             .as_deref()
             .context("Device unavailable")?;
         Ok(Startup {
-            allow_restore: self.state.restore && !self.restore.0.contains(id),
+            allow_restore: (self.state.restore || self.state.saved_controls.contains_key("mode"))
+                && !self.restore.0.contains(id),
             ..Startup::default()
         })
     }

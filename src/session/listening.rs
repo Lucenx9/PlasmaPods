@@ -5,10 +5,13 @@ use tokio::time::{Duration, timeout};
 
 impl App<'_> {
     pub(super) async fn restore_listening(&mut self, link: Option<&Link>) {
-        let Some(preset) = self.prefs.get(self.preference_key().as_deref()).preset else {
-            return;
+        let preset = self.prefs.get(self.preference_key().as_deref()).preset;
+        let result = if let Some(preset) = preset {
+            self.send_changes(preset, link).await
+        } else {
+            self.restore_manual_mode(link).await
         };
-        if self.send_changes(preset, link).await.is_err() {
+        if result.is_err() {
             self.state.session.error = "Could not restore listening settings".into();
         }
     }

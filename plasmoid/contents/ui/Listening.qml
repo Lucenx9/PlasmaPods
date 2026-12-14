@@ -72,7 +72,7 @@ ColumnLayout {
             objectName: "noiseAllowed"
             Layout.fillWidth: true
             api: root.api
-            Accessible.name: root.api.translate("Ambient noise allowed")
+            Accessible.name: root.api.label("level", root.api.translate("Ambient noise allowed"))
             reportedValue: 100 - (root.api.settings.level ?? 0)
             live: false
             setting: "level"
@@ -86,7 +86,8 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: root.api.state.pending ? root.api.translate("Waiting for AirPods…") :
               root.api.ready && !(root.api.state.modes ?? []).includes(2) ? root.api.translate("Wear both AirPods to use Noise Cancellation.") :
-              root.api.supports("level") && root.api.settings.mode === 4 && root.api.settings.level === undefined ? root.api.translate("Adaptive level unavailable") :
-              root.api.settings.mode === 4 && root.api.sent.level !== undefined ? root.api.translate("Adaptive level sent") : ""
+              root.api.settings.mode === 4 && root.api.sent.level !== undefined ? root.api.translate("Adaptive level sent") :
+              root.api.settings.mode === 4 && root.api.state.device?.settings?.level === undefined ?
+                  root.api.label("level", root.api.translate("Ambient noise allowed")) : ""
     }
 }

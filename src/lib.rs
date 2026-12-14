@@ -149,6 +149,15 @@ impl Device {
         }
     }
 
+    pub fn validate_settings(settings: &mut std::collections::BTreeMap<String, u8>) {
+        settings.retain(|key, value| {
+            let Some((_, _, format)) = CONTROLS.iter().find(|c| c.0 == key) else {
+                return false;
+            };
+            format.encode(*value).is_some()
+        });
+    }
+
     pub fn command(&self, key: &str, value: u8) -> Option<[u8; 11]> {
         if !self.supports(key) {
             return None;

@@ -467,14 +467,71 @@ TestCase {
         }
     }
 
+    function test_widget_choices_per_pair() {
+        const choices = {press:2, hold:1, calls:1, chime:0, swipe:0, swipeInterval:3,
+                         one:1, allowOff:0, cycle:14, personal:1, conversation:0, level:21, mode:3}
+        const initial = bridge.settings
+        const stem = findChild(panel, "stem")
+        const forwarding = bridge.state.device.stem
+        function apply(values) {
+            for (const key in choices) {
+                bridge.send(key, values[key])
+                tryVerify(() => bridge.state.device.settings[key] === values[key])
+            }
+        }
+        try {
+            apply(choices)
+            stem.change(true)
+            tryVerify(() => bridge.state.device.stem)
+            bridge.send("select", "demo-1")
+            tryVerify(() => bridge.headphones)
+            compare(bridge.settings.press, 0)
+            compare(bridge.settings.chime, 75)
+            verify(!bridge.state.device.stem)
+            bridge.send("crown", 1)
+            tryVerify(() => bridge.settings.crown === 1)
+            bridge.send("select", "demo-0")
+            tryVerify(() => !bridge.headphones)
+            for (const key in choices)
+                compare(bridge.state.device.settings[key], choices[key], key)
+            verify(bridge.state.device.stem)
+            bridge.send("select", "demo-1")
+            tryVerify(() => bridge.headphones)
+            compare(bridge.settings.crown, 1)
+            bridge.send("crown", 0)
+            tryVerify(() => bridge.settings.crown === 0)
+        } finally {
+            bridge.send("select", "demo-0")
+            tryVerify(() => !bridge.headphones)
+            apply(initial)
+            stem.change(forwarding)
+            tryVerify(() => bridge.state.device.stem === forwarding)
+        }
+    }
     function test_unknown_values() {
         const original = bridge.state
         try {
             bridge.state = {status:"ready", demo:true, modes:[3,4], device:{model:original.device.model,settings:{mode:4},levels:[],charging:[]}}
             verify(findChild(panel, "mode4").visible)
             verify(findChild(panel, "conversation").visible)
-            compare(findChild(panel, "conversation").known, false)
-            compare(findChild(panel, "adaptiveLevel").visible, false)
+            const toggle = findChild(panel, "conversation")
+            verify(toggle.known && !toggle.enabledValue)
+            verify(toggle.text.endsWith(bridge.translate("default")))
+            compare(findChild(panel, "adaptiveLevel").visible, true)
+            compare(findChild(panel, "noiseAllowed").value, 50)
+            for (const key of ["personal", "allowOff", "one"]) {
+                const control = findChild(panel, key)
+                verify(control.known && !control.enabledValue)
+                verify(control.text.endsWith(bridge.translate("default")))
+            }
+            verify(!findChild(panel, "mode1").enabled)
+            bridge.state = Object.assign({}, bridge.state, {savedControls:{one:1, personal:0, conversation:1}})
+            verify(toggle.enabledValue && toggle.text.endsWith(bridge.translate("saved")))
+            verify(findChild(panel, "one").enabledValue)
+            verify(!findChild(panel, "mode2").enabled)
+            bridge.state = Object.assign({}, bridge.state, {device:Object.assign({}, bridge.state.device,
+                {settings:{mode:4, conversation:0}})})
+            verify(!toggle.enabledValue && !toggle.text.endsWith(bridge.translate("saved")))
             bridge.state = {status:"ready", demo:true, modes:[3,4], device:{model:original.device.model,settings:{mode:4},sent:{conversation:1},levels:[],charging:[]}}
             compare(findChild(panel, "conversation").enabledValue, true)
             verify(findChild(panel, "conversation").text.includes(italian ? "inviato" : "sent"))
