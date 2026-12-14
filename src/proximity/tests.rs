@@ -3,10 +3,11 @@ use std::collections::HashMap;
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::Command,
+    time::{Duration, Instant},
 };
 use zbus::{Connection, connection::Builder};
 
-async fn private_bus() -> (tokio::process::Child, Connection) {
+async fn private_daemon() -> (tokio::process::Child, String) {
     let mut daemon = Command::new("dbus-daemon")
         .args(["--session", "--nofork", "--print-address=1"])
         .env("XDG_DATA_DIRS", "/nonexistent")
@@ -20,7 +21,12 @@ async fn private_bus() -> (tokio::process::Child, Connection) {
         .read_line(&mut line)
         .await
         .unwrap();
-    let bus = Builder::address(line.trim()).build().await.unwrap();
+    (daemon, line.trim().to_owned())
+}
+
+async fn private_bus() -> (tokio::process::Child, Connection) {
+    let (daemon, address) = private_daemon().await;
+    let bus = Builder::address(address.as_str()).build().await.unwrap();
     (daemon, bus)
 }
 
@@ -139,10 +145,6 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
         free: true,
         lid_open: true,
     };
-    let observation = readings::Observation {
-        reading: &reading,
-        live: true,
-    };
     let address = bluer::Address([0x51, 0x52, 0x53, 0x6b, 0xec, 0x81]);
     let popup = notice::Popup {
         bus: &bus,
@@ -168,6 +170,7 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
     let mut recent = BTreeMap::new();
     active.transition(offline, &mut recent);
     let interrupted = recent.entry(address).or_default();
+    let observation = live(&reading, Instant::now());
     assert!(!interrupted.nearby(&popup, address, observation).await);
     assert!(
         !interrupted
@@ -193,78 +196,255 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
 }
 
 #[tokio::test]
-async fn lost_eligibility_and_manual_disconnect_invalidate_pending_connections() {
-    let (_daemon, bus) = private_bus().await;
+async fn configured_auto_connect_respects_other_pairs_and_manual_disconnect() {
+    // bluer reads the system bus address from the environment. Isolate it from parallel tests.
+    if std::env::var_os("PLASMAPODS_TEST_BLUEZ").is_none() {
+        let (_daemon, address) = private_daemon().await;
+        let status = Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(std::thread::current().name().unwrap())
+            .env("PLASMAPODS_TEST_BLUEZ", &address)
+            .env("DBUS_SYSTEM_BUS_ADDRESS", &address)
+            .env("DBUS_SESSION_BUS_ADDRESS", &address)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let address = std::env::var("PLASMAPODS_TEST_BLUEZ").unwrap();
+    assert_eq!(std::env::var("DBUS_SYSTEM_BUS_ADDRESS").unwrap(), address);
+    assert_eq!(std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap(), address);
+    let bus = Connection::session().await.unwrap();
     let mut service = Service::new(&bus);
     let addr = Address([1; 6]);
-    let first = service.auto_connect_generation(addr, true, None);
+    let session = bluer::Session::new().await.unwrap();
+    let model = plasmapods::Model::lookup("A3048").unwrap();
+    let mut pairs = [Pair::simulated(1, model), Pair::simulated(2, model)];
+    pairs[0].device = Some(session.adapter("hci0").unwrap().device(addr).unwrap());
+    let mut prefs = Preferences::default();
+    for key in ["proximity", "autoConnect"] {
+        prefs.update(Some(addr.to_string()), key, 1).unwrap();
+    }
+    let generation = |s: &Service| s.settings.borrow().targets[&addr].connect_generation;
+    service.configure(&pairs, &prefs);
+    let first = generation(&service);
     assert!(first.is_some());
-    assert_eq!(service.auto_connect_generation(addr, true, first), first);
+    service.configure(&pairs, &prefs);
+    assert_eq!(generation(&service), first);
 
-    // Another connected pair or revoked consent makes this pair ineligible.
-    let blocked = service.auto_connect_generation(addr, false, first);
-    assert!(blocked.is_none());
-    let restored = service.auto_connect_generation(addr, true, blocked);
+    pairs[1].connected = true;
+    service.configure(&pairs, &prefs);
+    assert_eq!(generation(&service), None);
+    pairs[1].connected = false;
+    service.configure(&pairs, &prefs);
+    let restored = generation(&service);
     assert!(restored.is_some() && restored != first);
     service.inhibit(addr);
-    assert!(
-        service
-            .auto_connect_generation(addr, true, restored)
-            .is_none()
-    );
+    assert_eq!(generation(&service), None);
+    service.configure(&pairs, &prefs);
+    assert_eq!(generation(&service), None);
 }
 
-#[tokio::test]
-async fn deferred_connect_requires_a_live_report_and_uninterrupted_eligibility() {
-    let (_daemon, bus) = private_bus().await;
-    let mut notices = desktop(&bus).await;
-    let popup = notice::Popup {
-        bus: &bus,
+fn auto_connect_popup(bus: &Connection) -> notice::Popup<'_> {
+    notice::Popup {
+        bus,
         language: 1,
         name: "AirPods",
         connect_generation: Some(1),
-    };
-    let addr = bluer::Address([1; 6]);
-    let busy = wire::Reading {
-        levels: [Some((47, false)), None, None],
-        free: false,
-        lid_open: true,
-    };
-    let free = wire::Reading { free: true, ..busy };
-    let cached = readings::Observation {
-        reading: &free,
-        live: false,
-    };
-    let initial = readings::Observation {
-        reading: &busy,
-        ..cached
-    };
-    let live = readings::Observation {
-        live: true,
-        ..cached
-    };
-    let mut history = notice::History::default();
-    assert!(!history.nearby(&popup, addr, initial).await);
-    assert!(!history.nearby(&popup, addr, cached).await);
-    assert!(history.nearby(&popup, addr, live).await);
-    assert!(!history.nearby(&popup, addr, live).await);
-    assert!(notices.try_recv().is_ok());
-    assert!(notices.try_recv().is_err());
+    }
+}
 
+const FREE: wire::Reading = wire::Reading {
+    levels: [Some((47, false)), None, None],
+    free: true,
+    lid_open: true,
+};
+const BUSY: wire::Reading = wire::Reading {
+    free: false,
+    ..FREE
+};
+const CLOSED: wire::Reading = wire::Reading {
+    lid_open: false,
+    ..FREE
+};
+
+fn live(reading: &wire::Reading, observed_at: Instant) -> readings::Observation<'_> {
+    readings::Observation {
+        reading,
+        live: true,
+        observed_at,
+        wall_time: std::time::SystemTime::UNIX_EPOCH,
+    }
+}
+
+fn cached(reading: &wire::Reading, observed_at: Instant) -> readings::Observation<'_> {
+    readings::Observation {
+        live: false,
+        ..live(reading, observed_at)
+    }
+}
+
+async fn check_live_reports(
+    popup: &notice::Popup<'_>,
+    reports: &[(u64, Address, &wire::Reading, bool)],
+) {
+    let mut history = notice::History::default();
+    let start = Instant::now();
+    for &(seconds, addr, reading, expected) in reports {
+        let report = live(reading, start + Duration::from_secs(seconds));
+        assert_eq!(
+            history.nearby(popup, addr, report).await,
+            expected,
+            "at {seconds}s"
+        );
+    }
+}
+
+#[tokio::test]
+async fn busy_reports_cannot_renew_a_deferred_attempt() {
+    let (_daemon, bus) = private_bus().await;
+    let notices = desktop(&bus).await;
+    let popup = auto_connect_popup(&bus);
+    let addr = Address([1; 6]);
+    for (deadline, allowed) in [(119, true), (120, false)] {
+        check_live_reports(
+            &popup,
+            &[
+                (0, addr, &BUSY, false),
+                (60, addr, &BUSY, false),
+                (deadline, addr, &FREE, allowed),
+            ],
+        )
+        .await;
+    }
+    assert_eq!(notices.len(), 2);
+}
+
+#[tokio::test]
+async fn long_suspend_expires_the_attempt_even_when_the_monotonic_clock_pauses() {
+    let (_daemon, bus) = private_bus().await;
+    let notices = desktop(&bus).await;
+    let popup = auto_connect_popup(&bus);
+    let addr = Address([1; 6]);
+    let now = Instant::now();
+    for (sleep, allowed) in [(30, true), (3600, false)] {
+        let mut history = notice::History::default();
+        let mut resumed = live(&FREE, now);
+        resumed.wall_time += Duration::from_secs(sleep);
+        assert!(!history.nearby(&popup, addr, live(&BUSY, now)).await);
+        assert_eq!(history.nearby(&popup, addr, resumed).await, allowed);
+    }
+    assert_eq!(notices.len(), 2);
+}
+
+#[tokio::test]
+async fn only_deferred_attempts_wait_for_the_lid_to_open() {
+    let (_daemon, bus) = private_bus().await;
+    let _notices = desktop(&bus).await;
+    let popup = auto_connect_popup(&bus);
+    let addr = Address([1; 6]);
+    let now = Instant::now();
+    let mut history = notice::History::default();
+    for (reading, expected) in [(&BUSY, false), (&CLOSED, false), (&FREE, true)] {
+        assert_eq!(
+            history.nearby(&popup, addr, live(reading, now)).await,
+            expected
+        );
+    }
+    let mut immediate = notice::History::default();
+    assert!(immediate.nearby(&popup, addr, cached(&CLOSED, now)).await);
+}
+
+#[tokio::test]
+async fn cached_report_after_restart_does_not_extend_disconnect_suppression() {
+    let (_daemon, bus) = private_bus().await;
+    let notices = desktop(&bus).await;
+    let popup = auto_connect_popup(&bus);
+    let addr = Address([1; 6]);
+    let mut history = notice::History::default();
+    history.disconnected();
+    let start = Instant::now();
+    let cached = cached(&FREE, start + Duration::from_secs(60));
+    let fresh = live(&FREE, start + Duration::from_secs(100));
+    for (report, connect, count) in [(cached, false, 0), (fresh, true, 1)] {
+        assert_eq!(history.nearby(&popup, addr, report).await, connect);
+        assert_eq!(notices.len(), count);
+    }
+}
+
+#[tokio::test]
+async fn deferred_connect_waits_for_a_live_report_after_address_rotation() {
+    let (_daemon, bus) = private_bus().await;
+    let notices = desktop(&bus).await;
+    let popup = auto_connect_popup(&bus);
+    let addr = Address([1; 6]);
+    let rotated = Address([2; 6]);
+    let mut history = notice::History::default();
+    let now = Instant::now();
+    for (address, report, expected) in [
+        (addr, cached(&BUSY, now), false),
+        (rotated, cached(&FREE, now), false),
+        (rotated, live(&FREE, now), true),
+        (addr, live(&FREE, now), false),
+    ] {
+        assert_eq!(history.nearby(&popup, address, report).await, expected);
+    }
+    assert_eq!(notices.len(), 1);
+}
+
+#[tokio::test]
+async fn deferred_connect_requires_uninterrupted_eligibility() {
+    let (_daemon, bus) = private_bus().await;
+    let _notices = desktop(&bus).await;
+    let popup = auto_connect_popup(&bus);
+    let addr = Address([1; 6]);
+    let initial = cached(&BUSY, Instant::now());
     let mut disconnected = notice::History::default();
     assert!(!disconnected.nearby(&popup, addr, initial).await);
     disconnected.disconnected();
-    assert!(!disconnected.nearby(&popup, addr, live).await);
+    let free = live(&FREE, Instant::now());
+    assert!(!disconnected.nearby(&popup, addr, free).await);
 
-    // Permission may be revoked and restored between two BLE reports.
-    for connect_generation in [None, Some(2)] {
+    // Gaining or restoring permission cannot authorize an earlier sighting.
+    for (before, after) in [(Some(1), None), (Some(1), Some(2)), (None, Some(1))] {
         let mut interrupted = notice::History::default();
-        assert!(!interrupted.nearby(&popup, addr, initial).await);
-        let updated = notice::Popup {
-            connect_generation,
+        let original = notice::Popup {
+            connect_generation: before,
             ..popup
         };
-        assert!(!interrupted.nearby(&updated, addr, live).await);
+        let updated = notice::Popup {
+            connect_generation: after,
+            ..popup
+        };
+        assert!(!interrupted.nearby(&original, addr, initial).await);
+        assert!(!interrupted.nearby(&updated, addr, free).await);
+    }
+}
+
+#[tokio::test]
+async fn deferred_attempt_respects_cooldown_and_recent_addresses_and_is_consumed_on_denial() {
+    let (_daemon, bus) = private_bus().await;
+    let _notices = desktop(&bus).await;
+    let popup = auto_connect_popup(&bus);
+    let first = Address([1; 6]);
+    let second = Address([2; 6]);
+    for (delay, addr, allowed) in [
+        (119, second, false),
+        (120, first, false),
+        (120, second, true),
+    ] {
+        check_live_reports(
+            &popup,
+            &[
+                (0, first, &FREE, true),
+                (90, second, &BUSY, false),
+                (delay, addr, &FREE, allowed),
+                // A denied attempt cannot retry after cooldown on an unseen address.
+                (121, Address([3; 6]), &FREE, false),
+            ],
+        )
+        .await;
     }
 }
 

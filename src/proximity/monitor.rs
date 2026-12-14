@@ -194,10 +194,7 @@ impl Scan<'_> {
         {
             return;
         }
-        let observation = super::readings::Observation {
-            reading: &reading,
-            live,
-        };
+        let observation = super::readings::Observation::new(&reading, live);
         if !self.publisher.report(addr, target, observation) {
             return;
         }
