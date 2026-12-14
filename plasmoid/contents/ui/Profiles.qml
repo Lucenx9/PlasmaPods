@@ -12,10 +12,32 @@ ColumnLayout {
     readonly property var saved: profile?.settings
     readonly property string bindingId: profile?.app ?? ""
     readonly property var labels: ["", "Off", "Noise Cancellation", "Transparency", "Adaptive"]
-    onBindingIdChanged: rule.text = bindingId
-    onSavedChanged: if (!saved) rule.clear()
-    onSlotChanged: rule.text = bindingId
-    onVisibleChanged: rule.text = bindingId
+    property var submissions: []
+    function loadRule() {
+        submissions = []
+        rule.text = bindingId
+    }
+    function saveApp() {
+        const app = rule.text.trim()
+        // The service strips .desktop suffixes from application IDs.
+        const submission = {app: app.replace(/(\.desktop)+$/, ""), text: rule.text}
+        if (submissions.length || submission.app !== bindingId) submissions.push(submission)
+        api.send("profileRule", slot + ":" + app, accepted => {
+            if (!accepted) submissions = submissions.filter(item => item !== submission)
+        })
+    }
+    onBindingIdChanged: {
+        const index = submissions.findIndex(item => item.app === bindingId)
+        if (index < 0) loadRule()
+        else {
+            const savedText = submissions[index].text
+            submissions.splice(0, index + 1)
+            if (rule.text === savedText) rule.text = bindingId
+        }
+    }
+    onSavedChanged: if (!saved) loadRule()
+    onSlotChanged: loadRule()
+    onVisibleChanged: loadRule()
 
     QQC.ComboBox {
         Layout.fillWidth: true
@@ -74,7 +96,10 @@ ColumnLayout {
         title: root.api.translate("Assign the playing app")
         icon.name: "audio-volume-high"
         enabled: !!root.saved
-        onClicked: root.api.send("profileDetect",root.slot)
+        onClicked: {
+            root.submissions = []
+            root.api.send("profileDetect", root.slot)
+        }
     }
     QQC.TextField {
         id: rule
@@ -95,7 +120,7 @@ ColumnLayout {
             Layout.fillWidth: true
             text: root.api.translate("Save rule")
             enabled: !!root.saved && rule.text.trim() !== "" && root.bindingId !== rule.text.trim()
-            onClicked: root.api.send("profileRule", root.slot + ":" + rule.text.trim())
+            onClicked: root.saveApp()
         }
         QQC.Button {
             Layout.fillWidth: true
