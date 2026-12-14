@@ -184,6 +184,12 @@ impl Preferences {
         }
         Ok(prefs)
     }
+    pub fn forget_pair(&mut self, key: &str) {
+        self.devices.remove(key);
+        self.controls.remove(key);
+        self.profiles.remove(key);
+    }
+
     pub fn disable_history(&mut self) {
         for prefs in self.devices.values_mut() {
             prefs.history = false;

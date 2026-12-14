@@ -56,7 +56,7 @@ impl Interface {
     async fn send(&self, target: Option<String>, key: &str, value: &str) -> fdo::Result<String> {
         let text = matches!(
             key,
-            "rename" | "select" | "forget" | "profileRule" | "demoApp"
+            "rename" | "select" | "forget" | "forgetPair" | "retryKeys" | "profileRule" | "demoApp"
         )
         .then(|| value.trim().to_owned());
         let value = if text.is_some() {

@@ -51,4 +51,11 @@ ColumnLayout {
         text: root.api.translate("For a report without names or serial numbers, run plasmapods-cli diagnostics.")
         opacity: 0.8
     }
+    K.Separator { Layout.fillWidth: true }
+    ForgetPair {
+        api: root.api
+        pairId: root.api.current
+        pairName: root.api.state.name ?? ""
+        visible: root.api.ready && !!pairId
+    }
 }

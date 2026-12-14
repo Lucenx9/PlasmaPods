@@ -255,6 +255,7 @@ Flickable {
             NearbyReadings { api: panel.api }
             PairPicker {
                 api: panel.api
+                id: offlinePicker
                 objectName: "offlinePicker"
                 visible: panel.api.multiple && ["offline","multiple","unavailable"].includes(panel.state.status)
                 Layout.fillWidth: true
@@ -285,6 +286,17 @@ Flickable {
                 visible: ["offline","unpaired","radio","unavailable"].includes(panel.state.status)
                 text: panel.state.status === "offline" ? panel.api.translate("Connect") : panel.api.translate("Retry")
                 onClicked: panel.api.send(panel.state.status === "offline" ? "connect" : "refresh",1)
+            }
+            Repeater {
+                model: ["offline","unavailable","multiple"].includes(panel.state.status) ? (panel.state.pairs?.length ?? 0) : 0
+                ForgetPair {
+                    required property int index
+                    api: panel.api
+                    pairId: panel.state.pairs?.[index]?.id ?? ""
+                    pairName: offlinePicker.pairName(index)
+                    showName: panel.api.multiple
+                    visible: !!pairId && (!panel.api.current || panel.api.current === pairId)
+                }
             }
         }
     }
