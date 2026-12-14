@@ -70,6 +70,25 @@ TestCase {
         tryCompare(dialog, "visible", false)
         compare(commands, [["SetFor", ["first", "forgetPair", "first"]]])
     }
+    function test_pair_names_data() {
+        return [
+            {tag:"first", id:"one", name:"Buds", expected:"Buds (1)"},
+            {tag:"second", id:"two", name:"Buds", expected:"Buds (2)"},
+            {tag:"reported", id:"two", name:"Music", expected:"Music (2)"},
+            {tag:"different", id:"three", name:"Buds", expected:"Buds"},
+            {tag:"unique", id:"three", name:"Other", expected:"Other"}
+        ]
+    }
+    function test_pair_names(data) {
+        const pairs = [{id:"one", name:"Buds"}, {id:"two", name:"Buds"}, {id:"three", name:"Other"}]
+        bridge.state = Object.assign({}, bridge.state, {current:data.id, name:data.name, pairs})
+        const dialog = openConfirmation()
+        try {
+            compare(findChild(dialog, "forgetName").text, data.expected)
+            mouseClick(findChild(dialog, "eraseData"))
+            compare(commands, [["SetFor", [data.id, "forgetPair", data.id]]])
+        } finally { dialog.close() }
+    }
     function test_retry_only_keys() {
         select("first", 2, {first:"pending"})
         verify(!findChild(page, "forgetPair").enabled)

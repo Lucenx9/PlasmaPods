@@ -71,6 +71,12 @@ QtObject {
             return name + " " + level + "%" + (status ? " · " + status : "")
         }).join("\n")
     }
+    function pairName(index, reportedName) {
+        const pair = state.pairs?.[index]
+        if (!pair) return reportedName ?? ""
+        const duplicate = state.pairs.some((other, i) => i !== index && other.name === pair.name)
+        return (reportedName ?? pair.name) + (duplicate ? " (" + (index + 1) + ")" : "")
+    }
     function supports(key) {
         return state.device?.model?.controls?.includes(key) ?? false
     }
