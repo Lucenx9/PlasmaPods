@@ -152,6 +152,67 @@ TestCase {
         compare(bridge.commands, [["rememberHD", 2]])
     }
 
+    function test_forget_clears_remember_in_open_chooser() {
+        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "plain"})
+        // The previous test ends with a menu click. Avoid a synthesized double click.
+        wait(Qt.styleHints.mouseDoubleClickInterval)
+        mouseClick(openHD())
+        const remember = findChild(mic, "rememberHD")
+        tryVerify(() => remember.visible)
+        verify(remember.enabledValue)
+        mouseClick(findChild(mic, "forgetHD"))
+        compare(bridge.commands, [["hdMic", 0]])
+        // Enabling before the daemon publishes the change must not save it again.
+        verify(!remember.enabledValue)
+        mouseClick(findChild(mic, "plainHD"))
+        compare(bridge.commands[1], ["sessionHD", 1])
+        bridge.state = Object.assign({}, bridge.state, {rememberedHD: null})
+        verify(!remember.enabledValue)
+    }
+
+    function test_forget_holds_when_chooser_opens_before_update() {
+        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "plain"})
+        wait(Qt.styleHints.mouseDoubleClickInterval)
+        mouseClick(findChild(mic, "forgetHD"))
+        compare(bridge.commands, [["hdMic", 0]])
+        // The chooser opens before the daemon publishes the forgotten choice.
+        mouseClick(openHD())
+        const remember = findChild(mic, "rememberHD")
+        tryVerify(() => remember.visible)
+        verify(!remember.enabledValue)
+        mouseClick(findChild(mic, "plainHD"))
+        compare(bridge.commands[1], ["sessionHD", 1])
+        // Still before the update: a session choice must not bring it back.
+        const menu = findChild(mic, "micOptions")
+        menu.close()
+        tryCompare(menu, "opened", false)
+        wait(Qt.styleHints.mouseDoubleClickInterval)
+        mouseClick(openHD())
+        tryVerify(() => remember.visible)
+        verify(!remember.enabledValue)
+        // Once published, a choice saved later shows again.
+        bridge.state = Object.assign({}, bridge.state, {rememberedHD: null})
+        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "stereo"})
+        verify(remember.enabledValue)
+    }
+
+    function test_saved_choice_follows_the_selected_pair() {
+        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "stereo"})
+        wait(Qt.styleHints.mouseDoubleClickInterval)
+        mouseClick(openHD())
+        const remember = findChild(mic, "rememberHD")
+        tryVerify(() => remember.visible)
+        verify(remember.enabledValue)
+        bridge.state = Object.assign({}, bridge.state, {current: "second", rememberedHD: null})
+        verify(!remember.visible && !remember.enabledValue)
+        wait(Qt.styleHints.mouseDoubleClickInterval)
+        mouseClick(openHD())
+        tryVerify(() => remember.visible)
+        verify(!remember.enabledValue)
+        mouseClick(findChild(mic, "keepStereo"))
+        compare(bridge.commands, [["sessionHD", 2]])
+    }
+
     function test_forget_when_stereo_unavailable() {
         bridge.state = Object.assign({}, bridge.state, {hdMic: null, rememberedHD: "stereo"})
         const forget = findChild(mic, "forgetHD")

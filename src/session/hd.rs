@@ -43,14 +43,21 @@ impl App<'_> {
         Ok(())
     }
 
-    fn remember_hd(&mut self, mode: Option<Mode>) -> Result<()> {
+    pub(super) fn remember_hd(&mut self, mode: Option<Mode>) -> Result<()> {
         if mode == self.state.remembered_hd {
             return Ok(());
         }
         let address = self.preference_key().context("Device unavailable")?;
         let mut next = self.prefs.clone();
         next.remember_hd(address, mode);
-        self.commit_preferences(next)
+        if mode.is_some() {
+            return self.commit_preferences(next);
+        }
+        // An opt-out holds for this connection even if it cannot be saved.
+        let saved = self.save_preferences(&next);
+        self.prefs = next;
+        self.apply_preferences();
+        saved
     }
 
     pub(super) async fn hd_request(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {

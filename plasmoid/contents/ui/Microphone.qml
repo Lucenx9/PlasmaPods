@@ -18,8 +18,14 @@ ColumnLayout {
     readonly property int plainMode: 1
     readonly property int stereoMode: 2
     property bool remember: false
-    // Start from the saved choice so enabling HD again keeps it.
-    onChoosingChanged: remember = !!api.state.rememberedHD
+    // Set by Forget until the daemon publishes it, so an early Enable cannot save it again.
+    property bool forgetting: false
+    readonly property var rememberedHD: api.state.rememberedHD
+    onRememberedHDChanged: if (!rememberedHD) forgetting = false
+    // Follow the saved choice so enabling HD again keeps it, and forgetting clears it.
+    readonly property bool saved: !!rememberedHD && !forgetting
+    onChoosingChanged: remember = saved
+    onSavedChanged: remember = saved
     visible: sides || phase !== "" || (api.ready && api.state.hdMic === null && !!api.state.device?.model)
     onPhaseChanged: choosing = false
     Layout.fillWidth: true
@@ -27,7 +33,7 @@ ColumnLayout {
 
     Connections {
         target: mic.api
-        function onCurrentChanged() { mic.choosing = false; options.close() }
+        function onCurrentChanged() { mic.forgetting = false; mic.choosing = false; options.close() }
     }
     onVisibleChanged: if (!visible) { choosing = false; options.close() }
     RowLayout {
@@ -150,6 +156,7 @@ ColumnLayout {
     function start(mode) {
         if (!visible || !choosing || !phase || enabledHD) return
         const command = remember ? "rememberHD" : "sessionHD"
+        if (remember) forgetting = false
         choosing = false
         api.send(command, mode)
     }
@@ -157,7 +164,10 @@ ColumnLayout {
         objectName: "forgetHD"
         visible: !!mic.api.state.rememberedHD && !mic.enabledHD
         title: mic.api.translate("Forget automatic HD for these AirPods")
-        onClicked: mic.api.send("hdMic", 0)
+        onClicked: {
+            mic.forgetting = true
+            mic.api.send("hdMic", 0, done => { if (!done) mic.forgetting = false })
+        }
     }
     QQC.Label {
         objectName: "micStatus"
