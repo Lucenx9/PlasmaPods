@@ -17,7 +17,19 @@ ColumnLayout {
         confirm.close()
         success.stop()
     }
-    onPairIdChanged: reset()
+    // A row can be reused for another pair while its button still owns a press.
+    property bool changingPair: false
+    enabled: !changingPair
+    onPairIdChanged: {
+        reset()
+        if (action.pressed) action.focus = false
+        if (retry.pressed) retry.focus = false
+        const focused = action.activeFocus ? action : retry.activeFocus ? retry : null
+        const reason = focused?.focusReason
+        changingPair = true
+        changingPair = false
+        if (focused?.activeFocus) focused.focusReason = reason
+    }
     onVisibleChanged: if (!visible) reset()
     Connections {
         target: view.api
@@ -50,6 +62,7 @@ ColumnLayout {
               success.running ? view.api.translate("Local settings and battery history deleted.") : ""
     }
     QQC.Button {
+        id: retry
         objectName: "retryKeys"
         visible: view.removal === "failed"
         Layout.fillWidth: true
