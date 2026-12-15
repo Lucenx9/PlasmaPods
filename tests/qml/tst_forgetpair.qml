@@ -81,4 +81,25 @@ TestCase {
         select("second", 2, {first:"failed"})
         verify(!retry.visible)
     }
+    property Transition fade: Transition { PauseAnimation { duration: 200 } }
+    function test_exit_data() {
+        return [{tag:"escape"}, {tag:"cancel"}, {tag:"offline"}, {tag:"double"}, {tag:"held"}]
+    }
+    function test_exit(data) {
+        const dialog = openConfirmation()
+        const exit = dialog.exit
+        dialog.exit = fade
+        const erase = findChild(dialog, "eraseData")
+        if (data.tag === "held") mousePress(erase)
+        if (data.tag === "cancel") mouseClick(findChild(dialog, "cancelForget"))
+        else if (data.tag === "double") mouseClick(erase)
+        else if (data.tag === "offline") bridge.state = Object.assign({}, bridge.state, {status:"offline"})
+        else keyClick(Qt.Key_Escape)
+        verify(dialog.visible && !dialog.opened)
+        if (data.tag === "held") mouseRelease(erase)
+        else mouseClick(erase)
+        tryCompare(dialog, "visible", false)
+        dialog.exit = exit
+        compare(commands, data.tag === "double" ? [["SetFor", ["first", "forgetPair", "first"]]] : [])
+    }
 }
