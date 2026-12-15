@@ -74,6 +74,7 @@ ColumnLayout {
         id: confirm
         objectName: "confirmForget"
         property string targetPair: ""
+        onAboutToHide: targetPair = ""
         parent: QQC.Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(360, (parent?.width ?? 335) - 24)
