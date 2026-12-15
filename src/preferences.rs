@@ -135,6 +135,8 @@ pub type Controls = BTreeMap<String, u8>;
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Preferences {
+    #[serde(skip)]
+    load_failed: bool,
     #[serde(flatten)]
     pub defaults: DevicePrefs,
     #[serde(default)]
@@ -210,11 +212,14 @@ impl Preferences {
 
     pub fn load() -> Self {
         // Unreadable settings may contain an opt-out. Only a missing file is a fresh setup.
-        Self::read().unwrap_or_else(|_| {
-            let mut prefs = Self::default();
-            prefs.defaults.pause = false;
-            prefs.defaults.resume = false;
-            prefs
+        Self::read().unwrap_or_else(|_| Self {
+            load_failed: true,
+            defaults: DevicePrefs {
+                pause: false,
+                resume: false,
+                ..DevicePrefs::default()
+            },
+            ..Self::default()
         })
     }
     pub fn get(&self, device: Option<&str>) -> DevicePrefs {
@@ -274,6 +279,7 @@ impl Preferences {
     }
     pub fn save(&self) -> Result<()> {
         use std::io::Write;
+        ensure!(!self.load_failed, "Cannot save fallback preferences");
         let path = config()?;
         let directory = path.parent().context("Invalid path")?;
         std::fs::create_dir_all(directory)?;
