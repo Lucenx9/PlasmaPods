@@ -24,9 +24,8 @@ QQC.ComboBox {
     valueRole: "id"
     model: api.state.pairs ?? []
     currentIndex: model.findIndex(pair => pair.id === api.current)
-    function pairName(index) { return api.pairName(index) }
     displayText: switching ? api.translate("Connecting to AirPods…") :
-        currentIndex < 0 ? api.translate("Choose AirPods") : pairName(currentIndex)
+        currentIndex < 0 ? api.translate("Choose AirPods") : api.pairName(currentIndex)
     font.bold: api.ready
     font.pixelSize: api.ready ? 17 : 14
     delegate: QQC.ItemDelegate {
@@ -37,7 +36,7 @@ QQC.ComboBox {
         contentItem: QQC.Label {
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
-            text: (modelData.connected ? "●  " : "") + picker.pairName(index)
+            text: (modelData.connected ? "●  " : "") + picker.api.pairName(index)
         }
     }
     onActivated: i => {
