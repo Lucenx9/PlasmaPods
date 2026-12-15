@@ -4,10 +4,16 @@ Timer {
     id: toggle
     required property QtObject api
     required property string setting
-    // Use -1 for a missing report. A typed value ignores unchanged snapshots.
-    required property int reported
-    property bool displayValue: reported === 1
-    readonly property string pair: api.ready ? api.current : ""
+    property bool available: true
+    property bool deviceSetting: false
+    // A sent hint can be displayed but cannot confirm a device setting.
+    property int reported: {
+        if (!deviceSetting) return api.state[setting] ? 1 : 0
+        if (api.sent[setting] !== undefined) return -1
+        return api.state.device?.settings?.[setting] ?? -1
+    }
+    readonly property bool displayValue: deviceSetting ? api.settings[setting] === 1 : reported === 1
+    readonly property string pair: api.ready && available ? api.current : ""
     property var requests: []
     readonly property var latest: requests[requests.length - 1]
     readonly property bool value: latest?.value ?? displayValue

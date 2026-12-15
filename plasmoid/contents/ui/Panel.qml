@@ -185,19 +185,11 @@ Flickable {
                 enabledValue: panel.api.conversation.value
                 onChange: v => panel.api.conversation.submit(v)
             }
-            Toggle {
+            SettingToggle {
                 api: panel.api
-                objectName: "pause"
+                setting: "pause"
                 symbol: Qt.resolvedUrl("../images/ear.svg")
                 text: panel.api.translate("Auto Pause")
-                ToggleRequest {
-                    id: pause
-                    api: panel.api
-                    setting: "pause"
-                    reported: panel.state.pause ? 1 : 0
-                }
-                enabledValue: pause.value
-                onChange: v => pause.submit(v)
             }
             K.Separator { Layout.fillWidth: true }
             RowLayout {

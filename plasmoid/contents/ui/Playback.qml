@@ -18,51 +18,45 @@ ColumnLayout {
     }
     Repeater {
         model: [
-            ["one",view.api.translate("Noise Cancellation with One AirPod"),"audio-headphones"],
-            ["allowOff",view.api.translate("Allow Off Mode"),"audio-volume-muted"],
-            ["personal",view.api.translate("Personalized Volume"),"audio-volume-high"]
+            ["one", "Noise Cancellation with One AirPod", "audio-headphones"],
+            ["allowOff", "Allow Off Mode", "audio-volume-muted"],
+            ["personal", "Personalized Volume", "audio-volume-high"]
         ]
-        Toggle {
+        SettingToggle {
             api: view.api
             required property var modelData
-            objectName: modelData[0]
-            visible: view.api.supports(modelData[0])
-            text: view.api.label(modelData[0], modelData[1])
-            explanation: objectName === "allowOff" ? view.api.offModeWarning : ""
-            known: view.api.settings[modelData[0]] !== undefined
+            setting: modelData[0]
+            visible: view.api.supports(setting)
+            text: view.api.label(setting, view.api.translate(modelData[1]), awaitingReport)
+            explanation: setting === "allowOff" ? view.api.offModeWarning : ""
+            known: view.api.settings[setting] !== undefined
             symbol: modelData[2]
-            enabledValue: view.api.settings[modelData[0]] === 1
-            onChange: v => view.api.send(modelData[0],Number(v))
+            deviceSetting: true
         }
     }
     Microphone { id: microphone; objectName: "microphone"; api: view.api }
     K.Separator { Layout.fillWidth: true; visible: microphone.visible }
-    Toggle {
+    SettingToggle {
         api: view.api
-        objectName: "pauseLast"
+        setting: "pauseLast"
         visible: !view.api.headphones && !!view.api.state.pause
         symbol: "media-playback-pause"
         text: view.api.translate("Pause only when the last AirPod is removed")
-        enabledValue: view.api.state.pauseLast ?? false
-        onChange: v => view.api.send("pauseLast", Number(v))
     }
-    Toggle {
+    SettingToggle {
         api: view.api
-        objectName: "resume"
+        setting: "resume"
         visible: view.api.state.pause ?? false
         symbol: "media-playback-start"
         text: view.api.translate("Resume when worn again")
-        enabledValue: view.api.state.resume ?? false
-        onChange: v => view.api.send("resume", Number(v))
     }
-    Toggle {
+    SettingToggle {
         api: view.api
-        objectName: "stem"
+        setting: "stem"
         visible: view.api.supports("stem")
         symbol: "media-skip-forward"
         text: view.api.translate("Double press for next, triple for previous")
-        enabledValue: view.api.state.device?.stem ?? false
-        onChange: v => view.api.send("stem", Number(v))
+        reported: view.api.state.device?.stem ? 1 : 0
     }
     GridLayout {
         columns: view.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
@@ -85,14 +79,12 @@ ColumnLayout {
             onActivated: i => submit("duckMode", i)
         }
     }
-    Toggle {
+    SettingToggle {
         api: view.api
-        objectName: "duckResume"
+        setting: "duckResume"
         visible: view.api.supports("conversation") && view.duckMode === 2
         symbol: "media-playback-start"
         text: view.api.translate("Resume if speech ends within 30 s")
-        enabledValue: view.api.state.duckResume ?? false
-        onChange: v => view.api.send("duckResume", Number(v))
     }
     GridLayout {
         columns: view.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
@@ -116,15 +108,13 @@ ColumnLayout {
             onActivated: i => submit("duck", limits[i], i)
         }
     }
-    Toggle {
+    SettingToggle {
         api: view.api
-        objectName: "restore"
+        setting: "restore"
         visible: view.api.supports("mode")
         enabled: !!view.api.state.restore || (!!view.api.state.device?.settings?.mode && !view.api.state.pending)
         symbol: "document-revert"
         text: view.api.translate("Restore these settings on reconnect")
-        enabledValue: view.api.state.restore ?? false
-        onChange: v => view.api.send("restore", Number(v))
     }
     QQC.Label {
         visible: view.api.supports("mode")

@@ -7,13 +7,11 @@ ColumnLayout {
     id: view
     required property Bridge api
     spacing: 5
-    Toggle {
+    SettingToggle {
         api: view.api
-        objectName: "proximity"
+        setting: "proximity"
         symbol: "network-bluetooth"
         text: view.api.translate("Show nearby AirPods")
-        enabledValue: view.api.state.proximity ?? false
-        onChange: v => view.api.send("proximity", Number(v))
     }
     QQC.Label {
         Layout.fillWidth: true
@@ -27,24 +25,20 @@ ColumnLayout {
         text: view.api.translate("Nearby readings stay in memory for 15 minutes.")
     }
     K.Separator { Layout.fillWidth: true }
-    Toggle {
+    SettingToggle {
         api: view.api
-        objectName: "lidPopup"
+        setting: "lidPopup"
         symbol: "notifications"
         text: view.api.translate("Show battery popup when the case opens")
-        enabled: !!view.api.state.proximity
-        enabledValue: view.api.state.lidPopup ?? false
-        onChange: v => view.api.send("lidPopup", Number(v))
+        available: !!view.api.state.proximity
     }
     K.Separator { Layout.fillWidth: true }
-    Toggle {
+    SettingToggle {
         api: view.api
-        objectName: "autoConnect"
+        setting: "autoConnect"
         symbol: "network-connect"
         text: view.api.translate("Connect automatically when nearby")
-        enabled: !!view.api.state.proximity
-        enabledValue: view.api.state.autoConnect ?? false
-        onChange: v => view.api.send("autoConnect", Number(v))
+        available: !!view.api.state.proximity
     }
     QQC.Label {
         Layout.fillWidth: true

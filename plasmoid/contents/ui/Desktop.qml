@@ -15,15 +15,13 @@ ColumnLayout {
             ["osd", "Show listening mode changes on screen", "preferences-desktop-display-randr-symbolic"],
             ["exportBattery", "Share battery level with Plasma", "battery-good"]
         ]
-        Toggle {
+        SettingToggle {
             required property var modelData
             api: view.api
-            objectName: modelData[0]
+            setting: modelData[0]
             symbol: modelData[2]
             text: view.api.translate(modelData[1])
             visible: modelData[0] !== "osd" || view.api.supports("mode")
-            enabledValue: view.api.state[modelData[0]] ?? false
-            onChange: v => view.api.send(modelData[0], Number(v))
         }
     }
     QQC.Label {
