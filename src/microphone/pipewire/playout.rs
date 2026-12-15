@@ -14,6 +14,7 @@ const CAPACITY: u64 = 24 * BLOCK as u64 + PRIMING_SILENCE;
 // Keep a packet in reserve while the clock settles. Three packets suffice
 // after a stall since the decoder is already running.
 const PRIME: usize = 13;
+const RESUME_BLOCKS: usize = 12;
 const HOLD: Duration = Duration::from_millis(90);
 // Four 512-frame reads at 48 kHz can arrive while the producer is late
 // by 42 ms. Move voice already in the queue into the pipe ahead of time.
@@ -34,7 +35,7 @@ pub(super) struct Playout {
     last: Instant,
     first: Option<Instant>,
     playing: bool,
-    after_gap: bool,
+    resume_left: Option<usize>,
     join_next: bool,
     tail: Zeroizing<[i16; FADE]>,
     clock: Clock,
@@ -47,7 +48,7 @@ impl Playout {
             last: now,
             first: None,
             playing: false,
-            after_gap: false,
+            resume_left: None,
             join_next: false,
             tail: Zeroizing::new([0; FADE]),
             clock: Clock::default(),
@@ -56,28 +57,30 @@ impl Playout {
 
     pub(super) fn push(&mut self, pcm: &[u8; BLOCK], waiting: u64, now: Instant) {
         if self.playing {
+            let interval = now - self.last;
             self.clock
-                .observe((now - self.last).as_secs_f64() / CADENCE.as_secs_f64());
+                .observe(interval.as_secs_f64() / CADENCE.as_secs_f64());
+            // A pause of one block ends the decoder burst. Bound it to
+            // one packet period even if blocks keep arriving back to back.
+            if interval >= CADENCE || self.first.is_some_and(|t| now - t >= CADENCE * 4) {
+                self.resume_left = None;
+            }
         }
         self.last = now;
-        if waiting + (self.pending.len() + 1) as u64 * BLOCK as u64 > self.capacity(now) {
+        let depth = waiting + (self.pending.len() + 1) as u64 * BLOCK as u64;
+        if depth > CAPACITY || self.resume_left == Some(0) {
             self.join_next = true;
             return;
         }
         self.first.get_or_insert(now);
+        // Only decoded voice uses the three-packet allowance after a gap.
+        if let Some(left) = &mut self.resume_left {
+            *left -= 1;
+        }
         self.pending.push_back(Frame {
             pcm: Zeroizing::new(pcm.to_vec()),
             join: std::mem::take(&mut self.join_next),
         });
-    }
-
-    fn capacity(&self, now: Instant) -> u64 {
-        // After a gap, keep only three packets from the first burst. The
-        // decoder is already warm and another 30 ms packet is due next.
-        if self.after_gap && self.first.is_none_or(|start| now - start < CADENCE * 4) {
-            return 12 * BLOCK as u64;
-        }
-        CAPACITY
     }
 
     pub(super) fn next(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
@@ -114,14 +117,18 @@ impl Playout {
         if idle >= Duration::from_millis(100) {
             self.first = None;
             self.playing = false;
-            self.after_gap = true;
+            self.resume_left = Some(RESUME_BLOCKS);
         }
         Some(silence)
     }
 
     // A short utterance must drain even if it never fills the buffer.
     fn ready(&self, now: Instant) -> bool {
-        let prime = if self.after_gap { 10 } else { PRIME };
+        let prime = if self.resume_left.is_some() {
+            10
+        } else {
+            PRIME
+        };
         self.playing
             || self.pending.len() >= prime
             || self.first.is_some_and(|start| now - start >= HOLD)
@@ -294,6 +301,39 @@ mod tests {
             blocks += 1;
         }
         assert_eq!(blocks, 12);
+    }
+
+    #[test]
+    fn priming_silence_does_not_displace_voice_after_a_stall() {
+        let start = Instant::now();
+        let mut audio = Playout::new(start);
+        audio.push(&[1; BLOCK], 0, start);
+        let now = start + Duration::from_millis(300);
+        audio.next(0, now).unwrap(); // last voice
+        audio.next(0, now).unwrap(); // fade out
+        let mut waiting = audio.next(0, now).unwrap().len() as u64;
+        let mut heard = Vec::new();
+        // Three packets arrive together. The next one is 2 ms early.
+        for byte in 1..=16 {
+            if byte == 13 {
+                waiting -= 1366 + 1364; // two graph reads at 48 kHz
+            }
+            let at = if byte <= 12 {
+                now
+            } else {
+                now + Duration::from_millis(28)
+            };
+            audio.push(&[byte; BLOCK], waiting, at);
+            while let Some(pcm) = audio.next(waiting, at) {
+                waiting += pcm.len() as u64;
+                heard.push(*pcm.last().unwrap());
+            }
+        }
+        let end = now + Duration::from_millis(28);
+        while let Some(pcm) = audio.next(0, end) {
+            heard.push(*pcm.last().unwrap());
+        }
+        assert_eq!(heard, (1..=16).collect::<Vec<_>>());
     }
 
     #[test]
