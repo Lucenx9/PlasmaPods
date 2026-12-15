@@ -5,6 +5,17 @@ QQC.ComboBox {
     id: picker
     required property Bridge api
     property bool switching: false
+    readonly property string pairOrder: JSON.stringify(model.map(pair => pair.id))
+    property bool invalidated: false
+    onPairOrderChanged: {
+        if (!popup?.visible) return
+        // Qt can activate the old highlighted index during the exit transition.
+        invalidated = true
+        popup.close()
+    }
+    // KDE uses a Menu here. Keep arrow keys and Return on the ComboBox.
+    popup.focus: false
+    popup.onClosed: invalidated = false
     objectName: "pairPicker"
     Accessible.name: api.translate("Choose AirPods")
     enabled: !switching
@@ -13,12 +24,7 @@ QQC.ComboBox {
     valueRole: "id"
     model: api.state.pairs ?? []
     currentIndex: model.findIndex(pair => pair.id === api.current)
-    function pairName(index) {
-        const pair = model[index]
-        if (!pair) return ""
-        const duplicate = model.filter(item => item.name === pair.name).length > 1
-        return pair.name + (duplicate ? " (" + (index + 1) + ")" : "")
-    }
+    function pairName(index) { return api.pairName(index) }
     displayText: switching ? api.translate("Connecting to AirPods…") :
         currentIndex < 0 ? api.translate("Choose AirPods") : pairName(currentIndex)
     font.bold: api.ready
@@ -37,7 +43,7 @@ QQC.ComboBox {
     onActivated: i => {
         const pair = model[i]
         currentIndex = Qt.binding(() => model.findIndex(item => item.id === api.current))
-        if (!pair || (pair.id === api.current && api.ready)) return
+        if (invalidated || !pair || (pair.id === api.current && api.ready)) return
         switching = true
         api.send("select", pair.id, () => { switching = false })
     }

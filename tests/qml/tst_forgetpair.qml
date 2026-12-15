@@ -70,6 +70,44 @@ TestCase {
         tryCompare(dialog, "visible", false)
         compare(commands, [["SetFor", ["first", "forgetPair", "first"]]])
     }
+    function test_pair_names_data() {
+        return [
+            {tag:"first", id:"one", name:"Buds", expected:"Buds (1)"},
+            {tag:"second", id:"two", name:"Buds", expected:"Buds (2)"},
+            {tag:"reported", id:"two", name:"Music", expected:"Music (2)"},
+            {tag:"different", id:"three", name:"Buds", expected:"Buds"},
+            {tag:"unique", id:"three", name:"Other", expected:"Other"}
+        ]
+    }
+    function test_pair_names(data) {
+        const pairs = [{id:"one", name:"Buds"}, {id:"two", name:"Buds"}, {id:"three", name:"Other"}]
+        bridge.state = Object.assign({}, bridge.state, {current:data.id, name:data.name, pairs})
+        const dialog = openConfirmation()
+        try {
+            compare(findChild(dialog, "forgetName").text, data.expected)
+            mouseClick(findChild(dialog, "eraseData"))
+            compare(commands, [["SetFor", [data.id, "forgetPair", data.id]]])
+        } finally {
+            dialog.close()
+            tryCompare(dialog, "visible", false)
+        }
+    }
+    function test_literal_alias() {
+        const pairs = [{id:"one", name:"Buds"}, {id:"two", name:"Buds (1)"},
+                       {id:"three", name:"Buds"}, {id:"four", name:"Buds (#1)"}]
+        bridge.state = Object.assign({}, bridge.state, {current:"one", name:"Buds", pairs})
+        const labels = pairs.map((pair, i) => bridge.pairName(i))
+        compare(new Set(labels).size, pairs.length)
+        compare(labels[1], "Buds (1)")
+        compare(labels[3], "Buds (#1)")
+        const dialog = openConfirmation()
+        try {
+            compare(findChild(dialog, "forgetName").text, labels[0])
+        } finally {
+            dialog.close()
+            tryCompare(dialog, "visible", false)
+        }
+    }
     function test_retry_only_keys() {
         select("first", 2, {first:"pending"})
         verify(!findChild(page, "forgetPair").enabled)
@@ -80,5 +118,26 @@ TestCase {
         compare(commands, [["SetFor", ["first", "retryKeys", "first"]]])
         select("second", 2, {first:"failed"})
         verify(!retry.visible)
+    }
+    property Transition fade: Transition { PauseAnimation { duration: 200 } }
+    function test_exit_data() {
+        return [{tag:"escape"}, {tag:"cancel"}, {tag:"offline"}, {tag:"double"}, {tag:"held"}]
+    }
+    function test_exit(data) {
+        const dialog = openConfirmation()
+        const exit = dialog.exit
+        dialog.exit = fade
+        const erase = findChild(dialog, "eraseData")
+        if (data.tag === "held") mousePress(erase)
+        if (data.tag === "cancel") mouseClick(findChild(dialog, "cancelForget"))
+        else if (data.tag === "double") mouseClick(erase)
+        else if (data.tag === "offline") bridge.state = Object.assign({}, bridge.state, {status:"offline"})
+        else keyClick(Qt.Key_Escape)
+        verify(dialog.visible && !dialog.opened)
+        if (data.tag === "held") mouseRelease(erase)
+        else mouseClick(erase)
+        tryCompare(dialog, "visible", false)
+        dialog.exit = exit
+        compare(commands, data.tag === "double" ? [["SetFor", ["first", "forgetPair", "first"]]] : [])
     }
 }

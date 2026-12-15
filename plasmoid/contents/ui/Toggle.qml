@@ -25,9 +25,12 @@ QQC.AbstractButton {
         function onCurrentChanged() { options.close() }
     }
     onVisibleChanged: if (!visible) options.close()
+    PairPressGuard { api: root.api; button: root }
     onClicked: known && !api.isDefault(objectName) ? change(!enabledValue) : options.popup()
     QQC.Menu {
         id: options
+        onAboutToShow: contentItem.enabled = true
+        onAboutToHide: contentItem.enabled = false
         objectName: "toggleOptions"
         QQC.MenuItem { text: root.api.translate("Enable"); onTriggered: root.change(true) }
         QQC.MenuItem { text: root.api.translate("Disable"); onTriggered: root.change(false) }
