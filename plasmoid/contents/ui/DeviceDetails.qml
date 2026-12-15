@@ -8,8 +8,11 @@ ColumnLayout {
     objectName: "details"
     property var serials: []
     property int requestId: 0
-    property string sentName: ""
-    property string pendingName: ""
+    readonly property string reportedName: api.state.name ?? ""
+    property var renames: []
+    readonly property var latestRename: renames[renames.length - 1]
+    readonly property string sentName: latestRename?.name ?? ""
+    readonly property bool awaitingName: !!sentName && sentName !== reportedName
     property int renameId: 0
     function validName(name) {
         if (name.length > 255 || /[\x00-\x1f\x7f-\x9f]/.test(name)) return false
@@ -25,17 +28,19 @@ ColumnLayout {
         renameId++
         serials = []
         editor.clear()
-        sentName = ""
-        pendingName = ""
+        renames = []
     }
     onVisibleChanged: if (!visible) clear()
     Connections {
         target: details.api
         function onCurrentChanged() { details.clear() }
-        function onStateChanged() {
-            if (details.sentName && details.sentName === details.api.state.name)
-                details.sentName = ""
-        }
+    }
+    // Consecutive retries can share a report. New → Old → New needs both New entries.
+    onReportedNameChanged: {
+        let index = renames.findIndex(request => request.name === reportedName)
+        if (index < 0) return
+        while (renames[index]?.name === reportedName) ++index
+        renames = renames.slice(index)
     }
     QQC.Label {
         objectName: "earPositions"
@@ -98,7 +103,7 @@ ColumnLayout {
             onTextChanged: ++revision
             readonly property string candidate: text.trim()
             readonly property bool valid: details.validName(candidate)
-            placeholderText: details.api.state.name || details.api.translate("AirPods name")
+            placeholderText: details.reportedName || details.api.translate("AirPods name")
             Accessible.name: details.api.translate("AirPods name")
             onAccepted: if (save.enabled) save.clicked()
         }
@@ -107,17 +112,19 @@ ColumnLayout {
             objectName: "rename"
             text: details.api.translate("Rename")
             enabled: editor.valid && editor.candidate.length > 0 &&
-                editor.candidate !== details.api.state.name && editor.candidate !== details.pendingName
+                (editor.candidate !== details.sentName || details.latestRename?.accepted === true) &&
+                (editor.candidate !== details.reportedName || details.awaitingName)
             onClicked: {
                 const id = ++details.renameId
                 const revision = editor.revision
-                details.pendingName = editor.candidate
-                details.sentName = editor.candidate
-                details.api.send("rename", details.sentName, accepted => {
-                    if (id !== details.renameId) return
-                    details.pendingName = ""
-                    if (!accepted) details.sentName = ""
-                    else if (editor.revision === revision && !editor.inputMethodComposing) editor.clear()
+                const request = {name: editor.candidate}
+                details.renames = details.renames.concat([request])
+                details.api.send("rename", request.name, accepted => {
+                    details.renames = accepted
+                        ? details.renames.map(item => item === request ? {name: request.name, accepted: true} : item)
+                        : details.renames.filter(item => item !== request)
+                    if (accepted && id === details.renameId && editor.revision === revision &&
+                            !editor.inputMethodComposing) editor.clear()
                 })
             }
         }
@@ -125,7 +132,7 @@ ColumnLayout {
     QQC.Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        visible: !editor.valid || (!!details.sentName && !details.api.failure)
+        visible: !editor.valid || (details.awaitingName && !details.api.failure)
         text: details.api.translate(editor.valid ? "Name sent. Waiting for AirPods." : "Invalid AirPods name")
     }
 }

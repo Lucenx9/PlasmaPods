@@ -10,10 +10,14 @@ TestCase {
     width: 335
     height: 562
     property var respond
+    property var commands: []
     Pods.Bridge {
         id: bridge
         function watch() {}
-        function call(method, args, callback) { test.respond = callback }
+        function call(method, args, callback) {
+            test.commands.push(args)
+            test.respond = callback
+        }
     }
     Pods.DeviceDetails { id: page; api: bridge; width: test.width }
 
@@ -22,6 +26,7 @@ TestCase {
     }
     function init() {
         page.clear()
+        commands = []
         report("Old")
         bridge.lastError = ""
     }
@@ -80,15 +85,109 @@ TestCase {
         report("First")
         compare(editor.text, "First")
     }
-    function test_pair_change_during_rename() {
+    function test_revert_before_report_data() {
+        return [{tag: "pending"}, {tag: "accepted", mouse: true}, {tag: "rejected", reject: true}]
+    }
+    function test_revert_before_report(data) {
+        const editor = findChild(page, "nameEditor")
+        const save = findChild(page, "rename")
+        editor.forceActiveFocus(Qt.TabFocusReason)
+        editor.text = "Old"
+        verify(!save.enabled)
+        editor.text = "New"
+        keyClick(Qt.Key_Return)
+        const firstReply = respond
+        if (data.tag !== "pending") firstReply({isError: false})
+        editor.text = " Old "
+        if (data.mouse) {
+            waitForRendering(page, 100)
+            mouseClick(save)
+        } else keyClick(Qt.Key_Return)
+        compare(commands, [["demo-0", "rename", "New"], ["demo-0", "rename", "Old"]])
+        verify(!save.enabled)
+        if (data.tag === "pending") firstReply({isError: false})
+        respond({isError: !!data.reject, error: {message: "Could not send command"}})
+        if (data.reject) {
+            compare(editor.text, " Old ")
+            verify(save.enabled, "A rejected reversal can be retried before the first report")
+            return
+        }
+        compare(editor.text, "")
+        // A refresh with the original name is not a new alias report.
+        bridge.state = Object.assign({}, bridge.state, {muted: true})
+        compare(page.sentName, "Old")
+        verify(!page.awaitingName)
+        report("New")
+        compare(page.sentName, "Old")
+        verify(page.awaitingName)
+        report("Old")
+        compare(page.sentName, "")
+    }
+    function test_pair_change_during_rename_data() {
+        return [{tag: "switch"}, {tag: "reconnect"}]
+    }
+    function test_pair_change_during_rename(data) {
         rename("First")
-        bridge.state = {status: "ready", current: "demo-1", name: "Other"}
+        if (data.tag === "reconnect") {
+            page.visible = false
+            bridge.state = {status: "offline", current: "demo-0"}
+            report("Old")
+            page.visible = true
+        } else bridge.state = {status: "ready", current: "demo-1", name: "Other"}
         const editor = findChild(page, "nameEditor")
         compare(editor.text, "")
+        compare(page.sentName, "")
         editor.text = "First"
         verify(findChild(page, "rename").enabled)
         respond({isError: false})
         compare(editor.text, "First")
+    }
+    function test_retry_without_a_name_report() {
+        const editor = findChild(page, "nameEditor")
+        editor.forceActiveFocus(Qt.TabFocusReason)
+        editor.text = "New"
+        keyClick(Qt.Key_Return)
+        keyClick(Qt.Key_Return)
+        compare(commands.length, 1)
+        respond({isError: false})
+        editor.text = "New"
+        keyClick(Qt.Key_Return)
+        compare(commands.length, 2)
+        respond({isError: false})
+        report("New")
+        compare(page.sentName, "")
+    }
+    function test_rejected_reversal_keeps_first_request_pending() {
+        const editor = findChild(page, "nameEditor")
+        editor.forceActiveFocus(Qt.TabFocusReason)
+        rename("New")
+        const firstReply = respond
+        editor.text = "Old"
+        keyClick(Qt.Key_Return)
+        compare(commands.length, 2)
+        respond({isError: true, error: {message: "Could not send command"}})
+        editor.text = "New"
+        keyClick(Qt.Key_Return)
+        compare(commands.length, 2)
+        firstReply({isError: false})
+        compare(editor.text, "New")
+    }
+    function test_repeated_name_before_reports() {
+        const editor = findChild(page, "nameEditor")
+        editor.forceActiveFocus(Qt.TabFocusReason)
+        for (const name of ["New", "Old", "New"]) {
+            editor.text = name
+            keyClick(Qt.Key_Return)
+            respond({isError: false})
+        }
+        compare(commands.length, 3)
+        report("New")
+        verify(!page.awaitingName)
+        report("Old")
+        verify(page.awaitingName)
+        compare(page.sentName, "New")
+        report("New")
+        compare(page.sentName, "")
     }
     function test_confirmed() {
         rename("Accepted")
