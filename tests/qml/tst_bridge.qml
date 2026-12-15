@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import org.kde.plasma.workspace.dbus as DBus
 import "../../plasmoid/contents/ui" as Pods
 
 TestCase {
@@ -8,6 +9,8 @@ TestCase {
     when: windowShown
     property var deliver
     property int calls: 0
+    readonly property DBus.string readyReply: '{"status":"ready"}'
+    SignalSpy { id: updates; target: bridge; signalName: "stateChanged" }
 
     Pods.Bridge {
         id: bridge
@@ -43,15 +46,19 @@ TestCase {
     function test_recover() {
         tryCompare(test, "calls", 1)
         bridge.retry.interval = 10
-        deliver({value: '{"status":"ready"}'})
+        deliver({value: readyReply})
         tryCompare(test, "calls", 2)
         verify(bridge.ready)
+        updates.clear()
+        deliver({value: readyReply})
+        tryCompare(test, "calls", 3)
+        compare(updates.count, 0)
         deliver({value: "{"})
         compare(bridge.ready, false)
         compare(bridge.previous, "")
-        tryCompare(test, "calls", 3)
-        deliver({value: "null"})
         tryCompare(test, "calls", 4)
+        deliver({value: "null"})
+        tryCompare(test, "calls", 5)
         deliver({value: '{"status":"ready"}'})
         verify(bridge.ready)
     }
