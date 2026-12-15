@@ -15,17 +15,27 @@ QQC.Slider {
     property int requested: -1
     readonly property real targetValue: requested < 0 ? reportedValue : requested
     property bool sending: false
+    readonly property bool awaitingReport: api.sent[setting] !== undefined || (requested >= 0 && !sending)
     // Wait may still deliver earlier targets after the last SetFor succeeds.
     property var earlierTargets: []
     onRequestedChanged: if (requested < 0) earlierTargets = []
-    onReportedValueChanged: {
+    readonly property real confirmedValue: {
+        if (!api.supports(setting)) return reportedValue // Host volume
+        const device = api.state.device
+        const amount = device.settings?.[setting]
+        // Clearing a sent hint can confirm even an unchanged device value.
+        if (amount === undefined || device.sent?.[setting] !== undefined) return -1
+        return inverted ? 100 - amount : amount
+    }
+    onConfirmedValueChanged: {
+        if (confirmedValue < 0 || requested < 0) return
         // After a reversal the same value can also be an earlier step.
         // Prefer the latest target because Wait can skip intermediate states.
-        const index = reportedValue === requested ? -1 :
-            earlierTargets.findIndex(target => target.amount === reportedValue)
+        const index = confirmedValue === requested ? -1 :
+            earlierTargets.findIndex(target => target.amount === confirmedValue)
         if (index >= 0) {
             earlierTargets.splice(0, index + 1)
-        } else if (!sending || reportedValue === requested) {
+        } else if (!sending || confirmedValue === requested) {
             requested = -1
         }
     }
