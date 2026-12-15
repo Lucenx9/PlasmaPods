@@ -211,6 +211,61 @@ TestCase {
         }
     }
 
+    function test_cycle_edit_after_apply_data() {
+        return [{tag:"before-reply", late:true}, {tag:"after-reply"},
+                {tag:"sent", sent:true}, {tag:"sent-before-reply", sent:true, early:true},
+                {tag:"applied-again", again:true}]
+    }
+
+    function test_cycle_edit_after_apply(data) {
+        const original = bridge.state
+        const apply = findChild(hardware, "applyCycle")
+        const anc = findChild(hardware, "cycle2")
+        function report(value, sent = {}) {
+            bridge.state = {status:"ready", current:"demo-0", cycle_mask:14,
+                device:{model:{controls:["cycle"]}, settings:{cycle:value}, sent}}
+        }
+        try {
+            deferReply = true
+            report(6)
+            showPage(hardware)
+            mouseClick(findChild(hardware, "cycle8"))
+            mouseClick(apply)
+            compare(lastAmount, "14")
+            if (!data.late) pendingReply({isError:false})
+            mouseClick(anc)
+            verify(!anc.checked && apply.enabled)
+            if (data.again) mouseClick(apply)
+            if (data.sent) report(6, {cycle:14})
+            else report(14)
+            if (data.late) pendingReply({isError:false})
+            compare(commands, data.again ? 2 : 1)
+            verify(!anc.checked && apply.enabled)
+            if (!data.again) mouseClick(apply)
+            compare(lastAmount, "12")
+            if (data.early) report(6, {cycle:12})
+            pendingReply({isError:false})
+            if (data.sent) {
+                if (!data.early) report(6, {cycle:12})
+                report(14)
+                verify(!anc.checked, "A sent hint does not confirm the second Apply")
+                mouseClick(anc)
+                mouseClick(findChild(hardware, "cycle4"))
+                report(12)
+                verify(apply.enabled, "An older device report must not erase the next edit")
+                mouseClick(apply)
+                compare(lastAmount, "10")
+                pendingReply({isError:false})
+                report(10)
+            } else report(12)
+            verify(!apply.enabled)
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = original
+        }
+    }
+
     function test_saved_cycle_waits_for_off_permission() {
         const original = bridge.state
         const off = findChild(hardware, "cycle1")

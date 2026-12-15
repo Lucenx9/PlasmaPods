@@ -27,6 +27,7 @@ ColumnLayout {
         readonly property string device: view.api.ready ? view.api.current : ""
         readonly property int available: view.api.state.cycle_mask ?? 0
         readonly property int effectiveCycle: view.api.settings.cycle ?? -1
+        readonly property int confirmedCycle: view.api.state.device?.settings?.cycle ?? -1
         property int draft: -1
         property int revision: 0
         onDraftChanged: {
@@ -42,7 +43,8 @@ ColumnLayout {
         onDeviceChanged: draft = -1
         onVisibleChanged: draft = -1
         onAvailableChanged: draft = -1
-        onEffectiveCycleChanged: draft = -1
+        // A sent hint can precede a report for an earlier Apply.
+        onConfirmedCycleChanged: if (confirmedCycle === draft) draft = -1
 
         QQC.Label {
             Layout.fillWidth: true
@@ -85,7 +87,7 @@ ColumnLayout {
                     cycleReadback.stop()
                     view.api.send("cycle", value, accepted => {
                         if (!accepted || cycle.revision !== revision) return
-                        if (cycle.effectiveCycle === value) cycle.draft = -1
+                        if (cycle.effectiveCycle === value && view.api.isDefault("cycle")) cycle.draft = -1
                         else cycleReadback.restart()
                     })
                 }
