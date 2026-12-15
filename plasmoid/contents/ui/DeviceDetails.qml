@@ -10,8 +10,10 @@ ColumnLayout {
     property int requestId: 0
     readonly property string reportedName: api.state.name ?? ""
     property var renames: []
-    readonly property string sentName: renames[renames.length - 1]?.name ?? ""
-    property var pendingRename: null
+    readonly property var latestRename: renames[renames.length - 1]
+    readonly property string sentName: latestRename?.name ?? ""
+    readonly property bool awaitingName: !!sentName && sentName !== reportedName
+    property int renameId: 0
     function validName(name) {
         if (name.length > 255 || /[\x00-\x1f\x7f-\x9f]/.test(name)) return false
         try {
@@ -23,20 +25,22 @@ ColumnLayout {
     }
     function clear() {
         requestId++
+        renameId++
         serials = []
         editor.clear()
         renames = []
-        pendingRename = null
     }
     onVisibleChanged: if (!visible) clear()
     Connections {
         target: details.api
         function onCurrentChanged() { details.clear() }
     }
-    // Other state updates can still carry the original name during a reversal.
+    // Consecutive retries can share a report. New → Old → New needs both New entries.
     onReportedNameChanged: {
-        const index = renames.map(request => request.name).lastIndexOf(reportedName)
-        if (index >= 0) renames = renames.slice(index + 1)
+        let index = renames.findIndex(request => request.name === reportedName)
+        if (index < 0) return
+        while (renames[index]?.name === reportedName) ++index
+        renames = renames.slice(index)
     }
     QQC.Label {
         objectName: "earPositions"
@@ -107,23 +111,20 @@ ColumnLayout {
             id: save
             objectName: "rename"
             text: details.api.translate("Rename")
-            readonly property bool canRevert: !!details.sentName && details.sentName !== details.reportedName
             enabled: editor.valid && editor.candidate.length > 0 &&
-                editor.candidate !== details.pendingRename?.name &&
-                (editor.candidate !== details.reportedName || canRevert)
+                (editor.candidate !== details.sentName || details.latestRename?.accepted === true) &&
+                (editor.candidate !== details.reportedName || details.awaitingName)
             onClicked: {
+                const id = ++details.renameId
                 const revision = editor.revision
                 const request = {name: editor.candidate}
-                details.pendingRename = request
                 details.renames = details.renames.concat([request])
                 details.api.send("rename", request.name, accepted => {
-                    // A rejection leaves the previous request available for a reversal.
-                    const index = details.renames.indexOf(request)
-                    if (!accepted) details.renames = details.renames.filter(item => item !== request)
-                    else if (index > 0) details.renames = details.renames.slice(index)
-                    if (details.pendingRename !== request) return
-                    details.pendingRename = null
-                    if (accepted && editor.revision === revision && !editor.inputMethodComposing) editor.clear()
+                    details.renames = accepted
+                        ? details.renames.map(item => item === request ? {name: request.name, accepted: true} : item)
+                        : details.renames.filter(item => item !== request)
+                    if (accepted && id === details.renameId && editor.revision === revision &&
+                            !editor.inputMethodComposing) editor.clear()
                 })
             }
         }
@@ -131,7 +132,7 @@ ColumnLayout {
     QQC.Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        visible: !editor.valid || (!!details.sentName && !details.api.failure)
+        visible: !editor.valid || (details.awaitingName && !details.api.failure)
         text: details.api.translate(editor.valid ? "Name sent. Waiting for AirPods." : "Invalid AirPods name")
     }
 }
