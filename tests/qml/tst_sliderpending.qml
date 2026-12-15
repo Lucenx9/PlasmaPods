@@ -49,6 +49,29 @@ TestCase {
         compare(commands[1].amount, 50)
     }
 
+    function test_held_arrow_data() {
+        return [{tag:"switch", delta:1}, {tag:"reconnect", delta:-1}, {tag:"refresh", delta:1}]
+    }
+
+    function test_held_arrow(data) {
+        slider.setting = "volume"
+        const key = data.delta === 1 ? Qt.Key_Right : Qt.Key_Left
+        slider.forceActiveFocus(Qt.TabFocusReason)
+        keyPress(key)
+        // Qt Quick Test cannot set the auto-repeat flag on keyPress.
+        slider.step(data.delta, true)
+        compare(commands.length, 2)
+        if (data.tag === "reconnect") bridge.state = {}
+        bridge.state = {status:"ready", current:data.tag === "switch" ? "demo-1" : "demo-0"}
+        slider.step(data.delta, true)
+        keyRelease(key)
+        const count = data.tag === "refresh" ? 3 : 2
+        compare(commands.length, count)
+        keyClick(key)
+        compare(commands.length, count + 1)
+        compare(commands[count].amount, data.tag === "refresh" ? 54 : 50 + data.delta)
+    }
+
     function test_intermediate_report_data() {
         return test_reverse_data()
     }
