@@ -160,16 +160,18 @@ QtObject {
     }
     function watch() {
         call("Wait", [previous], reply => {
-            if (reply.isError || !reply.value) return resetWatch()
-            if (previous !== reply.value) {
+            // Plasma wraps strings in DBus.string, even on an unchanged idle reply.
+            const payload = reply.isError ? "" : String(reply.value ?? "")
+            if (!payload) return resetWatch()
+            if (previous !== payload) {
                 let next
                 try {
-                    next = JSON.parse(reply.value)
+                    next = JSON.parse(payload)
                 } catch (error) {
                     return resetWatch()
                 }
                 if (typeof next?.status !== "string") return resetWatch()
-                previous = reply.value
+                previous = payload
                 state = next
             }
             Qt.callLater(root.watch)
