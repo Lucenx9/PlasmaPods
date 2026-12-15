@@ -65,6 +65,8 @@ ColumnLayout {
             }
             QQC.Menu {
                 id: options
+                onAboutToShow: contentItem.enabled = true
+                onAboutToHide: contentItem.enabled = false
                 objectName: "micOptions"
                 property int returnReason: Qt.PopupFocusReason
                 width: Math.max(implicitWidth, hdOption.implicitWidth + leftPadding + rightPadding)
