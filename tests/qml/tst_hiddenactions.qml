@@ -93,6 +93,58 @@ TestCase {
         compare(bridge.commandId, commands)
     }
 
+    function test_held_button_data() {
+        return [{tag: "mouse", name: "pause", mouse: true}, {tag: "keyboard", name: "pause"},
+                {tag: "mode", name: "mode2"}, {tag: "mute", name: "mute"},
+                {tag: "disconnect", name: "disconnectPair"}, {tag: "microphone", name: "stopMic"},
+                {tag: "late-volume-mouse", name: "mute", lateVolume: true, mouse: true},
+                {tag: "late-volume-key", name: "mute", lateVolume: true}]
+    }
+
+    function test_held_button(data) {
+        tryCompare(bridge, "ready", true)
+        verify(bridge.state.demo)
+        tryCompare(bridge, "current", "demo-0")
+        panel.preferences = data.name === "disconnectPair"
+        if (data.name === "stopMic") {
+            bridge.send("hdMic", 1)
+            tryVerify(() => bridge.micEnabled)
+        }
+        const original = bridge.state
+        const button = findChild(panel, data.name)
+        tryVerify(() => button.visible && button.enabled)
+        waitForRendering(button, 250)
+        button.forceActiveFocus(Qt.TabFocusReason)
+        if (data.mouse) mousePress(button)
+        else keyPress(Qt.Key_Space)
+        verify(button.pressed)
+        try {
+            if (data.lateVolume) {
+                if (data.mouse) mouseMove(button, -5, button.height / 2)
+                bridge.state = Object.assign({}, original, {current: "demo-1", volume: null})
+                verify(!button.enabled)
+                bridge.state = Object.assign({}, bridge.state, {volume: 60})
+            } else {
+                bridge.send("select", "demo-1")
+                tryCompare(bridge, "current", "demo-1")
+            }
+            const commands = bridge.commandId
+            if (data.mouse) mouseRelease(button)
+            else {
+                // Model the extra release/press from a repeating Space key.
+                if (data.tag === "keyboard" || data.lateVolume) {
+                    keyRelease(Qt.Key_Space)
+                    keyPress(Qt.Key_Space)
+                }
+                keyRelease(Qt.Key_Space)
+            }
+            if (data.lateVolume) verify(button.enabled, "Mute stayed disabled after volume became available")
+            compare(bridge.commandId, commands, "A held button sent a command to the new pair")
+        } finally {
+            if (data.lateVolume) bridge.state = original
+        }
+    }
+
     function test_switch_pair_data() {
         return [{tag: "toggle", name: "resume"}, {tag: "menu", name: "micPicker"}]
     }

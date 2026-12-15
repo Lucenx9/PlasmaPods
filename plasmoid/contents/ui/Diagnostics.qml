@@ -55,7 +55,11 @@ ColumnLayout {
     ForgetPair {
         api: root.api
         pairId: root.api.current
-        pairName: root.api.state.name ?? ""
+        pairName: {
+            const state = root.api.state
+            const index = state.pairs?.findIndex(pair => pair.id === pairId) ?? -1
+            return root.api.pairName(index, state.name)
+        }
         visible: root.api.ready && !!pairId
     }
 }
