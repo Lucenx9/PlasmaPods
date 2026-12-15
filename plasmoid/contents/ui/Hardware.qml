@@ -123,7 +123,7 @@ ColumnLayout {
                 objectName: "toneTitle"
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: view.api.label("chime", view.api.translate("Tone volume"))
+                text: view.api.label("chime", view.api.translate("Tone volume"), tone.awaitingReport)
             }
             QQC.Label {
                 objectName: "chimePercent"

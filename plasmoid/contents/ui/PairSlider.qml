@@ -15,6 +15,7 @@ QQC.Slider {
     property int requested: -1
     readonly property real targetValue: requested < 0 ? reportedValue : requested
     property bool sending: false
+    readonly property bool awaitingReport: api.sent[setting] !== undefined || (requested >= 0 && !sending)
     // Wait may still deliver earlier targets after the last SetFor succeeds.
     property var earlierTargets: []
     onRequestedChanged: if (requested < 0) earlierTargets = []

@@ -185,6 +185,7 @@ TestCase {
             if (value !== undefined) settings[data.key] = value
             const sent = hint === undefined ? {} : {[data.key]: hint}
             bridge.state = Object.assign({}, original, {
+                language: 0, savedControls: {},
                 device: {model: original.device.model, settings, sent}
             })
         }
@@ -192,6 +193,10 @@ TestCase {
             keyClick(Qt.Key_Right)
             compare(lastAmount, String(expected))
             pendingReply({isError: false})
+        }
+        function checkSent(expected) {
+            compare(slider.Accessible.name.endsWith(bridge.translate("sent")), expected)
+            if (data.key === "level") compare(hasMessage("Adaptive level sent"), expected)
         }
         try {
             deferReply = true
@@ -205,10 +210,12 @@ TestCase {
             report(data.initial, data.second)
             report(data.first)
             compare(slider.value, 52)
+            checkSent(true)
             right(data.third)
             compare(commands, 3)
             report(data.first, data.third)
             report(data.third)
+            checkSent(false)
             report(data.second)
             compare(slider.value, 52, "After confirmation an earlier value is a fresh change")
 
@@ -216,6 +223,7 @@ TestCase {
             report(data.second, data.third)
             report(data.second)
             compare(slider.value, 52, "A device report can repeat the previous value")
+            checkSent(false)
             compare(commands, 4)
         } finally {
             deferReply = false

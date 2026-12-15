@@ -7,7 +7,7 @@ ColumnLayout {
     id: root
     required property Bridge api
     spacing: 7
-    readonly property string adaptiveLabel: api.label("level", api.translate("Ambient noise allowed"))
+    readonly property string adaptiveLabel: api.label("level", api.translate("Ambient noise allowed"), level.awaitingReport)
 
     QQC.Label {
         Layout.fillWidth: true
@@ -110,7 +110,7 @@ ColumnLayout {
               root.api.sent.allowOff === 1 ?
                   root.api.translate("Waiting for AirPods to allow Off mode.") :
               root.api.ready && !(root.api.state.modes ?? []).includes(2) ? root.api.translate("Wear both AirPods to use Noise Cancellation.") :
-              root.api.settings.mode === 4 && root.api.sent.level !== undefined ? root.api.translate("Adaptive level sent") :
+              root.api.settings.mode === 4 && level.awaitingReport ? root.api.translate("Adaptive level sent") :
               root.api.settings.mode === 4 && root.api.state.device?.settings?.level === undefined ?
                   root.adaptiveLabel : ""
     }

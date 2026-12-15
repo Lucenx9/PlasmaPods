@@ -97,8 +97,8 @@ QtObject {
         return defaults[key] !== undefined && supports(key) && state.savedControls?.[key] === undefined &&
             state.device?.settings?.[key] === undefined && sent[key] === undefined
     }
-    function label(key, title) {
-        if (sent[key] !== undefined) return title + " · " + translate("sent")
+    function label(key, title, awaitingReport = sent[key] !== undefined) {
+        if (awaitingReport) return title + " · " + translate("sent")
         if (state.device?.settings?.[key] !== undefined || settings[key] === undefined) return title
         if (state.savedControls?.[key] !== undefined) return title + " · " + translate("saved")
         const source = key === "cycle" || key === "calls" ? translate("default") : translate("widget default")
