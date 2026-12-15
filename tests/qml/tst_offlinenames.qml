@@ -11,12 +11,12 @@ TestCase {
     when: windowShown
     width: 335
     height: 562
-    property int calls: 0
+    property var calls: []
 
     Pods.Bridge {
         id: bridge
         function watch() {}
-        function send(key, value) { test.calls++ }
+        function send(key, value) { test.calls.push([key, value]) }
     }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
     Pods.Toggle {
@@ -45,6 +45,35 @@ TestCase {
         }
         return null
     }
+    function test_disable_proximity_pair_data() {
+        return [{tag:"first", ids:["one","two"], name:"Buds (1)", language:1},
+                {tag:"filtered", ids:["two"], name:"Buds (3)", language:2},
+                {tag:"unique", ids:["three"], name:"Solo", language:1},
+                {tag:"long", ids:["two"], name:"Buds".repeat(22) + " (3)", language:2}]
+    }
+
+    function test_disable_proximity_pair(data) {
+        const name = data.tag === "long" ? "Buds".repeat(22) : "Buds"
+        const pairs = [{id:"one",name}, {id:"three",name:"Solo"}, {id:"two",name}]
+        bridge.state = {status:"multiple", language:data.language, pairs, nearby_ids:data.ids}
+        waitForRendering(panel, 100)
+        const button = action(panel)
+        const expected = bridge.translate("Disable proximity") + " · " + data.name
+        if (data.tag === "long") {
+            button.font.pixelSize = 20
+            waitForRendering(panel, 100)
+            verify(button.text.endsWith(" (3)"))
+            verify(button.implicitWidth <= button.width)
+        } else {
+            compare(button.text.replace("\n", " · "), expected)
+        }
+        compare(button.Accessible.name, expected)
+        button.clicked()
+        compare(calls, [["forget", data.ids[0]]])
+    }
+
+    function cleanup() { calls = [] }
+
     function test_forget_distinguishes_offline_pairs_and_cancels_on_reorder() {
         const first = {id:"one", name:"Buds"}
         const second = {id:"two", name:"Buds"}
@@ -58,7 +87,7 @@ TestCase {
         tryCompare(dialog, "opened", true)
         bridge.state = {status:"multiple", language:1, pairs:[second, first]}
         tryCompare(dialog, "visible", false)
-        compare(calls, 0)
+        compare(calls, [])
     }
     function test_name() {
         const name = "L&X " + "Pods".repeat(48)
@@ -69,7 +98,10 @@ TestCase {
         verify(button.mapToItem(panel, button.width, 0).x <= panel.width, button.width.toString())
         keyClick(Qt.Key_X, Qt.AltModifier)
         wait(150)
-        compare(calls, 0)
+        compare(calls, [])
         compare(button.Accessible.name, bridge.translate("Disable proximity") + " · " + name)
+        button.forceActiveFocus(Qt.TabFocusReason)
+        tryCompare(button.QQC.ToolTip, "visible", true)
+        compare(button.QQC.ToolTip.text, button.Accessible.name)
     }
 }
