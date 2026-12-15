@@ -7,7 +7,7 @@ PlasmaCore.Action {
     required property int mode
     required property string title
     readonly property bool conversation: mode === 0
-    readonly property bool selected: conversation ? api.settings.conversation === 1 : api.settings.mode === mode
+    readonly property bool selected: conversation ? api.conversation.value : api.settings.mode === mode
     text: api.translate(title)
     priority: PlasmaCore.Action.LowPriority
     visible: api.ready && api.supports(conversation ? "conversation" : mode === 4 ? "level" : "mode")
@@ -16,7 +16,7 @@ PlasmaCore.Action {
     checked: selected
     onTriggered: {
         if (!enabled) return
-        if (conversation) api.send("conversation", selected ? 0 : 1)
+        if (conversation) api.conversation.submit(!selected)
         else if (!selected) api.send("mode", mode)
         checked = Qt.binding(() => action.selected)
     }

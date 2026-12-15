@@ -179,18 +179,25 @@ Flickable {
                 symbol: Qt.resolvedUrl("../images/talk.svg")
                 objectName: "conversation"
                 visible: panel.api.supports("conversation")
-                text: panel.api.label("conversation", panel.api.translate("Conversation Awareness"))
+                text: panel.api.label("conversation", panel.api.translate("Conversation Awareness"),
+                    panel.api.conversation.awaitingReport)
                 known: panel.values.conversation !== undefined
-                enabledValue: panel.values.conversation === 1
-                onChange: v => panel.api.send("conversation", Number(v))
+                enabledValue: panel.api.conversation.value
+                onChange: v => panel.api.conversation.submit(v)
             }
             Toggle {
                 api: panel.api
                 objectName: "pause"
                 symbol: Qt.resolvedUrl("../images/ear.svg")
                 text: panel.api.translate("Auto Pause")
-                enabledValue: panel.state.pause ?? false
-                onChange: v => panel.api.send("pause", Number(v))
+                ToggleRequest {
+                    id: pause
+                    api: panel.api
+                    setting: "pause"
+                    reported: panel.state.pause ? 1 : 0
+                }
+                enabledValue: pause.value
+                onChange: v => pause.submit(v)
             }
             K.Separator { Layout.fillWidth: true }
             RowLayout {
@@ -200,9 +207,15 @@ Flickable {
                     id: muteButton
                     PairPressGuard { api: panel.api; button: muteButton }
                     objectName: "mute"
-                    icon.name: panel.state.muted ? "audio-volume-muted" : "audio-volume-high"
-                    Accessible.name: panel.state.muted ? panel.api.translate("Unmute") : panel.api.translate("Mute")
-                    onClicked: panel.api.send("mute", panel.state.muted ? 0 : 1)
+                    ToggleRequest {
+                        id: mute
+                        api: panel.api
+                        setting: "mute"
+                        reported: panel.state.muted ? 1 : 0
+                    }
+                    icon.name: mute.value ? "audio-volume-muted" : "audio-volume-high"
+                    Accessible.name: mute.value ? panel.api.translate("Unmute") : panel.api.translate("Mute")
+                    onClicked: mute.submit(!mute.value)
                 }
                 PairSlider {
                     Layout.fillWidth: true
