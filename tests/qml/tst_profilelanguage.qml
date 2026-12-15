@@ -14,7 +14,11 @@ TestCase {
         id: bridge
         property var commands: []
         function watch() {}
-        function send(key, value) { commands.push([key, value]) }
+        property var reply
+        function send(key, value, finished) {
+            commands.push([key, value])
+            reply = finished
+        }
     }
     Pods.Profiles { id: page; api: bridge; width: parent.width }
 
@@ -57,6 +61,72 @@ TestCase {
         compare(rule.text, "org.example.Playing")
     }
 
+    function test_reverse_before_report_data() {
+        return [{tag:"accepted", accepted:true}, {tag:"rejected", accepted:false}]
+    }
+
+    function test_reverse_before_report(data) {
+        const rule = findChild(page, "appRule")
+        const save = findChild(page, "saveRule")
+        rule.forceActiveFocus()
+        keyClick(Qt.Key_X)
+        keyClick(Qt.Key_Return)
+        keyClick(Qt.Key_Backspace)
+        keyClick(Qt.Key_Return)
+        compare(bridge.commands, [["profileRule", "1:org.example.Musicx"],
+                                  ["profileRule", "1:org.example.Music"]])
+        verify(!save.enabled)
+        bridge.reply(data.accepted)
+        compare(save.enabled, !data.accepted)
+        report("org.example.Musicx")
+        compare(rule.text, "org.example.Music")
+        compare(save.enabled, !data.accepted)
+        if (data.accepted) {
+            report("org.example.Music")
+            verify(!save.enabled)
+        }
+    }
+
+    function test_restore_after_remove_data() {
+        return [{tag:"all", coalesced:false}, {tag:"latest", coalesced:true}]
+    }
+
+    function test_restore_after_remove(data) {
+        const rule = findChild(page, "appRule")
+        rule.text = "org.example.Other"
+        findChild(page, "saveRule").clicked()
+        const remove = findChild(page, "removeRule")
+        verify(remove.enabled)
+        remove.clicked()
+        rule.forceActiveFocus()
+        keyClick(Qt.Key_Return)
+        compare(bridge.commands, [["profileRule", "1:org.example.Other"],
+                                  ["profileRule", "1:"],
+                                  ["profileRule", "1:org.example.Other"]])
+        if (!data.coalesced) {
+            report("org.example.Other")
+            report(null)
+            compare(rule.text, "org.example.Other")
+        }
+        report("org.example.Other")
+        verify(!findChild(page, "saveRule").enabled)
+        remove.clicked()
+        report(null)
+        compare(rule.text, "")
+    }
+
+    function test_same_application_id() {
+        const rule = findChild(page, "appRule")
+        rule.forceActiveFocus()
+        rule.text = "org.example.Music.desktop"
+        keyClick(Qt.Key_Return)
+        compare(bridge.commands, [])
+        rule.text = "org.example.Other.desktop"
+        keyClick(Qt.Key_Return)
+        keyClick(Qt.Key_Return)
+        compare(bridge.commands, [["profileRule", "1:org.example.Other.desktop"]])
+    }
+
     function test_return_to_original_app() {
         const rule = findChild(page, "appRule")
         rule.forceActiveFocus()
@@ -80,6 +150,20 @@ TestCase {
         report("org.example.Musicx")
         report(null)
         compare(rule.text, "")
+    }
+
+    function test_profile_menu() {
+        const picker = page.children.find(child => child instanceof QQC.ComboBox)
+        picker.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        tryCompare(picker.popup, "opened", true)
+        keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Return)
+        tryCompare(picker.popup, "visible", false)
+        compare(page.slot, 2)
+        compare(findChild(page, "appRule").text, "org.example.Work")
+        keyClick(Qt.Key_Up)
+        compare(page.slot, 1)
     }
 
     function test_translate_while_editing() {

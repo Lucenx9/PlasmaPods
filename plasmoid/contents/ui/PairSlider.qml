@@ -38,9 +38,16 @@ QQC.Slider {
     from: 0
     to: 100
     stepSize: 0
-    Keys.onLeftPressed: if (!pressed) commit(Math.max(0, Math.round(value) - 1))
-    Keys.onRightPressed: if (!pressed) commit(Math.min(100, Math.round(value) + 1))
+    property int repeatStep: 0
+    Keys.onLeftPressed: event => step(-1, event.isAutoRepeat)
+    Keys.onRightPressed: event => step(1, event.isAutoRepeat)
     value: targetValue
+
+    function step(delta, repeat) {
+        if (pressed || (repeat && repeatStep !== delta)) return
+        repeatStep = delta
+        commit(Math.max(0, Math.min(100, Math.round(value) + delta)))
+    }
 
     function restore() {
         value = Qt.binding(() => targetValue)
@@ -71,8 +78,9 @@ QQC.Slider {
         })
     }
 
-    // SetFor uses the selection at send time. Never carry a drag across pairs.
+    // SetFor uses the selection at send time. Never carry a drag or a held key across pairs.
     onPairChanged: {
+        repeatStep = 0
         revision++
         readback.stop()
         sending = false
