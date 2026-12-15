@@ -8,9 +8,10 @@ ColumnLayout {
     objectName: "details"
     property var serials: []
     property int requestId: 0
-    property string sentName: ""
-    property string pendingName: ""
-    property int renameId: 0
+    readonly property string reportedName: api.state.name ?? ""
+    property var renames: []
+    readonly property string sentName: renames[renames.length - 1]?.name ?? ""
+    property var pendingRename: null
     function validName(name) {
         if (name.length > 255 || /[\x00-\x1f\x7f-\x9f]/.test(name)) return false
         try {
@@ -22,20 +23,20 @@ ColumnLayout {
     }
     function clear() {
         requestId++
-        renameId++
         serials = []
         editor.clear()
-        sentName = ""
-        pendingName = ""
+        renames = []
+        pendingRename = null
     }
     onVisibleChanged: if (!visible) clear()
     Connections {
         target: details.api
         function onCurrentChanged() { details.clear() }
-        function onStateChanged() {
-            if (details.sentName && details.sentName === details.api.state.name)
-                details.sentName = ""
-        }
+    }
+    // Other state updates can still carry the original name during a reversal.
+    onReportedNameChanged: {
+        const index = renames.map(request => request.name).lastIndexOf(reportedName)
+        if (index >= 0) renames = renames.slice(index + 1)
     }
     QQC.Label {
         objectName: "earPositions"
@@ -98,7 +99,7 @@ ColumnLayout {
             onTextChanged: ++revision
             readonly property string candidate: text.trim()
             readonly property bool valid: details.validName(candidate)
-            placeholderText: details.api.state.name || details.api.translate("AirPods name")
+            placeholderText: details.reportedName || details.api.translate("AirPods name")
             Accessible.name: details.api.translate("AirPods name")
             onAccepted: if (save.enabled) save.clicked()
         }
@@ -106,18 +107,23 @@ ColumnLayout {
             id: save
             objectName: "rename"
             text: details.api.translate("Rename")
+            readonly property bool canRevert: !!details.sentName && details.sentName !== details.reportedName
             enabled: editor.valid && editor.candidate.length > 0 &&
-                editor.candidate !== details.api.state.name && editor.candidate !== details.pendingName
+                editor.candidate !== details.pendingRename?.name &&
+                (editor.candidate !== details.reportedName || canRevert)
             onClicked: {
-                const id = ++details.renameId
                 const revision = editor.revision
-                details.pendingName = editor.candidate
-                details.sentName = editor.candidate
-                details.api.send("rename", details.sentName, accepted => {
-                    if (id !== details.renameId) return
-                    details.pendingName = ""
-                    if (!accepted) details.sentName = ""
-                    else if (editor.revision === revision && !editor.inputMethodComposing) editor.clear()
+                const request = {name: editor.candidate}
+                details.pendingRename = request
+                details.renames = details.renames.concat([request])
+                details.api.send("rename", request.name, accepted => {
+                    // A rejection leaves the previous request available for a reversal.
+                    const index = details.renames.indexOf(request)
+                    if (!accepted) details.renames = details.renames.filter(item => item !== request)
+                    else if (index > 0) details.renames = details.renames.slice(index)
+                    if (details.pendingRename !== request) return
+                    details.pendingRename = null
+                    if (accepted && editor.revision === revision && !editor.inputMethodComposing) editor.clear()
                 })
             }
         }
