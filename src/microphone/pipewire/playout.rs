@@ -7,16 +7,18 @@ use zeroize::Zeroizing;
 
 use super::{BLOCK, CADENCE};
 
-// A delayed start can leave six packets and a block of startup silence
-// outstanding before the graph's first voice read. Count the pipe too.
-const CAPACITY: u64 = 25 * BLOCK as u64;
+// At 48 kHz pw-cat 1.4.2 requested 1444 bytes for its first 512 frames.
+// Leave space for this silence alongside six packets after a delayed start.
+const PRIMING_SILENCE: u64 = 1536;
+const CAPACITY: u64 = 24 * BLOCK as u64 + PRIMING_SILENCE;
 // Keep a packet in reserve while the clock settles. Three packets suffice
 // after a stall since the decoder is already running.
 const PRIME: usize = 13;
 const HOLD: Duration = Duration::from_millis(90);
-// Keep a 1024-sample graph quantum at 44.1 kHz available between ticks.
-const PIPE: u64 = 4 * BLOCK as u64;
-// One such read takes about 2972 bytes. Round up to 24 ms at 64 kHz.
+// Four 512-frame reads at 48 kHz can arrive while the producer is late
+// by 42 ms. Move voice already in the queue into the pipe ahead of time.
+const PIPE: u64 = 6 * BLOCK as u64;
+// A 1024-frame read at 44.1 kHz takes about 2972 bytes. Round up to 24 ms.
 const READ_RESERVE: u64 = 3072;
 const FADE: usize = 128; // 2 ms at 64 kHz
 
@@ -97,8 +99,9 @@ impl Playout {
     // pw-cat blocks until a complete read, including while reporting a pause.
     fn silence(&mut self, waiting: u64, idle: Duration) -> Option<Pcm> {
         if !self.playing {
-            // Keep the graph running during priming without filling the pipe.
-            return (waiting == 0).then(|| Zeroizing::new(vec![0; BLOCK]));
+            // Top up partial reads without stacking silence in front of voice.
+            let missing = PRIMING_SILENCE.saturating_sub(waiting);
+            return (missing > 0).then(|| Zeroizing::new(vec![0; missing as usize]));
         }
         // Supply a fade before the next read runs dry. A brief gap should
         // still accept the very next block and update the clock estimate.

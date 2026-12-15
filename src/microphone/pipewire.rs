@@ -334,6 +334,42 @@ mod tests {
         assert!(!consumer_left("other output").unwrap());
     }
 
+    // Bytes requested by pw-cat 1.4.2 for four 512-frame reads at 48 kHz
+    // from the 64 kHz mono s16 pipe, including resampler startup.
+    const READS_48_KHZ: [usize; 4] = [1444, 1366, 1366, 1364];
+
+    #[tokio::test]
+    async fn graph_reads_continue_while_the_producer_is_delayed() -> Result<()> {
+        let (mut tx, rx) = tokio::net::unix::pipe::pipe()?;
+        let mut admitted = Instant::now();
+        let mut audio = Playout::new(admitted);
+        for _ in 0..16 {
+            audio.push(&[32; BLOCK], 0, admitted);
+        }
+        drain(&mut tx, &mut audio, &mut admitted).await?;
+        // Four 512-frame reads at 48 kHz can fall in a 42 ms scheduling gap.
+        for n in READS_48_KHZ {
+            let mut chunk = vec![0; n];
+            assert_eq!(rustix::io::read(&rx, &mut chunk[..])?, n);
+            assert_eq!(chunk[n - 1], 32);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn priming_keeps_a_full_graph_read_available() -> Result<()> {
+        let (mut tx, rx) = tokio::net::unix::pipe::pipe()?;
+        let mut admitted = Instant::now();
+        let mut audio = Playout::new(admitted);
+        for n in READS_48_KHZ {
+            drain(&mut tx, &mut audio, &mut admitted).await?;
+            let mut chunk = vec![1; n];
+            assert_eq!(rustix::io::read(&rx, &mut chunk[..])?, n);
+            assert!(chunk.iter().all(|&b| b == 0));
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     async fn stalled_graph_has_bounded_input_and_times_out() -> Result<()> {
         let (mut tx, mut rx) = tokio::net::unix::pipe::pipe()?;
@@ -344,7 +380,7 @@ mod tests {
             drain(&mut tx, &mut audio, &mut admitted).await?;
         }
         let queued_before = queued(&rx)?;
-        assert!((4 * BLOCK as u64..=5 * BLOCK as u64).contains(&queued_before));
+        assert!((6 * BLOCK as u64..=7 * BLOCK as u64).contains(&queued_before));
         rx.read_exact(&mut [0; BLOCK]).await?;
         drain(&mut tx, &mut audio, &mut admitted).await?;
         assert!(queued(&rx)? >= queued_before - 8);
@@ -405,11 +441,19 @@ mod tests {
     }
 
     // A linked app reading the virtual source, as a call would.
-    async fn consumer() -> Result<Child> {
-        let reader = Command::new("pw-cat").args([
-            "-r","--raw","--rate=64000","--channels=1","--format=s16","--target=0","-P",
-            "{ node.name = MicReader adapter.auto-port-config = { mode = dsp monitor = false position = preserve } }","-"
-        ]).stdout(Stdio::piped()).kill_on_drop(true).spawn()?;
+    async fn consumer(rate: usize) -> Result<Child> {
+        let mut command = Command::new("pw-cat");
+        if rate == 48000 {
+            // Only the private lab reader requests this graph configuration.
+            command.env("PIPEWIRE_QUANTUM", "512/48000");
+        }
+        let reader = command
+            .args(["-r", "--raw", &format!("--rate={rate}"), "--channels=1", "--format=s16", "--target=0", "-P"])
+            .arg("{ node.name = MicReader adapter.auto-port-config = { mode = dsp monitor = false position = preserve } }")
+            .arg("-")
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()?;
         link_consumer().await?;
         Ok(reader)
     }
@@ -465,7 +509,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        let mut reader = consumer().await?;
+        let mut reader = consumer(64000).await?;
         assert_eq!(rx.recv().await, Some(Phase::Starting));
         let feed = stream(input, 800);
         assert_eq!(rx.recv().await, Some(Phase::Active));
@@ -489,14 +533,14 @@ mod tests {
         assert_eq!(rx.recv().await, Some(Phase::Ready));
         // An app can leave before the AirPods send any audio, after the
         // source has started waiting for samples.
-        let mut reader = consumer().await?;
+        let mut reader = consumer(64000).await?;
         assert_eq!(rx.recv().await, Some(Phase::Starting));
         sleep(Duration::from_millis(300)).await;
         reader.kill().await?;
         assert_eq!(rx.recv().await, Some(Phase::Ready));
         // The second app leaves during a gap in the audio.
         for frames in [400, 40] {
-            let mut reader = consumer().await?;
+            let mut reader = consumer(64000).await?;
             assert_eq!(rx.recv().await, Some(Phase::Starting));
             let mut feed = stream(input.clone(), frames);
             assert_eq!(rx.recv().await, Some(Phase::Active));
@@ -542,7 +586,7 @@ mod tests {
         Ok(())
     }
 
-    fn check_tone(pcm: &[u8]) -> Result<()> {
+    fn check_tone(pcm: &[u8], rate: usize) -> Result<()> {
         // Each block carries six cycles. Clock correction changes the duration,
         // so count cycles as well as looking for silence between samples.
         let mut active = pcm
@@ -555,12 +599,12 @@ mod tests {
         let mut gaps = 0;
         let mut cycles = u32::from(prev > 0);
         for (i, sample) in active {
-            gaps += u32::from(i - last > 192); // 3 ms
+            gaps += u32::from(i - last > rate * 3 / 1000); // 3 ms
             cycles += u32::from(prev < 0 && sample > 0);
             last = i;
             prev = sample;
         }
-        let length = (last - first) / 64;
+        let length = (last - first) * 1000 / rate;
         eprintln!(
             "cycles={cycles} gaps={gaps} voiced span={length} ms of {} ms",
             PACKETS * 30
@@ -574,13 +618,23 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
     async fn continuous_audio() -> Result<()> {
+        record_tone(64000).await
+    }
+
+    #[tokio::test]
+    #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+    async fn continuous_audio_at_48_khz_with_512_frames() -> Result<()> {
+        record_tone(48000).await
+    }
+
+    async fn record_tone(rate: usize) -> Result<()> {
         let bus = lab().await?;
         let (input, packets) = mpsc::channel(8);
         let (events, mut rx) = mpsc::channel(4);
         let (demand, _) = watch::channel(false);
         let worker = tokio::spawn(run(packets, events, None, Some(demand)));
         assert_eq!(rx.recv().await, Some(Phase::Ready));
-        let mut reader = consumer().await?;
+        let mut reader = consumer(rate).await?;
         assert_eq!(rx.recv().await, Some(Phase::Starting));
         let mut out = reader.stdout.take().unwrap();
         let recording = tokio::spawn(async move {
@@ -594,6 +648,6 @@ mod tests {
         let pcm = recording.await??;
         suspend(&bus).await?;
         timeout(Duration::from_secs(2), worker).await???;
-        check_tone(&pcm)
+        check_tone(&pcm, rate)
     }
 }
