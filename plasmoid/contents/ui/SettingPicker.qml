@@ -3,6 +3,10 @@ import QtQuick.Controls as QQC
 
 QQC.ComboBox {
     id: picker
+    // The ComboBox handles keyboard navigation, including with a KDE Menu popup.
+    popup.focus: false
+    property bool invalidated: false
+    popup.onClosed: invalidated = false
     required property Bridge api
     required property int reportedIndex
     property int confirmedIndex: reportedIndex
@@ -55,12 +59,20 @@ QQC.ComboBox {
         else sync()
     }
     onPairChanged: {
-        if (down) popup.close()
+        if (popup?.visible) {
+            invalidated = true
+            popup.close()
+        }
         revision++
         sync()
     }
 
     function submit(key, amount, index = amount) {
+        // Return can activate the old selection during the exit transition.
+        if (invalidated) {
+            sync()
+            return
+        }
         // Wait can deliver an earlier selection after the latest SetFor succeeds.
         if (submittedIndex >= 0) earlierTargets.push({version: revision, index: submittedIndex})
         else initialFallback = confirmedIndex < 0 ? reportedIndex : -1

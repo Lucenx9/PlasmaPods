@@ -13,15 +13,15 @@ ColumnLayout {
     readonly property string bindingId: profile?.app ?? ""
     readonly property var labels: ["", "Off", "Noise Cancellation", "Transparency", "Adaptive"]
     property var submissions: []
+    readonly property string requestedApp: submissions.length ? submissions[submissions.length - 1].app : bindingId
     function loadRule() {
         submissions = []
         rule.text = bindingId
     }
-    function saveApp() {
-        const app = rule.text.trim()
-        // The service strips .desktop suffixes from application IDs.
-        const submission = {app: app.replace(/(\.desktop)+$/, ""), text: rule.text}
-        if (submissions.length || submission.app !== bindingId) submissions.push(submission)
+    function saveApp(remove = false) {
+        const app = remove ? "" : rule.text.trim()
+        const submission = {app: remove ? "" : rule.appId, text: rule.text}
+        submissions = submissions.concat([submission])
         api.send("profileRule", slot + ":" + app, accepted => {
             if (!accepted) submissions = submissions.filter(item => item !== submission)
         })
@@ -30,9 +30,10 @@ ColumnLayout {
         const index = submissions.findIndex(item => item.app === bindingId)
         if (index < 0) loadRule()
         else {
-            const savedText = submissions[index].text
-            submissions.splice(0, index + 1)
-            if (rule.text === savedText) rule.text = bindingId
+            // Wait can skip intermediate reports. Only the latest request may update the draft.
+            const latest = submissions[submissions.length - 1]
+            submissions = submissions.slice(index + 1)
+            if (latest.app === bindingId && rule.text === latest.text) rule.text = bindingId
         }
     }
     onSavedChanged: if (!saved) loadRule()
@@ -40,6 +41,7 @@ ColumnLayout {
     onVisibleChanged: loadRule()
 
     QQC.ComboBox {
+        popup.focus: false
         Layout.fillWidth: true
         Accessible.name: root.api.translate("Listening profiles")
         model: ["Music", "Work", "Travel", "Gaming"].map(s => root.api.translate(s))
@@ -104,6 +106,8 @@ ColumnLayout {
     QQC.TextField {
         id: rule
         objectName: "appRule"
+        // Match the service's normalization of application IDs.
+        readonly property string appId: text.trim().replace(/(\.desktop)+$/, "")
         Layout.fillWidth: true
         enabled: !!root.saved
         maximumLength: 136
@@ -119,14 +123,15 @@ ColumnLayout {
             objectName: "saveRule"
             Layout.fillWidth: true
             text: root.api.translate("Save rule")
-            enabled: !!root.saved && rule.text.trim() !== "" && root.bindingId !== rule.text.trim()
+            enabled: !!root.saved && !!rule.appId && root.requestedApp !== rule.appId
             onClicked: root.saveApp()
         }
         QQC.Button {
             Layout.fillWidth: true
-            enabled: !!root.bindingId
+            objectName: "removeRule"
+            enabled: !!root.requestedApp
             text: root.api.translate("Remove rule")
-            onClicked: root.api.send("profileRule", root.slot + ":")
+            onClicked: root.saveApp(true)
         }
     }
 }
