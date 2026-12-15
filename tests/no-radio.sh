@@ -48,6 +48,25 @@ rmdir "$prefs"
 echo '{' > "$prefs"
 start_service
 check_snapshot '{"pause":false,"resume":false}'
+# Repairing the file does not make the running daemon's fallback safe to save.
+for contents in '{' '{"pause":true,"popup":true,"controls":{"one":{"level":35},"two":{"level":0}}}'; do
+    echo "$contents" > "$prefs"
+    if busctl --user call "$name" /PlasmaPods "$name" Set ss language 2; then
+        echo "Saved startup fallback over unreadable or repaired preferences" >&2
+        exit 1
+    fi
+    test "$(cat "$prefs")" = "$contents"
+    check_snapshot '{"language":0}'
+done
+stop_service
+start_service
+busctl --user call "$name" /PlasmaPods "$name" Set ss language 2
+python3 - "$prefs" <<'PY'
+import json, sys
+with open(sys.argv[1]) as file:
+    saved = json.load(file)
+assert saved["language"] == 2 and saved["controls"] == {"one":{"level":35},"two":{"level":0}}
+PY
 stop_service
 
 echo '{"pause":false,"popup":false,"resume":false}' > "$prefs"
