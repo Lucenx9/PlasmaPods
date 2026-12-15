@@ -306,11 +306,18 @@ Flickable {
                 Layout.alignment: Qt.AlignHCenter
             }
             QQC.Button {
+                id: reconnect
                 objectName: "reconnect"
+                readonly property string command: panel.state.status === "offline" ? "connect" : "refresh"
+                PairPressGuard {
+                    api: panel.api
+                    button: reconnect
+                    target: reconnect.command + ":" + api.current
+                }
                 Layout.alignment: Qt.AlignHCenter
                 visible: ["offline","unpaired","radio","unavailable"].includes(panel.state.status)
-                text: panel.state.status === "offline" ? panel.api.translate("Connect") : panel.api.translate("Retry")
-                onClicked: panel.api.send(panel.state.status === "offline" ? "connect" : "refresh",1)
+                text: command === "connect" ? panel.api.translate("Connect") : panel.api.translate("Retry")
+                onClicked: panel.api.send(command, 1)
             }
             Repeater {
                 model: panel.showOfflinePairs ? (panel.state.pairs?.length ?? 0) : 0

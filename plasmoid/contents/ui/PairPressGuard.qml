@@ -5,9 +5,9 @@ QtObject {
     id: guard
     required property Bridge api
     required property T.AbstractButton button
-    readonly property string pair: api.ready ? api.current : ""
+    property string target: api.ready ? api.current : ""
     property bool held: false
-    onPairChanged: {
+    onTargetChanged: {
         if (!held) return
         // Drop keyboard focus before auto-repeat can start another press.
         button.focus = false

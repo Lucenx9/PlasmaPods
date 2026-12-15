@@ -27,6 +27,37 @@ TestCase {
         bridge.state = {}
         commands = []
     }
+    function test_reconnect_data() {
+        return [{tag:"key"}, {tag:"mouse", mouse:true}, {tag:"refresh", same:true},
+                {tag:"retry-to-connect", retry:true}, {tag:"action-only", unavailable:true}]
+    }
+    function test_reconnect(data) {
+        function offline(id) {
+            bridge.state = {status:"offline", current:id, pairs:[{id, name:id, connected:false}]}
+        }
+        if (data.retry) bridge.state = {status:"radio", pairs:[]}
+        else if (data.unavailable) bridge.state = {status:"unavailable", current:"two", pairs:[{id:"two", name:"two"}]}
+        else offline("one")
+        const button = findChild(panel, "reconnect")
+        tryVerify(() => button.visible && button.width > 0)
+        verify(waitForPolish(panel))
+        if (data.mouse) mousePress(button)
+        else {
+            button.forceActiveFocus(Qt.TabFocusReason)
+            keyPress(Qt.Key_Space)
+        }
+        verify(button.pressed)
+        offline(data.same ? "one" : "two")
+        if (data.mouse) mouseRelease(button)
+        else keyRelease(Qt.Key_Space)
+        if (data.same) {
+            compare(commands, [["SetFor", ["one", "connect", "1"]]])
+            return
+        }
+        compare(commands, [])
+        mouseClick(button)
+        compare(commands, [["SetFor", ["two", "connect", "1"]]])
+    }
     function test_idle_focus() {
         report(["one","two"])
         const picker = findChild(panel, "offlinePicker")
