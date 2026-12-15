@@ -24,12 +24,7 @@ QQC.ComboBox {
     valueRole: "id"
     model: api.state.pairs ?? []
     currentIndex: model.findIndex(pair => pair.id === api.current)
-    function pairName(index) {
-        const pair = model[index]
-        if (!pair) return ""
-        const duplicate = model.filter(item => item.name === pair.name).length > 1
-        return pair.name + (duplicate ? " (" + (index + 1) + ")" : "")
-    }
+    function pairName(index) { return api.pairName(index) }
     displayText: switching ? api.translate("Connecting to AirPods…") :
         currentIndex < 0 ? api.translate("Choose AirPods") : pairName(currentIndex)
     font.bold: api.ready

@@ -47,6 +47,7 @@ ColumnLayout {
                 Accessible.name: mode === 2 ? root.api.translate("Noise Cancellation") : text
                 Accessible.description: mode === 1 ? root.api.offModeWarning : ""
                 Accessible.checked: selected
+                PairPressGuard { api: root.api; button: choice }
                 onClicked: root.api.send("mode",mode)
                 background: Rectangle {
                     radius: 8
