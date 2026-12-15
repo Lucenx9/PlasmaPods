@@ -152,6 +152,20 @@ TestCase {
         compare(rule.text, "")
     }
 
+    function test_profile_menu() {
+        const picker = page.children.find(child => child instanceof QQC.ComboBox)
+        picker.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        tryCompare(picker.popup, "opened", true)
+        keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Return)
+        tryCompare(picker.popup, "visible", false)
+        compare(page.slot, 2)
+        compare(findChild(page, "appRule").text, "org.example.Work")
+        keyClick(Qt.Key_Up)
+        compare(page.slot, 1)
+    }
+
     function test_translate_while_editing() {
         const picker = page.children.find(child => child instanceof QQC.ComboBox)
         const rule = findChild(page, "appRule")
