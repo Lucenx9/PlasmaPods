@@ -26,11 +26,22 @@ TestCase {
         bridge.state = {status: "ready", current: "first", device: {model: {}}, hdMic: "off"}
     }
 
+    function cleanup() {
+        tryCompare(findChild(mic, "micOptions"), "visible", false)
+    }
+
+    function chooseHD() {
+        mouseClick(openHD())
+        tryCompare(findChild(mic, "micOptions"), "visible", false)
+        verify(waitForPolish(mic))
+    }
+
     function openHD() {
-        mouseClick(findChild(mic, "micPicker"))
         const menu = findChild(mic, "micOptions")
+        verify(waitForPolish(mic))
+        mouseClick(findChild(mic, "micPicker"))
         tryCompare(menu, "opened", true)
-        waitForRendering(menu.contentItem)
+        verify(waitForPolish(menu.contentItem))
         const hd = findChild(menu, "hdMic")
         verify(hd.visible)
         return hd
@@ -83,10 +94,10 @@ TestCase {
         const model = {number: data.number, controls: data.sides ? ["microphone"] : []}
         bridge.state = Object.assign({}, bridge.state, {device: {model: model, settings: {microphone: 0}}})
         compare(mic.sides, data.sides)
-        mouseClick(openHD())
+        chooseHD()
         const choice = findChild(mic, "keepStereo")
         tryVerify(() => choice.visible && choice.enabled)
-        waitForPolish(mic)
+        verify(waitForPolish(mic))
         mouseClick(choice)
         compare(bridge.commands, [["sessionHD", 2]])
         bridge.state = Object.assign({}, bridge.state, {hdMic: "unmanaged"})
@@ -113,7 +124,7 @@ TestCase {
     }
 
     function test_consent(data) {
-        mouseClick(openHD())
+        chooseHD()
         compare(bridge.commands.length, 0)
         const choice = findChild(mic, data.button)
         tryVerify(() => choice.visible && choice.enabled)
@@ -127,7 +138,7 @@ TestCase {
     }
 
     function test_keep_available(data) {
-        mouseClick(openHD())
+        chooseHD()
         const remember = findChild(mic, "rememberHD")
         verify(remember && remember.visible && !remember.enabledValue)
         mouseClick(remember)
@@ -148,7 +159,7 @@ TestCase {
         bridge.state = Object.assign({}, bridge.state, {rememberedHD: "stereo"})
         // The previous test ends with a menu click. Avoid a synthesized double click.
         wait(Qt.styleHints.mouseDoubleClickInterval)
-        mouseClick(openHD())
+        chooseHD()
         const remember = findChild(mic, "rememberHD")
         tryVerify(() => remember.visible)
         verify(remember.enabledValue)
@@ -160,7 +171,7 @@ TestCase {
         bridge.state = Object.assign({}, bridge.state, {rememberedHD: "plain"})
         // The previous test ends with a menu click. Avoid a synthesized double click.
         wait(Qt.styleHints.mouseDoubleClickInterval)
-        mouseClick(openHD())
+        chooseHD()
         const remember = findChild(mic, "rememberHD")
         tryVerify(() => remember.visible)
         verify(remember.enabledValue)
@@ -192,7 +203,7 @@ TestCase {
         }
         forget.clicked()
         compare(bridge.commands, [["hdMic", 0], ["hdMic", 0]])
-        mouseClick(openHD())
+        chooseHD()
         const remember = findChild(mic, "rememberHD")
         tryVerify(() => remember.visible && !remember.enabledValue)
         const current = data.tag === "current"
@@ -208,7 +219,7 @@ TestCase {
         mouseClick(findChild(mic, "forgetHD"))
         compare(bridge.commands, [["hdMic", 0]])
         // The chooser opens before the daemon publishes the forgotten choice.
-        mouseClick(openHD())
+        chooseHD()
         const remember = findChild(mic, "rememberHD")
         tryVerify(() => remember.visible)
         verify(!remember.enabledValue)
@@ -219,7 +230,7 @@ TestCase {
         menu.close()
         tryCompare(menu, "opened", false)
         wait(Qt.styleHints.mouseDoubleClickInterval)
-        mouseClick(openHD())
+        chooseHD()
         tryVerify(() => remember.visible)
         verify(!remember.enabledValue)
         // Once published, a choice saved later shows again.
@@ -231,14 +242,14 @@ TestCase {
     function test_saved_choice_follows_the_selected_pair() {
         bridge.state = Object.assign({}, bridge.state, {rememberedHD: "stereo"})
         wait(Qt.styleHints.mouseDoubleClickInterval)
-        mouseClick(openHD())
+        chooseHD()
         const remember = findChild(mic, "rememberHD")
         tryVerify(() => remember.visible)
         verify(remember.enabledValue)
         bridge.state = Object.assign({}, bridge.state, {current: "second", rememberedHD: null})
         verify(!remember.visible && !remember.enabledValue)
         wait(Qt.styleHints.mouseDoubleClickInterval)
-        mouseClick(openHD())
+        chooseHD()
         tryVerify(() => remember.visible)
         verify(!remember.enabledValue)
         mouseClick(findChild(mic, "keepStereo"))
@@ -249,6 +260,7 @@ TestCase {
         bridge.state = Object.assign({}, bridge.state, {hdMic: null, rememberedHD: "stereo"})
         const forget = findChild(mic, "forgetHD")
         verify(forget && forget.visible)
+        verify(waitForPolish(mic))
         mouseClick(forget)
         compare(bridge.commands, [["hdMic", 0]])
     }
@@ -258,12 +270,12 @@ TestCase {
         verify(bridge.micEnabled)
         const status = findChild(mic, "micStatus")
         verify(status.visible && status.text.includes("PlasmaPods HD"))
-        mouseClick(openHD())
+        chooseHD()
         compare(bridge.commands, [["hdMic", 0]])
     }
 
     function test_cancel() {
-        mouseClick(openHD())
+        chooseHD()
         const remember = findChild(mic, "rememberHD")
         mouseClick(remember)
         verify(remember.enabledValue)
@@ -276,7 +288,7 @@ TestCase {
     }
 
     function test_change_pair() {
-        mouseClick(openHD())
+        chooseHD()
         const choice = findChild(mic, "keepStereo")
         tryVerify(() => choice.visible)
         const remember = findChild(mic, "rememberHD")
