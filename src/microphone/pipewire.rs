@@ -1,7 +1,9 @@
 //! One virtual input per explicit request. No profile switches, output nodes,
 //! disk buffers, or changes to the default input. All child pipes are private.
+mod playout;
 use super::{Packet, Phase, framing};
 use anyhow::{Context, Result, bail, ensure};
+use playout::Playout;
 use std::{process::Stdio, time::Instant};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -231,7 +233,7 @@ async fn transfer(
     let pump = async {
         let mut block = Zeroizing::new([0; BLOCK]);
         let mut limit = Duration::from_secs(3);
-        let mut last = Instant::now();
+        let mut playout = Playout::new(Instant::now());
         let mut admitted = Instant::now();
         let mut tick = tokio::time::interval(CADENCE);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -246,17 +248,12 @@ async fn transfer(
                             result.context("PCM timeout")?.context("Decoder stopped")?;
                             break;
                         }
-                        // pw-cat blocks on an empty pipe and then cannot report
-                        // that the app left. Fill gaps in the audio with silence
-                        // without displacing audio that is still queued.
-                        _ = tick.tick() => if last.elapsed() >= GAP && queued(output)? < BLOCK as u64 {
-                            write(output, &[0; BLOCK], &mut admitted).await?;
-                        },
+                        _ = tick.tick() => drain(output, &mut playout, &mut admitted).await?,
                     }
                 }
             }
-            last = Instant::now();
-            write(output, &block[..], &mut admitted).await?;
+            playout.push(&block, queued(output)?, Instant::now());
+            drain(output, &mut playout, &mut admitted).await?;
             if limit > Duration::from_secs(1) {
                 events.send(Phase::Active).await?;
                 limit = Duration::from_secs(1);
@@ -271,12 +268,6 @@ async fn transfer(
 
 const BLOCK: usize = 960; // 480 mono samples at 64 kHz
 const CADENCE: Duration = Duration::from_micros(7500);
-// Longer than the 15 ms between two-unit packets, with room for jitter.
-const GAP: Duration = Duration::from_millis(40);
-// The AirPods and the PipeWire graph run at the same rate, so audio that
-// arrives late after a radio stall, or piles up while the graph stalls,
-// would otherwise delay the rest of the call. 80 ms of PCM.
-const MAX_QUEUE: u64 = 10 * BLOCK as u64 + 640;
 const STALL: Duration = Duration::from_secs(1);
 
 // Bytes still in the pipe. pw-cat's own read-ahead is not counted.
@@ -284,21 +275,23 @@ fn queued(output: &impl std::os::fd::AsFd) -> Result<u64> {
     rustix::io::ioctl_fionread(output).context("PipeWire input unavailable")
 }
 
-async fn write(
+async fn drain(
     output: &mut (impl tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin),
-    block: &[u8],
+    playout: &mut Playout,
     admitted: &mut Instant,
 ) -> Result<()> {
-    if queued(output)? + block.len() as u64 > MAX_QUEUE {
-        // Dropping late audio is fine; a reader that never catches up is not.
-        ensure!(admitted.elapsed() < STALL, "PipeWire input stalled");
-        return Ok(());
+    let now = Instant::now();
+    let mut waiting = queued(output)?;
+    while let Some(pcm) = playout.next(waiting, now) {
+        timeout(STALL, output.write_all(&pcm))
+            .await
+            .context("PipeWire input stalled")?
+            .context("PipeWire input closed")?;
+        waiting += pcm.len() as u64;
+        *admitted = Instant::now();
     }
-    *admitted = Instant::now();
-    timeout(Duration::from_secs(1), output.write_all(block))
-        .await
-        .context("PipeWire input stalled")?
-        .context("PipeWire input closed")
+    ensure!(admitted.elapsed() < STALL, "PipeWire input stalled");
+    Ok(())
 }
 
 async fn feed(mut input: ChildStdin, packets: &mut Packets) -> Result<()> {
@@ -342,27 +335,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn late_audio_beyond_80_ms_is_dropped() -> Result<()> {
-        // Nothing reads: a stalled graph, or a burst after a radio stall.
+    async fn stalled_graph_has_bounded_input_and_times_out() -> Result<()> {
         let (mut tx, mut rx) = tokio::net::unix::pipe::pipe()?;
-        // The default size can be smaller once per-user pipe limits are reached.
-        if rustix::pipe::fcntl_setpipe_size(&tx, 16 * 1024).is_err() {
-            eprintln!("skipped: cannot size the pipe for 80 ms of audio");
-            return Ok(());
-        }
         let mut admitted = Instant::now();
+        let mut audio = Playout::new(admitted);
         for _ in 0..40 {
-            write(&mut tx, &[1; BLOCK], &mut admitted).await?;
+            audio.push(&[1; BLOCK], queued(&rx)?, Instant::now());
+            drain(&mut tx, &mut audio, &mut admitted).await?;
         }
-        assert_eq!(queued(&rx)?, 10 * BLOCK as u64);
-        // A short stall recovers once the reader catches up.
-        let mut drained = [0; BLOCK];
-        rx.read_exact(&mut drained).await?;
-        write(&mut tx, &[1; BLOCK], &mut admitted).await?;
-        assert_eq!(queued(&rx)?, 10 * BLOCK as u64);
-        // A reader that stays stalled ends the capture.
+        let queued_before = queued(&rx)?;
+        assert!((4 * BLOCK as u64..=5 * BLOCK as u64).contains(&queued_before));
+        rx.read_exact(&mut [0; BLOCK]).await?;
+        drain(&mut tx, &mut audio, &mut admitted).await?;
+        assert!(queued(&rx)? >= queued_before - 8);
         admitted -= STALL;
-        let stalled = write(&mut tx, &[1; BLOCK], &mut admitted).await;
+        let stalled = drain(&mut tx, &mut audio, &mut admitted).await;
         assert!(stalled.unwrap_err().to_string().contains("stalled"));
         Ok(())
     }
@@ -525,5 +512,88 @@ mod tests {
         suspend(&bus).await?;
         timeout(Duration::from_secs(2), worker).await???;
         Ok(())
+    }
+
+    const PACKETS: u32 = 55;
+
+    async fn send_tone(input: &mpsc::Sender<Packet>) -> Result<()> {
+        let mut due = 0;
+        let begin = tokio::time::Instant::now();
+        for i in 0..PACKETS {
+            let mut packet = framing::AUDIO.to_vec();
+            packet.resize(22, 0);
+            // Four copies of a steady 800 Hz unit (fdk-aac 2.0.3,
+            // ELD, mono, SBR off, 24 kb/s, 480 samples). No device data.
+            for j in 0..4 {
+                packet.extend(((4 * i + j) * 180).to_le_bytes());
+                packet.extend([
+                    36, 133, 46, 214, 251, 127, 197, 127, 191, 227, 141, 85, 96, 44, 20, 60, 56,
+                    207, 40, 231, 50, 243, 146, 92, 115, 25, 69, 169, 154, 102, 202, 135, 58, 86,
+                    83, 12, 0,
+                ]);
+            }
+            // Delay every tenth packet, then catch up without losing one.
+            due = due.max(u64::from(i) * 30 + if i > 0 && i % 10 == 0 { 42 } else { 0 });
+            tokio::time::sleep_until(begin + Duration::from_millis(due)).await;
+            input
+                .try_send(Zeroizing::new(packet))
+                .map_err(|_| anyhow::anyhow!("packet queue full"))?;
+        }
+        Ok(())
+    }
+
+    fn check_tone(pcm: &[u8]) -> Result<()> {
+        // Each block carries six cycles. Clock correction changes the duration,
+        // so count cycles as well as looking for silence between samples.
+        let mut active = pcm
+            .chunks_exact(2)
+            .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+            .enumerate()
+            .filter(|(_, sample)| sample.unsigned_abs() > 300);
+        let (first, mut prev) = active.next().context("missing signal")?;
+        let mut last = first;
+        let mut gaps = 0;
+        let mut cycles = u32::from(prev > 0);
+        for (i, sample) in active {
+            gaps += u32::from(i - last > 192); // 3 ms
+            cycles += u32::from(prev < 0 && sample > 0);
+            last = i;
+            prev = sample;
+        }
+        let length = (last - first) / 64;
+        eprintln!(
+            "cycles={cycles} gaps={gaps} voiced span={length} ms of {} ms",
+            PACKETS * 30
+        );
+        assert_eq!(gaps, 0);
+        // Allow for decoder warmup and the fade, less than one whole block.
+        assert!(cycles + 5 >= PACKETS * 4 * 6);
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+    async fn continuous_audio() -> Result<()> {
+        let bus = lab().await?;
+        let (input, packets) = mpsc::channel(8);
+        let (events, mut rx) = mpsc::channel(4);
+        let (demand, _) = watch::channel(false);
+        let worker = tokio::spawn(run(packets, events, None, Some(demand)));
+        assert_eq!(rx.recv().await, Some(Phase::Ready));
+        let mut reader = consumer().await?;
+        assert_eq!(rx.recv().await, Some(Phase::Starting));
+        let mut out = reader.stdout.take().unwrap();
+        let recording = tokio::spawn(async move {
+            let mut pcm = Vec::new();
+            out.read_to_end(&mut pcm).await.map(|_| pcm)
+        });
+        send_tone(&input).await?;
+        assert_eq!(rx.recv().await, Some(Phase::Active));
+        sleep(Duration::from_millis(250)).await;
+        reader.kill().await?;
+        let pcm = recording.await??;
+        suspend(&bus).await?;
+        timeout(Duration::from_secs(2), worker).await???;
+        check_tone(&pcm)
     }
 }
