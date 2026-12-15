@@ -1,5 +1,5 @@
 #!/bin/bash
-# Synthetic silence only, on a private PipeWire server without a session manager.
+# Synthetic silence and tone only, on a private PipeWire server without a session manager.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 runtime=$(mktemp -d)
