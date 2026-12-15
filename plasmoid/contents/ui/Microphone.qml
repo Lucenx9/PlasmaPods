@@ -17,16 +17,14 @@ ColumnLayout {
     property bool choosing: false
     readonly property int plainMode: 1
     readonly property int stereoMode: 2
-    property bool remember: false
-    // Set by Forget until the daemon publishes it, so an early Enable cannot save it again.
+    // A reply to Forget can arrive after the user edits the open chooser.
+    property var rememberChoice: null
+    readonly property bool remember: rememberChoice ?? (!!rememberedHD && !forgetting)
+    onChoosingChanged: rememberChoice = null
     property bool forgetting: false
     property int forgetId: 0
     readonly property var rememberedHD: api.state.rememberedHD
     onRememberedHDChanged: if (!rememberedHD) forgetting = false
-    // Follow the saved choice so enabling HD again keeps it, and forgetting clears it.
-    readonly property bool saved: !!rememberedHD && !forgetting
-    onChoosingChanged: remember = saved
-    onSavedChanged: remember = saved
     visible: sides || phase !== "" || (api.ready && api.state.hdMic === null && !!api.state.device?.model)
     onPhaseChanged: choosing = false
     Layout.fillWidth: true
@@ -138,7 +136,7 @@ ColumnLayout {
             enabledValue: mic.remember
             text: mic.api.translate("Remember this choice when these AirPods reconnect")
             symbol: "view-refresh"
-            onChange: value => mic.remember = value
+            onChange: value => mic.rememberChoice = value
         }
         SettingsButton {
             objectName: "keepStereo"
@@ -158,22 +156,30 @@ ColumnLayout {
     }
     function start(mode) {
         if (!visible || !choosing || !phase || enabledHD) return
-        const command = remember ? "rememberHD" : "sessionHD"
-        if (remember) forgetting = false
+        const persist = remember
         choosing = false
-        api.send(command, mode)
+        if (persist) {
+            forgetting = false
+            api.send("rememberHD", mode)
+        } else {
+            forget("sessionHD", mode)
+        }
+    }
+    // Both Forget and a session-only start clear the saved mode. The chooser
+    // can reopen before the service publishes that change.
+    function forget(command, value) {
+        const id = ++forgetId
+        rememberChoice = null
+        forgetting = !!rememberedHD
+        api.send(command, value, done => {
+            if (!done && id === forgetId) forgetting = false
+        })
     }
     SettingsButton {
         objectName: "forgetHD"
         visible: !!mic.api.state.rememberedHD && !mic.enabledHD
         title: mic.api.translate("Forget automatic HD for these AirPods")
-        onClicked: {
-            const id = ++mic.forgetId
-            mic.forgetting = true
-            mic.api.send("hdMic", 0, done => {
-                if (!done && id === mic.forgetId) mic.forgetting = false
-            })
-        }
+        onClicked: mic.forget("hdMic", 0)
     }
     QQC.Label {
         objectName: "micStatus"

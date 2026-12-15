@@ -16,7 +16,7 @@ TestCase {
         function watch() {}
         function send(key, value, finished) {
             commands.push([key, value])
-            if (key === "hdMic" && value === 0) forgetReply = finished
+            if ((key === "hdMic" && value === 0) || key === "sessionHD") forgetReply = finished
         }
     }
     Pods.Microphone { id: mic; api: bridge; width: parent.width }
@@ -27,6 +27,7 @@ TestCase {
     }
 
     function cleanup() {
+        bridge.state = {}
         tryCompare(findChild(mic, "micOptions"), "visible", false)
     }
 
@@ -165,6 +166,51 @@ TestCase {
         verify(remember.enabledValue)
         mouseClick(findChild(mic, "keepStereo"))
         compare(bridge.commands, [["rememberHD", 2]])
+    }
+
+    function test_session_choice_data() {
+        return [{tag: "pending"}, {tag: "accepted"}, {tag: "rejected"}]
+    }
+
+    function test_session_choice(data) {
+        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "plain"})
+        chooseHD()
+        const remember = findChild(mic, "rememberHD")
+        verify(remember.enabledValue)
+        mouseClick(remember)
+        mouseClick(findChild(mic, "keepStereo"))
+        compare(bridge.commands, [["sessionHD", 2]])
+
+        // Reopen before the service publishes the new preference.
+        chooseHD()
+        if (data.tag !== "pending" && bridge.forgetReply) bridge.forgetReply(data.tag === "accepted")
+        compare(remember.enabledValue, data.tag === "rejected")
+        mouseClick(findChild(mic, "plainHD"))
+        compare(bridge.commands[1], [data.tag === "rejected" ? "rememberHD" : "sessionHD", 1])
+    }
+
+    function test_edit_after_forget_data() {
+        return [{tag: "late-failure"}, {tag: "forget-again"}]
+    }
+
+    function test_edit_after_forget(data) {
+        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "plain"})
+        chooseHD()
+        const forget = findChild(mic, "forgetHD")
+        const remember = findChild(mic, "rememberHD")
+        mouseClick(forget)
+        verify(!remember.enabledValue)
+        mouseClick(remember)
+        verify(remember.enabledValue)
+        if (data.tag === "late-failure") {
+            mouseClick(remember)
+            bridge.forgetReply(false)
+        } else {
+            mouseClick(forget)
+        }
+        verify(!remember.enabledValue)
+        mouseClick(findChild(mic, "keepStereo"))
+        compare(bridge.commands[bridge.commands.length - 1], ["sessionHD", 2])
     }
 
     function test_forget_clears_remember_in_open_chooser() {
