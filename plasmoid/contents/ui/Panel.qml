@@ -270,14 +270,33 @@ Flickable {
                 model: panel.showOfflinePairs ?
                        (panel.state.pairs ?? []).filter(pair => panel.state.nearby_ids?.includes(pair.id)) : []
                 QQC.Button {
+                    id: disable
                     required property var modelData
                     Layout.fillWidth: true
                     icon.name: "network-bluetooth"
-                    readonly property string caption: panel.api.translate("Disable proximity") + " · " + modelData.name
-                    text: caption.replace(/&/g, "&&")
-                    Accessible.name: caption
-                    QQC.ToolTip.text: caption
-                    QQC.ToolTip.visible: (hovered || visualFocus) && implicitWidth > width
+                    readonly property string title: panel.api.translate("Disable proximity")
+                    readonly property string pairName: {
+                        const index = panel.state.pairs?.findIndex(pair => pair.id === modelData.id) ?? -1
+                        return offlinePicker.pairName(index)
+                    }
+                    // KDE paints its own label. Allow the same icon and margins as SettingsButton.
+                    TextMetrics {
+                        id: caption
+                        font: disable.font
+                        text: disable.title + " · " + disable.pairName
+                    }
+                    TextMetrics {
+                        id: aliasLabel
+                        font: disable.font
+                        text: disable.pairName
+                        elide: Text.ElideMiddle
+                        elideWidth: Math.max(0, content.width - 48)
+                    }
+                    readonly property bool wrap: pairName !== modelData.name && caption.advanceWidth > aliasLabel.elideWidth
+                    text: (wrap ? title + "\n" + aliasLabel.elidedText : caption.text).replace(/&/g, "&&")
+                    Accessible.name: caption.text
+                    QQC.ToolTip.text: caption.text
+                    QQC.ToolTip.visible: (hovered || visualFocus) && (wrap || implicitWidth > width)
                     onClicked: panel.api.send("forget", modelData.id)
                 }
             }
