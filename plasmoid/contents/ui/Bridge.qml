@@ -39,9 +39,7 @@ QtObject {
     readonly property ToggleRequest conversation: ToggleRequest {
         api: root
         setting: "conversation"
-        displayValue: root.settings.conversation === 1
-        reported: root.state.device?.sent?.conversation !== undefined ? -1 :
-            root.state.device?.settings?.conversation ?? -1
+        deviceSetting: true
     }
     readonly property bool multiple: (state.pairs?.length ?? 0) > 1
     readonly property int panelLevel: {

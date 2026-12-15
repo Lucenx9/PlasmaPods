@@ -9,15 +9,15 @@ ColumnLayout {
     required property Bridge api
     spacing: 8
 
-    Toggle {
-        objectName: "optimized"
+    SettingToggle {
+        setting: "optimized"
         api: view.api
         readonly property var confirmed: api.state.device?.settings?.optimized
         visible: api.supports("optimized") && confirmed !== undefined
-        text: api.label("optimized", api.translate("Optimized charge limit"))
+        text: api.label("optimized", api.translate("Optimized charge limit"), awaitingReport)
         symbol: "battery-good-charging"
-        enabledValue: confirmed === 1
-        onChange: v => api.send("optimized", Number(v))
+        // The charge limit has no fallback. Only a report establishes its value.
+        reported: confirmed ?? -1
     }
 
     ColumnLayout {
@@ -101,16 +101,15 @@ ColumnLayout {
             ["swipe", "Swipe for volume", "audio-volume-high"],
             ["crown", "Reverse Digital Crown direction", "object-rotate-right"]
         ]
-        Toggle {
+        SettingToggle {
             required property var modelData
             api: view.api
-            objectName: modelData[0]
-            visible: api.supports(objectName)
-            text: api.label(objectName, api.translate(modelData[1]))
+            setting: modelData[0]
+            visible: api.supports(setting)
+            text: api.label(setting, api.translate(modelData[1]), awaitingReport)
             symbol: modelData[2]
-            known: api.settings[objectName] !== undefined
-            enabledValue: api.settings[objectName] === 1
-            onChange: v => api.send(objectName, Number(v))
+            known: api.settings[setting] !== undefined
+            deviceSetting: true
         }
     }
 

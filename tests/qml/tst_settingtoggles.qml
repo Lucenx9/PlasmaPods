@@ -1,0 +1,178 @@
+import QtQuick
+import QtTest
+import "../../plasmoid/contents/ui" as Pods
+
+TestCase {
+    id: test
+    name: "SettingsToggles"
+    when: windowShown
+    visible: true
+    width: 402
+    height: 900
+    property var commands: []
+    property var replies: []
+    Pods.Bridge {
+        id: bridge
+        function watch() {}
+        function call(method, args, callback) {
+            test.commands.push(args)
+            test.replies.push(callback)
+        }
+    }
+    Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
+
+    function report(changes = {}) {
+        const settings = {mode: 2, one: 0, allowOff: 0, personal: 1, swipe: 1, optimized: 0}
+        const model = {number: "A3063", controls: [...Object.keys(settings), "stem", "conversation"]}
+        const device = {model, settings, levels: [], charging: [], stem: false}
+        const state = {status: "ready", current: "demo-0", savedControls: {}, history_enabled: false,
+                       pause: true, resume: true, duckMode: 2, proximity: false, exportBattery: false}
+        bridge.state = Object.assign(state, changes, {device: Object.assign(device, changes.device)})
+    }
+
+    function open(section, key) {
+        panel.preferences = true
+        findChild(panel, "open" + section).clicked()
+        const button = findChild(panel, key)
+        tryVerify(() => button.visible && button.enabled && button.width > 0)
+        waitForRendering(button, 150)
+        return button
+    }
+
+    function init() {
+        commands = []
+        replies = []
+        report()
+    }
+    function cleanup() {
+        panel.preferences = false
+        bridge.state = {}
+    }
+
+    function test_reverse_data() {
+        return [
+            {tag: "history", section: "History"},
+            {tag: "proximity", section: "Nearby"},
+            {tag: "autoConnect", section: "Nearby", nearby: true},
+            {tag: "lidPopup", section: "Nearby", nearby: true},
+            {tag: "exportBattery", section: "Desktop"},
+            {tag: "indicator", section: "Desktop"},
+            {tag: "resume", section: "Audio", on: true},
+            {tag: "pauseLast", section: "Audio"},
+            {tag: "duckResume", section: "Audio"},
+            {tag: "restore", section: "Audio"},
+            {tag: "stem", section: "Audio", saved: true},
+            {tag: "personal", section: "Audio", saved: true, on: true},
+            {tag: "one", section: "Audio", saved: true},
+            {tag: "allowOff", section: "Audio", saved: true},
+            {tag: "swipe", section: "Hardware", saved: true, on: true},
+            {tag: "optimized", section: "Hardware", saved: true}
+        ]
+    }
+
+    function test_reverse(data) {
+        if (data.nearby) report({proximity: true})
+        const button = open(data.section, data.tag)
+        const key = (data.saved ? "remember." : "") + data.tag
+        button.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        compare(commands[0], ["demo-0", key, data.on ? "0" : "1"])
+        replies[0]({isError: false})
+        keyClick(Qt.Key_Space)
+        compare(commands[1], ["demo-0", key, data.on ? "1" : "0"])
+        compare(button.enabledValue, !!data.on)
+    }
+
+    function test_history_intermediate_report() {
+        const button = open("History", "history")
+        mouseClick(button)
+        mouseClick(button)
+        compare(commands.length, 2)
+        report({history_enabled: true})
+        verify(!button.enabledValue)
+        replies[1]({isError: true, error: {message: "Command failed"}})
+        verify(button.enabledValue)
+        mouseClick(button)
+        compare(commands[2], ["demo-0", "history", "0"])
+    }
+
+    function test_device_reports() {
+        const button = open("Audio", "personal")
+        mouseClick(button)
+        mouseClick(button)
+        compare(commands.length, 2)
+        replies[1]({isError: false})
+        report({device: {settings: {}, sent: {personal: 0}}})
+        verify(button.enabledValue && button.text.endsWith(bridge.translate("sent")))
+        report({device: {settings: {personal: 0}}})
+        verify(button.enabledValue)
+        report()
+        verify(!button.text.endsWith(bridge.translate("sent")))
+        report({device: {settings: {personal: 0}}})
+        verify(!button.enabledValue)
+        compare(commands.length, 2)
+    }
+
+    function test_missing_report() {
+        report({device: {settings: {}}})
+        const button = open("Audio", "one")
+        verify(button.text.endsWith(bridge.translate("widget default")))
+        mouseClick(button)
+        const options = findChild(button, "toggleOptions")
+        tryCompare(options, "opened", true)
+        compare(commands.length, 0)
+        verify(waitForPolish(options.contentItem))
+        mouseClick(options.itemAt(0))
+        tryCompare(options, "visible", false)
+        compare(commands, [["demo-0", "remember.one", "1"]])
+        replies[0]({isError: false})
+        verify(button.enabledValue && button.text.endsWith(bridge.translate("sent")))
+        report({device: {settings: {one: 1}}})
+        verify(button.enabledValue && !button.text.endsWith(bridge.translate("sent")))
+        compare(commands.length, 1)
+    }
+
+    function test_language_change() {
+        report({language: 1})
+        mouseClick(open("Audio", "personal"))
+        replies[0]({isError: false})
+        report({language: 2})
+        const button = findChild(panel, "personal")
+        tryVerify(() => button.visible && button.width > 0)
+        waitForRendering(button, 150)
+        verify(button.text.endsWith(bridge.translate("sent")))
+        mouseClick(button)
+        compare(commands[1], ["demo-0", "remember.personal", "1"])
+    }
+
+    function test_disable_proximity() {
+        report({proximity: true, autoConnect: false})
+        const button = open("Nearby", "autoConnect")
+        mouseClick(button)
+        replies[0]({isError: false})
+        mouseClick(findChild(panel, "proximity"))
+        compare(commands[1], ["demo-0", "proximity", "0"])
+        // The intermediate autoConnect update can be skipped entirely.
+        report({proximity: false, autoConnect: false})
+        verify(!button.enabled && !button.enabledValue)
+        report({proximity: true, autoConnect: false})
+        verify(button.enabled && !button.enabledValue)
+    }
+
+    function test_reset_data() {
+        return [{tag: "switch", pair: "demo-1"}, {tag: "reconnect", pair: "demo-0"}]
+    }
+
+    function test_reset(data) {
+        const button = open("Nearby", "proximity")
+        mouseClick(button)
+        compare(commands[0], ["demo-0", "proximity", "1"])
+        verify(!findChild(panel, "autoConnect").enabled)
+        if (data.tag === "reconnect") bridge.state = {status: "offline", current: data.pair}
+        report({current: data.pair})
+        mouseClick(open("Nearby", "proximity"))
+        replies[0]({isError: true, error: {message: "Device changed"}})
+        compare(commands[1], [data.pair, "proximity", "1"])
+        verify(button.enabledValue)
+    }
+}

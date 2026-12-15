@@ -7,6 +7,7 @@ import org.kde.kirigami as K
 ColumnLayout {
     id: page
     required property Bridge api
+    readonly property bool recording: !!api.state.history_enabled
     readonly property var history: api.state.history
     readonly property var samples: history?.samples ?? []
     readonly property var parts: api.headphones ? [api.translate("Headphones")] :
@@ -14,14 +15,12 @@ ColumnLayout {
     readonly property int buds: api.headphones ? 1 : 2
     spacing: 8
 
-    Toggle {
-        id: consent
-        objectName: "history"
+    SettingToggle {
+        setting: "history"
         api: page.api
         symbol: "office-chart-line"
         text: api.translate("Save battery history")
-        enabledValue: api.state.history_enabled ?? false
-        onChange: v => api.send("history", Number(v))
+        reported: page.recording ? 1 : 0
     }
     QQC.Label {
         Layout.fillWidth: true
@@ -30,21 +29,21 @@ ColumnLayout {
         opacity: 0.85
     }
     QQC.Label {
-        visible: !!page.history?.unavailable || (consent.enabledValue && !page.samples.length)
+        visible: !!page.history?.unavailable || (page.recording && !page.samples.length)
         text: page.api.translate(page.history?.unavailable ? "Battery history unavailable" : "No readings yet")
         wrapMode: Text.Wrap
         Layout.fillWidth: true
     }
     QQC.Button {
         objectName: "clearHistory"
-        visible: !!page.history?.unavailable || (consent.enabledValue && page.samples.length > 0)
+        visible: !!page.history?.unavailable || (page.recording && page.samples.length > 0)
         text: page.api.translate("Clear history")
         icon.name: "edit-clear-history"
         onClicked: page.api.send("clearHistory", 1)
     }
     ColumnLayout {
         Layout.fillWidth: true
-        visible: consent.enabledValue && page.samples.length > 0
+        visible: page.recording && page.samples.length > 0
         K.Separator { Layout.fillWidth: true }
         GridLayout {
             Layout.fillWidth: true
@@ -100,7 +99,7 @@ ColumnLayout {
         K.Separator { Layout.fillWidth: true }
 
         Repeater {
-            model: page.visible && consent.enabledValue ? [null, ...page.samples.slice().reverse()] : []
+            model: page.visible && page.recording ? [null, ...page.samples.slice().reverse()] : []
             RowLayout {
                 id: row
                 required property var modelData
