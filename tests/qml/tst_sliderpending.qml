@@ -15,7 +15,7 @@ TestCase {
         id: bridge
         function watch() {}
         function call(method, args, callback) {
-            test.commands.push({key: args[1], amount: Number(args[2]), reply: callback})
+            test.commands.push({method, pair: args[0], key: args[1], amount: Number(args[2]), reply: callback})
         }
     }
     Pods.PairSlider {
@@ -61,14 +61,19 @@ TestCase {
         // Qt Quick Test cannot set the auto-repeat flag on keyPress.
         slider.step(data.delta, true)
         compare(commands.length, 2)
+        compare(commands[1].method, "SetFor")
+        compare(commands[1].pair, "demo-0")
         if (data.tag === "reconnect") bridge.state = {}
-        bridge.state = {status:"ready", current:data.tag === "switch" ? "demo-1" : "demo-0"}
+        const pair = data.tag === "switch" ? "demo-1" : "demo-0"
+        bridge.state = {status:"ready", current:pair}
         slider.step(data.delta, true)
         keyRelease(key)
         const count = data.tag === "refresh" ? 3 : 2
         compare(commands.length, count)
         keyClick(key)
         compare(commands.length, count + 1)
+        compare(commands[count].method, "SetFor")
+        compare(commands[count].pair, pair)
         compare(commands[count].amount, data.tag === "refresh" ? 54 : 50 + data.delta)
     }
 
@@ -122,9 +127,12 @@ TestCase {
         keyClick(Qt.Key_Right)
         keyClick(Qt.Key_Right)
         if (data.tag === "reconnect") bridge.state = {}
-        bridge.state = {status: "ready", current: data.tag === "switch" ? "demo-1" : "demo-0"}
+        const pair = data.tag === "switch" ? "demo-1" : "demo-0"
+        bridge.state = {status: "ready", current: pair}
         compare(slider.value, 50)
         keyClick(Qt.Key_Left)
+        compare(commands[2].method, "SetFor")
+        compare(commands[2].pair, pair)
         commands[2].reply({isError: false})
         commands[1].reply({isError: false})
         slider.reportedValue = 51
@@ -172,6 +180,8 @@ TestCase {
         compare(slider.value, 50)
         slider.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Right)
+        compare(commands[1].method, "SetFor")
+        compare(commands[1].pair, "demo-1")
         compare(commands[1].amount, 51)
     }
 
