@@ -17,19 +17,7 @@ ColumnLayout {
         confirm.close()
         success.stop()
     }
-    // A row can be reused for another pair while its button still owns a press.
-    property bool changingPair: false
-    enabled: !changingPair
-    onPairIdChanged: {
-        reset()
-        if (action.pressed) action.focus = false
-        if (retry.pressed) retry.focus = false
-        const focused = action.activeFocus ? action : retry.activeFocus ? retry : null
-        const reason = focused?.focusReason
-        changingPair = true
-        changingPair = false
-        if (focused?.activeFocus) focused.focusReason = reason
-    }
+    onPairIdChanged: reset()
     onVisibleChanged: if (!visible) reset()
     Connections {
         target: view.api
@@ -39,6 +27,7 @@ ColumnLayout {
     QQC.Button {
         id: action
         objectName: "forgetPair"
+        PairPressGuard { api: view.api; button: action; target: view.pairId }
         Layout.fillWidth: true
         Layout.minimumHeight: 36
         enabled: !!view.pairId && view.removal !== "pending"
@@ -64,6 +53,7 @@ ColumnLayout {
     QQC.Button {
         id: retry
         objectName: "retryKeys"
+        PairPressGuard { api: view.api; button: retry; target: view.pairId }
         visible: view.removal === "failed"
         Layout.fillWidth: true
         icon.name: "view-refresh"

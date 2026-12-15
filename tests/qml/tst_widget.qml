@@ -163,9 +163,13 @@ TestCase {
                 pairs: original.pairs.map(pair => Object.assign({}, pair, {name:"AirPods"}))
             })
             tryCompare(picker, "displayText", "AirPods (1)")
-            compare(picker.pairName(1), "AirPods (2)")
+            picker.popup.open()
+            tryCompare(picker.popup, "opened", true)
+            tryVerify(() => picker.popup.contentItem.itemAtIndex(1)?.contentItem.text === "AirPods (2)")
         } finally {
+            picker.popup.close()
             bridge.state = original
+            tryCompare(picker.popup, "visible", false)
         }
     }
 

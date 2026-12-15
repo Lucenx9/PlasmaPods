@@ -261,7 +261,6 @@ Flickable {
             NearbyReadings { api: panel.api }
             PairPicker {
                 api: panel.api
-                id: offlinePicker
                 objectName: "offlinePicker"
                 visible: panel.api.multiple && panel.showOfflinePairs
                 Layout.fillWidth: true
@@ -277,7 +276,7 @@ Flickable {
                     readonly property string title: panel.api.translate("Disable proximity")
                     readonly property string pairName: {
                         const index = panel.state.pairs?.findIndex(pair => pair.id === modelData.id) ?? -1
-                        return offlinePicker.pairName(index)
+                        return panel.api.pairName(index)
                     }
                     // KDE paints its own label. Allow the same icon and margins as SettingsButton.
                     TextMetrics {
@@ -325,7 +324,7 @@ Flickable {
                     required property int index
                     api: panel.api
                     pairId: panel.state.pairs?.[index]?.id ?? ""
-                    pairName: offlinePicker.pairName(index)
+                    pairName: panel.api.pairName(index)
                     showName: panel.api.multiple
                     visible: !!pairId && (!panel.api.current || panel.api.current === pairId)
                 }
