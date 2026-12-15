@@ -95,6 +95,8 @@ Flickable {
                 }
             }
             QQC.ToolButton {
+                id: stopButton
+                PairPressGuard { api: panel.api; button: stopButton }
                 objectName: "stopMic"
                 visible: panel.api.micEnabled
                 onVisualFocusChanged: if (visualFocus) panel.contentY = 0
@@ -195,6 +197,9 @@ Flickable {
                 Layout.fillHeight: false
                 enabled: panel.state.volume != null
                 QQC.ToolButton {
+                    id: muteButton
+                    PairPressGuard { api: panel.api; button: muteButton }
+                    objectName: "mute"
                     icon.name: panel.state.muted ? "audio-volume-muted" : "audio-volume-high"
                     Accessible.name: panel.state.muted ? panel.api.translate("Unmute") : panel.api.translate("Mute")
                     onClicked: panel.api.send("mute", panel.state.muted ? 0 : 1)
