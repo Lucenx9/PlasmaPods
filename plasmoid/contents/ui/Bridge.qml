@@ -35,6 +35,14 @@ QtObject {
         (!state.language && /^it($|[-_])/i.test(systemLanguage))
 
     readonly property string current: state.current ?? ""
+    // The panel and the tray action can both change Conversation Awareness.
+    readonly property ToggleRequest conversation: ToggleRequest {
+        api: root
+        setting: "conversation"
+        displayValue: root.settings.conversation === 1
+        reported: root.state.device?.sent?.conversation !== undefined ? -1 :
+            root.state.device?.settings?.conversation ?? -1
+    }
     readonly property bool multiple: (state.pairs?.length ?? 0) > 1
     readonly property int panelLevel: {
         if (!ready || !state.indicator) return -1
