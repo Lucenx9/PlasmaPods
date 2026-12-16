@@ -37,6 +37,7 @@ ColumnLayout {
     QQC.Button {
         objectName: "clearHistory"
         visible: !!page.history?.unavailable || (page.recording && page.samples.length > 0)
+        enabled: visible
         text: page.api.translate("Clear history")
         icon.name: "edit-clear-history"
         onClicked: page.api.send("clearHistory", 1)

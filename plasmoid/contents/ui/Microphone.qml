@@ -119,6 +119,7 @@ ColumnLayout {
     }
     ColumnLayout {
         visible: mic.choosing
+        enabled: visible
         Layout.fillWidth: true
         QQC.Label {
             Layout.fillWidth: true
@@ -178,6 +179,7 @@ ColumnLayout {
     SettingsButton {
         objectName: "forgetHD"
         visible: !!mic.api.state.rememberedHD && !mic.enabledHD
+        enabled: visible
         title: mic.api.translate("Forget automatic HD for these AirPods")
         onClicked: mic.forget("hdMic", 0)
     }

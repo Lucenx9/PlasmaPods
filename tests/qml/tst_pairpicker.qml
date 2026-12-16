@@ -24,9 +24,9 @@ TestCase {
         width: test.width
         popup.exit: Transition { PauseAnimation { duration: 100 } }
     }
-    function report(ids, level) {
+    function report(ids, level, disconnected) {
         bridge.state = {status:"ready", current:"one", device:{levels:[level, null, null]},
-                        pairs:ids.map(id => ({id, name:id, connected:true}))}
+                        pairs:ids.map(id => ({id, name:id, connected:id !== disconnected}))}
     }
     function cleanup() {
         picker.popup.close()
@@ -38,6 +38,48 @@ TestCase {
         tryCompare(picker.popup, "opened", true)
         keyClick(Qt.Key_Down)
         compare(picker.highlightedIndex, 1)
+    }
+    function test_exit_data() {
+        return [{tag:"escape"}, {tag:"outside"}, {tag:"click"}, {tag:"double"}]
+    }
+    function test_exit(data) {
+        commands = []
+        report(["one", "two"], 90)
+        highlightSecond()
+        const list = picker.popup.contentItem
+        verify(waitForPolish(list))
+        if (data.tag === "outside") mouseClick(test, 10, test.height - 10)
+        else keyClick(data.tag === "double" ? Qt.Key_Return : Qt.Key_Escape)
+        verify(!picker.popup.opened && picker.popup.visible)
+        if (data.tag === "click") mouseClick(list, list.width / 2, list.height * 0.75)
+        else keyClick(Qt.Key_Return)
+        compare(commands, data.tag === "double" ? [["one", "select", "two"]] : [])
+        compare(picker.currentIndex, 0)
+        tryCompare(picker.popup, "visible", false)
+        commands = []
+        highlightSecond()
+        if (data.tag === "click") {
+            verify(waitForPolish(list))
+            mouseClick(list, list.width / 2, list.height * 0.75)
+        } else keyClick(Qt.Key_Return)
+        compare(commands, [["one", "select", "two"]])
+    }
+    function test_session_change_data() {
+        return [{tag:"switch"}, {tag:"reconnect"}, {tag:"disconnect-other"}]
+    }
+    function test_session_change(data) {
+        commands = []
+        report(["one", "two", "three"], 90)
+        highlightSecond()
+        if (data.tag === "switch") bridge.state = Object.assign({}, bridge.state, {current:"three"})
+        else if (data.tag === "disconnect-other") report(["one", "two", "three"], 90, "two")
+        else {
+            bridge.state = Object.assign({}, bridge.state, {status:"offline"})
+            report(["one", "two", "three"], 90)
+        }
+        keyClick(Qt.Key_Return)
+        compare(commands, [])
+        compare(picker.currentIndex, data.tag === "switch" ? 2 : 0)
     }
     function test_list_change_data() {
         return [{tag:"remove", ids:["one", "three"]},

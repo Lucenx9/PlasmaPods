@@ -70,6 +70,7 @@ Flickable {
         spacing: 9
         RowLayout {
             visible: panel.ready
+            enabled: visible
             Layout.minimumHeight: 40
             Layout.fillHeight: false
             ColumnLayout {
@@ -99,6 +100,7 @@ Flickable {
                 PairPressGuard { api: panel.api; button: stopButton }
                 objectName: "stopMic"
                 visible: panel.api.micEnabled
+                enabled: visible
                 onVisualFocusChanged: if (visualFocus) panel.contentY = 0
                 Layout.minimumWidth: 32
                 Layout.minimumHeight: 32
@@ -309,6 +311,7 @@ Flickable {
             LanguagePicker {
                 api: panel.api
                 visible: ["offline","unpaired","radio","unavailable","multiple"].includes(panel.state.status)
+                enabled: visible
                 Layout.alignment: Qt.AlignHCenter
             }
             QQC.Button {
@@ -322,6 +325,7 @@ Flickable {
                 }
                 Layout.alignment: Qt.AlignHCenter
                 visible: ["offline","unpaired","radio","unavailable"].includes(panel.state.status)
+                enabled: visible
                 text: command === "connect" ? panel.api.translate("Connect") : panel.api.translate("Retry")
                 onClicked: panel.api.send(command, 1)
             }
@@ -334,6 +338,7 @@ Flickable {
                     pairName: panel.api.pairName(index)
                     showName: panel.api.multiple
                     visible: !!pairId && (!panel.api.current || panel.api.current === pairId)
+                    enabled: visible
                 }
             }
         }
