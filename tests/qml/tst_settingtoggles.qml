@@ -298,6 +298,33 @@ TestCase {
         compare(commands[3], ["demo-0", "autoConnect", "1"])
     }
 
+    function test_proximity_resets_confirmed_options_data() {
+        return [{tag: "autoConnect"}, {tag: "lidPopup", late: true}]
+    }
+
+    function test_proximity_resets_confirmed_options(data) {
+        report({proximity: true, autoConnect: true, lidPopup: true})
+        const option = open("Nearby", data.tag)
+        const proximity = findChild(panel, "proximity")
+        mouseClick(proximity)
+        mouseClick(proximity)
+        replies[data.late ? 1 : 0]({isError: false})
+        verify(!option.enabled)
+        replies[data.late ? 0 : 1]({isError: false})
+        verify(option.enabled && !option.enabledValue)
+        mouseClick(option)
+        compare(commands[2], ["demo-0", data.tag, "1"])
+        replies[2]({isError: false})
+        // Wait can still deliver the reset after the new opt-in.
+        report({proximity: false})
+        verify(!option.enabled)
+        report({proximity: true})
+        verify(option.enabled && option.enabledValue)
+        report({proximity: true, [data.tag]: true})
+        mouseClick(option)
+        compare(commands[3], ["demo-0", data.tag, "0"])
+    }
+
     function test_disable_proximity() {
         report({proximity: true, autoConnect: false})
         const button = open("Nearby", "autoConnect")

@@ -6,6 +6,9 @@ import org.kde.kirigami as K
 ColumnLayout {
     id: view
     required property Bridge api
+    // Keep newer edits through a delayed off report, but require reported consent for clicks.
+    readonly property bool optionsAvailable: proximity.reported === 1 || proximity.enabledValue
+    readonly property bool optionsEnabled: proximity.reported === 1 && proximity.enabledValue && !proximity.sending
     spacing: 5
     SettingToggle {
         id: proximity
@@ -16,8 +19,8 @@ ColumnLayout {
         onAccepted: value => {
             // Disabling proximity clears both options, even if Wait skips the off state.
             if (value) return
-            lidPopup.clearPending()
-            autoConnect.clearPending()
+            lidPopup.acceptReset()
+            autoConnect.acceptReset()
         }
     }
     QQC.Label {
@@ -38,8 +41,8 @@ ColumnLayout {
         setting: "lidPopup"
         symbol: "notifications"
         text: view.api.translate("Show battery popup when the case opens")
-        available: proximity.reported === 1
-        enabled: available && proximity.enabledValue && !proximity.sending
+        available: view.optionsAvailable
+        enabled: view.optionsEnabled
     }
     K.Separator { Layout.fillWidth: true }
     SettingToggle {
@@ -48,8 +51,8 @@ ColumnLayout {
         setting: "autoConnect"
         symbol: "network-connect"
         text: view.api.translate("Connect automatically when nearby")
-        available: proximity.reported === 1
-        enabled: available && proximity.enabledValue && !proximity.sending
+        available: view.optionsAvailable
+        enabled: view.optionsEnabled
     }
     QQC.Label {
         Layout.fillWidth: true
