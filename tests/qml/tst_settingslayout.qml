@@ -65,6 +65,7 @@ TestCase {
         for (const page of ["Audio", "Profiles", "Hardware", "Desktop", "Nearby", "History", "Diagnostics"]) {
             const row = findChild(panel, "open" + page)
             if (!row.visible) continue
+            compare(row.Accessible.role, Accessible.Button, row.objectName)
             verify(row.height >= 40, row.objectName + " height " + row.height)
         }
     }
