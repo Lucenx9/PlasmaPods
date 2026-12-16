@@ -19,6 +19,7 @@ QQC.AbstractButton {
     implicitHeight: Math.max(44, implicitContentHeight + topPadding + bottomPadding)
     Accessible.role: Accessible.CheckBox
     Accessible.checked: enabledValue
+    Accessible.onToggleAction: if (root.visible && root.enabled) root.clicked()
     Accessible.description: known ? explanation : root.api.translate("Status unavailable")
     Connections {
         target: root.api
