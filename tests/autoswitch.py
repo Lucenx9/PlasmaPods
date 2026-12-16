@@ -38,6 +38,40 @@ def ready(parent):
     raise AssertionError("HD session did not acquire the policy")
 
 
+def interrupted_policy(after_failure):
+    # wpctl can report a missing key or failed update and still exit zero.
+    with tempfile.TemporaryDirectory() as tmp:
+        stub = Path(tmp, "wpctl")
+        stub.write_text("""#!/bin/sh
+set -eu
+case "${3:-}" in
+    false|true)
+        if [ -e "retry-$3" ]; then
+            echo "$3" > value
+        else
+            touch "retry-$3"
+            if [ "$3" = true ]; then echo "$AFTER_FAILURE" > value; fi
+            echo "Failed to set setting '$2' to: $3"
+        fi ;;
+    *)
+        if [ -e retry-false ] && [ ! -e missing ]; then
+            touch missing
+            echo "Setting '$2' not found"
+        else
+            echo "Value: $(cat value)"
+        fi ;;
+esac
+""")
+        stub.chmod(0o700)
+        value = Path(tmp, "value")
+        value.write_text("true")
+        env = dict(PATH=tmp + os.pathsep + os.environ["PATH"], XDG_RUNTIME_DIR=tmp,
+                   AFTER_FAILURE=after_failure)
+        result = sp.check_output(["sh", GUARD], input="pause\n", text=True, env=env, cwd=tmp, timeout=5)
+        assert result == "locked\nready\n"
+        assert value.read_text().strip() == ("true" if after_failure == "false" else after_failure)
+
+
 def exercise():
     expect("true")
     with sp.Popen(["sh", GUARD], stdin=sp.PIPE, stdout=sp.PIPE) as guard:
@@ -135,6 +169,8 @@ def isolated():
 
 
 if __name__ == "__main__":
+    interrupted_policy("false")
+    interrupted_policy("false (Saved: false)")
     build = sp.check_output(["cargo", "test", "--locked", "--bin", "plasmapods",
                              "--no-run", "--message-format=json-render-diagnostics"],
                             cwd=GUARD.parents[2], text=True)

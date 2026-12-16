@@ -3,7 +3,32 @@
 set -eu
 export LC_ALL=C
 key=bluetooth.autoswitch-to-headset-profile
-setting() { timeout -k 1 2 wpctl settings "$key" "$@" </dev/null; }
+control() { timeout -k 1 2 wpctl settings "$key" "$@" </dev/null; }
+
+# wpctl can briefly miss a registered key and exit successfully.
+setting() {
+    for attempt in 1 2 3; do
+        value=$(control) || return 1
+        if [ "$value" != "Setting '$key' not found" ]; then
+            printf '%s\n' "$value"
+            return
+        fi
+    done
+    return 1
+}
+
+change() {
+    for attempt in 1 2 3; do
+        # A user may have changed either the runtime or the saved value.
+        if [ "$attempt" != 1 ] && [ "$(setting)" != "$2" ]; then return 0; fi
+        if [ "$1" = false ]; then trap restore EXIT; fi
+        result=$(control "$1") || return 1
+        [ "$result" = "Failed to set setting '$key' to: $1" ] || return 0
+        # A refused write left no override to undo. A timeout is ambiguous.
+        trap - EXIT
+    done
+    return 1
+}
 
 # Serialize cleanup against a new request. Keep the helper alive through
 # systemd's group SIGTERM until the daemon closes its end of the pipe.
@@ -28,11 +53,10 @@ case "$initial" in
         expected="Value: false${initial#Value: true}"
         restore() {
             if [ "$(setting)" = "$expected" ]; then
-                setting true >/dev/null
+                change true "$expected"
             fi
         }
-        trap restore EXIT
-        setting false >/dev/null
+        change false "$initial"
         [ "$(setting)" = "$expected" ]
         ;;
     "Value: false"|"Value: false (Saved: "*")") ;;
