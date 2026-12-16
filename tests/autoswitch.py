@@ -105,10 +105,14 @@ def exercise():
         guard.stdin.close()
         assert guard.wait(timeout=5) == 0
     expect("false")
+    # WirePlumber does not create a loopback while autoswitch is disabled.
+    sources.write_text("[]")
+    started = time.monotonic()
     with protected_session() as guard:
         ready(guard)
         guard.stdin.close()
         assert guard.wait(timeout=5) == 0
+    assert time.monotonic() - started < 2.0
     expect("false")
     print("WirePlumber restored after stop and parent crash, existing opt-out preserved")
 

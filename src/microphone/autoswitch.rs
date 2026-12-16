@@ -22,18 +22,19 @@ pub async fn acquire(pair: Option<Address>) -> Policy {
             _helper: None,
         };
     };
-    let helper = timeout(Duration::from_secs(10), protect(address))
+    let result = timeout(Duration::from_secs(10), protect(address))
         .await
         .ok()
         .and_then(Result::ok);
-    let ready = if helper.is_some() {
-        Phase::Ready
-    } else {
-        Phase::Unmanaged
-    };
-    Policy {
-        ready,
-        _helper: helper,
+    match result {
+        Some(helper) => Policy {
+            ready: Phase::Ready,
+            _helper: helper,
+        },
+        None => Policy {
+            ready: Phase::Unmanaged,
+            _helper: None,
+        },
     }
 }
 
@@ -46,7 +47,7 @@ async fn wait_for_loopback(address: Address) -> Result<()> {
     Ok(())
 }
 
-async fn protect(address: Address) -> Result<Child> {
+async fn protect(address: Address) -> Result<Option<Child>> {
     // Don't kill on drop: the helper must outlive the daemon to restore policy.
     let mut helper = Command::new("sh")
         .args(["-c", include_str!("autoswitch.sh")])
@@ -55,13 +56,17 @@ async fn protect(address: Address) -> Result<Child> {
         .stderr(Stdio::null())
         .spawn()?;
     let mut lines = BufReader::new(helper.stdout.take().unwrap()).lines();
-    ensure!(lines.next_line().await?.as_deref() == Some("locked"));
+    match lines.next_line().await?.as_deref() {
+        Some("ready") => return Ok(None),
+        Some("locked") => {}
+        _ => anyhow::bail!("Policy helper unavailable"),
+    }
     // A device-specific opt-out removes this loopback. In that case leave
     // policy alone, including the setting for other Bluetooth headsets.
     timeout(Duration::from_secs(5), wait_for_loopback(address)).await??;
     helper.stdin.as_mut().unwrap().write_all(b"pause\n").await?;
     ensure!(lines.next_line().await?.as_deref() == Some("ready"));
-    Ok(helper)
+    Ok(Some(helper))
 }
 
 // Driven by tests/autoswitch.py with a private manager and synthetic source list.
