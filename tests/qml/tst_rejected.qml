@@ -466,6 +466,39 @@ TestCase {
         }
     }
 
+    function test_unrelated_update_between_keys_data() {
+        return [
+            {tag: "languagePicker", page: language, start: 0, amount: "2"},
+            {tag: "duck", page: playback, start: 0, amount: "25"},
+            {tag: "duckMode", page: playback, start: 1, amount: "1", reverse: true}
+        ]
+    }
+
+    function test_unrelated_update_between_keys(data) {
+        const original = bridge.state
+        try {
+            deferReply = true
+            bridge.state = Object.assign({}, original, {language: 0, duckMode: data.start})
+            showPage(data.page)
+            const field = findChild(data.page, data.tag)
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            pendingReply({isError: false})
+            // Wait can deliver an older volume change after SetFor succeeds.
+            bridge.state = Object.assign({}, bridge.state, {volume: 46})
+            compare(field.currentIndex, data.start + 1)
+            keyClick(data.reverse ? Qt.Key_Up : Qt.Key_Down)
+            compare(commands, 2)
+            compare(lastAmount, data.amount)
+            pendingReply({isError: false})
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = {}
+            bridge.state = original
+        }
+    }
+
     function test_intermediate_picker_report_data() {
         return [
             {tag: "pending", steps: [1, 2], pending: true},
