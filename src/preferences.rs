@@ -280,9 +280,14 @@ impl Preferences {
     pub fn set_preset(&mut self, device: String, preset: Option<Preset>) {
         self.devices.entry(device).or_insert(self.defaults).preset = preset;
     }
+    pub fn ensure_loaded(&self) -> Result<()> {
+        ensure!(!self.load_failed, "Cannot save fallback preferences");
+        Ok(())
+    }
+
     pub fn save(&self) -> Result<()> {
         use std::io::Write;
-        ensure!(!self.load_failed, "Cannot save fallback preferences");
+        self.ensure_loaded()?;
         let path = config()?;
         let directory = path.parent().context("Invalid path")?;
         std::fs::create_dir_all(directory)?;

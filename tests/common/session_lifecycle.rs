@@ -283,6 +283,48 @@ fn ready_pair(app: &mut App<'_>, model: Model) -> Pair {
 }
 
 #[tokio::test]
+async fn rejected_history_opt_in_preserves_saved_readings() -> Result<()> {
+    use std::{env, fs};
+    const KEY: &str = "00:11:22:33:44:55";
+    if let Some(root) = env::var_os("PLASMAPODS_TEST_HISTORY") {
+        assert_eq!(env::var_os("XDG_CONFIG_HOME").as_ref(), Some(&root));
+        assert_eq!(env::var_os("XDG_STATE_HOME").as_ref(), Some(&root));
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        app.state.pairs[0].id = KEY.into();
+        app.state.current = Some(KEY.into());
+        app.state.demo = false;
+        app.prefs = Preferences::load();
+        app.apply_preferences();
+        let error = app.history_command(&request("history", 1).0).unwrap_err();
+        assert_eq!(error.to_string(), "Could not save settings");
+        assert!(!app.state.history_enabled);
+        return Ok(());
+    }
+
+    // Keep both XDG roots private without changing the environment of parallel tests.
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().join("plasmapods");
+    fs::create_dir_all(dir.join("history"))?;
+    let file = dir.join(format!("history/{KEY}.json"));
+    let readings = r#"[{"at":123,"levels":[70,65,null]}]"#;
+    fs::write(&file, readings)?;
+    fs::write(dir.join("preferences.json"), "{")?;
+    let status = Command::new(env::current_exe()?)
+        .arg("--exact")
+        .arg(std::thread::current().name().unwrap())
+        .env("PLASMAPODS_TEST_HISTORY", tmp.path())
+        .env("XDG_CONFIG_HOME", tmp.path())
+        .env("XDG_STATE_HOME", tmp.path())
+        .status()
+        .await?;
+    assert!(status.success());
+    assert_eq!(fs::read_to_string(file)?, readings);
+    Ok(())
+}
+
+#[tokio::test]
 async fn initial_snapshot_does_not_count_as_a_fresh_report() -> Result<()> {
     use std::time::Duration;
     let (_daemon, bus) = private_bus().await;
