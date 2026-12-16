@@ -489,6 +489,36 @@ TestCase {
 
     property Transition pickerExit: Transition { PauseAnimation { duration: 100 } }
 
+    function test_cancel_picker_with_pending_choice() {
+        showPage(hardware)
+        const field = findChild(hardware, "press")
+        const exit = field.popup.exit
+        field.popup.exit = pickerExit
+        deferReply = true
+        try {
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            compare(field.currentIndex, 1)
+            keyClick(Qt.Key_Space)
+            tryCompare(field.popup, "opened", true)
+            keyClick(Qt.Key_Down)
+            compare(field.highlightedIndex, 2)
+            keyClick(Qt.Key_Escape)
+            verify(!field.popup.opened && field.popup.visible)
+            keyClick(Qt.Key_Return)
+            compare(commands, 1)
+            compare(field.currentIndex, 1)
+            pendingReply({isError: true, error: {message: "Command failed"}})
+            compare(field.currentIndex, 0)
+        } finally {
+            field.popup.close()
+            tryCompare(field.popup, "visible", false)
+            field.popup.exit = exit
+            deferReply = false
+            pendingReply = null
+        }
+    }
+
     function test_picker_popup_session_data() {
         return [{tag: "switch"}, {tag: "reconnect"}, {tag: "refresh"}]
     }
