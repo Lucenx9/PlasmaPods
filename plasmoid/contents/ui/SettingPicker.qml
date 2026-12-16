@@ -47,6 +47,8 @@ QQC.ComboBox {
     Connections {
         target: picker.api
         function onStateChanged() {
+            // An unrelated snapshot can predate a mode change that resets another setting.
+            if (picker.submission?.reset) return
             // A matching sent hint may arrive before the first device report.
             if (!picker.sending && !picker.earlierTargets.length &&
                     picker.reportedIndex !== picker.submittedIndex) picker.sync()
@@ -75,14 +77,13 @@ QQC.ComboBox {
         // Wait can deliver an earlier selection after the latest SetFor succeeds.
         if (submission) earlierTargets.push(submission)
         else initialFallback = confirmedIndex < 0 ? reportedIndex : -1
-        const choice = {index}
+        const choice = {index, reset: resetToggle?.track(false)}
         readback.stop()
         submission = choice
         currentIndex = index
         const target = picker
-        const reset = resetToggle?.track(false)
         api.send(key, amount, accepted => {
-            if (reset) reset(accepted)
+            if (choice.reset) choice.reset(accepted)
             if (!target) return
             choice.accepted = accepted
             if (choice !== target.submission) {

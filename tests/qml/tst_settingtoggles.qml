@@ -169,6 +169,7 @@ TestCase {
         mouseClick(resume)
         compare(commands, [["demo-0", autoPause ? "pause" : "duckMode", autoPause ? "0" : "1"]])
         replies[0]({isError: !!data.reject, error: {message: "Could not save settings"}})
+        report({volume: 60})
         mouseClick(resume)
         if (data.reject) compare(commands[1], ["demo-0", data.key, autoPause ? "0" : "1"])
         else compare(commands.length, 1)
@@ -209,6 +210,7 @@ TestCase {
         }
         compare(commands.length, 2)
         if (data.late) replies[0]({isError: false})
+        report({volume: 60})
         compare(mode.currentIndex, 1)
         verify(!resume.enabled)
     }
