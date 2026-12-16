@@ -18,7 +18,7 @@ QQC.ComboBox {
     popup.onClosed: invalidated = false
     objectName: "pairPicker"
     Accessible.name: api.translate("Choose AirPods")
-    enabled: !switching
+    enabled: visible && !switching
     flat: api.ready
     textRole: "name"
     valueRole: "id"

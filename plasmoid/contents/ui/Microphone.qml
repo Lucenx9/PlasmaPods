@@ -178,6 +178,7 @@ ColumnLayout {
     SettingsButton {
         objectName: "forgetHD"
         visible: !!mic.api.state.rememberedHD && !mic.enabledHD
+        enabled: visible
         title: mic.api.translate("Forget automatic HD for these AirPods")
         onClicked: mic.forget("hdMic", 0)
     }

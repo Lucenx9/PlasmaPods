@@ -40,6 +40,7 @@ ColumnLayout {
         api: view.api
         setting: "pauseLast"
         visible: !view.api.headphones && !!view.api.state.pause
+        enabled: visible
         symbol: "media-playback-pause"
         text: view.api.translate("Pause only when the last AirPod is removed")
     }
@@ -90,6 +91,7 @@ ColumnLayout {
         columns: view.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
         Layout.fillWidth: true
         visible: view.api.supports("conversation") && view.duckMode !== 2
+        enabled: visible
         QQC.Label {
             id: limitTitle
             Layout.fillWidth: true
