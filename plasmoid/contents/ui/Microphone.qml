@@ -12,8 +12,15 @@ ColumnLayout {
     readonly property bool enabledHD: api.micEnabled
     readonly property var choices: ["Automatic", "Right", "Left"].map(label => api.translate(label))
     readonly property var savedSide: api.state.microphoneSide
-    readonly property int selectedSide: api.settings.microphone ?? savedSide ?? 0
-    readonly property string side: choices[selectedSide]
+    readonly property string side: choices[sideRequest.value]
+    SettingRequest {
+        id: sideRequest
+        api: mic.api
+        setting: "microphone"
+        available: mic.sides
+        deviceSetting: true
+        displayValue: mic.api.settings.microphone ?? mic.savedSide ?? 0
+    }
     property bool choosing: false
     readonly property int plainMode: 1
     readonly property int stereoMode: 2
@@ -44,8 +51,8 @@ ColumnLayout {
             wrapMode: Text.Wrap
             text: {
                 const title = mic.api.translate("Microphone")
-                if (!mic.sides || mic.api.settings.microphone !== undefined)
-                    return mic.api.label("microphone", title)
+                if (!mic.sides || sideRequest.awaitingReport || mic.api.settings.microphone !== undefined)
+                    return mic.api.label("microphone", title, sideRequest.awaitingReport)
                 return title + " · " + (mic.savedSide == null ? mic.api.translate("default") : mic.api.translate("saved"))
             }
         }
@@ -87,11 +94,13 @@ ColumnLayout {
                         objectName: "micSide" + index
                         text: mic.savedSide === index ? modelData + " · " + mic.api.translate("saved") : modelData
                         checkable: true
-                        checked: mic.selectedSide === index
+                        checked: sideRequest.value === index
                         onTriggered: {
-                            checked = Qt.binding(() => mic.selectedSide === index)
-                            if (mic.api.settings.microphone !== index || mic.savedSide !== index)
-                                mic.api.send("microphone", index)
+                            checked = Qt.binding(() => sideRequest.value === index)
+                            // A displayed fallback still needs an explicit choice to be saved.
+                            const unchanged = sideRequest.latest ? sideRequest.value === index
+                                : mic.api.settings.microphone === index && mic.savedSide === index
+                            if (!unchanged) sideRequest.submit(index)
                         }
                     }
                 }

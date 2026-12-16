@@ -13,9 +13,11 @@ TestCase {
         id: bridge
         property var commands: []
         property var forgetReply
+        property var sideReplies: []
         function watch() {}
         function send(key, value, finished) {
             commands.push([key, value])
+            if (key === "microphone") sideReplies.push(finished ?? (() => {}))
             if ((key === "hdMic" && value === 0) || key === "sessionHD") forgetReply = finished
         }
     }
@@ -23,6 +25,7 @@ TestCase {
 
     function init() {
         bridge.commands = []
+        bridge.sideReplies = []
         bridge.state = {status: "ready", current: "first", device: {model: {}}, hdMic: "off"}
     }
 
@@ -81,6 +84,74 @@ TestCase {
         compare(right.text, "Destro · salvato")
         compare(left.text, "Sinistro")
         mouseClick(left)
+        compare(bridge.commands, [["microphone", 2]])
+    }
+
+    function selectSide(index) {
+        openHD()
+        mouseClick(findChild(mic, "micSide" + index))
+        tryCompare(findChild(mic, "micOptions"), "visible", false)
+    }
+
+    function test_reverse_side_data() {
+        return [{tag:"pending"}, {tag:"accepted"}, {tag:"rejected"}, {tag:"missing", missing:true}]
+    }
+
+    function test_reverse_side(data) {
+        const model = {controls:["microphone"]}
+        function report(side) {
+            const settings = side === undefined ? {} : {microphone:side}
+            bridge.state = {status:"ready", current:"first", hdMic:"off", microphoneSide:side ?? 0,
+                            device:{model, settings}}
+        }
+        report(data.missing ? undefined : 0)
+        const picker = findChild(mic, "micPicker")
+        selectSide(1)
+        if (data.tag !== "pending") bridge.sideReplies[0](true)
+        selectSide(0)
+        compare(bridge.commands, [["microphone", 1], ["microphone", 0]])
+        const rejected = data.tag === "rejected"
+        bridge.sideReplies[1](!rejected)
+        report(1)
+        if (data.tag === "pending") bridge.sideReplies[0](true)
+        compare(picker.text, bridge.translate(rejected ? "Right" : "Automatic"))
+        if (rejected) selectSide(0)
+        report(0)
+        compare(picker.text, bridge.translate("Automatic"))
+        selectSide(0)
+        compare(bridge.commands.length, rejected ? 3 : 2)
+    }
+
+    function test_side_session_data() {
+        return [{tag:"switch"}, {tag:"reconnect"}]
+    }
+
+    function test_side_session(data) {
+        const model = {controls:["microphone"]}
+        const state = {status:"ready", current:"first", hdMic:"off", microphoneSide:0,
+                       device:{model, settings:{microphone:0}}}
+        bridge.state = state
+        selectSide(2)
+        if (data.tag === "reconnect") bridge.state = {status:"offline", current:"first"}
+        bridge.state = Object.assign({}, state, {current:data.tag === "switch" ? "second" : "first"})
+        compare(findChild(mic, "micPicker").text, bridge.translate("Automatic"))
+        selectSide(1)
+        bridge.sideReplies[0](false)
+        compare(findChild(mic, "micPicker").text, bridge.translate("Right"))
+        compare(bridge.commands, [["microphone", 2], ["microphone", 1]])
+    }
+
+    function test_missing_side_report() {
+        const model = {controls:["microphone"]}
+        bridge.state = {status:"ready", current:"first", hdMic:"off", device:{model}}
+        const label = findChild(mic, "micLabel")
+        const picker = findChild(mic, "micPicker")
+        selectSide(2)
+        bridge.sideReplies[0](true)
+        verify(label.text.endsWith(bridge.translate("sent")))
+        compare(picker.text, bridge.translate("Left"))
+        tryCompare(picker, "text", bridge.translate("Automatic"), 5500)
+        verify(label.text.endsWith(bridge.translate("default")))
         compare(bridge.commands, [["microphone", 2]])
     }
 
