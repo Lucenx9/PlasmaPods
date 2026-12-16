@@ -166,6 +166,9 @@ impl Preferences {
             });
         }
         let mut prefs: Self = serde_json::from_slice(data)?;
+        for device in prefs.devices.values_mut().chain([&mut prefs.defaults]) {
+            device.validate_conversation();
+        }
         // Legacy defaults apply to every pair. Sharing, proximity and writes require a device opt-in.
         prefs.defaults.lid_popup = false;
         prefs.defaults.history = false;
@@ -292,6 +295,18 @@ impl Preferences {
 }
 
 impl DevicePrefs {
+    fn validate_conversation(&mut self) {
+        // An unknown mode authorizes neither a pause nor a volume change.
+        if self.duck_mode > 2 {
+            self.duck_mode = 0;
+            self.duck = 0;
+        }
+        if self.duck >= 100 {
+            self.duck = 0;
+        }
+        self.duck_resume &= self.duck_mode == 2;
+    }
+
     fn update(&mut self, key: &str, v: u8) -> Result<()> {
         if key == "duckMode" {
             ensure!(v < 3, "Invalid value");

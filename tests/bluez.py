@@ -70,7 +70,7 @@ class Node(dbus.service.Object):
         self.PropertiesChanged(self.interface, values, [])
 
 
-def expect(status, seconds=2):
+def expect(status, seconds=2, **fields):
     deadline = time.monotonic() + seconds
     name = "io.github.Lucenx9.PlasmaPods"
     while True:
@@ -79,8 +79,11 @@ def expect(status, seconds=2):
                                capture_output=True, timeout=2)
         if reply.returncode == 0:
             raw = json.loads(reply.stdout)["data"][0]
-            if raw and json.loads(raw)["status"] == status:
-                return json.loads(raw)
+            state = json.loads(raw) if raw else None
+            if state and state["status"] == status:
+                actual = {key: state[key] for key in fields}
+                assert actual == fields, (actual, fields)
+                return state
         assert time.monotonic() < deadline, (status, reply.stdout, reply.stderr)
         time.sleep(0.03)
 
@@ -114,6 +117,15 @@ def verify_retry(bus, command):
     expect("unpaired")
 
 
+def write_conversation_settings(tmp):
+    config = Path(tmp, "plasmapods", "preferences.json")
+    config.parent.mkdir()
+    config.write_text(json.dumps(dict(pause=True, popup=True, devices={
+        "00:11:22:33:44:00": dict(pause=False, popup=True, duck_mode=3, duck=25, duck_resume=True),
+        "00:11:22:33:44:01": dict(pause=True, popup=True, duck_mode=2, duck=100, duck_resume=True),
+    })))
+
+
 def run(startup, vanish):
     os.chdir("..")
     bus = dbus.SessionBus()
@@ -124,6 +136,7 @@ def run(startup, vanish):
     threading.Thread(target=loop.run, daemon=True).start()
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, XDG_CONFIG_HOME=tmp, DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"])
+        write_conversation_settings(tmp)
         with subprocess.Popen(["target/debug/plasmapods"], env=env) as daemon:
             try:
                 if startup:
@@ -138,7 +151,7 @@ def run(startup, vanish):
                                  Paired=True, Alias="Transient", UUIDs=buds[0].values["UUIDs"])
                 transient.vanish_at = "Paired"
                 buds[0].change(Paired=True)
-                assert expect("offline")["name"] == "Pair 0"
+                expect("offline", name="Pair 0", pause=False, duckMode=0, duck=0, duckResume=False)
                 transient.vanish_at = "Connected"
                 name = "io.github.Lucenx9.PlasmaPods"
                 command = ["busctl", "--user", "call", name, "/PlasmaPods", name, "Set", "ss"]
@@ -155,7 +168,7 @@ def run(startup, vanish):
                 assert buds[1].values["Alias"] == "Connecting"
                 assert subprocess.run(connect, capture_output=True, timeout=2).returncode != 0
                 buds[0].change(Paired=False)
-                assert expect("offline")["current"] == ids[1]
+                expect("offline", current=ids[1], duckMode=2, duck=0, duckResume=True)
                 assert subprocess.run(command+["select",ids[0]],capture_output=True,timeout=2).returncode != 0
                 assert len(owners) == 1, owners
                 # During shutdown the adapter can disappear before BlueZ gives up its name.
