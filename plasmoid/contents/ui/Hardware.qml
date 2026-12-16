@@ -92,6 +92,7 @@ ColumnLayout {
             Repeater {
                 model: [[2,"ANC"], [4,"Transparency"], [8,"Adaptive"], [1,"Off"]]
                 QQC.CheckBox {
+                    id: option
                     required property var modelData
                     readonly property int bit: modelData[0]
                     objectName: "cycle" + bit
@@ -99,6 +100,8 @@ ColumnLayout {
                     visible: (cycle.available & bit) !== 0
                     text: view.api.translate(modelData[1])
                     checked: (cycle.selection & bit) !== 0
+                    // Qt's default accessible toggle changes checked without updating the draft.
+                    Accessible.onToggleAction: if (option.visible && option.enabled) option.clicked()
                     onClicked: cycle.draft = cycle.selection ^ bit
                 }
             }

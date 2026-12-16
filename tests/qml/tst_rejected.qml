@@ -333,6 +333,33 @@ TestCase {
             device:{model:{controls:["cycle"]}, settings:value === undefined ? {} : {cycle:value}}}
     }
 
+    function test_accessible_cycle_toggle() {
+        const original = bridge.state
+        const adaptive = findChild(hardware, "cycle8")
+        const apply = findChild(hardware, "applyCycle")
+        try {
+            reportCycle(6)
+            showPage(hardware)
+            adaptive.Accessible.toggleAction()
+            verify(apply.enabled, "Adding Adaptive must enable Apply")
+            verify(adaptive.checked)
+            adaptive.Accessible.toggleAction()
+            verify(!adaptive.checked && !apply.enabled)
+            adaptive.Accessible.toggleAction()
+            compare(commands, 0)
+            mouseClick(apply)
+            compare(commands, 1)
+            compare(lastAmount, "14")
+            hardware.visible = false
+            adaptive.Accessible.toggleAction()
+            hardware.visible = true
+            verify(!adaptive.checked && !apply.enabled)
+        } finally {
+            hardware.visible = true
+            bridge.state = original
+        }
+    }
+
     function test_cycle_reversal_data() {
         return [{tag:"pending", late:true}, {tag:"accepted"}, {tag:"retry", reject:true},
                 {tag:"reopen-pending", reopen:true, late:true},
