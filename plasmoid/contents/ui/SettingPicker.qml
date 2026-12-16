@@ -41,9 +41,9 @@ Picker {
     Connections {
         target: picker.api
         function onStateChanged() {
-            // An unrelated snapshot can predate a mode change that resets another setting.
-            if (picker.submission?.reset) return
-            // A matching sent hint may arrive before the first device report.
+            // A snapshot can predate an accepted desktop preference. Only hardware
+            // pickers need to reconcile a sent hint with an unchanged device report.
+            if (!picker.submission?.deviceSetting) return
             if (!picker.sending && !picker.earlierTargets.length &&
                     picker.reportedIndex !== picker.submittedIndex) picker.sync()
         }
@@ -71,12 +71,13 @@ Picker {
         // Wait can deliver an earlier selection after the latest SetFor succeeds.
         if (submission) earlierTargets.push(submission)
         else initialFallback = confirmedIndex < 0 ? reportedIndex : -1
-        const choice = {index, reset: resetToggle?.track(false)}
+        const reset = resetToggle?.track(false)
+        const choice = {index, deviceSetting: api.supports(key)}
         submission = choice
         currentIndex = index
         const target = picker
         api.send(key, amount, accepted => {
-            if (choice.reset) choice.reset(accepted)
+            if (reset) reset(accepted)
             if (!target) return
             if (accepted) readback.startFor(choice, target.earlierTargets.concat([target.submission]))
             if (choice !== target.submission) {
