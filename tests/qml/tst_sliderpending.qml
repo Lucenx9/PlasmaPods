@@ -78,7 +78,11 @@ TestCase {
     }
 
     function test_intermediate_report_data() {
-        return test_reverse_data()
+        return test_reverse_data().concat([
+            {tag: "external", setting: "volume", replied: true, external: true},
+            {tag: "expired", setting: "volume", replied: true, expired: true},
+            {tag: "superseded", setting: "volume", rejected: true}
+        ])
     }
 
     function test_intermediate_report(data) {
@@ -86,13 +90,22 @@ TestCase {
         slider.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Right)
         keyClick(Qt.Key_Right)
+        if (data.external) slider.reportedValue = 60
         commands[0].reply({isError: false})
+        if (data.expired) wait(4400)
+        if (data.rejected) {
+            slider.reportedValue = 60
+            keyClick(Qt.Key_Right)
+            commands[1].reply({isError: true, error: {message: "Command failed"}})
+            commands[2].reply({isError: false})
+        }
         if (data.replied) commands[1].reply({isError: false})
         slider.reportedValue = 51
-        // A report for the first key must not replace the second key's target.
-        compare(slider.value, 52)
+        // A report for the first key must not replace the latest target.
+        const target = data.rejected ? 53 : 52
+        compare(slider.value, target)
         keyClick(Qt.Key_Left)
-        compare(commands[2].amount, data.setting === "level" ? 49 : 51)
+        compare(commands[commands.length - 1].amount, data.setting === "level" ? 49 : target - 1)
     }
 
     function test_coalesced_reports_data() {
@@ -140,13 +153,24 @@ TestCase {
         compare(commands.length, 3)
     }
 
-    function test_no_change_notification() {
+    function test_no_change_notification_data() {
+        return [{tag: "accepted"}, {tag: "rejected-retry", retry: true}]
+    }
+
+    function test_no_change_notification(data) {
         slider.setting = "volume"
         slider.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Right)
         commands[0].reply({isError: false})
         compare(slider.value, 51)
-        tryCompare(slider, "value", 50, 6000)
+        if (data.retry) {
+            wait(1800)
+            keyClick(Qt.Key_Right)
+            commands[1].reply({isError: true, error: {message: "Command failed"}})
+            compare(slider.value, 51)
+        }
+        // A rejection must not restart the original four-second timer.
+        tryCompare(slider, "value", 50, data.retry ? 3200 : 6000)
     }
 
     function test_rejected_reversal() {
@@ -158,6 +182,33 @@ TestCase {
         commands[1].reply({isError: true, error: {message: "Command failed"}})
         commands[0].reply({isError: false})
         compare(slider.value, 51)
+    }
+
+    function test_retry_after_rejection_data() {
+        return [
+            {tag: "accepted", setting: "volume"},
+            {tag: "late-reply", setting: "level", late: true},
+            {tag: "both-rejected", setting: "chime", late: true, reject: true},
+            {tag: "fresh-report", setting: "volume", external: true}
+        ]
+    }
+
+    function test_retry_after_rejection(data) {
+        slider.setting = data.setting
+        mouseClick(slider, slider.width * 0.8, slider.height / 2)
+        const first = slider.value
+        verify(first > 70)
+        if (!data.late) commands[0].reply({isError: false})
+        slider.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Right)
+        if (data.external) slider.reportedValue = 65
+        const error = {isError: true, error: {message: "Command failed"}}
+        commands[1].reply(error)
+        compare(slider.value, data.external ? 65 : first)
+        if (data.late) commands[0].reply(data.reject ? error : {isError: false})
+        keyClick(Qt.Key_Right)
+        const next = data.reject ? 51 : data.external ? 66 : first + 1
+        compare(commands[2].amount, data.setting === "level" ? 100 - next : next)
     }
 
     function test_rejected_first_step() {
