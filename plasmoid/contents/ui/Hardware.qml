@@ -30,21 +30,53 @@ ColumnLayout {
         readonly property int confirmedCycle: view.api.state.device?.settings?.cycle ?? -1
         property int draft: -1
         property int revision: 0
+        property var requests: []
+        readonly property var latest: requests[requests.length - 1]
+        // Returning to the reported cycle can undo an Apply that Wait hasn't delivered yet.
+        readonly property bool changed: selection !== effectiveCycle ||
+            (latest ? latest.value !== selection : view.api.isDefault("cycle"))
         onDraftChanged: {
             revision++
-            cycleReadback.stop()
+            if (draft < 0) {
+                requests = []
+                cycleReadback.stop()
+            }
         }
-        Timer {
+        ReadbackTimer {
             id: cycleReadback
-            interval: 4000
-            onTriggered: cycle.draft = -1
+            onTriggered: {
+                cycle.requests = cycle.requests.slice(cycle.requests.indexOf(lastAccepted) + 1)
+                if (cycle.revision === lastAccepted.revision) cycle.draft = -1
+            }
         }
         readonly property int selection: Math.max(0, draft < 0 ? effectiveCycle : draft) & available
         onDeviceChanged: draft = -1
         onVisibleChanged: draft = -1
         onAvailableChanged: draft = -1
         // A sent hint can precede a report for an earlier Apply.
-        onConfirmedCycleChanged: if (confirmedCycle === draft) draft = -1
+        onConfirmedCycleChanged: {
+            let index = requests.findIndex(request => request.value === confirmedCycle)
+            if (index >= 0) {
+                // Consecutive retries can share a report, but 14 → 6 → 14 needs both 14s.
+                while (requests[index]?.value === confirmedCycle) ++index
+                requests = requests.slice(index)
+            }
+            if (!requests.length && confirmedCycle === draft) draft = -1
+        }
+
+        function apply() {
+            const request = {value: selection, revision: ++revision}
+            requests = requests.concat([request])
+            view.api.send("cycle", request.value, accepted => {
+                if (!accepted) {
+                    requests = requests.filter(item => item !== request)
+                    return
+                }
+                if (revision === request.revision && requests.length === 1 &&
+                        effectiveCycle === request.value && view.api.isDefault("cycle")) draft = -1
+                else cycleReadback.startFor(request, requests)
+            })
+        }
 
         QQC.Label {
             Layout.fillWidth: true
@@ -79,18 +111,9 @@ ColumnLayout {
             QQC.Button {
                 objectName: "applyCycle"
                 text: view.api.translate("Apply")
-                enabled: cycle.draft >= 0 && (cycle.selection !== cycle.effectiveCycle || view.api.isDefault("cycle")) &&
+                enabled: cycle.draft >= 0 && cycle.changed &&
                     (cycle.selection & (cycle.selection - 1)) !== 0
-                onClicked: {
-                    const value = cycle.selection
-                    const revision = ++cycle.revision
-                    cycleReadback.stop()
-                    view.api.send("cycle", value, accepted => {
-                        if (!accepted || cycle.revision !== revision) return
-                        if (cycle.effectiveCycle === value && view.api.isDefault("cycle")) cycle.draft = -1
-                        else cycleReadback.restart()
-                    })
-                }
+                onClicked: cycle.apply()
             }
         }
         K.Separator { Layout.fillWidth: true }
