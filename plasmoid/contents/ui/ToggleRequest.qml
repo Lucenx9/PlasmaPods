@@ -18,6 +18,7 @@ Timer {
     readonly property var latest: requests[requests.length - 1]
     readonly property bool value: latest?.value ?? displayValue
     readonly property bool awaitingReport: running || api.sent[setting] !== undefined
+    signal accepted(bool value)
 
     // Wait can skip a round trip back to the original value.
     interval: 4000
@@ -40,6 +41,7 @@ Timer {
             target.requests = accepted
                 ? target.requests.map(item => item === request ? {value, accepted} : item)
                 : target.requests.filter(item => item !== request)
+            if (accepted) target.accepted(value)
         })
     }
 }
