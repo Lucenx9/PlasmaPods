@@ -95,19 +95,31 @@ pub async fn run(
     protect: Option<bluer::Address>,
     demand: Option<watch::Sender<bool>>,
 ) -> Result<()> {
-    use futures_util::StreamExt;
-    let mut sleep = timeout(Duration::from_secs(3), sleep_signals())
+    let sleep = timeout(Duration::from_secs(3), sleep_signals())
         .await
         .context("logind timeout")?
         .context("logind unavailable")?;
     tokio::select! {
         biased;
-        _ = sleep.next() => Ok(()),
+        result = wait_for_sleep(sleep) => result,
         result = async {
             let policy = super::autoswitch::acquire(protect).await;
             serve(packets, events, policy.ready, demand).await
         } => result,
     }
+}
+
+async fn wait_for_sleep(
+    mut signals: impl futures_util::Stream<Item = zbus::Message> + Unpin,
+) -> Result<()> {
+    use futures_util::StreamExt;
+    while let Some(signal) = signals.next().await {
+        let starting = signal.body().deserialize::<bool>()?;
+        if starting {
+            return Ok(());
+        }
+    }
+    bail!("logind unavailable")
 }
 
 async fn sleep_signals() -> Result<zbus::proxy::SignalStream<'static>> {
@@ -322,6 +334,10 @@ async fn feed(mut input: ChildStdin, packets: &mut Packets) -> Result<()> {
 #[cfg(test)]
 #[path = "../../tests/common/microphone_idle.rs"]
 mod microphone_idle;
+
+#[cfg(test)]
+#[path = "../../tests/common/microphone_sleep.rs"]
+mod microphone_sleep;
 
 #[cfg(test)]
 mod tests {
