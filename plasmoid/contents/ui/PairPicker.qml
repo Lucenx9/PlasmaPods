@@ -11,7 +11,7 @@ Picker {
     onSelectionContextChanged: if (popup?.visible) popup.close()
     objectName: "pairPicker"
     Accessible.name: api.translate("Choose AirPods")
-    enabled: !switching
+    enabled: visible && !switching
     flat: api.ready
     textRole: "name"
     valueRole: "id"

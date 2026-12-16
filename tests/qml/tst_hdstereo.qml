@@ -320,6 +320,19 @@ TestCase {
         compare(bridge.commands, [["hdMic", 0]])
     }
 
+    function test_stereo_loss_releases_consent_focus() {
+        chooseHD()
+        const remember = findChild(mic, "rememberHD")
+        remember.forceActiveFocus(Qt.TabFocusReason)
+        verify(remember.activeFocus)
+        bridge.state = Object.assign({}, bridge.state, {hdMic: null})
+        verify(!remember.visible)
+        keyClick(Qt.Key_Space)
+        verify(!remember.enabledValue)
+        verify(!remember.activeFocus)
+        compare(bridge.commands, [])
+    }
+
     function test_cancel() {
         chooseHD()
         const remember = findChild(mic, "rememberHD")

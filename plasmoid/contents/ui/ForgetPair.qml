@@ -55,6 +55,7 @@ ColumnLayout {
         objectName: "retryKeys"
         PairPressGuard { api: view.api; button: retry; target: view.pairId }
         visible: view.removal === "failed"
+        enabled: visible
         Layout.fillWidth: true
         icon.name: "view-refresh"
         text: view.api.translate("Retry key removal")
