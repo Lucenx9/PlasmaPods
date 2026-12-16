@@ -152,6 +152,32 @@ TestCase {
         compare(rule.text, "")
     }
 
+    property Transition pickerExit: Transition { PauseAnimation { duration: 100 } }
+
+    function test_cancel_preserves_draft() {
+        const picker = page.children.find(child => child instanceof QQC.ComboBox)
+        const rule = findChild(page, "appRule")
+        const exit = picker.popup.exit
+        picker.popup.exit = pickerExit
+        try {
+            rule.text = "org.example.Draft"
+            picker.forceActiveFocus()
+            keyClick(Qt.Key_Space)
+            tryCompare(picker.popup, "opened", true)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Escape)
+            verify(!picker.popup.opened && picker.popup.visible)
+            keyClick(Qt.Key_Return)
+            compare(rule.text, "org.example.Draft")
+            compare(page.slot, 1)
+            compare(picker.currentIndex, 0)
+        } finally {
+            picker.popup.close()
+            tryCompare(picker.popup, "visible", false)
+            picker.popup.exit = exit
+        }
+    }
+
     function test_profile_menu() {
         const picker = page.children.find(child => child instanceof QQC.ComboBox)
         picker.forceActiveFocus(Qt.TabFocusReason)
