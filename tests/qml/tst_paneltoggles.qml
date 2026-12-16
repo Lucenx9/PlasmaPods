@@ -113,6 +113,19 @@ TestCase {
         compare(commands.length, 2)
     }
 
+    function test_rejected_reversal_keeps_original_deadline() {
+        const button = findChild(panel, "pause")
+        mouseClick(button)
+        replies[0]({isError: false})
+        wait(1800)
+        mouseClick(button)
+        replies[1]({isError: true, error: {message: "Command failed"}})
+        verify(!button.enabledValue)
+        tryCompare(button, "enabledValue", true, 3200)
+        mouseClick(button)
+        compare(commands[2], ["demo-0", "pause", "0"])
+    }
+
     function test_missing_report() {
         const button = findChild(panel, "conversation")
         mouseClick(button)

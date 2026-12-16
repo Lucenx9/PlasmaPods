@@ -1,6 +1,6 @@
 import QtQuick
 
-Timer {
+ReadbackTimer {
     id: toggle
     required property QtObject api
     required property string setting
@@ -18,13 +18,11 @@ Timer {
     readonly property var latest: requests[requests.length - 1]
     readonly property bool value: latest?.value ?? displayValue
     readonly property bool sending: requests.some(item => !item.accepted)
-    readonly property bool awaitingReport: running || api.sent[setting] !== undefined
+    readonly property bool awaitingReport: latest === lastAccepted || api.sent[setting] !== undefined
     signal accepted(bool value)
 
     // Wait can skip a round trip back to the original value.
-    interval: 4000
-    running: latest?.accepted ?? false
-    onTriggered: requests = []
+    onTriggered: if (latest === lastAccepted) requests = []
     onPairChanged: requests = []
     onReportedChanged: {
         if (!latest || reported < 0) return
@@ -39,10 +37,15 @@ Timer {
         requests = requests.concat([request])
         return accepted => {
             if (!target || !target.requests.includes(request)) return
-            target.requests = accepted
-                ? target.requests.map(item => item === request ? {value, accepted} : item)
-                : target.requests.filter(item => item !== request)
-            if (accepted) target.accepted(value)
+            if (accepted) {
+                const edit = {value, accepted}
+                target.requests = target.requests.map(item => item === request ? edit : item)
+                target.startFor(edit, target.requests)
+                target.accepted(value)
+            } else {
+                const remaining = target.requests.filter(item => item !== request)
+                target.requests = target.expired(remaining[remaining.length - 1]) ? [] : remaining
+            }
         }
     }
 
