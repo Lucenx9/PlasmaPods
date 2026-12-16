@@ -5,7 +5,9 @@ Picker {
     id: picker
     required property Bridge api
     property bool switching: false
-    readonly property string selectionContext: JSON.stringify([api.current, api.ready, model.map(pair => pair.id)])
+    readonly property string selectionContext: JSON.stringify([
+        api.current, api.ready, model.map(pair => [pair.id, pair.connected])
+    ])
     onSelectionContextChanged: if (popup?.visible) popup.close()
     objectName: "pairPicker"
     Accessible.name: api.translate("Choose AirPods")

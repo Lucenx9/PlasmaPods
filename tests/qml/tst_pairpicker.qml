@@ -24,9 +24,9 @@ TestCase {
         width: test.width
         popup.exit: Transition { PauseAnimation { duration: 100 } }
     }
-    function report(ids, level) {
+    function report(ids, level, disconnected) {
         bridge.state = {status:"ready", current:"one", device:{levels:[level, null, null]},
-                        pairs:ids.map(id => ({id, name:id, connected:true}))}
+                        pairs:ids.map(id => ({id, name:id, connected:id !== disconnected}))}
     }
     function cleanup() {
         picker.popup.close()
@@ -65,13 +65,14 @@ TestCase {
         compare(commands, [["one", "select", "two"]])
     }
     function test_session_change_data() {
-        return [{tag:"switch"}, {tag:"reconnect"}]
+        return [{tag:"switch"}, {tag:"reconnect"}, {tag:"disconnect-other"}]
     }
     function test_session_change(data) {
         commands = []
         report(["one", "two", "three"], 90)
         highlightSecond()
         if (data.tag === "switch") bridge.state = Object.assign({}, bridge.state, {current:"three"})
+        else if (data.tag === "disconnect-other") report(["one", "two", "three"], 90, "two")
         else {
             bridge.state = Object.assign({}, bridge.state, {status:"offline"})
             report(["one", "two", "three"], 90)
