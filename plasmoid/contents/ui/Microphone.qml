@@ -119,6 +119,7 @@ ColumnLayout {
     }
     ColumnLayout {
         visible: mic.choosing
+        enabled: visible
         Layout.fillWidth: true
         QQC.Label {
             Layout.fillWidth: true
