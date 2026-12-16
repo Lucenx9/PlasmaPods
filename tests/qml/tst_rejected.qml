@@ -335,6 +335,8 @@ TestCase {
 
     function test_cycle_reversal_data() {
         return [{tag:"pending", late:true}, {tag:"accepted"}, {tag:"retry", reject:true},
+                {tag:"reopen-pending", reopen:true, late:true},
+                {tag:"reopen-accepted", reopen:true}, {tag:"reopen-missing", reopen:true, missing:true},
                 {tag:"first-rejected", firstRejected:true}, {tag:"missing", missing:true}]
     }
 
@@ -352,6 +354,16 @@ TestCase {
             compare(lastAmount, "14")
             const first = pendingReply
             if (!data.late && !data.firstRejected) first({isError:false})
+            if (data.reopen) {
+                const anc = findChild(hardware, "cycle2")
+                mouseClick(anc)
+                verify(!anc.checked)
+                hardware.visible = false
+                hardware.visible = true
+                verify(adaptive.checked, "Restore the submitted cycle on return")
+                verify(anc.checked, "Discard edits made after Apply")
+                compare(commands, 1)
+            }
             mouseClick(adaptive)
             verify(!adaptive.checked)
             if (data.firstRejected) {
@@ -372,6 +384,10 @@ TestCase {
             pendingReply({isError:false})
             verify(!apply.enabled, "The accepted reversal no longer needs Apply")
             if (data.late) first({isError:false})
+            if (data.reopen) {
+                hardware.visible = false
+                hardware.visible = true
+            }
             reportCycle(14)
             verify(!adaptive.checked, "The first report must not undo the reversal")
             reportCycle(6)
@@ -454,8 +470,10 @@ TestCase {
 
             mouseClick(adaptive)
             mouseClick(apply)
+            hardware.visible = false
             bridge.state = Object.assign({}, state, {status:"offline"})
             bridge.state = state
+            hardware.visible = true
             pendingReply({isError:false})
             verify(!adaptive.checked && !apply.enabled)
             compare(commands, 3)

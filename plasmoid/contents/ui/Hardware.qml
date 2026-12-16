@@ -35,12 +35,11 @@ ColumnLayout {
         // Returning to the reported cycle can undo an Apply that Wait hasn't delivered yet.
         readonly property bool changed: selection !== effectiveCycle ||
             (latest ? latest.value !== selection : view.api.isDefault("cycle"))
-        onDraftChanged: {
-            revision++
-            if (draft < 0) {
-                requests = []
-                cycleReadback.stop()
-            }
+        onDraftChanged: revision++
+        function reset() {
+            draft = -1
+            requests = []
+            cycleReadback.stop()
         }
         ReadbackTimer {
             id: cycleReadback
@@ -49,10 +48,12 @@ ColumnLayout {
                 if (cycle.revision === lastAccepted.revision) cycle.draft = -1
             }
         }
-        readonly property int selection: Math.max(0, draft < 0 ? effectiveCycle : draft) & available
-        onDeviceChanged: draft = -1
-        onVisibleChanged: draft = -1
-        onAvailableChanged: draft = -1
+        readonly property int submittedCycle: latest?.value ?? effectiveCycle
+        readonly property int selection: Math.max(0, draft < 0 ? submittedCycle : draft) & available
+        // Leaving the page discards unsaved edits while Apply can still be in flight.
+        onVisibleChanged: if (!visible) draft = -1
+        onDeviceChanged: reset()
+        onAvailableChanged: reset()
         // A sent hint can precede a report for an earlier Apply.
         onConfirmedCycleChanged: {
             let index = requests.findIndex(request => request.value === confirmedCycle)
@@ -73,7 +74,7 @@ ColumnLayout {
                     return
                 }
                 if (revision === request.revision && requests.length === 1 &&
-                        effectiveCycle === request.value && view.api.isDefault("cycle")) draft = -1
+                        effectiveCycle === request.value && view.api.isDefault("cycle")) reset()
                 else cycleReadback.startFor(request, requests)
             })
         }
