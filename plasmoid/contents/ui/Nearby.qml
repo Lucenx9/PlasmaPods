@@ -8,10 +8,17 @@ ColumnLayout {
     required property Bridge api
     spacing: 5
     SettingToggle {
+        id: proximity
         api: view.api
         setting: "proximity"
         symbol: "network-bluetooth"
         text: view.api.translate("Show nearby AirPods")
+        onAccepted: value => {
+            // Disabling proximity clears both options, even if Wait skips the off state.
+            if (value) return
+            lidPopup.clearPending()
+            autoConnect.clearPending()
+        }
     }
     QQC.Label {
         Layout.fillWidth: true
@@ -26,19 +33,23 @@ ColumnLayout {
     }
     K.Separator { Layout.fillWidth: true }
     SettingToggle {
+        id: lidPopup
         api: view.api
         setting: "lidPopup"
         symbol: "notifications"
         text: view.api.translate("Show battery popup when the case opens")
-        available: !!view.api.state.proximity
+        available: proximity.reported === 1
+        enabled: available && proximity.enabledValue && !proximity.sending
     }
     K.Separator { Layout.fillWidth: true }
     SettingToggle {
+        id: autoConnect
         api: view.api
         setting: "autoConnect"
         symbol: "network-connect"
         text: view.api.translate("Connect automatically when nearby")
-        available: !!view.api.state.proximity
+        available: proximity.reported === 1
+        enabled: available && proximity.enabledValue && !proximity.sending
     }
     QQC.Label {
         Layout.fillWidth: true

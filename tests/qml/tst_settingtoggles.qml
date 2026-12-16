@@ -145,6 +145,49 @@ TestCase {
         compare(commands[1], ["demo-0", "remember.personal", "1"])
     }
 
+    function test_pending_proximity_off_data() {
+        return [{tag: "autoConnect"}, {tag: "lidPopup"}]
+    }
+
+    function test_pending_proximity_off(data) {
+        report({proximity: true, autoConnect: false, lidPopup: false})
+        const proximity = open("Nearby", "proximity")
+        const option = findChild(panel, data.tag)
+        mouseClick(option)
+        replies[0]({isError: false})
+        mouseClick(proximity)
+        mouseClick(option)
+        compare(commands, [["demo-0", data.tag, "1"], ["demo-0", "proximity", "0"]])
+
+        replies[1]({isError: true, error: {message: "Could not save settings"}})
+        verify(option.enabled && option.enabledValue)
+        mouseClick(option)
+        compare(commands[2], ["demo-0", data.tag, "0"])
+    }
+
+    function test_reverse_proximity_data() {
+        return [{tag: "in-order", first: 1, last: 2}, {tag: "late-off", first: 2, last: 1}]
+    }
+
+    function test_reverse_proximity(data) {
+        report({proximity: true, autoConnect: false})
+        const option = open("Nearby", "autoConnect")
+        const proximity = findChild(panel, "proximity")
+        mouseClick(option)
+        replies[0]({isError: false})
+        mouseClick(proximity)
+        mouseClick(proximity)
+        compare(commands[2], ["demo-0", "proximity", "1"])
+        replies[data.first]({isError: false})
+        verify(!option.enabled)
+        replies[data.last]({isError: false})
+        // Wait can skip both the autoConnect update and the proximity off state.
+        report({proximity: true, autoConnect: false})
+        verify(option.enabled && !option.enabledValue)
+        mouseClick(option)
+        compare(commands[3], ["demo-0", "autoConnect", "1"])
+    }
+
     function test_disable_proximity() {
         report({proximity: true, autoConnect: false})
         const button = open("Nearby", "autoConnect")
@@ -152,6 +195,8 @@ TestCase {
         replies[0]({isError: false})
         mouseClick(findChild(panel, "proximity"))
         compare(commands[1], ["demo-0", "proximity", "0"])
+        replies[1]({isError: false})
+        verify(!button.enabled)
         // The intermediate autoConnect update can be skipped entirely.
         report({proximity: false, autoConnect: false})
         verify(!button.enabled && !button.enabledValue)
