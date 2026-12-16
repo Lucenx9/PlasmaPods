@@ -102,8 +102,11 @@ QQC.Slider {
             canceled = false
         }
     }
-    onMoved: {
-        modified = true
-        if (!pressed) commit(Math.round(value))
+    onMoved: if (pressed) modified = true
+    onValueChanged: {
+        // AT-SPI writes value directly. Bound reports already match targetValue.
+        if (pressed || value === targetValue) return
+        if (enabled && visible && pair) commit(Math.round(value))
+        restore()
     }
 }
