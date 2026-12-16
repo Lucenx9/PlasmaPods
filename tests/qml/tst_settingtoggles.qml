@@ -145,6 +145,116 @@ TestCase {
         compare(commands[1], ["demo-0", "remember.personal", "1"])
     }
 
+    function test_pending_pause_off_data() {
+        return [
+            {tag: "auto", key: "resume"},
+            {tag: "auto-rejected", key: "resume", reject: true},
+            {tag: "speech", key: "duckResume"},
+            {tag: "speech-rejected", key: "duckResume", reject: true}
+        ]
+    }
+
+    function test_pending_pause_off(data) {
+        const autoPause = data.key === "resume"
+        if (autoPause) {
+            verify(waitForPolish(panel))
+            mouseClick(findChild(panel, "pause"))
+        }
+        const mode = open("Audio", "duckMode")
+        if (!autoPause) {
+            mode.forceActiveFocus()
+            keyClick(Qt.Key_Up)
+        }
+        const resume = findChild(panel, data.key)
+        mouseClick(resume)
+        compare(commands, [["demo-0", autoPause ? "pause" : "duckMode", autoPause ? "0" : "1"]])
+        replies[0]({isError: !!data.reject, error: {message: "Could not save settings"}})
+        report({volume: 60})
+        mouseClick(resume)
+        if (data.reject) compare(commands[1], ["demo-0", data.key, autoPause ? "0" : "1"])
+        else compare(commands.length, 1)
+    }
+
+    function test_pending_auto_pause_reversal() {
+        const pause = findChild(panel, "pause")
+        verify(waitForPolish(panel))
+        mouseClick(pause)
+        mouseClick(pause)
+        replies[0]({isError: false})
+        open("Audio", "duckMode")
+        const resume = findChild(panel, "resume")
+        mouseClick(resume)
+        compare(commands.length, 2)
+        replies[1]({isError: false})
+        mouseClick(resume)
+        compare(commands[2], ["demo-0", "resume", "0"])
+    }
+
+    function test_rejected_return_to_pause_data() {
+        return [{tag: "in-order"}, {tag: "late-reply", late: true}, {tag: "both-rejected", rejectBoth: true}]
+    }
+
+    function test_rejected_return_to_pause(data) {
+        const mode = open("Audio", "duckMode")
+        const resume = findChild(panel, "duckResume")
+        mode.forceActiveFocus()
+        keyClick(Qt.Key_Up)
+        keyClick(Qt.Key_Down)
+        const rejected = {isError: true, error: {message: "Could not save settings"}}
+        if (!data.late) replies[0](data.rejectBoth ? rejected : {isError: false})
+        replies[1](rejected)
+        mouseClick(resume)
+        if (data.rejectBoth) {
+            compare(commands[2], ["demo-0", "duckResume", "1"])
+            return
+        }
+        compare(commands.length, 2)
+        if (data.late) replies[0]({isError: false})
+        report({volume: 60})
+        compare(mode.currentIndex, 1)
+        verify(!resume.enabled)
+    }
+
+    function test_reverse_speech_pause_data() {
+        return [{tag: "intermediate", intermediate: true}, {tag: "coalesced", coalesced: true}, {tag: "rejected", reject: true},
+                {tag: "late-reply", late: true}, {tag: "late-report", lateReport: true}, {tag: "confirmed-on", on: true}]
+    }
+
+    function test_reverse_speech_pause(data) {
+        const resume = open("Audio", "duckResume")
+        const mode = findChild(panel, "duckMode")
+        mouseClick(resume)
+        replies[0]({isError: false})
+        if (data.on) report({duckResume: true})
+        mode.forceActiveFocus()
+        keyClick(Qt.Key_Up)
+        if (data.reject) {
+            replies[1]({isError: true, error: {message: "Could not save settings"}})
+            verify(resume.enabled && resume.enabledValue)
+            return
+        }
+        if (!data.late) replies[1]({isError: false})
+        if (data.intermediate) report({duckMode: 1})
+        keyClick(Qt.Key_Down)
+        compare(commands[2], ["demo-0", "duckMode", "2"])
+        replies[2]({isError: false})
+        // Wait can skip the reset or deliver it after the next edit.
+        if (data.intermediate || data.coalesced) report()
+        verify(waitForPolish(panel))
+        mouseClick(resume)
+        compare(commands[3], ["demo-0", "duckResume", "1"])
+        replies[3]({isError: false})
+        if (data.late) replies[1]({isError: false})
+        if (data.lateReport) report({duckResume: true})
+        if (!data.intermediate && !data.coalesced) {
+            report({duckMode: 1})
+            report()
+        }
+        verify(resume.enabledValue)
+        report({duckResume: true})
+        verify(resume.enabledValue)
+    }
+
     function test_pending_proximity_off_data() {
         return [{tag: "autoConnect"}, {tag: "lidPopup"}]
     }

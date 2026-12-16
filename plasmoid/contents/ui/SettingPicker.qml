@@ -6,8 +6,8 @@ Picker {
     required property int reportedIndex
     property int confirmedIndex: reportedIndex
     readonly property string pair: api.ready ? api.current : ""
-    property int revision: 0
-    property int submittedIndex: -1
+    property var submission: null
+    readonly property int submittedIndex: submission?.index ?? -1
     property int initialFallback: -1
     property var earlierTargets: []
     readonly property bool sending: submittedIndex >= 0 && !readback.running
@@ -16,7 +16,7 @@ Picker {
     function sync() {
         readback.stop()
         earlierTargets = []
-        submittedIndex = -1
+        submission = null
         currentIndex = Qt.binding(() => reportedIndex)
     }
 
@@ -42,6 +42,8 @@ Picker {
     Connections {
         target: picker.api
         function onStateChanged() {
+            // An unrelated snapshot can predate a mode change that resets another setting.
+            if (picker.submission?.reset) return
             // A matching sent hint may arrive before the first device report.
             if (!picker.sending && !picker.earlierTargets.length &&
                     picker.reportedIndex !== picker.submittedIndex) picker.sync()
@@ -58,32 +60,39 @@ Picker {
         if (popup?.visible) {
             popup.close()
         }
-        revision++
         sync()
     }
 
-    function submit(key, amount, index = amount) {
+    function submit(key, amount, index = amount, resetToggle = null) {
         // Return can activate the old selection during the exit transition.
         if (closing) {
             restoreIndex()
             return
         }
         // Wait can deliver an earlier selection after the latest SetFor succeeds.
-        if (submittedIndex >= 0) earlierTargets.push({version: revision, index: submittedIndex})
+        if (submission) earlierTargets.push(submission)
         else initialFallback = confirmedIndex < 0 ? reportedIndex : -1
-        const version = ++revision
+        const choice = {index, reset: resetToggle?.track(false)}
         readback.stop()
-        submittedIndex = index
+        submission = choice
         currentIndex = index
         const target = picker
         api.send(key, amount, accepted => {
+            if (choice.reset) choice.reset(accepted)
             if (!target) return
-            if (version !== target.revision) {
-                if (!accepted) target.earlierTargets = target.earlierTargets.filter(entry => entry.version !== version)
+            choice.accepted = accepted
+            if (choice !== target.submission) {
+                if (!accepted) target.earlierTargets = target.earlierTargets.filter(entry => entry !== choice)
                 return
             }
-            if (accepted && target.submittedIndex >= 0 &&
-                    (target.confirmedIndex !== target.submittedIndex || target.earlierTargets.length))
+            if (!accepted) {
+                // A rejected reversal leaves the preceding selection in effect.
+                target.submission = target.earlierTargets.pop() ?? null
+                if (!target.submission) return target.sync()
+                target.currentIndex = target.submittedIndex
+                if (!target.submission.accepted) return
+            }
+            if (target.confirmedIndex !== target.submittedIndex || target.earlierTargets.length)
                 readback.restart()
             else target.sync()
         })

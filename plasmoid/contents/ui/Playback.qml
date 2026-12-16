@@ -48,6 +48,7 @@ ColumnLayout {
         api: view.api
         setting: "resume"
         visible: view.api.state.pause ?? false
+        enabled: visible && view.api.autoPause.value && !view.api.autoPause.sending
         symbol: "media-playback-start"
         text: view.api.translate("Resume when worn again")
     }
@@ -70,6 +71,7 @@ ColumnLayout {
             text: view.api.translate("During conversations")
         }
         SettingPicker {
+            id: speechMode
             api: view.api
             Layout.fillWidth: parent.columns === 1
             objectName: "duckMode"
@@ -77,13 +79,17 @@ ColumnLayout {
             implicitContentWidthPolicy: QQC.ComboBox.WidestText
             model: ["Volume cap", "Relative volume", "Pause playback"].map(label => view.api.translate(label))
             reportedIndex: view.duckMode
-            onActivated: i => submit("duckMode", i)
+            // Leaving Pause resets resume in the same command, before any later edits.
+            onActivated: i => submit("duckMode", i, i, i === 2 ? null : speechResume)
         }
     }
     SettingToggle {
+        id: speechResume
         api: view.api
         setting: "duckResume"
+        available: view.duckMode === 2 || speechMode.submittedIndex === 2
         visible: view.api.supports("conversation") && view.duckMode === 2
+        enabled: visible && speechMode.currentIndex === 2 && !speechMode.sending
         symbol: "media-playback-start"
         text: view.api.translate("Resume if speech ends within 30 s")
     }

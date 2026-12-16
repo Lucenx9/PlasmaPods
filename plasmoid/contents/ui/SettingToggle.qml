@@ -6,10 +6,11 @@ Toggle {
     property alias available: request.available
     property alias deviceSetting: request.deviceSetting
     property alias reported: request.reported
-    readonly property bool sending: request.requests.some(item => !item.accepted)
+    readonly property bool sending: request.sending
     readonly property bool awaitingReport: request.awaitingReport
     signal accepted(bool value)
 
+    function track(value) { return request.track(value) }
     function clearPending() { request.requests = [] }
 
     objectName: setting
