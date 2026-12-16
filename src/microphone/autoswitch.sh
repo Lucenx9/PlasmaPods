@@ -5,10 +5,10 @@ export LC_ALL=C
 key=bluetooth.autoswitch-to-headset-profile
 control() { timeout -k 1 2 wpctl settings "$key" "$@" </dev/null; }
 
-# wpctl can briefly miss a registered key and exit successfully.
+# Retry transient connection errors as well as a missing key reported with exit 0.
 setting() {
     for attempt in 1 2 3; do
-        value=$(control) || return 1
+        value=$(control) || continue
         if [ "$value" != "Setting '$key' not found" ]; then
             printf '%s\n' "$value"
             return

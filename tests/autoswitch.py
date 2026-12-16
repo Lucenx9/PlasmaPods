@@ -57,6 +57,10 @@ case "${3:-}" in
         if [ -e retry-false ] && [ ! -e missing ]; then
             touch missing
             echo "Setting '$2' not found"
+        elif [ -e retry-true ] && [ ! -e interrupted ]; then
+            # The first read before retrying the restore cannot reach PipeWire.
+            touch interrupted
+            exit 2
         else
             echo "Value: $(cat value)"
         fi ;;
