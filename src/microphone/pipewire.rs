@@ -26,6 +26,8 @@ fn source(reusable: bool) -> Result<Child> {
     } else {
         Command::new("pw-cat")
     };
+    // On PipeWire 1.6 a shared driver can keep an unlinked leaf running.
+    // A dedicated link group lets the source pause when the last reader leaves.
     Ok(command
         .args([
             "-p",
@@ -38,7 +40,7 @@ fn source(reusable: bool) -> Result<Child> {
             "--target=0",
             "-P",
             r#"{ media.class = Audio/Source node.virtual = true node.name = PlasmaPods_HD
-              node.description = "PlasmaPods HD" priority.session = 1
+              node.description = "PlasmaPods HD" node.link-group = PlasmaPods_HD priority.session = 1
               adapter.auto-port-config = { mode = dsp monitor = false position = preserve } }"#,
             "-",
         ])
@@ -155,17 +157,21 @@ async fn serve(
 }
 
 fn discard_pcm(output: &ChildStdin) -> std::io::Result<()> {
-    use std::{io::Read, os::fd::AsRawFd};
+    use std::os::fd::AsRawFd;
     // Open a separate nonblocking reader on our own anonymous pipe. The
     // producer has stopped, and pw-cat must retain its blocking descriptor.
     let reader = tokio::net::unix::pipe::OpenOptions::new()
         .open_receiver(format!("/proc/self/fd/{}", output.as_raw_fd()))?;
-    let mut pipe = std::fs::File::from(reader.into_nonblocking_fd()?);
+    discard_available(std::fs::File::from(reader.into_nonblocking_fd()?))
+}
+
+fn discard_available(mut pipe: impl std::io::Read) -> std::io::Result<()> {
     let mut block = Zeroizing::new([0; 4096]);
     loop {
         match pipe.read(&mut block[..]) {
             Ok(0) => return Ok(()),
             Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
             Err(e) => return Err(e),
         }
@@ -312,6 +318,10 @@ async fn feed(mut input: ChildStdin, packets: &mut Packets) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../tests/common/microphone_idle.rs"]
+mod microphone_idle;
 
 #[cfg(test)]
 mod tests {
@@ -528,16 +538,18 @@ mod tests {
         let (input, packets) = mpsc::channel(8);
         // Like the session, receive each phase before the next one is sent.
         let (events, mut rx) = mpsc::channel(1);
-        let (demand, _) = watch::channel(false);
+        let (demand, requested) = watch::channel(false);
         let worker = tokio::spawn(run(packets, events, None, Some(demand)));
         assert_eq!(rx.recv().await, Some(Phase::Ready));
         // An app can leave before the AirPods send any audio, after the
         // source has started waiting for samples.
         let mut reader = consumer(64000).await?;
         assert_eq!(rx.recv().await, Some(Phase::Starting));
+        assert!(*requested.borrow());
         sleep(Duration::from_millis(300)).await;
         reader.kill().await?;
         assert_eq!(rx.recv().await, Some(Phase::Ready));
+        assert!(!*requested.borrow());
         // The second app leaves during a gap in the audio.
         for frames in [400, 40] {
             let mut reader = consumer(64000).await?;
@@ -551,6 +563,7 @@ mod tests {
             }
             reader.kill().await?;
             assert_eq!(rx.recv().await, Some(Phase::Ready));
+            assert!(!*requested.borrow());
             feed.abort();
         }
         suspend(&bus).await?;
