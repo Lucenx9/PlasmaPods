@@ -67,6 +67,10 @@ TestCase {
             if (!row.visible) continue
             compare(row.Accessible.role, Accessible.Button, row.objectName)
             verify(row.height >= 40, row.objectName + " height " + row.height)
+            row.Accessible.pressAction()
+            verify(!row.visible && visibleText(panel, row.text), row.objectName)
+            findChild(panel, "preferences").clicked()
+            verify(row.visible, row.objectName)
         }
     }
 
