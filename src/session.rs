@@ -363,7 +363,7 @@ impl App<'_> {
         let prefs = self.prefs.get(self.preference_key().as_deref());
         self.state.session.pause = prefs.pause;
         self.state.resume = prefs.resume;
-        self.state.duck = prefs.duck.min(99);
+        self.state.duck = prefs.duck;
         self.state.history_enabled = prefs.history && self.state.current.is_some();
         self.state.popup = prefs.popup;
         self.state.session.set_alerts(prefs.alerts);
@@ -379,8 +379,8 @@ impl App<'_> {
         self.state.proximity = prefs.proximity;
         self.state.lid_popup = prefs.proximity && prefs.lid_popup;
         self.state.pause_last = prefs.pause_last;
-        self.state.duck_mode = prefs.duck_mode.min(2);
-        self.state.duck_resume = prefs.duck_mode == 2 && prefs.duck_resume;
+        self.state.duck_mode = prefs.duck_mode;
+        self.state.duck_resume = prefs.duck_resume;
         self.state.auto_connect = prefs.proximity && prefs.auto_connect;
         self.state.export_battery = prefs.export_battery;
         self.state.language = self.prefs.language;
