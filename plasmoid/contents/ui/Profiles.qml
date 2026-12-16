@@ -40,13 +40,15 @@ ColumnLayout {
     onSlotChanged: loadRule()
     onVisibleChanged: loadRule()
 
-    QQC.ComboBox {
-        popup.focus: false
+    Picker {
         Layout.fillWidth: true
         Accessible.name: root.api.translate("Listening profiles")
         model: ["Music", "Work", "Travel", "Gaming"].map(s => root.api.translate(s))
         // Translating the model resets currentIndex. Only user input should change profiles.
-        onActivated: index => root.slot = index + 1
+        onActivated: index => {
+            if (closing) currentIndex = root.slot - 1
+            else root.slot = index + 1
+        }
         onModelChanged: currentIndex = root.slot - 1
     }
     QQC.Label {
