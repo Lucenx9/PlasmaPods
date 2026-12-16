@@ -328,6 +328,87 @@ TestCase {
         }
     }
 
+    function reportCycle(value) {
+        bridge.state = {status:"ready", current:"demo-0", cycle_mask:14, savedControls:{},
+            device:{model:{controls:["cycle"]}, settings:value === undefined ? {} : {cycle:value}}}
+    }
+
+    function test_cycle_reversal_data() {
+        return [{tag:"pending", late:true}, {tag:"accepted"}, {tag:"retry", reject:true},
+                {tag:"first-rejected", firstRejected:true}, {tag:"missing", missing:true}]
+    }
+
+    function test_cycle_reversal(data) {
+        const original = bridge.state
+        const apply = findChild(hardware, "applyCycle")
+        const adaptive = findChild(hardware, "cycle8")
+        const failure = {isError:true, error:{message:"Command failed"}}
+        try {
+            deferReply = true
+            reportCycle(data.missing ? undefined : 6)
+            showPage(hardware)
+            mouseClick(adaptive)
+            mouseClick(apply)
+            compare(lastAmount, "14")
+            const first = pendingReply
+            if (!data.late && !data.firstRejected) first({isError:false})
+            mouseClick(adaptive)
+            verify(!adaptive.checked)
+            if (data.firstRejected) {
+                first(failure)
+                verify(!apply.enabled)
+                return
+            }
+            mouseClick(apply)
+            compare(commands, 2, "Allow restoring the original cycle before the first report")
+            compare(lastAmount, "6")
+            if (data.reject) {
+                pendingReply(failure)
+                verify(apply.enabled)
+                mouseClick(apply)
+                compare(commands, 3)
+                compare(lastAmount, "6")
+            }
+            pendingReply({isError:false})
+            verify(!apply.enabled, "The accepted reversal no longer needs Apply")
+            if (data.late) first({isError:false})
+            reportCycle(14)
+            verify(!adaptive.checked, "The first report must not undo the reversal")
+            reportCycle(6)
+            verify(!apply.enabled)
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = original
+        }
+    }
+
+    function test_cycle_repeated_apply_shares_one_report() {
+        const original = bridge.state
+        const apply = findChild(hardware, "applyCycle")
+        const adaptive = findChild(hardware, "cycle8")
+        try {
+            deferReply = true
+            reportCycle(6)
+            showPage(hardware)
+            mouseClick(adaptive)
+            for (let i = 0; i < 2; ++i) {
+                mouseClick(apply)
+                compare(commands, i + 1)
+                compare(lastAmount, "14")
+                pendingReply({isError:false})
+            }
+            reportCycle(14)
+            verify(adaptive.checked && !apply.enabled)
+            reportCycle(6)
+            verify(!adaptive.checked && !apply.enabled, "A fresh report must replace the confirmed cycle")
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = original
+        }
+    }
+
     function test_saved_cycle_waits_for_off_permission() {
         const original = bridge.state
         const off = findChild(hardware, "cycle1")
