@@ -10,15 +10,11 @@ QQC.Slider {
     readonly property string pair: api.ready ? api.current : ""
     property bool canceled: false
     property bool modified: false
-    property int revision: 0
-    // SetFor may finish before Wait delivers the new value.
-    property int requested: -1
-    readonly property real targetValue: requested < 0 ? reportedValue : requested
-    property bool sending: false
-    readonly property bool awaitingReport: api.sent[setting] !== undefined || (requested >= 0 && !sending)
-    // Wait may still deliver earlier targets after the last SetFor succeeds.
-    property var earlierTargets: []
-    onRequestedChanged: if (requested < 0) earlierTargets = []
+    // Until Wait catches up, rejecting one SetFor must preserve the preceding edit.
+    property var requests: []
+    readonly property var latest: requests[requests.length - 1]
+    readonly property real targetValue: latest?.amount ?? reportedValue
+    readonly property bool awaitingReport: api.sent[setting] !== undefined || latest === readback.target
     readonly property real confirmedValue: {
         if (!api.supports(setting)) return reportedValue // Host volume
         const device = api.state.device
@@ -28,22 +24,27 @@ QQC.Slider {
         return inverted ? 100 - amount : amount
     }
     onConfirmedValueChanged: {
-        if (confirmedValue < 0 || requested < 0) return
+        if (confirmedValue < 0 || !latest) return
         // After a reversal the same value can also be an earlier step.
         // Prefer the latest target because Wait can skip intermediate states.
-        const index = confirmedValue === requested ? -1 :
-            earlierTargets.findIndex(target => target.amount === confirmedValue)
-        if (index >= 0) {
-            earlierTargets.splice(0, index + 1)
-        } else if (!sending || confirmedValue === requested) {
-            requested = -1
-        }
+        const index = confirmedValue === latest.amount ? requests.length - 1 :
+            requests.findIndex(request => request.amount === confirmedValue)
+        if (index >= 0) requests = requests.slice(index + 1)
+        else if (latest === readback.target) requests = []
+        else expire(requests.length - 1)
     }
-    // A rounded device value may never produce a change notification.
+    // Delayed reports can still match expired steps, but a rejection cannot restore them.
+    function expire(count) {
+        for (let i = 0; i < count; ++i) requests[i].expired = true
+        if (count === requests.length) requests = []
+    }
+
+    // Only a newer accepted edit starts a new window for a rounded device value.
     Timer {
         id: readback
         interval: 4000
-        onTriggered: requested = -1
+        property var target: null
+        onTriggered: expire(requests.indexOf(target) + 1)
     }
     from: 0
     to: 100
@@ -68,22 +69,20 @@ QQC.Slider {
             restore()
             return
         }
-        if (requested >= 0) earlierTargets.push({version: revision, amount: requested})
-        const version = ++revision
-        readback.stop()
-        sending = true
-        requested = amount
+        const request = {amount}
+        requests = requests.concat([request])
         api.send(setting, inverted ? 100 - amount : amount, accepted => {
-            if (version !== revision) {
-                if (!accepted) earlierTargets = earlierTargets.filter(target => target.version !== version)
+            const index = requests.indexOf(request)
+            if (index < 0) return
+            if (accepted) {
+                if (!request.expired && index > requests.indexOf(readback.target)) {
+                    readback.target = request
+                    readback.restart()
+                }
                 return
             }
-            sending = false
-            if (accepted && requested >= 0) {
-                readback.restart()
-                return
-            }
-            requested = -1
+            const remaining = requests.filter(item => item !== request)
+            requests = remaining[remaining.length - 1]?.expired ? [] : remaining
             if (!pressed) restore()
         })
     }
@@ -91,10 +90,7 @@ QQC.Slider {
     // SetFor uses the selection at send time. Never carry a drag or a held key across pairs.
     onPairChanged: {
         repeatStep = 0
-        revision++
-        readback.stop()
-        sending = false
-        requested = -1
+        requests = []
         if (pressed) canceled = true
         else restore()
     }
