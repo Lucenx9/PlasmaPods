@@ -17,6 +17,7 @@ Timer {
     property var requests: []
     readonly property var latest: requests[requests.length - 1]
     readonly property bool value: latest?.value ?? displayValue
+    readonly property bool sending: requests.some(item => !item.accepted)
     readonly property bool awaitingReport: running || api.sent[setting] !== undefined
     signal accepted(bool value)
 
@@ -32,16 +33,20 @@ Timer {
         requests = index < 0 ? [] : requests.slice(index + 1)
     }
 
-    function submit(value) {
+    function track(value) {
         const target = toggle
         const request = {value}
         requests = requests.concat([request])
-        api.send(setting, Number(value), accepted => {
+        return accepted => {
             if (!target || !target.requests.includes(request)) return
             target.requests = accepted
                 ? target.requests.map(item => item === request ? {value, accepted} : item)
                 : target.requests.filter(item => item !== request)
             if (accepted) target.accepted(value)
-        })
+        }
+    }
+
+    function submit(value) {
+        api.send(setting, Number(value), track(value))
     }
 }
