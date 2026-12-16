@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
@@ -8,42 +9,57 @@ ColumnLayout {
     required property Bridge api
     spacing: 10
     property int slot: 1
-    readonly property var profile: api.state.profiles?.[slot - 1]
-    readonly property var saved: profile?.settings
-    readonly property string bindingId: profile?.app ?? ""
     readonly property var labels: ["", "Off", "Noise Cancellation", "Transparency", "Adaptive"]
-    property var submissions: []
-    readonly property string requestedApp: submissions.length ? submissions[submissions.length - 1].app : bindingId
+    readonly property var profileNames: ["Music", "Work", "Travel", "Gaming"]
+    readonly property var activeRule: rules.count ? rules.objectAt(slot - 1) : null
+    readonly property var saved: activeRule?.profile?.settings
+
     function loadRule() {
-        submissions = []
-        rule.text = bindingId
+        rule.text = activeRule?.requestedApp ?? ""
     }
     function saveApp(remove = false) {
         const app = remove ? "" : rule.text.trim()
+        const target = activeRule
         const submission = {app: remove ? "" : rule.appId, text: rule.text}
-        submissions = submissions.concat([submission])
+        target.submissions = target.submissions.concat([submission])
         api.send("profileRule", slot + ":" + app, accepted => {
-            if (!accepted) submissions = submissions.filter(item => item !== submission)
+            if (!accepted && target) target.submissions = target.submissions.filter(item => item !== submission)
         })
     }
-    onBindingIdChanged: {
-        const index = submissions.findIndex(item => item.app === bindingId)
-        if (index < 0) loadRule()
-        else {
-            // Wait can skip intermediate reports. Only the latest request may update the draft.
-            const latest = submissions[submissions.length - 1]
-            submissions = submissions.slice(index + 1)
-            if (latest.app === bindingId && rule.text === latest.text) rule.text = bindingId
+    onActiveRuleChanged: loadRule()
+    onVisibleChanged: loadRule()
+
+    // Wait can deliver a rule change while a different profile is selected.
+    Instantiator {
+        id: rules
+        model: root.profileNames.length
+        delegate: QtObject {
+            required property int index
+            readonly property var profile: root.api.state.profiles?.[index]
+            readonly property string bindingId: profile?.app ?? ""
+            readonly property string pair: root.api.ready && profile?.settings ? root.api.current : ""
+            readonly property bool selected: root.slot === index + 1
+            property var submissions: []
+            readonly property var latest: submissions[submissions.length - 1]
+            readonly property string requestedApp: latest?.app ?? bindingId
+            onPairChanged: {
+                submissions = []
+                if (selected) rule.text = bindingId
+            }
+            onBindingIdChanged: {
+                const match = submissions.findIndex(item => item.app === bindingId)
+                // An intermediate report must leave a newer draft intact.
+                if (selected && (match < 0 || (latest.app === bindingId && rule.text === latest.text)))
+                    rule.text = bindingId
+                submissions = match < 0 ? [] : submissions.slice(match + 1)
+            }
         }
     }
-    onSavedChanged: if (!saved) loadRule()
-    onSlotChanged: loadRule()
-    onVisibleChanged: loadRule()
 
     Picker {
         Layout.fillWidth: true
         Accessible.name: root.api.translate("Listening profiles")
-        model: ["Music", "Work", "Travel", "Gaming"].map(s => root.api.translate(s))
+        model: root.profileNames.map(s => root.api.translate(s))
         // Translating the model resets currentIndex. Only user input should change profiles.
         onActivated: index => {
             if (closing) currentIndex = root.slot - 1
@@ -101,7 +117,7 @@ ColumnLayout {
         icon.name: "audio-volume-high"
         enabled: !!root.saved
         onClicked: {
-            root.submissions = []
+            root.activeRule.submissions = []
             root.api.send("profileDetect", root.slot)
         }
     }
@@ -125,13 +141,13 @@ ColumnLayout {
             objectName: "saveRule"
             Layout.fillWidth: true
             text: root.api.translate("Save rule")
-            enabled: !!root.saved && !!rule.appId && root.requestedApp !== rule.appId
+            enabled: !!root.saved && !!rule.appId && root.activeRule?.requestedApp !== rule.appId
             onClicked: root.saveApp()
         }
         QQC.Button {
             Layout.fillWidth: true
             objectName: "removeRule"
-            enabled: !!root.requestedApp
+            enabled: !!root.activeRule?.requestedApp
             text: root.api.translate("Remove rule")
             onClicked: root.saveApp(true)
         }
