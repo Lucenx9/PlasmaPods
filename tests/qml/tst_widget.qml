@@ -165,7 +165,10 @@ TestCase {
             tryCompare(picker, "displayText", "AirPods (1)")
             picker.popup.open()
             tryCompare(picker.popup, "opened", true)
-            tryVerify(() => picker.popup.contentItem.itemAtIndex(1)?.contentItem.text === "AirPods (2)")
+            // The KDE desktop style wraps the list in a ScrollView.
+            const content = picker.popup.contentItem
+            const list = content instanceof ListView ? content : content.contentItem
+            tryVerify(() => list.itemAtIndex(1)?.contentItem.text === "AirPods (2)")
         } finally {
             picker.popup.close()
             bridge.state = original
