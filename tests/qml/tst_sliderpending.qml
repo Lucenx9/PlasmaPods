@@ -49,6 +49,54 @@ TestCase {
         compare(commands[1].amount, 50)
     }
 
+    function test_accessible_value_data() {
+        return [{tag: "volume"}, {tag: "level"}, {tag: "chime"}]
+    }
+
+    function test_accessible_value(data) {
+        slider.setting = data.tag
+        // Qt's accessible value interface writes the property without a drag or moved().
+        slider.value = 66
+        compare(commands.length, 1)
+        compare(commands[0].method, "SetFor")
+        compare(commands[0].pair, "demo-0")
+        compare(commands[0].key, data.tag)
+        compare(commands[0].amount, data.tag === "level" ? 34 : 66)
+        commands[0].reply({isError: false})
+        slider.reportedValue = 66
+        slider.reportedValue = 40
+        compare(slider.value, 40)
+        compare(commands.length, 1)
+        slider.value = 0
+        compare(commands[1].amount, data.tag === "level" ? 100 : 0)
+        commands[1].reply({isError: true, error: {message: "Command failed"}})
+        compare(slider.value, 40)
+        compare(commands.length, 2)
+    }
+
+    function test_inactive_slider_ignores_value_writes() {
+        slider.setting = "volume"
+        try {
+            slider.enabled = false
+            slider.value = 25
+            compare(slider.value, 50)
+            slider.visible = false
+            slider.enabled = true
+            slider.value = 75
+            compare(slider.value, 50)
+            bridge.state = {}
+            slider.visible = true
+            slider.value = 0
+            bridge.state = {status: "ready", current: "demo-1"}
+            slider.reportedValue = 80
+            compare(slider.value, 80)
+            compare(commands.length, 0)
+        } finally {
+            slider.enabled = true
+            slider.visible = true
+        }
+    }
+
     function test_held_arrow_data() {
         return [{tag:"switch", delta:1}, {tag:"reconnect", delta:-1}, {tag:"refresh", delta:1}]
     }
