@@ -414,6 +414,10 @@ impl App<'_> {
             }
             ("history", 1, "ready") if self.state.history_enabled => Ok(()),
             ("history", 1, "ready") => {
+                // Fallback preferences can hide an existing opt-in and its saved readings.
+                self.prefs
+                    .ensure_loaded()
+                    .context("Could not save settings")?;
                 self.history.clear(&key, self.state.demo)?;
                 self.preference("history", 1)?;
                 // Cached levels can populate the chart but aren't a new report.
