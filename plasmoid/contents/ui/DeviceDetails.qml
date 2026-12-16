@@ -8,6 +8,7 @@ ColumnLayout {
     objectName: "details"
     property var serials: []
     property int requestId: 0
+    readonly property string pair: api.ready ? api.current : ""
     readonly property string reportedName: api.state.name ?? ""
     property var renames: []
     readonly property var latestRename: renames[renames.length - 1]
@@ -23,17 +24,17 @@ ColumnLayout {
             return false
         }
     }
-    function clear() {
+    function clearEditor() {
         requestId++
         renameId++
         serials = []
         editor.clear()
-        renames = []
     }
-    onVisibleChanged: if (!visible) clear()
-    Connections {
-        target: details.api
-        function onCurrentChanged() { details.clear() }
+    // Closing the page hides private details, but a rename can still be in flight.
+    onVisibleChanged: if (!visible) clearEditor()
+    onPairChanged: {
+        clearEditor()
+        renames = []
     }
     // Consecutive retries can share a report. New → Old → New needs both New entries.
     onReportedNameChanged: {

@@ -25,7 +25,7 @@ TestCase {
         bridge.state = {status: "ready", current: "demo-0", name}
     }
     function init() {
-        page.clear()
+        bridge.state = {}
         commands = []
         report("Old")
         bridge.lastError = ""
@@ -122,6 +122,45 @@ TestCase {
         verify(page.awaitingName)
         report("Old")
         compare(page.sentName, "")
+    }
+    function test_reopen_before_report_data() {
+        return [{tag:"pending"}, {tag:"accepted"}, {tag:"rejected"}, {tag:"reported"}]
+    }
+    function test_reopen_before_report(data) {
+        const editor = findChild(page, "nameEditor")
+        rename("New")
+        const firstReply = respond
+        if (data.tag === "accepted") firstReply({isError:false})
+        page.visible = false
+        if (data.tag === "reported") report("New")
+        if (data.tag === "rejected") firstReply({isError:true, error:{message:"Could not send command"}})
+        page.visible = true
+        compare(editor.text, "")
+        editor.text = "Old"
+        editor.forceActiveFocus()
+        keyClick(Qt.Key_Return)
+        if (data.tag === "rejected") {
+            compare(commands.length, 1)
+            compare(page.sentName, "")
+            return
+        }
+        compare(commands[1], ["demo-0", "rename", "Old"])
+        if (data.tag === "pending") firstReply({isError:false})
+        compare(page.sentName, "Old")
+        respond({isError:false})
+        report("New")
+        report("Old")
+        compare(page.sentName, "")
+    }
+    function test_reopen_ignores_late_serial_numbers() {
+        findChild(page, "serialToggle").clicked()
+        const serialReply = respond
+        rename("New")
+        page.visible = false
+        page.visible = true
+        serialReply({isError:false, value:'["DEMO123"]'})
+        compare(page.serials.length, 0)
+        compare(page.sentName, "New")
     }
     function test_pair_change_during_rename_data() {
         return [{tag: "switch"}, {tag: "reconnect"}]
