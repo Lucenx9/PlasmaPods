@@ -11,7 +11,10 @@ Toggle {
     signal accepted(bool value)
 
     function track(value) { return request.track(value) }
-    function clearPending() { request.requests = [] }
+    function acceptReset() {
+        const finish = track(false)
+        finish(true)
+    }
 
     objectName: setting
     enabled: available

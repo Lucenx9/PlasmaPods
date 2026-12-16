@@ -91,6 +91,9 @@ ColumnLayout {
                 id: entry
                 required property var modelData
                 objectName: "open" + modelData[0]
+                // The default list item role exposes only focus to AT-SPI.
+                Accessible.role: Accessible.Button
+                Accessible.onPressAction: if (entry.visible && entry.enabled) entry.clicked()
                 activeFocusOnTab: true
                 Layout.fillWidth: true
                 Layout.minimumHeight: 40
