@@ -17,7 +17,7 @@ Toggle {
     enabled: available
     enabledValue: request.value
     onChange: value => request.submit(value)
-    ToggleRequest {
+    SettingRequest {
         id: request
         api: control.api
         setting: control.setting

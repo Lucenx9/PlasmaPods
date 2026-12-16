@@ -203,7 +203,7 @@ Flickable {
                     id: muteButton
                     PairPressGuard { api: panel.api; button: muteButton }
                     objectName: "mute"
-                    ToggleRequest {
+                    SettingRequest {
                         id: mute
                         api: panel.api
                         setting: "mute"
