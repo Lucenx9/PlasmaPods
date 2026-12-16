@@ -16,6 +16,7 @@ QQC.ComboBox {
     property int initialFallback: -1
     property var earlierTargets: []
     readonly property bool sending: submittedIndex >= 0 && !readback.running
+    signal selectionAccepted(int index, int version)
     currentIndex: reportedIndex
 
     function sync() {
@@ -83,6 +84,7 @@ QQC.ComboBox {
         const target = picker
         api.send(key, amount, accepted => {
             if (!target) return
+            if (accepted) target.selectionAccepted(index, version)
             if (version !== target.revision) {
                 if (!accepted) target.earlierTargets = target.earlierTargets.filter(entry => entry.version !== version)
                 return

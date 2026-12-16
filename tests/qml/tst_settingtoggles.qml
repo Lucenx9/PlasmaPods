@@ -145,6 +145,84 @@ TestCase {
         compare(commands[1], ["demo-0", "remember.personal", "1"])
     }
 
+    function test_pending_pause_off_data() {
+        return [
+            {tag: "auto", key: "resume"},
+            {tag: "auto-rejected", key: "resume", reject: true},
+            {tag: "speech", key: "duckResume"},
+            {tag: "speech-rejected", key: "duckResume", reject: true}
+        ]
+    }
+
+    function test_pending_pause_off(data) {
+        const autoPause = data.key === "resume"
+        if (autoPause) {
+            verify(waitForPolish(panel))
+            mouseClick(findChild(panel, "pause"))
+        }
+        const mode = open("Audio", "duckMode")
+        if (!autoPause) {
+            mode.forceActiveFocus()
+            keyClick(Qt.Key_Up)
+        }
+        const resume = findChild(panel, data.key)
+        mouseClick(resume)
+        compare(commands, [["demo-0", autoPause ? "pause" : "duckMode", autoPause ? "0" : "1"]])
+        replies[0]({isError: !!data.reject, error: {message: "Could not save settings"}})
+        mouseClick(resume)
+        if (data.reject) compare(commands[1], ["demo-0", data.key, autoPause ? "0" : "1"])
+        else compare(commands.length, 1)
+    }
+
+    function test_reverse_speech_pause_data() {
+        return [{tag: "intermediate", intermediate: true}, {tag: "coalesced"},
+                {tag: "late-reply", late: true}, {tag: "rejected", reject: true}]
+    }
+
+    function test_reverse_speech_pause(data) {
+        const resume = open("Audio", "duckResume")
+        const mode = findChild(panel, "duckMode")
+        mouseClick(resume)
+        replies[0]({isError: false})
+        mode.forceActiveFocus()
+        keyClick(Qt.Key_Up)
+        if (data.reject) {
+            replies[1]({isError: true, error: {message: "Could not save settings"}})
+            verify(resume.enabled && resume.enabledValue)
+            return
+        }
+        if (!data.late) replies[1]({isError: false})
+        if (data.intermediate) report({duckMode: 1})
+        keyClick(Qt.Key_Down)
+        compare(commands[2], ["demo-0", "duckMode", "2"])
+        replies[2]({isError: false})
+        if (data.late) replies[1]({isError: false})
+        // Leaving Pause clears the opt-in even if Wait only reports the final mode.
+        report({duckMode: 2, duckResume: false})
+        verify(waitForPolish(panel))
+        mouseClick(resume)
+        compare(commands[3], ["demo-0", "duckResume", "1"])
+    }
+
+    function test_speech_resume_after_reversal() {
+        const mode = open("Audio", "duckMode")
+        const resume = findChild(panel, "duckResume")
+        mode.forceActiveFocus()
+        keyClick(Qt.Key_Up)
+        keyClick(Qt.Key_Down)
+        replies[1]({isError: false})
+        mouseClick(resume)
+        compare(commands[2], ["demo-0", "duckResume", "1"])
+        replies[2]({isError: false})
+        replies[0]({isError: false})
+        verify(resume.enabledValue)
+        report({duckMode: 1})
+        report({duckMode: 2, duckResume: false})
+        verify(resume.enabledValue)
+        report({duckMode: 2, duckResume: true})
+        verify(!resume.awaitingReport)
+    }
+
     function test_pending_proximity_off_data() {
         return [{tag: "autoConnect"}, {tag: "lidPopup"}]
     }

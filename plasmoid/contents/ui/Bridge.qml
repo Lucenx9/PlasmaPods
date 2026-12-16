@@ -35,6 +35,10 @@ QtObject {
         (!state.language && /^it($|[-_])/i.test(systemLanguage))
 
     readonly property string current: state.current ?? ""
+    readonly property ToggleRequest autoPause: ToggleRequest {
+        api: root
+        setting: "pause"
+    }
     // The panel and the tray action can both change Conversation Awareness.
     readonly property ToggleRequest conversation: ToggleRequest {
         api: root

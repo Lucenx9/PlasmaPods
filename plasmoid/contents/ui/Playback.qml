@@ -47,6 +47,7 @@ ColumnLayout {
         api: view.api
         setting: "resume"
         visible: view.api.state.pause ?? false
+        enabled: visible && view.api.autoPause.value
         symbol: "media-playback-start"
         text: view.api.translate("Resume when worn again")
     }
@@ -69,6 +70,7 @@ ColumnLayout {
             text: view.api.translate("During conversations")
         }
         SettingPicker {
+            id: speechMode
             api: view.api
             Layout.fillWidth: parent.columns === 1
             objectName: "duckMode"
@@ -77,12 +79,21 @@ ColumnLayout {
             model: ["Volume cap", "Relative volume", "Pause playback"].map(label => view.api.translate(label))
             reportedIndex: view.duckMode
             onActivated: i => submit("duckMode", i)
+            onSelectionAccepted: (index, version) => {
+                // Leaving Pause clears the opt-in. A late reply must spare newer edits.
+                if (index !== 2 && version > speechResume.modeRevisionAtEdit) speechResume.clearPending()
+            }
         }
     }
     SettingToggle {
+        id: speechResume
         api: view.api
         setting: "duckResume"
+        property int modeRevisionAtEdit: -1
+        onChange: modeRevisionAtEdit = speechMode.revision
+        available: view.duckMode === 2 || speechMode.submittedIndex === 2
         visible: view.api.supports("conversation") && view.duckMode === 2
+        enabled: visible && speechMode.currentIndex === 2 && !speechMode.sending
         symbol: "media-playback-start"
         text: view.api.translate("Resume if speech ends within 30 s")
     }
