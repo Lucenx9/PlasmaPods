@@ -21,6 +21,7 @@ TestCase {
         }
     }
     Pods.Profiles { id: page; api: bridge; width: parent.width }
+    readonly property var picker: page.children.find(child => child instanceof QQC.ComboBox)
 
     function init() {
         bridge.commands = []
@@ -29,7 +30,11 @@ TestCase {
                                    {settings: {mode: 3}, app: "org.example.Work"}]}
     }
 
-    function cleanup() { bridge.state = {} }
+    function cleanup() {
+        bridge.state = {}
+        page.slot = 1
+        picker.currentIndex = 0
+    }
 
     function report(app) {
         bridge.state = Object.assign({}, bridge.state, {
@@ -127,6 +132,79 @@ TestCase {
         compare(bridge.commands, [["profileRule", "1:org.example.Other.desktop"]])
     }
 
+    function test_return_before_report_data() {
+        return [{tag:"profile"}, {tag:"page", reopen:true}, {tag:"rejected", reject:true}]
+    }
+
+    function test_return_before_report(data) {
+        const rule = findChild(page, "appRule")
+        rule.text = "org.example.Other"
+        rule.forceActiveFocus()
+        keyClick(Qt.Key_Return)
+        const firstReply = bridge.reply
+        if (data.reopen) {
+            page.visible = false
+            page.visible = true
+        } else {
+            picker.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            compare(rule.text, "org.example.Work")
+            keyClick(Qt.Key_Up)
+        }
+        compare(rule.text, "org.example.Other")
+        firstReply(!data.reject)
+        const save = findChild(page, "saveRule")
+        compare(save.enabled, !!data.reject)
+        if (data.reject) return
+        rule.text = "org.example.Music"
+        rule.forceActiveFocus()
+        keyClick(Qt.Key_Return)
+        compare(bridge.commands[1], ["profileRule", "1:org.example.Music"])
+        report("org.example.Other")
+        compare(rule.text, "org.example.Music")
+        report("org.example.Music")
+        verify(!save.enabled)
+    }
+
+    function test_pending_rule_ends_with_session_data() {
+        return [{tag:"switch"}, {tag:"reconnect", reconnect:true}]
+    }
+
+    function test_pending_rule_ends_with_session(data) {
+        const rule = findChild(page, "appRule")
+        rule.text = "org.example.Other"
+        findChild(page, "saveRule").clicked()
+        const original = bridge.state
+        if (data.reconnect) bridge.state = {status:"offline", current:"demo-0"}
+        bridge.state = Object.assign({}, original, {current:data.reconnect ? "demo-0" : "demo-1"})
+        compare(rule.text, "org.example.Music")
+        verify(!findChild(page, "saveRule").enabled)
+        bridge.reply(false)
+        compare(rule.text, "org.example.Music")
+    }
+
+    function test_report_for_another_profile() {
+        const rule = findChild(page, "appRule")
+        const save = findChild(page, "saveRule")
+        rule.text = "org.example.Other"
+        save.clicked()
+        picker.forceActiveFocus()
+        keyClick(Qt.Key_Down)
+        rule.text = "org.example.Office"
+        save.clicked()
+        report("org.example.Other")
+        report(null)
+        compare(rule.text, "org.example.Office")
+        verify(!save.enabled)
+        keyClick(Qt.Key_Up)
+        compare(rule.text, "")
+        verify(!findChild(page, "removeRule").enabled)
+        keyClick(Qt.Key_Down)
+        compare(rule.text, "org.example.Office")
+        bridge.reply(false)
+        verify(save.enabled)
+    }
+
     function test_return_to_original_app() {
         const rule = findChild(page, "appRule")
         rule.forceActiveFocus()
@@ -155,7 +233,6 @@ TestCase {
     property Transition pickerExit: Transition { PauseAnimation { duration: 100 } }
 
     function test_cancel_preserves_draft() {
-        const picker = page.children.find(child => child instanceof QQC.ComboBox)
         const rule = findChild(page, "appRule")
         const exit = picker.popup.exit
         picker.popup.exit = pickerExit
@@ -179,7 +256,6 @@ TestCase {
     }
 
     function test_profile_menu() {
-        const picker = page.children.find(child => child instanceof QQC.ComboBox)
         picker.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Space)
         tryCompare(picker.popup, "opened", true)
@@ -193,7 +269,6 @@ TestCase {
     }
 
     function test_translate_while_editing() {
-        const picker = page.children.find(child => child instanceof QQC.ComboBox)
         const rule = findChild(page, "appRule")
         picker.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Down)
