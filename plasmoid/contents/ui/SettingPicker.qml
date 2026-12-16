@@ -10,7 +10,7 @@ Picker {
     readonly property int submittedIndex: submission?.index ?? -1
     property int initialFallback: -1
     property var earlierTargets: []
-    readonly property bool sending: submittedIndex >= 0 && !readback.running
+    readonly property bool sending: submittedIndex >= 0 && submission !== readback.lastAccepted
     currentIndex: reportedIndex
 
     function sync() {
@@ -20,10 +20,9 @@ Picker {
         currentIndex = Qt.binding(() => reportedIndex)
     }
 
-    Timer {
+    ReadbackTimer {
         id: readback
-        interval: 4000
-        onTriggered: picker.sync()
+        onTriggered: if (picker.submission === lastAccepted) picker.sync()
     }
 
     onConfirmedIndexChanged: {
@@ -73,28 +72,27 @@ Picker {
         if (submission) earlierTargets.push(submission)
         else initialFallback = confirmedIndex < 0 ? reportedIndex : -1
         const choice = {index, reset: resetToggle?.track(false)}
-        readback.stop()
         submission = choice
         currentIndex = index
         const target = picker
         api.send(key, amount, accepted => {
             if (choice.reset) choice.reset(accepted)
             if (!target) return
-            choice.accepted = accepted
+            if (accepted) readback.startFor(choice, target.earlierTargets.concat([target.submission]))
             if (choice !== target.submission) {
                 if (!accepted) target.earlierTargets = target.earlierTargets.filter(entry => entry !== choice)
                 return
             }
             if (!accepted) {
                 // A rejected reversal leaves the preceding selection in effect.
-                target.submission = target.earlierTargets.pop() ?? null
-                if (!target.submission) return target.sync()
+                const previous = target.earlierTargets.pop()
+                if (!previous || readback.expired(previous)) return target.sync()
+                target.submission = previous
                 target.currentIndex = target.submittedIndex
-                if (!target.submission.accepted) return
+                if (target.sending) return
             }
-            if (target.confirmedIndex !== target.submittedIndex || target.earlierTargets.length)
-                readback.restart()
-            else target.sync()
+            if (target.confirmedIndex === target.submittedIndex && !target.earlierTargets.length)
+                target.sync()
         })
     }
 }

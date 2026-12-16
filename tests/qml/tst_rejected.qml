@@ -566,6 +566,28 @@ TestCase {
         }
     }
 
+    function test_picker_rejection_after_readback_expires() {
+        deferReply = true
+        try {
+            showPage(hardware)
+            const field = findChild(hardware, "press")
+            field.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            pendingReply({isError: false})
+            keyClick(Qt.Key_Down)
+            wait(4400)
+            compare(field.currentIndex, 2)
+            pendingReply({isError: true, error: {message: "Command failed"}})
+            compare(field.currentIndex, 0)
+            keyClick(Qt.Key_Down)
+            compare(lastAmount, "1")
+            pendingReply({isError: true, error: {message: "Command failed"}})
+        } finally {
+            deferReply = false
+            pendingReply = null
+        }
+    }
+
     function test_picker_reconnect_and_missing_report() {
         const original = bridge.state
         try {
