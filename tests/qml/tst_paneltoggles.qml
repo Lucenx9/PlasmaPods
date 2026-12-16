@@ -84,6 +84,33 @@ TestCase {
         verify(button.enabledValue && conversation.checked)
     }
 
+    function test_accessible_toggle() {
+        const button = findChild(panel, "pause")
+        button.Accessible.toggleAction()
+        compare(commands, [["demo-0", "pause", "0"]])
+        verify(!button.Accessible.checked)
+        replies[0]({isError: false})
+        button.Accessible.toggleAction()
+        compare(commands[1], ["demo-0", "pause", "1"])
+        verify(button.Accessible.checked)
+        panel.preferences = true
+        verify(!button.visible)
+        button.Accessible.toggleAction()
+        compare(commands.length, 2)
+    }
+
+    function test_accessible_toggle_needs_explicit_choice_without_report() {
+        report({device: {settings: {}}})
+        const button = findChild(panel, "conversation")
+        verify(bridge.isDefault("conversation"))
+        button.Accessible.toggleAction()
+        const menu = findChild(button, "toggleOptions")
+        tryCompare(menu, "opened", true)
+        compare(commands.length, 0)
+        menu.close()
+        tryCompare(menu, "visible", false)
+    }
+
     function test_repeated_target() {
         const button = findChild(panel, "pause")
         button.forceActiveFocus(Qt.TabFocusReason)
