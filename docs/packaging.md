@@ -2,35 +2,62 @@
 
 Choose one installation method. A copy in your home directory can shadow the system package. Remove the old installation before switching methods. Updates within the same method keep preferences and history.
 
+[Install or update](../README.md#install-or-update) · [Per-user updates](#per-user-updates) · [System packages](#system-installation) · [Troubleshooting](#troubleshoot-updates) · [Release builds](#build-and-verify-the-release-files) · [Publishing](#publish-the-signed-repositories)
+
 ## User installation
 
-Follow the [installation steps in the README](../README.md#install-or-update). Run the scripts as your desktop user. For a downloaded tarball, [verify its checksum and build provenance](../CONTRIBUTING.md#releases) before extracting it. Run `./scripts/doctor --prebuilt` inside the extracted folder. For a source build, run `./scripts/doctor`. The installer runs the same checks automatically.
+Run the [installer](../README.md#install-or-update) as your desktop user. Choose **n** at `[Y/n]` or pass `--user` to install for your account. This is also the default without a controlling terminal, without `sudo`, on Fedora Atomic and on distributions without a compatible package option.
 
-The prebuilt installer starts the service and enables daily updates on first install. For an offline install of an already verified archive, use `./scripts/install --prebuilt --no-auto-update`. A source build installs files only. Run the printed commands to activate it and rebuild manually for updates.
+For a downloaded archive, [verify the download](../CONTRIBUTING.md#verify-a-download) before extracting it. From the extracted directory, run `./scripts/install --prebuilt`. For an offline install with daily checks disabled, use `./scripts/install --prebuilt --no-auto-update`. A source checkout uses `./scripts/install` instead. Run its printed commands to activate the service and rebuild manually for updates.
+
+The installer runs `./scripts/doctor --prebuilt` or `./scripts/doctor` to check files, commands and libraries. Check the [Plasma and QML requirements](../README.md#requirements) separately. Keep customizations outside the widget directory because an upgrade replaces it.
 
 ### Per-user updates
 
-The timer checks daily and catches up on missed runs after login. The widget shows the running service version and the last result available from the systemd user session. **Check for updates** starts the same service without changing the timer setting. Running the installer again also queues a check. To inspect the log, run `journalctl --user -u plasmapods-update.service`.
+The first prebuilt install normally starts the service and enables a [daily timer](../packaging/plasmapods-update.timer). The timer runs within an hour of midnight and catches up on missed runs after login. Run these commands as the desktop user.
 
-The updater checks the approved list on protected `main` against its detached signature on Pages, using the locally installed public key and `gpgv` or `sqv`. It verifies the archive digest and version before starting the installer. Missing or invalid signatures stop the update. During publication, Pages may briefly serve an older signature. Retry after deployment.
+| Task | Command |
+| --- | --- |
+| See the next check | `systemctl --user list-timers --all plasmapods-update.timer` |
+| Check now and install an available update | `systemctl --user start --no-block plasmapods-update.service` |
+| Disable daily checks | `systemctl --user disable --now plasmapods-update.timer` |
+| Resume daily checks | `systemctl --user enable --now plasmapods-update.timer` |
+| Read recent results | `journalctl --user -u plasmapods-update.service -n 50 --no-pager` |
 
-Transient network errors trigger up to three retries with delays of 5, 15 and 60 minutes. To cancel a pending retry, stop `plasmapods-update.service` in your user session. After restarting an active service, the installer requests a read-only D-Bus snapshot. If the service fails to respond, it restores the previous files and restarts the previous service. A stopped service stays stopped. Successful updates use `notify-send` when available.
+**Check for updates** in the widget starts the same service. The updater keeps the last successful result and time in `$XDG_RUNTIME_DIR/plasmapods-update.json` for the user session, even with the timer disabled. A manual check leaves your timer setting unchanged. A successful update can show a notification with release notes if `notify-send` is installed.
 
-The original Beta 4 archive remains installable by its exact pinned SHA-256 digest. Updaters shipped through Beta 4 still use the protected checksum list for the transition. The new installer installs the public certificate for subsequent checks. If you have Beta 2, rerun the installer once.
+The [updater](../scripts/update) verifies the approved list on protected `main` against its signature on Pages, using the installed public key and `gpgv` or `sqv`. It checks the archive digest and widget version before installation. If an active service fails its startup check, the installer restores the previous files and restarts the previous service. A stopped service stays stopped.
 
-The doctor checks cover the installation files, required commands and either build dependencies or shared libraries for the two executables. They do not connect to your session, Bluetooth or audio server. Check the QML modules and Plasma version listed in the README separately.
+### Upgrading from an older beta
 
-The installer replaces the whole widget directory, including old files. Keep local customizations outside it. Both scripts refuse symlinks at installation destinations. If they report an unsafe destination, inspect the path before moving or restoring it.
+Beta 4’s installer only supports per-user installs. Its original archive is pinned by SHA-256. Existing updaters through Beta 4 read the protected checksum list during migration. The next prebuilt update installs the certificate for subsequent signature checks. For Beta 2, rerun the installer once. Log out and back in after upgrading to load the new widget.
+
+If you installed a DEB or RPM through Beta 4, wait for the first repository-enabled release before switching. On Debian or Ubuntu, [verify the DEB](../CONTRIBUTING.md#verify-a-download) and run `sudo apt install ./plasmapods_*_amd64.deb` in a directory with only that version. On Fedora, remove the old RPM and run the installer to get the signed RPM. This keeps your preferences. Avoid installing the unsigned RPM from GitHub directly.
 
 ## System installation
 
-Use the [installer](../README.md#install-or-update) for a new installation. It detects the installed Plasma version, asks before running the package manager with `sudo` and starts the service for the current desktop user. It never switches a per-user installation to a system package. If Pages is still deploying the selected release, retry later or choose the per-user installation explicitly.
+When the installer offers a package, press **Enter** or **Y** to allow `sudo`, add the signed repository and start the service for your account. The installer never migrates an existing per-user install automatically.
 
-The DEB and RPM include the public key and one repository under `https://plasmapods.github.io/packages/`. APT verifies the signed index and package checksums. DNF verifies the metadata and the RPM signature separately. On Fedora, check the fingerprint when DNF asks to import the key. DNF can ask separately for the temporary repository, the RPM and the permanent repository. Confirm each matching prompt so the next refresh can run unattended. The fingerprint below identifies the primary key. Its signing subkey is included in the same certificate.
+The repository tracks one recommended release, including prereleases. A refresh discovers new versions. Automatic installation depends on your system’s policy for third-party repositories. System packages do not enable the per-user update timer.
+
+| System (x86-64) | Check and apply updates | Remove |
+| --- | --- | --- |
+| Debian 13 / Ubuntu 26.04 | `sudo apt update && sudo apt install --only-upgrade plasmapods` | `sudo apt purge plasmapods` |
+| Fedora 45 / 44 | `sudo dnf upgrade --refresh plasmapods` | `sudo dnf remove plasmapods` |
+| Arch and supported derivatives | `sudo pacman -Syu` | `sudo pacman -R plasmapods` |
+| Arch (Git build) | `makepkg -si` in `packaging/arch` | `sudo pacman -R plasmapods-git` |
+
+`apt update` refreshes the package lists. The second command in the Debian row installs the upgrade. On Arch, `-Syu` upgrades the whole system. Log out and back in after upgrading to reload both the service and the widget.
+
+### Verify the signing key
+
+The DEB and RPM include the public key and one repository under `https://plasmapods.github.io/packages/`. APT verifies the signed index and package checksums. DNF verifies the metadata and the RPM signature separately. On Fedora, check the fingerprint when DNF asks to import the key. DNF can ask separately for the temporary repository, the RPM and the permanent repository. After selecting DNF, type **y** at each matching key prompt and confirm the transaction. Pressing Enter at a DNF `[y/N]` prompt declines it. The fingerprint below identifies the primary key. Its signing subkey is included in the same certificate.
 
 ```text
 56D5 9FF2 5576 7B8C ADB5  9E69 8663 1200 AADE 5DAA
 ```
+
+### Arch Linux and derivatives
 
 On Arch Linux, CachyOS, EndeavourOS, Garuda and Manjaro, the installer checks for Plasma 6.3 and glibc 2.39 or newer. It verifies the package checksum and detached signature before using `sudo`. Confirming with **Enter** or **Y** lets the installer locally sign the key above in Pacman’s system keyring. Pacman will trust that key for packages from any repository. Choose **n** for a per-user installation if you prefer to avoid this.
 
@@ -42,20 +69,9 @@ SigLevel = Required TrustedOnly
 Server = https://plasmapods.github.io/packages/arch/
 ```
 
-The repository tracks the single recommended release, including prereleases. Updates appear after the repository refresh. Automatic installation depends on local policy for third-party repositories. None of the packages install the per-user update timer. Log out and back in after upgrading to reload both the service and widget.
-
-| System (x86-64) | Check and apply updates | Remove |
-| --- | --- | --- |
-| Debian 13 / Ubuntu 26.04 | `sudo apt update && sudo apt install --only-upgrade plasmapods` | `sudo apt purge plasmapods` |
-| Fedora 45 / 44 | `sudo dnf upgrade --refresh plasmapods` | `sudo dnf remove plasmapods` |
-| Arch and supported derivatives | `sudo pacman -Syu` | `sudo pacman -R plasmapods` |
-| Arch (Git build) | `makepkg -si` in `packaging/arch` | `sudo pacman -R plasmapods-git` |
-
-After removing the Pacman package, remove the three-line entry above from `/etc/pacman.conf`. If you no longer use this key, run `sudo pacman-key --delete 56D59FF255767B8CADB59E6986631200AADE5DAA`.
-
-For an older system package through Beta 4, install a repository-enabled version once. On Debian or Ubuntu, [verify the DEB](../CONTRIBUTING.md#verify-a-download) and run `sudo apt install ./plasmapods_*_amd64.deb` in a directory with only that version. On Fedora, remove the old RPM and run the installer to get the signed RPM. This keeps your preferences. Avoid installing the unsigned RPM from GitHub directly.
-
 The [Arch recipe](../packaging/arch/PKGBUILD) follows the upstream Git default branch. Review the recipe and source before building as a regular user with `base-devel` and Git. The VCS version comes from Cargo and the Git revision. To build a specific revision, append `#commit=<full commit ID>` to the Git URL in the recipe. Cargo fetches locked dependencies before the frozen build.
+
+### Start the service for another user
 
 Packages install the CLI and service in `/usr/bin`, the user unit in `/usr/lib/systemd/user`, and the Plasma widget and keyboard shortcut definitions under `/usr/share`. For a manual package install or an additional desktop user, start the service once in that account.
 
@@ -67,7 +83,23 @@ systemctl --user restart plasmapods.service
 
 Add **PlasmaPods** in System Tray Settings or Add Widgets. Log out and back in if Plasma still shows the old widget.
 
-Before removal, disable proximity for each pair and wait for KWallet confirmation. Remove the widget in Plasma and run `systemctl --user disable --now plasmapods.service`. Use the remove command above for system packages or `./scripts/uninstall` for a user installation. Finish with `systemctl --user daemon-reload`. The [user uninstaller](../README.md#uninstall) keeps preferences and battery history.
+### Remove a system package
+
+Disable proximity for each pair and wait for KWallet confirmation. Remove the widget in Plasma and run `systemctl --user disable --now plasmapods.service`. Use the remove command in the [system package table](#system-installation), then run `systemctl --user daemon-reload`. For a [per-user install](../README.md#uninstall), use the uninstaller instead.
+
+After removing the Pacman package, remove the three-line entry above from `/etc/pacman.conf`. If you no longer use this key, run `sudo pacman-key --delete 56D59FF255767B8CADB59E6986631200AADE5DAA`.
+
+## Troubleshoot updates
+
+| Symptom | What to do |
+| --- | --- |
+| No package prompt | Check the selected [release](../packaging/releases.sha256), your Plasma version and whether you already have a per-user install. Beta 4 always uses the per-user path. |
+| No manual check button | System packages update through the package manager. Source builds require a rebuild. Older widgets may need a new release or a fresh login. |
+| No check recorded | The widget reports the current systemd user session. Start a manual check or inspect the [user service log](#per-user-updates). |
+| Update check delayed | The updater retries temporary network failures and missing or mismatched release signatures after 5, 15 and 60 minutes. To cancel a pending retry, run `systemctl --user stop plasmapods-update.service`. |
+| Signature mismatch or repository unavailable | Wait for the Pages deployment and retry. Keep verification enabled. If the error persists, [report it privately](../SECURITY.md) with the version and distribution. |
+| Updates paused | The maintainer has withdrawn the available downloads. Your installed version stays in place. |
+| Fedora installed the RPM but could not refresh the repository | Run `sudo dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache` and verify the [key fingerprint](#verify-the-signing-key) before confirming. |
 
 ## Build and verify the release files
 

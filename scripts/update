@@ -41,6 +41,8 @@ def download(url, output, limit):
          "--max-time", "180", "--max-filesize", str(limit), "--output", output,
          "--write-out", "%{response_code}", url], stdout=subprocess.PIPE, text=True)
     # Retry DNS, connection, timeout, partial transfer and temporary HTTP failures.
+    if result.returncode == 22 and result.stdout == "404" and url.endswith("/releases.sha256.sig"):
+        raise TemporaryFailure("Release signature not yet available")
     if result.returncode in (5, 6, 7, 18, 28, 52, 55, 56, 92) or (
             result.returncode == 22 and result.stdout in ("408", "429", "500", "502", "503", "504")):
         raise TemporaryFailure(f"curl {result.returncode}, HTTP {result.stdout}")
@@ -56,7 +58,11 @@ def verified_list(tmp, key):
         verifier = ["gpgv", "--keyring", key, signature, feed]
     else:
         verifier = ["sqv", "--keyring", key, "--signature-file", signature, feed]
-    subprocess.run(verifier, check=True)
+    # Pages and the protected branch can briefly serve different releases.
+    try:
+        subprocess.run(verifier, check=True)
+    except subprocess.CalledProcessError as error:
+        raise TemporaryFailure("Could not verify the release signature") from error
     return feed.read_text(encoding="ascii").splitlines()
 
 
@@ -77,7 +83,26 @@ def latest(current, lines):
     return best, expected
 
 
+def remember_check(status):
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", ""))
+    if not runtime.is_absolute():
+        return
+    path = runtime / "plasmapods-update.json"
+    try:
+        if status == "checking":
+            path.unlink(missing_ok=True)
+        elif status in ("current", "updated", "paused"):
+            result = {"status": status, "last": time.strftime("%Y-%m-%d %H:%M:%S")}
+            with tempfile.TemporaryDirectory(dir=runtime) as tmp:
+                staged = Path(tmp) / "result"
+                staged.write_text(json.dumps(result), encoding="utf-8")
+                staged.replace(path)
+    except OSError as error:
+        print(f"Cannot save update status: {error}", file=sys.stderr)
+
+
 def report(status):
+    remember_check(status)
     if os.environ.get("NOTIFY_SOCKET") and shutil.which("systemd-notify"):
         subprocess.run(["systemd-notify", "--status=" + status], check=False)
 

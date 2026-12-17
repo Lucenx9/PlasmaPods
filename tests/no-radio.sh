@@ -118,19 +118,24 @@ cat > "$HOME/.local/bin/systemctl" <<'STUB'
 #!/bin/bash
 case "$*" in
     "--user show "*)
-        printf 'LoadState=loaded\nActiveState=inactive\nStatusText=current\n\nActiveState=inactive\n' ;;
+        printf 'LoadState=loaded\nActiveState=inactive\nStatusText=\n\nActiveState=inactive\n' ;;
     "--user start --no-block plasmapods-update.service") touch "$HOME/check" ;;
     *) exit 1 ;;
 esac
 STUB
 chmod +x "$HOME/.local/bin/systemctl"
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH" XDG_RUNTIME_DIR="$tmp"
+# An inactive oneshot can be collected once its timer is disabled.
+echo '{"status":"current","last":"2026-07-14 08:40:00"}' > "$tmp/plasmapods-update.json"
 start_service
+# Package updates replace executables while the service still handles requests.
+rm "$daemon" "$daemon-update"
 reply=$(busctl --user --auto-start=no --timeout=20s call "$name" /PlasmaPods "$name" Wait s '')
 [[ $reply == 's "{'* ]]
 busctl --user --json=short call "$name" /PlasmaPods "$name.Updates" UpdateStatus |
     python3 -c 'import sys,json
 info=json.loads(json.load(sys.stdin)["data"][0])
+assert info["update"]["last"]=="2026-07-14 08:40:00"
 assert info["method"]=="user" and info["update"]["status"]=="current" and not info["update"]["automatic"]'
 test ! -e "$HOME/check"
 busctl --user call "$name" /PlasmaPods "$name.Updates" CheckUpdates

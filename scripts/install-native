@@ -116,7 +116,7 @@ systemctl --user restart plasmapods.service
 if [[ $native == dnf ]]; then
     # DNF keeps a separate metadata keyring for each repository ID.
     sudo dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache <&3 || {
-        echo "Installed. To enable updates, retry sudo dnf --repo=plasmapods --refresh makecache." >&2
+        echo "Installed. To enable updates, retry sudo dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache." >&2
         exit 1
     }
 fi

@@ -8,6 +8,8 @@ test ! -e "$tmp/plasmapods/.scratch"
 for file in Cargo.toml Cargo.lock LICENSE NOTICE; do
     cmp "$file" "$tmp/plasmapods/$file"
 done
+export XDG_RUNTIME_DIR="$tmp/runtime"
+mkdir -m700 "$XDG_RUNTIME_DIR"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_STATE_HOME="$tmp/state"
 export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system" DBUS_SESSION_BUS_ADDRESS="unix:path=$tmp/no-session"
 scripts="$tmp/plasmapods/scripts"
@@ -236,10 +238,21 @@ echo "$digest  $tag/$archive" > "$tmp/releases"
 sign_feed
 "$updater"
 test "$(wc -l < "$tmp/curl.log")" = 2
+python3 -c 'import json,sys
+info=json.load(open(sys.argv[1]))
+assert info["status"]=="current" and info["last"]' "$XDG_RUNTIME_DIR/plasmapods-update.json"
 test ! -e "$tmp/notifications"
 echo "$digest  v99.0.0/$archive" > "$tmp/releases"
-if "$updater" >"$tmp/report" 2>&1; then exit 1; fi
-test "$(wc -l < "$tmp/curl.log")" = 4
+# Keep real signature checks but skip the waits between failed attempts.
+if python3 -I - "$updater" >"$tmp/report" 2>&1 <<'PYTHON'
+import runpy, sys, time
+time.sleep = lambda seconds: None
+runpy.run_path(sys.argv.pop(1), run_name="__main__")
+PYTHON
+then exit 1; fi
+grep -q 'Could not verify the release signature' "$tmp/report"
+test "$(wc -l < "$tmp/curl.log")" = 10
+test ! -e "$XDG_RUNTIME_DIR/plasmapods-update.json"
 echo "$digest  $tag/$archive" > "$tmp/releases"
 sed -i 's/"Version": "[^"]*"/"Version": "0.0.0-beta.1"/' "$widget/metadata.json"
 echo previous > "$widget/old.qml"
@@ -371,6 +384,7 @@ rm "$tmp/untrusted"
 cp "$tmp/releases.sig" "$tmp/good.sig"
 echo invalid > "$tmp/releases.sig"
 if "${runner[@]}" bash <"$tmp/get" >"$tmp/report" 2>&1; then exit 1; fi
+grep -q 'Could not verify the release list' "$tmp/report"
 test ! -e "$widget"
 mv "$tmp/good.sig" "$tmp/releases.sig"
 chmod 644 "$tmp/releases.sig"

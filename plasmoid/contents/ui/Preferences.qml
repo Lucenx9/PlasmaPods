@@ -22,7 +22,7 @@ ColumnLayout {
     onVisibleChanged: if (!visible) page = ""
     Connections {
         target: settings.api
-        function onCurrentChanged() { settings.page = "" }
+        function onCurrentChanged() { if (settings.page !== "Updates") settings.page = "" }
     }
     ColumnLayout {
         id: view
