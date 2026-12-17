@@ -32,7 +32,8 @@ TestCase {
         palette.active.text: "#232629"
     }
     function test_disabled_contrast() {
-        const label = toggle.contentItem.children.find(item => item.text === toggle.text)
+        const label = findChild(toggle.contentItem, "toggleTitle")
+        compare(label.text, toggle.text)
         verify(label.color.r > 0.8, label.color.toString())
     }
 

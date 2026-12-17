@@ -17,8 +17,8 @@ TestCase {
         verify(bridge.state.demo)
         const button = findChild(page, "osd")
         const next = findChild(page, "exportBattery")
-        const label = button.contentItem.children.find(item => item.text === button.text)
-        verify(!!label)
+        const label = findChild(button.contentItem, "toggleTitle")
+        compare(label.text, button.text)
         const original = bridge.state.language
         try {
             for (const language of [1, 2]) {
