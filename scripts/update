@@ -92,7 +92,7 @@ def remember_check(status):
         if status == "checking":
             path.unlink(missing_ok=True)
         elif status in ("current", "updated", "paused"):
-            result = {"status": status, "last": time.strftime("%Y-%m-%d %H:%M:%S")}
+            result = {"status": status, "last": time.strftime("%a %Y-%m-%d %H:%M:%S %Z")}
             with tempfile.TemporaryDirectory(dir=runtime) as tmp:
                 staged = Path(tmp) / "result"
                 staged.write_text(json.dumps(result), encoding="utf-8")

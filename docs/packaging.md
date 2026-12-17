@@ -38,6 +38,8 @@ If you installed a DEB or RPM through Beta 4, wait for the first repository-enab
 
 When the installer offers a package, press **Enter** or **Y** to allow `sudo`, add the signed repository and start the service for your account. The installer never migrates an existing per-user install automatically.
 
+Installing a repository-enabled DEB or RPM directly also enables its update repository. After a manual installation, [start the service for your account](#start-the-service-for-another-user). On Fedora, use the installer to get the signed RPM. The RPM attached to the GitHub release is unsigned. Fedora 45 can reject it with `rpm -i`, and DNF can skip signature checks for local files.
+
 The repository tracks one recommended release, including prereleases. A refresh discovers new versions. Automatic installation depends on your system’s policy for third-party repositories. System packages do not enable the per-user update timer.
 
 | System (x86-64) | Check and apply updates | Remove |
@@ -51,7 +53,9 @@ The repository tracks one recommended release, including prereleases. A refresh 
 
 ### Verify the signing key
 
-The DEB and RPM include the public key and one repository under `https://plasmapods.github.io/packages/`. APT verifies the signed index and package checksums. DNF verifies the metadata and the RPM signature separately. On Fedora, check the fingerprint when DNF asks to import the key. DNF can ask separately for the temporary repository, the RPM and the permanent repository. After selecting DNF, type **y** at each matching key prompt and confirm the transaction. Pressing Enter at a DNF `[y/N]` prompt declines it. The fingerprint below identifies the primary key. Its signing subkey is included in the same certificate.
+The DEB and RPM include the public key and one repository under `https://plasmapods.github.io/packages/`. APT verifies the signed index and package checksums. DNF verifies the metadata and the RPM signature separately.
+
+On Fedora, compare each PlasmaPods key prompt with the fingerprint below. The installer also prints it when `gpg` is available. DNF can ask separately for the temporary repository, the RPM and the permanent repository. Type **y** at each matching key prompt and confirm the transaction. Pressing Enter at a DNF `[y/N]` prompt declines it. The fingerprint identifies the primary key. Its signing subkey is included in the same certificate.
 
 ```text
 56D5 9FF2 5576 7B8C ADB5  9E69 8663 1200 AADE 5DAA
@@ -68,6 +72,8 @@ The first install uses `pacman -U` without refreshing the system databases. The 
 SigLevel = Required TrustedOnly
 Server = https://plasmapods.github.io/packages/arch/
 ```
+
+If Pacman cannot download or verify the PlasmaPods database, the entire system upgrade can stop. Retry `sudo pacman -Syu` after the repository is back online. For an urgent system upgrade, temporarily comment out all three lines above in `/etc/pacman.conf` and run `sudo pacman -Syu`. Restore those lines and repeat the full upgrade when the repository is available. Keep signature checks enabled.
 
 The [Arch recipe](../packaging/arch/PKGBUILD) follows the upstream Git default branch. Review the recipe and source before building as a regular user with `base-devel` and Git. The VCS version comes from Cargo and the Git revision. To build a specific revision, append `#commit=<full commit ID>` to the Git URL in the recipe. Cargo fetches locked dependencies before the frozen build.
 

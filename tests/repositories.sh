@@ -161,6 +161,7 @@ docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$t
     sed "s@/dev/tty@/tmp/answer@g; s@>\&3@>\&2@g" /packages/install-native > scripts/install-native
     sed "s@https://plasmapods.github.io/packages/@file:///packages/@" /packages/plasmapods.repo > packaging/plasmapods.repo
     cp /packages/repository.asc packaging/
+    cp /packages/key.gpg target/repository.gpg
     echo fixture > target/native.sha256
     # Accept the installer default, key imports and transaction, then decline the permanent key.
     printf "\ny\ny\ny\nn\n" > answer
@@ -182,6 +183,7 @@ docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$t
     export -f sudo rpm curl systemctl
     if bash scripts/install-native auto "$TAG" > log 2>&1; then cat log; exit 1; fi
     cat log
+    grep -Fx "$KEY" log
     grep -F "Installed. To enable updates, retry sudo dnf" log
     rpmkeys --list | grep -i "$KEY"
     echo y | dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache

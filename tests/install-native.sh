@@ -53,6 +53,8 @@ for distro in debian ubuntu; do
 done
 run_install fedora
 grep -F '[Y/n]' transcript
+grep -F 'DNF may ask more than once' transcript
+grep -F '0123456789012345678901234567890123456789' transcript
 grep -E '^sudo dnf .*repo_gpgcheck=1 .* install --from-repo=plasmapods-install plasmapods-1.2.3~beta.4-1.x86_64$' calls
 if FAIL_CACHE=yes run_install fedora; then exit 1; fi
 grep -F 'retry sudo dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache' transcript
