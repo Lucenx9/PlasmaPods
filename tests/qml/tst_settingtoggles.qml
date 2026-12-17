@@ -146,6 +146,7 @@ TestCase {
         const device = {settings: {}, sent: {allowOff: 0}}
         report({device})
         const off = open("Audio", "allowOff")
+        verify(off.text.endsWith(bridge.translate("sent")), off.text)
         tryVerify(() => off.text.endsWith(bridge.translate("unconfirmed")), 5500)
         report({current: "demo-1", device})
         verify(off.text.endsWith(bridge.translate("sent")))

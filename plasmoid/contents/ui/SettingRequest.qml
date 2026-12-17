@@ -19,16 +19,18 @@ ReadbackTimer {
     readonly property var latest: requests[requests.length - 1]
     readonly property int value: latest?.value ?? displayValue
     readonly property bool sending: requests.some(item => !item.accepted)
-    readonly property bool awaitingReport: latest === lastAccepted || (sentValue >= 0 && (running || sending))
+    // Only device settings display the sent choice after the local edit expires.
+    readonly property bool awaitingReport: latest === lastAccepted ||
+        (sentValue >= 0 && (!deviceSetting || running || sending))
     signal accepted(int value)
 
     // Wait can skip a round trip back to the original value.
     onTriggered: if (latest === lastAccepted) requests = []
     // Restored choices have no local edit to start the readback timer.
-    onSentValueChanged: if (sentValue >= 0 && !latest) restart()
+    onSentValueChanged: if (deviceSetting && sentValue >= 0 && !latest) restart()
     onPairChanged: {
         requests = []
-        if (sentValue >= 0) restart()
+        if (deviceSetting && sentValue >= 0) restart()
     }
     onReportedChanged: {
         if (!latest || reported < 0) return
