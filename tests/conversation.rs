@@ -24,7 +24,8 @@ async fn exercise() -> Result<()> {
     assert_eq!(fs::read_to_string("default")?, "alsa_output.builtin\n");
     sink.set("output", 1).await?;
     assert!(Sink::monitored(pair).await?.default_output);
-    check_manual_pause_during_route_check(pair).await?;
+    check_change_during_route_check(pair, "Pause").await?;
+    check_change_during_route_check(pair, "Next").await?;
     check_moved_player(pair).await?;
     check_browser_reinsertion(pair).await?;
     check_active_app(pair).await?;
@@ -298,12 +299,13 @@ async fn check_speech_pause(worker: &Conversation) -> Result<()> {
     Ok(())
 }
 
-async fn check_manual_pause_during_route_check(pair: bluer::Address) -> Result<()> {
+async fn check_change_during_route_check(pair: bluer::Address, action: &str) -> Result<()> {
     use plasmapods::audio::{Playback, Wear};
     use std::sync::atomic::{AtomicUsize, Ordering};
     static READS: AtomicUsize = AtomicUsize::new(0);
     static PLAYING: tokio::sync::Notify = tokio::sync::Notify::const_new();
-    let (mut daemon, _player, bus, mut calls) = mpris::setup_with_status(true, || {
+    READS.store(0, Ordering::Relaxed);
+    let (mut daemon, player, bus, mut calls) = mpris::setup_with_status(true, || {
         if READS.fetch_add(1, Ordering::Relaxed) == 1 {
             PLAYING.notify_one();
         }
@@ -313,30 +315,39 @@ async fn check_manual_pause_during_route_check(pair: bluer::Address) -> Result<(
     fs::write("streams", format!("{}\n", native_streams()))?;
     let removal = Wear::Removed {
         before: 2,
-        resume: true,
+        resume: false,
     };
-    // The second Playing reply is in flight. The player pauses manually before
-    // the output check finishes, while the mixer still shows an active stream.
+    // The user changes playback while the second Playing reply is in flight.
     let mut wear = std::pin::pin!(playback.wear(&bus, pair, removal));
     tokio::select! {
         biased;
         _ = PLAYING.notified() => {}
         _ = &mut wear => panic!("missing status check"),
     }
-    bus.call_method(
-        Some("org.mpris.MediaPlayer2.Example"),
-        "/org/mpris/MediaPlayer2",
-        Some("org.mpris.MediaPlayer2.Player"),
-        "Pause",
-        &(),
-    )
-    .await?;
-    assert_eq!(calls.try_recv()?, "Pause");
+    if action == "Pause" {
+        bus.call_method(
+            Some("org.mpris.MediaPlayer2.Example"),
+            "/org/mpris/MediaPlayer2",
+            Some("org.mpris.MediaPlayer2.Player"),
+            "Pause",
+            &(),
+        )
+        .await?;
+        assert_eq!(calls.try_recv()?, "Pause");
+    } else {
+        let transport = player
+            .object_server()
+            .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+            .await?;
+        let mut player = transport.get_mut().await;
+        player.track = Some("/track/2");
+        player.metadata_changed(transport.signal_emitter()).await?;
+    }
     wear.await?;
     assert_eq!(
         calls.try_recv().ok(),
-        None,
-        "sent Pause after a manual pause"
+        (action == "Next").then_some("Pause"),
+        "{action} during route check"
     );
     daemon.kill().await?;
     Ok(())

@@ -7,6 +7,7 @@ ColumnLayout {
     id: view
     required property Bridge api
     spacing: 5
+    readonly property bool canEditPause: api.autoPause.value && !api.autoPause.sending
     readonly property int duckMode: api.state.duckMode ?? 0
     SettingsButton {
         objectName: "output"
@@ -41,7 +42,7 @@ ColumnLayout {
         api: view.api
         setting: "pauseLast"
         visible: !view.api.headphones && !!view.api.state.pause
-        enabled: visible
+        enabled: visible && view.canEditPause
         symbol: "media-playback-pause"
         text: view.api.translate("Pause only when the last AirPod is removed")
     }
@@ -49,7 +50,7 @@ ColumnLayout {
         api: view.api
         setting: "resume"
         visible: view.api.state.pause ?? false
-        enabled: visible && view.api.autoPause.value && !view.api.autoPause.sending
+        enabled: visible && view.canEditPause
         symbol: "media-playback-start"
         text: view.api.translate("Resume when worn again")
     }

@@ -679,3 +679,56 @@ async fn profile_during_speech() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn auto_pause_uses_live_wear_reports_and_current_preferences() -> Result<()> {
+    pulse::isolated(wear_reports)
+}
+
+async fn report_positions(app: &mut App<'_>, positions: [u8; 2]) {
+    let before = app.state.session.device.worn;
+    let [primary, secondary] = positions;
+    let frame = [4, 0, 4, 0, 6, 0, primary, secondary];
+    if let Some(event) = app.state.session.report(&frame) {
+        app.wear_change("00:11:22:33:44:55".parse().unwrap(), before, event.pause)
+            .await;
+    }
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn wear_reports() -> Result<()> {
+    let (_daemon, _player, bus, mut calls) = mpris::setup(true).await?;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    std::fs::write("volume", "40000\n")?;
+    pulse::music_stream(false)?;
+    app.preference("pauseLast", 1)?;
+    for positions in [[0, 0], [0, 1], [1, 0], [1, 4]] {
+        report_positions(&mut app, positions).await;
+        assert!(calls.try_recv().is_err());
+    }
+    report_positions(&mut app, [1, 1]).await;
+    assert_eq!(calls.try_recv()?, "Pause");
+    pulse::music_stream(true)?;
+    report_positions(&mut app, [0, 1]).await;
+    assert_eq!(
+        timeout(Duration::from_secs(1), calls.recv()).await?,
+        Some("Play")
+    );
+
+    pulse::music_stream(false)?;
+    report_positions(&mut app, [0, 0]).await;
+    app.preference("pauseLast", 0)?;
+    report_positions(&mut app, [0, 1]).await;
+    assert_eq!(calls.try_recv()?, "Pause");
+    pulse::music_stream(true)?;
+    app.preference("pause", 0)?;
+    app.preference("pause", 1)?;
+    report_positions(&mut app, [0, 0]).await;
+    assert!(
+        timeout(Duration::from_millis(150), calls.recv())
+            .await
+            .is_err()
+    );
+    Ok(())
+}
