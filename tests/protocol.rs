@@ -121,40 +121,48 @@ fn headphones_never_accept_stem_controls() {
     assert!(device.command("stem", 1).is_none());
 }
 
+fn conversation_packet(status: u8) -> [u8; 10] {
+    [4, 0, 4, 0, 0x4b, 0, 1, 1, 0, status]
+}
+
 #[test]
 fn conversation_events_are_bounded_and_only_for_adaptive_models() {
     let mut d = Device {
         model: Model::lookup("A3048"),
         ..Default::default()
     };
-    let packet = |status| [4, 0, 4, 0, 0x4b, 0, 1, 1, 0, status];
     for (status, limit) in [(1, 25), (2, 15), (3, 25), (4, 100), (6, 100), (7, 100)] {
-        assert_eq!(d.conversation(&packet(status), 25), Some(limit));
+        assert_eq!(
+            d.conversation(&conversation_packet(status), 25),
+            Some(limit)
+        );
     }
     for status in [8, 9] {
-        assert_eq!(d.conversation(&packet(status), 25), Some(100));
-        assert_eq!(d.conversation(&packet(status), 0), None);
+        assert_eq!(d.conversation(&conversation_packet(status), 25), Some(100));
+        assert_eq!(d.conversation(&conversation_packet(status), 0), None);
     }
-    assert_eq!(d.conversation(&packet(5), 25), None);
-    assert_eq!(d.conversation(&packet(1), 0), None);
-    assert_eq!(d.conversation(&packet(1)[..9], 25), None);
+    assert_eq!(d.conversation(&conversation_packet(5), 25), None);
+    assert_eq!(d.conversation(&conversation_packet(1), 0), None);
+    assert_eq!(d.conversation(&conversation_packet(1)[..9], 25), None);
     d.model = Model::lookup("A2096");
-    assert_eq!(d.conversation(&packet(1), 25), None);
+    assert_eq!(d.conversation(&conversation_packet(1), 25), None);
 }
 
 #[test]
-fn only_an_unambiguous_end_permits_opted_in_speech_resume() {
+fn statuses_8_and_9_block_resume_even_when_enabled() {
     let device = Device {
         model: Model::lookup("A3048"),
         ..Default::default()
     };
     for (status, resume, expected) in [
         (6, true, true),
+        (4, false, false),
         (6, false, false),
+        (7, false, false),
         (8, true, false),
         (9, true, false),
     ] {
-        let frame = [4, 0, 4, 0, 0x4b, 0, 1, 1, 0, status];
+        let frame = conversation_packet(status);
         let policy = audio::ConversationPolicy {
             mode: 2,
             volume: 0,

@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use plasmapods::audio::{Conversation, Sink};
+use plasmapods::audio::{Conversation, ConversationPolicy, Sink};
 use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
 use tokio::time::{Duration, sleep, timeout};
 
@@ -85,8 +85,10 @@ async fn exercise() -> Result<()> {
     check_conversation_terminals(&worker).await?;
     check_speech_pause(&worker).await?;
     for terminal in [8, 9] {
-        check_late_speech_end(&worker, terminal).await?;
+        check_no_speech_resume(&worker, true, &[terminal, 6]).await?;
     }
+    check_no_speech_resume(&worker, false, &[2, 3, 0x0b, 4, 8, 9]).await?;
+    check_no_speech_resume(&worker, false, &[2, 7, 8, 9]).await?;
     check_resume_route(pair).await?;
     check_reinsertion(pair, &[2, 1, 2]).await?;
     check_reinsertion(pair, &[2, 1, 0, 1, 2]).await?;
@@ -129,24 +131,24 @@ async fn exercise() -> Result<()> {
     Ok(())
 }
 
-fn speech_report(status: u8, mode: u8) -> plasmapods::audio::Speech {
+fn speech_report(policy: ConversationPolicy, status: u8) -> Option<plasmapods::audio::Speech> {
     let device = plasmapods::Device {
         model: plasmapods::Model::lookup("A3048"),
         ..Default::default()
     };
     let frame = [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
-    let policy = plasmapods::audio::ConversationPolicy {
-        mode,
-        volume: 25,
-        resume: true,
-    };
-    policy.speech(&device, &frame).unwrap()
+    policy.speech(&device, &frame)
 }
 
 async fn check_conversation_terminals(worker: &Conversation) -> Result<()> {
+    let policy = ConversationPolicy {
+        mode: 1,
+        volume: 25,
+        resume: false,
+    };
     for terminal in [8, 9] {
         for status in [1, 2, 3, terminal] {
-            let speech = speech_report(status, 1);
+            let speech = speech_report(policy, status).context("missing conversation level")?;
             worker.relative(speech.limit, speech.start).await;
             if status == 2 {
                 wait_for("6000").await?;
@@ -265,21 +267,30 @@ async fn check_active_app(pair: bluer::Address) -> Result<()> {
 #[path = "common/mpris.rs"]
 mod mpris;
 
-async fn check_late_speech_end(worker: &Conversation, terminal: u8) -> Result<()> {
+async fn check_no_speech_resume(worker: &Conversation, resume: bool, reports: &[u8]) -> Result<()> {
+    let policy = ConversationPolicy {
+        mode: 2,
+        volume: 0,
+        resume,
+    };
     let (mut daemon, _player, bus, mut calls) = mpris::setup(true).await?;
     let mut playback = plasmapods::audio::Playback::default();
     let mut inputs = native_streams();
     fs::write("streams", format!("{inputs}\n"))?;
     playback
-        .conversation(&bus, worker, speech_report(1, 2))
+        .conversation(
+            &bus,
+            worker,
+            speech_report(policy, 1).context("missing speech start")?,
+        )
         .await?;
     assert_eq!(calls.try_recv()?, "Pause");
     inputs[0]["corked"] = true.into();
     fs::write("streams", format!("{inputs}\n"))?;
-    for status in [terminal, 6] {
-        playback
-            .conversation(&bus, worker, speech_report(status, 2))
-            .await?;
+    for &status in reports {
+        if let Some(speech) = speech_report(policy, status) {
+            playback.conversation(&bus, worker, speech).await?;
+        }
     }
     assert!(
         timeout(Duration::from_millis(150), calls.recv())
