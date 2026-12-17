@@ -7,7 +7,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 export GNUPGHOME=$tmp/gnupg HOME=$tmp/home
 mkdir -m700 "$GNUPGHOME" "$HOME" "$tmp/issuer"
 mkdir "$tmp"/{scripts,packaging,bin,release}
-cp scripts/{install-native,publish-packages} "$tmp/scripts"
+cp scripts/{install-native,publish-packages,check-published-packages} "$tmp/scripts"
 cp packaging/plasmapods.{sources,pref,repo} "$tmp/packaging/"
 cp target/dist/*.{deb,rpm} "$tmp/release"
 tag=v$(./scripts/version check)
@@ -152,15 +152,37 @@ git -C site add docs
 git -C site commit -qm "Initial site"
 git clone -q --bare site site.git
 git config --global "url.file://$tmp/site.git.insteadOf" git@github.com:PlasmaPods/plasmapods.github.io.git
+cat > bin/curl <<'MOCK'
+#!/bin/bash
+set -eu
+url=${!#}
+[[ $url == https://plasmapods.github.io/packages/* ]]
+cat "pages/docs/${url#https://plasmapods.github.io/}"
+MOCK
+chmod +x bin/curl
 scripts/publish-packages --publish
-git --git-dir=site.git show gh-pages:docs/packages/version | grep -Fx "$tag"
+git clone -q site.git pages
+grep -Fx "$tag" pages/docs/packages/version
+scripts/check-published-packages
+rm pages/docs/packages/apt/*.deb
+if scripts/check-published-packages; then exit 1; fi
+git -C pages restore docs
+echo broken >> pages/docs/packages/rpm/*.rpm
+if scripts/check-published-packages; then exit 1; fi
+git -C pages restore docs
 : > packaging/releases.sha256
 scripts/publish-packages --publish
-git clone -q site.git withdrawn
-test -f withdrawn/docs/index.html
-cd withdrawn/docs/packages
+if scripts/check-published-packages; then exit 1; fi
+git -C pages pull -q --ff-only
+scripts/check-published-packages
+test -f pages/docs/index.html
+cd pages/docs/packages
 test ! -s apt/Packages
 test -s apt/InRelease
 test -s rpm/repodata/repomd.xml.asc
 test -z "$(find . -name '*.rpm' -o -name '*.deb')"
 grep -Fx paused version
+# The withdrawn index is empty. A failed download must still fail verification.
+rm apt/Packages
+cd "$tmp"
+if scripts/check-published-packages; then exit 1; fi

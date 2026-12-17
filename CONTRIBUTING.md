@@ -18,7 +18,7 @@ Reproduce the problem with a synthetic packet, private D-Bus service or demo wid
 2. Wait for the release workflow to publish the tested packages and build attestations. Beta tags create prereleases.
 3. From that tagged revision, run `./scripts/release-checksum` with an authenticated GitHub CLI. It verifies the archive and checksum manifest against the release workflow, tag and commit, then prints the archive entry. Stop if verification fails.
 4. Review the printed entry in a separate PR for `packaging/releases.sha256`. Keep one line per supported channel, with the recommended download first. Each line contains a lowercase SHA-256 digest, two spaces and `vVERSION/plasmapods-linux-x86_64.tar.gz`. Keep the last stable entry when adding a newer beta. Remove withdrawn versions. An empty list pauses distribution.
-5. After merge, wait for [Publish package repositories](.github/workflows/publish-packages.yml) and the website’s Pages deployment. [Check the published version](docs/packaging.md#publish-the-signed-repositories), a clean install and a simulated update. The installer and timer trust this file on protected main over HTTPS. They verify the bytes locally without GitHub credentials. They do not independently verify the build attestation.
+5. After merge, wait for [Publish package repositories](.github/workflows/publish-packages.yml) to [verify the files served by Pages](docs/packaging.md#publish-the-signed-repositories) before announcing the release. The installer and timer trust the approved list on protected main over HTTPS. They verify the bytes locally without GitHub credentials. They do not independently verify the build attestation.
 
 ### Verify a download
 

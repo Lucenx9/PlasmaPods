@@ -68,6 +68,12 @@ fi
 echo "$tag" > "$output/version"
 
 if [[ ${1:-} == --publish ]]; then
+    (
+        cd "$output"
+        # Check the version and signed indexes before downloading the larger packages.
+        shopt -s nullglob
+        sha256sum version apt/InRelease apt/Packages apt/Packages.gz rpm/repodata/* apt/*.deb rpm/*.rpm
+    ) > target/published.sha256
     git clone --single-branch --depth 1 --branch gh-pages \
         git@github.com:PlasmaPods/plasmapods.github.io.git "$work/site"
     cd "$work/site"

@@ -1,0 +1,14 @@
+#!/bin/bash
+# Compare the public deployment with the exact bytes signed before the push.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+test -s target/published.sha256 || { echo "Missing publication checksums." >&2; exit 1; }
+while read -r expected path; do
+    echo "Checking $path"
+    digest=$(curl -qfsS --connect-timeout 10 --max-time 60 --max-filesize 134217728 \
+        "https://plasmapods.github.io/packages/$path" | sha256sum)
+    if [[ ${digest%% *} != "$expected" ]]; then
+        echo "Pages does not yet match the signed copy of $path." >&2
+        exit 1
+    fi
+done < target/published.sha256

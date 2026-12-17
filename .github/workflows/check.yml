@@ -116,6 +116,24 @@ jobs:
           path: target
       - run: ./scripts/distro-check "${{ matrix.distro }}"
 
+  repositories:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plasmapods-linux-x86_64
+          path: target/dist
+      - name: Test signed APT and DNF upgrades and withdrawal with disposable keys
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils createrepo-c gnupg2 rpm
+          bash tests/repositories.sh
+
   codeql:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -167,7 +185,7 @@ jobs:
   gate:
     name: PlasmaPods gate
     if: always()
-    needs: [policy, check, smoke, codeql]
+    needs: [policy, check, smoke, repositories, codeql]
     timeout-minutes: 2
     runs-on: ubuntu-latest
     permissions: {}

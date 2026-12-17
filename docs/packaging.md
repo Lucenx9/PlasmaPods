@@ -65,7 +65,9 @@ Merging a change to [the approved release list](../packaging/releases.sha256) on
 
 The workflow checks the list against `main` before signing and again before pushing. It verifies the archive digest, the public key and both package checksums. Signing changes the repository RPM digest. The GitHub release assets stay unchanged.
 
-Wait for the website’s Pages deployment and compare `https://plasmapods.github.io/packages/version` with the approved tag. Refresh APT and DNF before announcing the release. Signed indexes have no expiry, so a stale mirror can keep offering an older signed version. To retry, run **Publish package repositories** from the Actions tab on `main`. To withdraw all packages, merge an empty list. The workflow publishes signed empty indexes and sets the version to `paused`. Already installed packages stay in place.
+After the push, the workflow downloads the version, indexes, signatures and packages from Pages and compares them with the files it just published. Allow up to 15 minutes for this step. If it fails, check the website’s Pages deployment and the last path in the log. The push may already be live. To retry, run **Publish package repositories** from the Actions tab on `main`.
+
+To withdraw all packages, merge an empty list. The workflow publishes signed empty indexes and sets the version to `paused`. Already installed packages stay in place. Signed indexes have no expiry, so a stale mirror can keep offering an older signed version.
 
 ### Signing and site access
 
@@ -76,4 +78,4 @@ The `package-publishing` GitHub environment allows deployments only from the `ma
 
 For a local rehearsal with the matching signing key, GitHub CLI, GnuPG, `apt-utils`, `createrepo-c` and `rpmsign`, run `./scripts/publish-packages`. This writes signed indexes to `target/packages`. The `--publish` option also pushes to the live website and requires SSH write access.
 
-For an offline upgrade test, run `bash tests/repositories.sh` after `./scripts/distribute` with the Debian 13, Ubuntu 26.04 and Fedora 45 and 44 Docker images available. The test uses a temporary key, simulated desktop dependencies and isolated package databases.
+The release gate tests signed upgrades on Debian 13, Ubuntu 26.04, Fedora 45 and Fedora 44. It also checks a fresh Fedora 45 install and package withdrawal. The tests use temporary keys, simulated desktop dependencies and isolated package databases. To reproduce them locally, run `bash tests/repositories.sh` after `./scripts/distribute` with the four Docker images available.
