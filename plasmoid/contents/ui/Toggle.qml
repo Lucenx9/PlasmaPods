@@ -18,7 +18,9 @@ QQC.AbstractButton {
     bottomPadding: 4
     implicitHeight: Math.max(44, implicitContentHeight + topPadding + bottomPadding)
     Accessible.role: Accessible.CheckBox
-    Accessible.checked: enabledValue
+    // Qt copies the native checked state when accessibility starts.
+    checked: enabledValue
+    Accessible.checked: checked
     Accessible.onToggleAction: if (root.visible && root.enabled) root.clicked()
     Accessible.description: known ? explanation : root.api.translate("Status unavailable")
     Connections {

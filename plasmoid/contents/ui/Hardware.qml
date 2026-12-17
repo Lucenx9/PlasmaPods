@@ -9,6 +9,21 @@ ColumnLayout {
     required property Bridge api
     spacing: 8
 
+    component ControlTitle: QQC.Label {
+        required property string setting
+        required property string title
+        required property bool submitted
+        // A reconnect can send a saved choice without a local edit.
+        readonly property int sent: view.api.sent[setting] ?? -1
+        readonly property string pair: view.api.ready ? view.api.current : ""
+        onSentChanged: if (sent >= 0) readback.restart()
+        onPairChanged: if (sent >= 0) readback.restart()
+        ReadbackTimer { id: readback }
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: view.api.label(setting, title, sent >= 0 ? readback.running : submitted)
+    }
+
     SettingToggle {
         setting: "optimized"
         api: view.api
@@ -17,7 +32,8 @@ ColumnLayout {
         text: api.label("optimized", api.translate("Optimized charge limit"), awaitingReport)
         symbol: "battery-good-charging"
         // The charge limit has no fallback. Only a report establishes its value.
-        reported: confirmed ?? -1
+        deviceSetting: true
+        displayValue: confirmed ?? -1
     }
 
     ColumnLayout {
@@ -27,7 +43,8 @@ ColumnLayout {
         readonly property string device: view.api.ready ? view.api.current : ""
         readonly property int available: view.api.state.cycle_mask ?? 0
         readonly property int effectiveCycle: view.api.settings.cycle ?? -1
-        readonly property int confirmedCycle: view.api.state.device?.settings?.cycle ?? -1
+        readonly property int confirmedCycle: view.api.state.device?.sent?.cycle !== undefined
+            ? -1 : view.api.state.device?.settings?.cycle ?? -1
         property int draft: -1
         property int revision: 0
         property var requests: []
@@ -56,11 +73,16 @@ ColumnLayout {
         onAvailableChanged: reset()
         // A sent hint can precede a report for an earlier Apply.
         onConfirmedCycleChanged: {
+            if (confirmedCycle < 0) return
             let index = requests.findIndex(request => request.value === confirmedCycle)
             if (index >= 0) {
                 // Consecutive retries can share a report, but 14 → 6 → 14 needs both 14s.
                 while (requests[index]?.value === confirmedCycle) ++index
                 requests = requests.slice(index)
+            } else if (latest) {
+                // A different report replaces the applied draft, never an edit made since.
+                if (revision === latest.revision) draft = -1
+                requests = []
             }
             if (!requests.length && confirmedCycle === draft) draft = -1
         }
@@ -79,12 +101,12 @@ ColumnLayout {
             })
         }
 
-        QQC.Label {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
+        ControlTitle {
             font.bold: true
-            text: view.api.label("cycle", view.api.translate("Listening mode cycle")) +
-                (cycle.effectiveCycle < 0 ? " · —" : "")
+            objectName: "cycleTitle"
+            setting: "cycle"
+            title: view.api.translate("Listening mode cycle") + (cycle.effectiveCycle < 0 ? " · —" : "")
+            submitted: cycle.latest === cycleReadback.lastAccepted
         }
         GridLayout {
             columns: 2
@@ -144,12 +166,12 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: view.api.supports("chime")
         RowLayout {
-            QQC.Label {
+            ControlTitle {
                 id: toneTitle
                 objectName: "toneTitle"
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: view.api.label("chime", view.api.translate("Tone volume"), tone.awaitingReport)
+                setting: "chime"
+                title: view.api.translate("Tone volume")
+                submitted: tone.awaitingReport
             }
             QQC.Label {
                 objectName: "chimePercent"
@@ -185,13 +207,14 @@ ColumnLayout {
             readonly property int first: modelData[3]
             Layout.fillWidth: true
             visible: view.api.supports(key)
-            QQC.Label {
+            ControlTitle {
                 id: title
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: view.api.label(row.key, view.api.translate(row.modelData[1]))
+                setting: row.key
+                title: view.api.translate(row.modelData[1])
+                submitted: picker.submittedIndex >= 0 && !picker.sending
             }
             SettingPicker {
+                id: picker
                 api: view.api
                 objectName: row.key
                 Accessible.name: title.text
@@ -204,13 +227,14 @@ ColumnLayout {
                 displayText: currentIndex < 0 ? "—" : currentText
                 onActivated: i => submit(row.key, i + row.first, i)
             }
+            QQC.Label {
+                Layout.columnSpan: row.columns
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: row.key === "calls" && picker.currentIndex >= 0
+                text: picker.currentIndex === 1 ? view.api.translate("Press twice to mute or unmute.") :
+                    view.api.translate("Press twice to end the call.")
+            }
         }
-    }
-    QQC.Label {
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        visible: view.api.supports("calls") && view.api.settings.calls !== undefined
-        text: view.api.settings.calls === 1 ? view.api.translate("Press twice to mute or unmute.") :
-            view.api.translate("Press twice to end the call.")
     }
 }
