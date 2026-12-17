@@ -179,16 +179,20 @@ fn routed_owner(
     Some(owner)
 }
 
+fn single_stream<'a>(sink: &Sink, streams: &'a [Value]) -> Option<(&'a Value, u64)> {
+    let inputs = sink.active_inputs(streams)?;
+    let [stream] = inputs.as_slice() else {
+        return None;
+    };
+    Some((stream, stream["index"].as_u64()?))
+}
+
 pub(super) async fn playing(
     bus: &Connection,
     sink: &Sink,
     streams: &[Value],
 ) -> Result<Option<(String, u64)>> {
-    let inputs = sink.active_inputs(streams).unwrap_or_default();
-    let [stream] = inputs.as_slice() else {
-        return Ok(None);
-    };
-    let Some(index) = stream["index"].as_u64() else {
+    let Some((stream, index)) = single_stream(sink, streams) else {
         return Ok(None);
     };
     let players = players(bus).await?;
@@ -198,6 +202,21 @@ pub(super) async fn playing(
     let proxy = transport(bus, &owner).await?;
     let status = proxy.get_property::<String>("PlaybackStatus").await?;
     Ok((status == "Playing").then_some((owner, index)))
+}
+
+// MPRIS can take long enough for the player to move to another output.
+// Recheck the selected pair and its streams after the last status reply.
+async fn current_route(
+    bus: &Connection,
+    address: bluer::Address,
+    sink: &Sink,
+) -> Result<(Players, Vec<Value>)> {
+    let players = players(bus).await?;
+    let current = Sink::find(address).await?;
+    if current.index != sink.index || current.name != sink.name {
+        return Ok((players, Vec::new()));
+    }
+    Ok((players, streams().await?))
 }
 
 fn skip_candidates(
@@ -214,28 +233,46 @@ fn skip_candidates(
 
 // A notification may overlap a player. Stem presses need a unique player, whereas
 // automatic pause and later resume also need a unique stream.
-async fn skip_target(bus: &Connection, sink: &Sink, streams: &[Value]) -> Result<Option<String>> {
+async fn skip_target(
+    bus: &Connection,
+    sink: &Sink,
+    streams: &[Value],
+    address: Option<bluer::Address>,
+) -> Result<Option<String>> {
     let players = players(bus).await?;
     let mut target = None;
-    for owner in skip_candidates(sink, streams, &players.local) {
-        let status: String = transport(bus, &owner)
+    let candidates = skip_candidates(sink, streams, &players.local);
+    for owner in &candidates {
+        let status: String = transport(bus, owner)
             .await?
             .get_property("PlaybackStatus")
             .await?;
-        if status == "Playing" && target.replace(owner).is_some() {
+        if status == "Playing" && target.replace(owner.clone()).is_some() {
             return Ok(None);
         }
     }
-    Ok(target)
+    let Some(address) = address.filter(|_| target.is_some()) else {
+        return Ok(target);
+    };
+    let (players, inputs) = current_route(bus, address, sink).await?;
+    let current = skip_candidates(sink, &inputs, &players.local);
+    // Newly routed players haven't had their playback status checked.
+    Ok(target.filter(|owner| current.contains(owner) && current.is_subset(&candidates)))
 }
 
+/// Dispatch a stem press using the caller's routing snapshot.
 pub async fn skip_routed(
     bus: &Connection,
     sink: &Sink,
     streams: &[Value],
     press: crate::Press,
 ) -> Result<()> {
-    if let Some(owner) = skip_target(bus, sink, streams).await? {
+    let target = skip_target(bus, sink, streams, None).await?;
+    send_skip(bus, target, press).await
+}
+
+async fn send_skip(bus: &Connection, target: Option<String>, press: crate::Press) -> Result<()> {
+    if let Some(owner) = target {
         let method = match press {
             crate::Press::Double => "Next",
             crate::Press::Triple => "Previous",
@@ -406,10 +443,25 @@ impl Paused {
     }
 }
 
+/// Pause a single playing stream using the caller's routing snapshot.
 pub async fn pause_routed(
     bus: &Connection,
     sink: &Sink,
     streams: &[Value],
+) -> Result<Option<Paused>> {
+    pause_checked(bus, sink, streams, None).await
+}
+
+async fn pause_on(bus: &Connection, address: bluer::Address) -> Result<Option<Paused>> {
+    let sink = Sink::find(address).await?;
+    pause_checked(bus, &sink, &streams().await?, Some(address)).await
+}
+
+async fn pause_checked(
+    bus: &Connection,
+    sink: &Sink,
+    streams: &[Value],
+    address: Option<bluer::Address>,
 ) -> Result<Option<Paused>> {
     let Some((owner, stream)) = playing(bus, sink, streams).await? else {
         return Ok(None);
@@ -428,6 +480,16 @@ pub async fn pause_routed(
     let player = transport(bus, &owner).await?;
     if player.get_property::<String>("PlaybackStatus").await? != "Playing" {
         return Ok(None);
+    }
+    if let Some(address) = address {
+        let (players, inputs) = current_route(bus, address, sink).await?;
+        let Some((input, index)) = single_stream(sink, &inputs) else {
+            return Ok(None);
+        };
+        if index != stream || routed_owner(&players.local, &inputs, input).as_ref() != Some(&owner)
+        {
+            return Ok(None);
+        }
     }
     let when = Instant::now();
     player.call::<_, _, ()>("Pause", &()).await?;
@@ -556,8 +618,7 @@ impl Playback {
         self.cancel_resume();
         // An interrupted lookup must not suppress the next speech start.
         self.speech = None;
-        let sink = Sink::find(address).await?;
-        let paused = pause_routed(bus, &sink, &streams().await?).await?;
+        let paused = pause_on(bus, address).await?;
         self.speech = Some((now, if speech.resume { paused } else { None }));
         Ok(())
     }
@@ -570,9 +631,7 @@ impl Playback {
     ) -> Result<()> {
         match change {
             Wear::Removed { before, resume } => {
-                let sink = Sink::find(address).await?;
-                let streams = streams().await?;
-                if let Some(ticket) = pause_routed(bus, &sink, &streams).await? {
+                if let Some(ticket) = pause_on(bus, address).await? {
                     self.recent = resume.then_some((before, ticket));
                 }
             }
@@ -606,7 +665,8 @@ impl Playback {
         self.cancel_resume();
         self.cancel_conversation();
         let sink = Sink::find(address).await?;
-        skip_routed(bus, &sink, &streams().await?, press).await
+        let target = skip_target(bus, &sink, &streams().await?, Some(address)).await?;
+        send_skip(bus, target, press).await
     }
 }
 
