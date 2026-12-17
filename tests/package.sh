@@ -229,6 +229,12 @@ TEST
 
 # Exercise the installed updater with a synthetic release feed and the real tarball.
 updater="$HOME/.local/bin/plasmapods-update"
+result="$XDG_RUNTIME_DIR/plasmapods-update.json"
+check_result() {
+    python3 -c 'import json,sys
+info=json.load(open(sys.argv[1]))
+assert info["status"]==sys.argv[2] and info["last"]' "$result" "$1"
+}
 python3 -I tests/update.py "$updater"
 tar -C "$tmp" -czf "$tmp/new.tar.gz" plasmapods
 tag=v$(./scripts/version check)
@@ -238,9 +244,7 @@ echo "$digest  $tag/$archive" > "$tmp/releases"
 sign_feed
 "$updater"
 test "$(wc -l < "$tmp/curl.log")" = 2
-python3 -c 'import json,sys
-info=json.load(open(sys.argv[1]))
-assert info["status"]=="current" and info["last"]' "$XDG_RUNTIME_DIR/plasmapods-update.json"
+check_result current
 test ! -e "$tmp/notifications"
 echo "$digest  v99.0.0/$archive" > "$tmp/releases"
 # Keep real signature checks but skip the waits between failed attempts.
@@ -252,7 +256,7 @@ PYTHON
 then exit 1; fi
 grep -q 'Could not verify the release signature' "$tmp/report"
 test "$(wc -l < "$tmp/curl.log")" = 10
-test ! -e "$XDG_RUNTIME_DIR/plasmapods-update.json"
+test ! -e "$result"
 echo "$digest  $tag/$archive" > "$tmp/releases"
 sed -i 's/"Version": "[^"]*"/"Version": "0.0.0-beta.1"/' "$widget/metadata.json"
 echo previous > "$widget/old.qml"
@@ -275,6 +279,7 @@ for fault in untrusted fail-restart fail-health; do
 done
 test ! -e "$tmp/notifications"
 LANGUAGE=it "$updater"
+check_result updated
 grep -F "PlasmaPods aggiornato alla versione ${tag#v}" "$tmp/notifications"
 grep -F "releases/tag/$tag" "$tmp/notifications"
 diff -r plasmoid "$widget"
@@ -297,6 +302,11 @@ if "$updater" >"$tmp/report" 2>&1; then
 fi
 grep -q 'Invalid' "$tmp/report"
 test ! -e "$GH_LOG"
+# Beta 4 delegates the installation but never records the result itself.
+test ! -e "$result"
+cp "$widget/metadata.json" "$tmp/previous.json"
+PLASMAPODS_UPDATE_FROM="$tmp/previous.json" "$scripts/install" --prebuilt
+check_result updated
 "$scripts/install" --prebuilt --no-auto-update
 grep -qx -- '--user disable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"
 "$scripts/install" --prebuilt
@@ -341,7 +351,9 @@ touch "$tmp/still-active"
 if "$scripts/uninstall"; then exit 1; fi
 rm "$tmp/still-active"
 test -x "$HOME/.local/bin/plasmapods"
+check_result updated
 "$scripts/uninstall" || { echo "Missing update unit blocked removal" >&2; exit 1; }
+test ! -e "$result"
 "$scripts/uninstall"
 "$scripts/install" --prebuilt --no-auto-update
 test "$(grep -c -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG")" = 1

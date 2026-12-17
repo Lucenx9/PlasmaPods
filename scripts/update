@@ -142,7 +142,6 @@ def update():
         previous.write_bytes(installed)
         subprocess.run(["bash", "plasmapods/scripts/install", "--prebuilt"], cwd=tmp, check=True,
                        env={**os.environ, "PLASMAPODS_UPDATE_FROM": str(previous)})
-        report("updated")
 
 
 def notify():
@@ -172,6 +171,8 @@ def notify():
 
 def main():
     if sys.argv[1:] == ["--notify"]:
+        # The installer also runs this step when started by the Beta 4 updater.
+        report("updated")
         return notify()
     if len(sys.argv) != 1:
         sys.exit("Usage: plasmapods-update")

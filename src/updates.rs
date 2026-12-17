@@ -129,7 +129,7 @@ fn parse_status(output: &str) -> Result<serde_json::Value> {
     Ok(json!({
         "status": status,
         "automatic": timer.lines().any(|line| line == "ActiveState=active"),
-        "last": fields.get("ExecMainExitTimestamp"),
+        "last": fields.get("ExecMainExitTimestamp").filter(|_| status != "idle"),
     }))
 }
 
@@ -150,10 +150,12 @@ mod tests {
             ("failed", "current", "failed"),
         ] {
             let output = format!(
-                "StatusText={message}\nLoadState=loaded\nActiveState={active}\n\nActiveState=active\n"
+                "StatusText={message}\nLoadState=loaded\nActiveState={active}\n\
+                 ExecMainExitTimestamp=Thu 2026-12-17 18:10:00 CET\n\nActiveState=active\n"
             );
             let update = parse_status(&output).unwrap();
             assert_eq!(update["status"], expected);
+            assert_eq!(update["last"].is_null(), expected == "idle");
             assert_eq!(update["automatic"], true);
         }
         assert!(parse_status("LoadState=not-found\n\nActiveState=inactive").is_err());

@@ -16,5 +16,9 @@ if [[ -f $timer ]]; then
     fi
 fi
 rm -f -- "$bin"/plasmapods{,-cli,-update} "$unit" "$update_unit" "$timer" "$update_key" "$shortcut"
+if [[ ${XDG_RUNTIME_DIR:-} == /* ]]; then
+    result="$XDG_RUNTIME_DIR/plasmapods-update.json"
+    if [[ -f $result && ! -L $result ]]; then rm -f -- "$result"; fi
+fi
 rm -rf -- "$dest"
 echo "PlasmaPods removed. Preferences and history retained. Run systemctl --user daemon-reload."

@@ -30,7 +30,7 @@ The [updater](../scripts/update) verifies the approved list on protected `main` 
 
 ### Upgrading from an older beta
 
-Beta 4’s installer only supports per-user installs. Its original archive is pinned by SHA-256. Existing updaters through Beta 4 read the protected checksum list during migration. The next prebuilt update installs the certificate for subsequent signature checks. For Beta 2, rerun the installer once. Log out and back in after upgrading to load the new widget.
+Beta 4’s installer only supports per-user installs. Its original archive is pinned by SHA-256. Existing updaters through Beta 4 read the protected checksum list during migration. Before the first signed update, make sure `gpgv` or `sqv` is installed. If both are missing, install one and [run a manual check](#per-user-updates). The update installs the certificate for subsequent signature checks. For Beta 2, rerun the installer once. Log out and back in after upgrading to load the new widget.
 
 If you installed a DEB or RPM through Beta 4, wait for the first repository-enabled release before switching. On Debian or Ubuntu, [verify the DEB](../CONTRIBUTING.md#verify-a-download) and run `sudo apt install ./plasmapods_*_amd64.deb` in a directory with only that version. On Fedora, remove the old RPM and run the installer to get the signed RPM. This keeps your preferences. Avoid installing the unsigned RPM from GitHub directly.
 
