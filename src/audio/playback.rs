@@ -251,13 +251,16 @@ async fn skip_target(
             return Ok(None);
         }
     }
-    let Some(address) = address.filter(|_| target.is_some()) else {
+    let (Some(address), Some(owner)) = (address, &target) else {
         return Ok(target);
     };
     let (players, inputs) = current_route(bus, address, sink).await?;
     let current = skip_candidates(sink, &inputs, &players.local);
     // Newly routed players haven't had their playback status checked.
-    Ok(target.filter(|owner| current.contains(owner) && current.is_subset(&candidates)))
+    if !current.contains(owner) || !current.is_subset(&candidates) {
+        return Ok(None);
+    }
+    Ok(target)
 }
 
 /// Dispatch a stem press using the caller's routing snapshot.
@@ -285,7 +288,7 @@ async fn send_skip(bus: &Connection, target: Option<String>, press: crate::Press
     Ok(())
 }
 
-fn interrupted(message: &zbus::Message, awaiting_pause: &mut bool) -> bool {
+fn interrupted(message: &zbus::Message, awaiting_pause: Option<&mut bool>) -> bool {
     use zbus::Variant;
     let body = message.body();
     let Ok((_, changed, invalidated)) =
@@ -295,16 +298,28 @@ fn interrupted(message: &zbus::Message, awaiting_pause: &mut bool) -> bool {
     };
     if invalidated.contains(&"PlaybackStatus") {
         // Only the first invalidation can be our own Pause, verified by the later Get.
-        return !std::mem::take(awaiting_pause);
+        return !awaiting_pause.is_some_and(std::mem::take);
     }
-    match changed.get("PlaybackStatus") {
-        None => false,
-        Some(Variant::Str(value)) if value.as_str() == "Paused" => {
+    match (changed.get("PlaybackStatus"), awaiting_pause) {
+        (None, _) => false,
+        (Some(Variant::Str(value)), Some(awaiting_pause)) if value.as_str() == "Paused" => {
             *awaiting_pause = false;
             false
         }
         _ => true,
     }
+}
+
+// A Paused signal queued while checking the output belongs to the user.
+// Another status query here would open the same window for a route change.
+fn changed_before_pause(changes: &mut zbus::proxy::SignalStream<'_>) -> bool {
+    use futures_util::{FutureExt, StreamExt};
+    while let Some(change) = changes.next().now_or_never() {
+        if change.is_none_or(|message| interrupted(&message, None)) {
+            return true;
+        }
+    }
+    false
 }
 
 async fn confirm_pause(properties: &Proxy<'_>) -> Result<zbus::message::Sequence> {
@@ -330,7 +345,7 @@ fn monitor_pause(
         let _ = tokio::time::timeout(Duration::from_secs(30), async {
             while let Some(message) = changes.next().await {
                 awaiting_pause &= message.recv_position() < confirmed;
-                if interrupted(&message, &mut awaiting_pause) {
+                if interrupted(&message, Some(&mut awaiting_pause)) {
                     break;
                 }
             }
@@ -457,6 +472,20 @@ async fn pause_on(bus: &Connection, address: bluer::Address) -> Result<Option<Pa
     pause_checked(bus, &sink, &streams().await?, Some(address)).await
 }
 
+async fn same_playing_stream(
+    bus: &Connection,
+    address: bluer::Address,
+    sink: &Sink,
+    target: (&str, u64),
+) -> Result<bool> {
+    let (players, inputs) = current_route(bus, address, sink).await?;
+    let Some((input, index)) = single_stream(sink, &inputs) else {
+        return Ok(false);
+    };
+    let (owner, stream) = target;
+    Ok(index == stream && routed_owner(&players.local, &inputs, input).as_deref() == Some(owner))
+}
+
 async fn pause_checked(
     bus: &Connection,
     sink: &Sink,
@@ -473,7 +502,7 @@ async fn pause_checked(
         "org.freedesktop.DBus.Properties",
     )
     .await?;
-    let changes = properties
+    let mut changes = properties
         .receive_signal_with_args("PropertiesChanged", &[(0, "org.mpris.MediaPlayer2.Player")])
         .await?;
     // A manual pause during subscription must not give us permission to resume.
@@ -481,15 +510,13 @@ async fn pause_checked(
     if player.get_property::<String>("PlaybackStatus").await? != "Playing" {
         return Ok(None);
     }
-    if let Some(address) = address {
-        let (players, inputs) = current_route(bus, address, sink).await?;
-        let Some((input, index)) = single_stream(sink, &inputs) else {
-            return Ok(None);
-        };
-        if index != stream || routed_owner(&players.local, &inputs, input).as_ref() != Some(&owner)
-        {
-            return Ok(None);
-        }
+    if let Some(address) = address
+        && !same_playing_stream(bus, address, sink, (&owner, stream)).await?
+    {
+        return Ok(None);
+    }
+    if changed_before_pause(&mut changes) {
+        return Ok(None);
     }
     let when = Instant::now();
     player.call::<_, _, ()>("Pause", &()).await?;

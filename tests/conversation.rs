@@ -76,6 +76,7 @@ async fn exercise() -> Result<()> {
     assert_eq!(fs::read_to_string("default")?, "alsa_output.builtin\n");
     sink.set("output", 1).await?;
     assert!(Sink::monitored(pair).await?.default_output);
+    check_manual_pause_during_route_check(pair).await?;
     check_moved_player(pair).await?;
     check_browser_reinsertion(pair).await?;
     check_active_app(pair).await?;
@@ -284,6 +285,50 @@ async fn check_speech_pause(worker: &Conversation) -> Result<()> {
     Ok(())
 }
 
+async fn check_manual_pause_during_route_check(pair: bluer::Address) -> Result<()> {
+    use plasmapods::audio::{Playback, Wear};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static READS: AtomicUsize = AtomicUsize::new(0);
+    static PLAYING: tokio::sync::Notify = tokio::sync::Notify::const_new();
+    let (mut daemon, _player, bus, mut calls) = mpris::setup_with_status(true, || {
+        if READS.fetch_add(1, Ordering::Relaxed) == 1 {
+            PLAYING.notify_one();
+        }
+    })
+    .await?;
+    let mut playback = Playback::default();
+    fs::write("streams", format!("{}\n", native_streams()))?;
+    let removal = Wear::Removed {
+        before: 2,
+        resume: true,
+    };
+    // The second Playing reply is in flight. The player pauses manually before
+    // the output check finishes, while the mixer still shows an active stream.
+    let mut wear = std::pin::pin!(playback.wear(&bus, pair, removal));
+    tokio::select! {
+        biased;
+        _ = PLAYING.notified() => {}
+        _ = &mut wear => panic!("missing status check"),
+    }
+    bus.call_method(
+        Some("org.mpris.MediaPlayer2.Example"),
+        "/org/mpris/MediaPlayer2",
+        Some("org.mpris.MediaPlayer2.Player"),
+        "Pause",
+        &(),
+    )
+    .await?;
+    assert_eq!(calls.try_recv()?, "Pause");
+    wear.await?;
+    assert_eq!(
+        calls.try_recv().ok(),
+        None,
+        "sent Pause after a manual pause"
+    );
+    daemon.kill().await?;
+    Ok(())
+}
+
 fn move_stream_on_status() {
     if std::path::Path::new("moved").exists() {
         fs::rename("moved", "streams").unwrap();
@@ -299,7 +344,11 @@ async fn check_moved_player(pair: bluer::Address) -> Result<()> {
     let mut playback = Playback::default();
     let mut speakers = native_streams();
     speakers[0]["sink"] = 19.into();
-    for press in [None, Some(Press::Double), Some(Press::Triple)] {
+    for (action, press) in [
+        ("removal", None),
+        ("double press", Some(Press::Double)),
+        ("triple press", Some(Press::Triple)),
+    ] {
         fs::write("streams", format!("{}\n", native_streams()))?;
         fs::write("moved", format!("{speakers}\n"))?;
         if let Some(press) = press {
@@ -321,7 +370,7 @@ async fn check_moved_player(pair: bluer::Address) -> Result<()> {
             timeout(Duration::from_millis(150), calls.recv())
                 .await
                 .is_err(),
-            "controlled speakers on {press:?}"
+            "controlled speakers on {action}"
         );
     }
     fs::write("streams", format!("{}\n", native_streams()))?;
