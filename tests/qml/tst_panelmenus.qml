@@ -21,8 +21,8 @@ TestCase {
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
     property Transition fade: Transition { PauseAnimation { duration: 150 } }
 
-    function report(id) {
-        bridge.state = {status:"ready", current:id, hdMic:"active", device:{
+    function report(id, savedControls) {
+        bridge.state = {status:"ready", current:id, savedControls, hdMic:"active", device:{
             levels:[60,40,50], charging:[false,false,false], settings:{microphone:0},
             model:{name:"Buds", number:"A3048", controls:["microphone","conversation","personal"]}
         }}
@@ -40,6 +40,7 @@ TestCase {
             {tag:"conversation", name:"conversation", index:0, key:"conversation", value:"1"},
             {tag:"disable", name:"conversation", index:1, key:"conversation", value:"0"},
             {tag:"personal", name:"personal", index:0, key:"personal", value:"1"},
+            {tag:"saved", name:"personal", index:1, key:"remember.personal", value:"0", savedControls:{}},
             {tag:"side", name:"micPicker", index:2, key:"microphone", value:"2"},
             {tag:"hd", name:"micPicker", index:4, key:"hdMic", value:"0"}
         ]
@@ -72,7 +73,7 @@ TestCase {
             const hit = item.mapToItem(pause, item.width / 2, item.height / 2)
             verify(pause.contains(hit))
         }
-        report("second")
+        report("second", data.savedControls)
         verify(menu.visible && !menu.opened)
         activate(item, data.accessible)
         tryCompare(menu, "visible", false)
