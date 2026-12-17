@@ -76,11 +76,14 @@ TestCase {
             {tag:"second", id:"two", name:"Buds", expected:"Buds (2)"},
             {tag:"reported", id:"two", name:"Music", expected:"Music (2)"},
             {tag:"different", id:"three", name:"Buds", expected:"Buds"},
+            {tag:"plain alias", id:"three", name:"Work", expected:"Other"},
+            {tag:"numbered alias", id:"three", name:"Buds (1)", expected:"Other"},
             {tag:"unique", id:"three", name:"Other", expected:"Other"}
         ]
     }
     function test_pair_names(data) {
-        const pairs = [{id:"one", name:"Buds"}, {id:"two", name:"Buds"}, {id:"three", name:"Other"}]
+        const pairs = [{id:"one", name:"Buds"}, {id:"two", name:"Buds"}, {id:"three", name:"Other"},
+                       {id:"four", name:"Work"}]
         bridge.state = Object.assign({}, bridge.state, {current:data.id, name:data.name, pairs})
         const dialog = openConfirmation()
         try {

@@ -58,7 +58,12 @@ ColumnLayout {
         pairName: {
             const state = root.api.state
             const index = state.pairs?.findIndex(pair => pair.id === pairId) ?? -1
-            return root.api.pairName(index, state.name)
+            const label = root.api.pairName(index, state.name)
+            // A device report can match another pair's Bluetooth alias or numbered picker label.
+            if (index >= 0 && state.name !== state.pairs[index].name &&
+                    state.pairs.some((pair, i) => i !== index && root.api.pairName(i) === label))
+                return root.api.pairName(index)
+            return label
         }
         visible: root.api.ready && !!pairId
     }
