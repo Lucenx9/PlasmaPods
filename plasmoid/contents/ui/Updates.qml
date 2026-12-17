@@ -27,7 +27,8 @@ ColumnLayout {
         }
         switch (update?.status) {
         case "current": return api.translate("PlasmaPods is up to date.")
-        case "updated": return api.translate("Updated. Log out and back in to reload the widget.")
+        case "updated": return api.storeWidget ? api.translate("Service updated.")
+            : api.translate("Updated. Log out and back in to reload the widget.")
         case "paused": return api.translate("Updates are temporarily paused.")
         case "failed": return api.translate("The last update check failed.")
         case "retry": return api.translate("Update check delayed. Will retry automatically.")

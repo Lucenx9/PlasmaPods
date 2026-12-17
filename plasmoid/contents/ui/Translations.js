@@ -1,6 +1,9 @@
 .pragma library
 
 const italian = {
+    "Setup requires a systemd user session with systemctl and busctl.": "Serve una sessione utente systemd con systemctl e busctl.",
+    "Administrator authorization failed. Check Polkit or choose Only for me.": "Autorizzazione amministratore non riuscita. Controlla Polkit o scegli Solo per me.",
+    "Service updated.": "Servizio aggiornato.",
     "Set up PlasmaPods": "Configura PlasmaPods",
     "Checking your system…": "Verifica del sistema…",
     "Install the service to see battery levels and control your AirPods.": "Installa il servizio per vedere la carica e controllare le AirPods.",

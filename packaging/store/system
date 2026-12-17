@@ -43,9 +43,14 @@ case $1 in
         export GNUPGHOME=$work/gnupg
         gpg --batch --dearmor < key.asc > key.gpg
         gpgv --keyring "$work/key.gpg" service.pkg.tar.zst.sig service.pkg.tar.zst
-        pacman-key --add key.gpg
-        pacman-key --lsign-key '@FINGERPRINT@'
-        pacman --noconfirm -U ./service.pkg.tar.zst
+        fingerprint='@FINGERPRINT@'
+        existing=false
+        if pacman-key --list-keys "$fingerprint" >/dev/null 2>&1; then existing=true; fi
+        if ! pacman-key --add key.gpg || ! pacman-key --lsign-key "$fingerprint" ||
+            ! pacman --noconfirm -U ./service.pkg.tar.zst; then
+            if ! "$existing"; then pacman-key --delete "$fingerprint"; fi
+            exit 1
+        fi
         if ! grep -Fxq plasmapods <<< "$repos"; then
             printf '\n[plasmapods]\nSigLevel = Required TrustedOnly\nServer = %s\n' "$base" >> /etc/pacman.conf
         fi ;;

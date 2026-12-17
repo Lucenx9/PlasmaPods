@@ -6,7 +6,9 @@ cd "$(dirname "$0")"
 # shellcheck source=packaging/select-manager.sh
 source select-manager.sh
 probe() {
-    if [[ -f $config/plasmapods.service || -f /usr/lib/systemd/user/plasmapods.service ]]; then
+    if ! command -v systemctl >/dev/null || ! command -v busctl >/dev/null; then
+        echo systemd
+    elif [[ -f $config/plasmapods.service || -f /usr/lib/systemd/user/plasmapods.service ]]; then
         echo start
     elif [[ -e $widget || -e $HOME/.local/bin/plasmapods || -e $config/plasmapods-update.service ]]; then
         echo existing

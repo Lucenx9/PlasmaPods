@@ -57,7 +57,7 @@ verify_arch_indexes target/packages
 # Substitute the disposable signing key and local mirror in the same Polkit payload.
 sed -e "s|@CERTIFICATE@|$(base64 -w0 packaging/repository.asc)|" -e "s|@FINGERPRINT@|$fingerprint|" \
     -e "s@https://plasmapods.github.io/packages/@file:///packages/@g" system > target/packages/system
-docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$tag" archlinux:base bash -euc '
+docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$tag" -e KEY="$fingerprint" archlinux:base bash -euc '
     cd /tmp
     mkdir scripts target packaging
     cp /packages/select-manager.sh packaging/
@@ -94,7 +94,17 @@ docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$t
     test "$(pacman-conf --repo-list)" = plasmapods
     pacman -R --noconfirm plasmapods
     file=$(echo /packages/arch/plasmapods-service-*.pkg.tar.zst)
-    bash /packages/system pacman "${TAG#v}" "$(sha256sum "$file" | cut -d" " -f1)" "$(base64 -w0 "$file.sig")" < "$file"
+    install_service() {
+        bash /packages/system pacman "${TAG#v}" "$(sha256sum "$file" | cut -d" " -f1)" "$(base64 -w0 "$file.sig")" < "$file"
+    }
+    # A failed transaction keeps a pre-existing key but removes a newly imported one.
+    touch /var/lib/pacman/db.lck
+    if install_service; then exit 1; fi
+    pacman-key --list-keys "$KEY"
+    pacman-key --delete "$KEY"
+    if install_service || pacman-key --list-keys "$KEY"; then exit 1; fi
+    rm /var/lib/pacman/db.lck
+    install_service
     pacman -Q plasmapods-service
     test ! -e /usr/share/plasma/plasmoids/io.github.Lucenx9.PlasmaPods
     cp -R /packages/arch /tmp/
@@ -209,20 +219,23 @@ docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$t
     echo y | dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache
     dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache </dev/null
     test -x /usr/bin/plasmapods
-    command rpm -e plasmapods
-    # The Store must fetch missing dependencies from a separate distribution repository.
-    command rpm -e --justdb plasmapods-desktop
-    printf "[desktop]\nname=Desktop\nbaseurl=file:///packages/desktop/\ngpgcheck=1\n" > /etc/yum.repos.d/desktop.repo
+'
+# Start with empty keyrings and fetch missing dependencies from a second repository.
+docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$tag" -e KEY="$fingerprint" fedora:45 bash -euc '
+    mkdir /tmp/repos
+    printf "[desktop]\nname=Desktop\nbaseurl=file:///packages/desktop/\ngpgcheck=1\ngpgkey=file:///packages/repository.asc\n" > /tmp/repos/desktop.repo
     dnf() {
         if [[ $* == *makecache* ]]; then
             cp /packages/repository.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-plasmapods
-            cp /tmp/packaging/plasmapods.repo /etc/yum.repos.d/plasmapods.repo
+            sed "s@https://plasmapods.github.io/packages/@file:///packages/@" /etc/yum.repos.d/plasmapods.repo > /tmp/repos/plasmapods.repo
         fi
-        command dnf --setopt=reposdir=/etc/yum.repos.d "$@"
+        command dnf --setopt=reposdir=/tmp/repos "$@"
     }
     export -f dnf
     bash /packages/system dnf "${TAG#v}" </dev/null
-    command rpm -q plasmapods-service plasmapods-desktop
+    rpmkeys --list | grep -i "$KEY"
+    rpm -q plasmapods-service plasmapods-desktop
+    dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache </dev/null
     test ! -e /usr/share/plasma/plasmoids/io.github.Lucenx9.PlasmaPods
 '
 for image in fedora:45 fedora:44; do

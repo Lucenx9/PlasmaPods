@@ -2,10 +2,13 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-python3 -m zipfile -e "$1/plasmapods.plasmoid" "$tmp/widget"
-python3 - "$tmp/widget/metadata.json" <<'PY'
+python3 - "$1/plasmapods.plasmoid" "$tmp/widget" <<'PY'
 import json, sys
-metadata = json.load(open(sys.argv[1]))
+from zipfile import ZipFile
+with ZipFile(sys.argv[1]) as archive:
+    assert all(entry.external_attr >> 16 == 0o100644 for entry in archive.infolist())
+    metadata = json.loads(archive.read("metadata.json"))
+    archive.extractall(sys.argv[2])
 assert metadata["KPlugin"]["Id"] == "io.github.Lucenx9.PlasmaPods.Store"
 assert "X-Plasma-DBusActivationService" not in metadata
 PY

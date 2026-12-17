@@ -4,12 +4,13 @@ import org.kde.plasma.core as PlasmaCore
 
 PlasmoidItem {
     id: root
-    Bridge { id: bridge }
+    Bridge { id: bridge; storeWidget: setup.active }
     // A Polkit prompt can dismiss the popup. Keep the operation with the applet.
     Loader {
         id: setup
         active: Plasmoid.pluginName === "io.github.Lucenx9.PlasmaPods.Store"
         source: "StoreProcess.qml"
+        onLoaded: item.api = bridge
     }
     ModeOsd { api: bridge }
     LidPopup { api: bridge }

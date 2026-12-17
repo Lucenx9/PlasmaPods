@@ -3,6 +3,16 @@ import org.kde.plasma.plasma5support as Support
 
 Item {
     id: root
+    property Bridge api
+    readonly property bool connected: !!api?.state.status
+    onConnectedChanged: {
+        if (!connected) return
+        failure = 0
+        if (running === "connecting") {
+            timeout.stop()
+            running = ""
+        }
+    }
     property string method: ""
     property string running: ""
     property int failure: 0
@@ -13,16 +23,53 @@ Item {
         if (action !== "probe") failure = 0
         running = action
         // Only a fixed action crosses the shell boundary. Quote the local URL as one argument.
-        const path = decodeURIComponent(Qt.resolvedUrl("../setup/setup").toString().slice(7))
+        const url = Qt.resolvedUrl("../setup/setup").toString()
+        if (!url.startsWith("file:///")) {
+            method = "error"
+            running = ""
+            return
+        }
+        const path = decodeURIComponent(url.slice(7))
         command = "/usr/bin/bash '" + path.replace(/'/g, "'\\''") + "' " + action + " " + Date.now()
         if (action === "probe") timeout.restart()
         engine.connectSource(command)
+    }
+
+    function finish(data) {
+        const action = running
+        running = ""
+        const code = data["exit code"]
+        const ok = data["exit status"] === 0 && code === 0
+        if (action === "probe") {
+            const next = ok && String(data.stdout ?? "").trim() || "error"
+            if (method && method !== next) failure = 0
+            method = next
+        } else if (!connected) {
+            if (!ok) {
+                failure = code || 1
+                method = ""
+                run("probe")
+                return
+            }
+            // Avoid a second Wait while one is in flight. Otherwise wake the idle bridge now.
+            running = "connecting"
+            timeout.restart()
+            if (api.retry.running) {
+                api.retry.stop()
+                api.watch()
+            }
+        }
     }
 
     Timer {
         id: timeout
         interval: 10000
         onTriggered: {
+            if (root.running === "connecting") {
+                root.running = ""
+                root.run("probe")
+                return
+            }
             engine.disconnectSource(root.command)
             root.method = "error"
             root.running = ""
@@ -35,15 +82,7 @@ Item {
             if (source !== root.command || !root.running) return
             timeout.stop()
             disconnectSource(source)
-            const action = root.running
-            const code = data["exit code"]
-            root.running = ""
-            if (action === "probe") {
-                root.method = code === 0 ? data.stdout.trim() : "error"
-            } else {
-                root.failure = code === 0 ? 0 : (code || 1)
-                root.run("probe")
-            }
+            root.finish(data)
         }
     }
 }
