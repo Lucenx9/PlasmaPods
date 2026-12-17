@@ -43,7 +43,7 @@ ColumnLayout {
         readonly property string device: view.api.ready ? view.api.current : ""
         readonly property int available: view.api.state.cycle_mask ?? 0
         readonly property int effectiveCycle: view.api.settings.cycle ?? -1
-        readonly property int sentCycle: view.api.state.device?.sent?.cycle ?? -1
+        readonly property int sentCycle: view.api.sent.cycle ?? -1
         readonly property int confirmedCycle: sentCycle >= 0
             ? -1 : view.api.state.device?.settings?.cycle ?? -1
         property int draft: -1
@@ -81,9 +81,11 @@ ColumnLayout {
                 // Consecutive retries can share a report, but 14 → 6 → 14 needs both 14s.
                 while (requests[index]?.value === confirmedCycle) ++index
                 requests = requests.slice(index)
-            } else {
-                // A conflicting report may precede the reply to a newer Apply.
-                const applied = latest?.sent ? latest : cycleReadback.lastAccepted
+            } else if (latest) {
+                // Wait can skip the sent hint. The saved target identifies the Apply,
+                // but only the changed device report supplies its actual value.
+                const saved = view.api.state.savedControls?.cycle
+                const applied = latest.sent || saved === latest.value ? latest : cycleReadback.lastAccepted
                 index = requests.indexOf(applied)
                 if (index < 0) return
                 if (revision === applied.revision) draft = -1
@@ -228,7 +230,7 @@ ColumnLayout {
                 implicitContentWidthPolicy: QQC.ComboBox.WidestText
                 model: row.modelData[2].map(label => view.api.translate(label))
                 reportedIndex: (view.api.settings[row.key] ?? row.first - 1) - row.first
-                confirmedIndex: view.api.state.device?.sent?.[row.key] !== undefined
+                confirmedIndex: view.api.sent[row.key] !== undefined
                     ? -1 : (view.api.state.device?.settings?.[row.key] ?? row.first - 1) - row.first
                 displayText: currentIndex < 0 ? "—" : currentText
                 onActivated: i => submit(row.key, i + row.first, i)

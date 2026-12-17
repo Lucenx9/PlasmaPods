@@ -52,7 +52,9 @@ AirPods 1 and 2 have no stem settings. Profiles for AirPods 3 and newer, Pro and
 
 In **AirPods controls**, **sent** changes to **unconfirmed** after four seconds without a report. A new report replaces the requested value, including when the AirPods report their previous setting. The charge limit requires a reading from the current session. A saved preference alone cannot make that switch appear.
 
-The default cycle is [Noise Cancellation and Transparency](https://support.apple.com/en-us/108764). By default, [one press mutes and two end the call](https://support.apple.com/guide/airpods/dev57e5b7e58/web). Switching one action also switches the other.
+Apple documents [Noise Cancellation and Transparency](https://support.apple.com/en-us/108764) as the default cycle for earbuds. [AirPods Max 1](https://support.apple.com/en-euro/guide/airpods/dev3e3e8821d/27/web/27) switches between the same two modes. The guide lists Adaptive Audio for Max 2 without specifying its default cycle, so the widget uses the Max 1 cycle as a **widget default** for Max 2.
+
+By default, [one press mutes and two end the call](https://support.apple.com/guide/airpods/dev57e5b7e58/web). Switching one action also switches the other.
 
 ![AirPods Pro 3 demo in Italian with a single press set to end a call and a double press to mute](images/hardware-it.png)
 

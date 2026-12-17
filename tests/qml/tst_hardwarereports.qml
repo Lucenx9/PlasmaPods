@@ -78,15 +78,19 @@ TestCase {
         compare(commands.length, 1)
     }
 
-    function test_cycle_report_before_reply() {
+    function test_cycle_report_before_reply_data() {
+        return [{tag: "same", value: 6}, {tag: "skipped-hint", value: 10, skip: true}]
+    }
+    function test_cycle_report_before_reply(data) {
         delay = true
         const adaptive = findChild(page, "cycle8")
         mouseClick(adaptive)
         mouseClick(findChild(page, "applyCycle"))
-        report({cycle: 14})
-        report()
+        if (!data.skip) report({cycle: 14})
+        report({}, {cycle: data.value}, "demo-0", {cycle: 14})
         delayedReply({isError: false})
-        verify(!adaptive.checked)
+        for (const bit of [2, 4, 8])
+            compare(findChild(page, "cycle" + bit).checked, !!(data.value & bit))
         compare(findChild(page, "cycleTitle").text, bridge.translate("Listening mode cycle"))
     }
 
@@ -105,14 +109,17 @@ TestCase {
         compare(commands[2], ["demo-0", "remember.cycle", "12"])
     }
 
-    function test_tone_report_before_reply() {
+    function test_tone_report_before_reply_data() {
+        return [{tag: "same", value: 60}, {tag: "skipped-hint", value: 55, skip: true}]
+    }
+    function test_tone_report_before_reply(data) {
         delay = true
         const tone = findChild(page, "chime")
         tone.value = 50
-        report({chime: 50})
-        report()
+        if (!data.skip) report({chime: 50})
+        report({}, {chime: data.value}, "demo-0", {chime: 50})
         delayedReply({isError: false})
-        compare(tone.value, 60)
+        compare(tone.value, data.value)
         compare(tone.Accessible.name, bridge.translate("Tone volume"))
     }
 
@@ -124,6 +131,18 @@ TestCase {
         report({press: 2})
         report()
         compare(field.currentIndex, 0)
+        compare(field.Accessible.name, bridge.translate("Press speed"))
+    }
+
+    function test_restored_press_report_before_reply() {
+        report({press: 1})
+        delay = true
+        const field = findChild(page, "press")
+        field.activated(2)
+        report({press: 2})
+        report({}, {press: 1}, "demo-0", {press: 2})
+        delayedReply({isError: false})
+        compare(field.currentIndex, 1)
         compare(field.Accessible.name, bridge.translate("Press speed"))
     }
 
@@ -174,6 +193,8 @@ TestCase {
         const calls = findChild(page, "calls")
         calls.activated(calls.currentIndex)
         verify(calls.Accessible.name.endsWith(bridge.translate("sent")), calls.Accessible.name)
+        report({}, {calls: 1}, "demo-0", {calls: 1})
+        compare(calls.Accessible.name, bridge.translate("Single press on a call"))
         report(sent, {}, "demo-1")
         verify(marked("sent"))
         bridge.state = {status: "offline", current: "demo-1"}
