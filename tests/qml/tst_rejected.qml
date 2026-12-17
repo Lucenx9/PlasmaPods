@@ -112,7 +112,36 @@ TestCase {
             report(previous, {allowOff:1}, [3,2,4,1])
             verify(hasMessage(offUnconfirmed))
             report({one:0, allowOff:0, mode:3}, {}, [3])
-            verify(hasMessage("Wear both AirPods to use Noise Cancellation."))
+            verify(hasMessage("Wear both AirPods or turn on Noise Cancellation with One AirPod in Audio and playback."))
+            compare(commands, 0)
+        } finally {
+            bridge.state = original
+        }
+    }
+
+    function test_one_airpod_after_reconnect() {
+        const original = bridge.state
+        const model = {controls:["mode","one"]}
+        const message = "AirPods haven’t confirmed noise cancellation with one AirPod."
+        function report(current, settings, modes, savedControls) {
+            bridge.state = {status:"ready", current, modes, savedControls, device:{model, worn:1, settings}}
+        }
+        try {
+            showPage(listening)
+            report("first", {one:1, mode:3}, [3,2], {one:1})
+            const one = findChild(playback, "one")
+            const anc = findChild(listening, "mode2")
+            verify(one.enabledValue && anc.enabled && !anc.selected)
+            bridge.state = {status:"offline", current:"first"}
+            report("first", {mode:3}, [3], {one:1})
+            verify(one.enabledValue && one.text.endsWith(bridge.translate("saved")))
+            verify(!anc.enabled && hasMessage(message))
+            report("second", {mode:3}, [3], {})
+            verify(!anc.enabled && !hasMessage(message))
+            report("first", {one:0, mode:3}, [3], {one:1})
+            verify(!one.enabledValue && !anc.enabled && !hasMessage(message))
+            report("first", {one:1, mode:3}, [3,2], {one:1})
+            verify(anc.enabled && !anc.selected && !hasMessage(message))
             compare(commands, 0)
         } finally {
             bridge.state = original

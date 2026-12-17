@@ -8,6 +8,8 @@ ColumnLayout {
     required property Bridge api
     spacing: 7
     readonly property string adaptiveLabel: api.label("level", api.translate("Ambient noise allowed"), level.awaitingReport)
+    readonly property bool oneUnconfirmed: api.state.device?.worn === 1 && api.settings.one === 1
+        && (api.sent.one !== undefined || api.state.device?.settings?.one === undefined)
 
     QQC.Label {
         Layout.fillWidth: true
@@ -105,11 +107,12 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         text: root.api.state.pending ? root.api.translate("Waiting for AirPods…") :
-              root.api.sent.one === 1 && root.api.state.device?.worn === 1 ?
+              root.oneUnconfirmed ?
                   root.api.translate("AirPods haven’t confirmed noise cancellation with one AirPod.") :
               root.api.sent.allowOff === 1 ?
                   root.api.translate("AirPods haven’t confirmed that Off mode is available.") :
-              root.api.ready && !(root.api.state.modes ?? []).includes(2) ? root.api.translate("Wear both AirPods to use Noise Cancellation.") :
+              root.api.ready && root.api.supports("one") && !(root.api.state.modes ?? []).includes(2) ?
+                  root.api.translate("Wear both AirPods or turn on Noise Cancellation with One AirPod in Audio and playback.") :
               root.api.settings.mode === 4 && level.awaitingReport ? root.api.translate("Adaptive level sent") :
               root.api.settings.mode === 4 && root.api.state.device?.settings?.level === undefined ?
                   root.adaptiveLabel : ""
