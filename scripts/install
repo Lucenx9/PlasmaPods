@@ -29,8 +29,12 @@ if (( $# == 0 )); then
     cargo build --target-dir target --release --locked
 elif [[ ${2:-} == --no-auto-update ]]; then
     auto=disable
-elif [[ ! -f $timer ]]; then
-    auto=enable
+else
+    if [[ ! -f $timer ]]; then auto=enable; fi
+    if ! command -v gpgv >/dev/null && ! command -v sqv >/dev/null; then
+        echo "Install gpgv or sqv to verify updates." >&2
+        exit 1
+    fi
     if [[ ! -x /usr/bin/python3 ]] || ! command -v curl >/dev/null; then
         echo "Updates require Python 3 and curl. Use --prebuilt --no-auto-update to install without them." >&2
         exit 1
@@ -77,6 +81,7 @@ stage_file target/release/plasmapods-cli "$bin/plasmapods-cli" 755
 stage_file packaging/plasmapods.service "$unit" 644
 stage_file "packaging/$id.desktop" "$shortcut" 644
 if (( $# )); then
+    stage_file target/repository.gpg "$update_key" 644
     stage_file scripts/update "$bin/plasmapods-update" 755
     stage_file packaging/plasmapods-update.service "$update_unit" 644
     stage_file packaging/plasmapods-update.timer "$timer" 644
@@ -88,19 +93,28 @@ for i in "${!paths[@]}"; do
     mv -T "$stage/new" "$path"
 done
 
+service_ready() {
+    # Wait reads the first published snapshot even without connected headphones.
+    local reply
+    reply=$(busctl --user --auto-start=no --timeout=20s call "$id" /PlasmaPods "$id" Wait s '') &&
+        [[ $reply == 's "{'* ]] && systemctl --user is-active --quiet plasmapods.service
+}
+
 if (( $# )); then
     systemctl --user daemon-reload
     if "$first"; then
-        if ! systemctl --user enable --now plasmapods.service; then
+        if ! systemctl --user enable --now plasmapods.service || ! service_ready; then
             systemctl --user disable --now plasmapods.service || true
             rollback_units
             exit 1
         fi
-    elif ! systemctl --user try-restart plasmapods.service; then
-        rollback_units
-        systemctl --user restart plasmapods.service
-        echo "Update failed. Restored the previous installation." >&2
-        exit 1
+    elif systemctl --user is-active --quiet plasmapods.service; then
+        if ! systemctl --user try-restart plasmapods.service || ! service_ready; then
+            rollback_units
+            systemctl --user restart plasmapods.service
+            echo "Update failed. Restored the previous installation." >&2
+            exit 1
+        fi
     fi
     committed=true
     case $auto in
@@ -121,4 +135,8 @@ if "$first"; then
     echo "Add PlasmaPods from the Plasma widget menu."
 else
     echo "PlasmaPods updated. Log out and back in to reload the widget."
+fi
+# The previous updater also runs this installer during migration.
+if [[ -n ${PLASMAPODS_UPDATE_FROM:-} ]]; then
+    ./scripts/update --notify || true
 fi

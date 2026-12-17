@@ -65,6 +65,7 @@ fi
     createrepo_c .
     gpg --local-user "$fingerprint" --armor --detach-sign repodata/repomd.xml
 )
+gpg --local-user "$fingerprint" --detach-sign --output "$output/releases.sha256.sig" "$work/releases"
 echo "$tag" > "$output/version"
 
 if [[ ${1:-} == --publish ]]; then
@@ -72,17 +73,18 @@ if [[ ${1:-} == --publish ]]; then
         cd "$output"
         # Check the version and signed indexes before downloading the larger packages.
         shopt -s nullglob
-        sha256sum version apt/InRelease apt/Packages apt/Packages.gz rpm/repodata/* apt/*.deb rpm/*.rpm
+        sha256sum version releases.sha256.sig apt/InRelease apt/Packages apt/Packages.gz rpm/repodata/* apt/*.deb rpm/*.rpm
     ) > target/published.sha256
     git clone --single-branch --depth 1 --branch gh-pages \
         git@github.com:PlasmaPods/plasmapods.github.io.git "$work/site"
     cd "$work/site"
     test -f docs/.nojekyll && test -f docs/index.html || exit 1
     test ! -L docs && test ! -L docs/packages || exit 1
-    git rm -rq --ignore-unmatch -- docs/packages/apt docs/packages/rpm docs/packages/version
+    files=(docs/packages/{apt,rpm,version,releases.sha256.sig})
+    git rm -rq --ignore-unmatch -- "${files[@]}"
     mkdir -p docs/packages
-    mv "$output/apt" "$output/rpm" "$output/version" docs/packages/
-    git add -- docs/packages/apt docs/packages/rpm docs/packages/version
+    mv "$output"/{apt,rpm,version,releases.sha256.sig} docs/packages/
+    git add -- "${files[@]}"
     git commit -m "Publish PlasmaPods $tag for APT and DNF" -- docs/packages
     check_promotion
     git push origin HEAD:gh-pages

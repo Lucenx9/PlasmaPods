@@ -34,7 +34,7 @@ To build from source, install Git, Rust with Cargo, a C compiler and linker, pkg
 
 ## Install or update
 
-On Linux x86-64, run the [installer](scripts/get) as your desktop user. You'll need `curl` and Python 3.
+On Linux x86-64, run the [installer](scripts/get) as your desktop user. You'll need `curl`, Python 3 and either `gpgv` or `sqv` to verify signed releases.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
@@ -45,6 +45,8 @@ On a new installation with Plasma 6.3 or later, Debian and Ubuntu users can choo
 Choose **n** for a per-user installation without `sudo`, or replace `| bash` with `| bash -s -- --user`. Other distributions, Fedora Atomic desktops and noninteractive installs use this method by default. It checks for updates daily with systemd. Existing per-user installations keep their update method. Releases through Beta 4 only support this method in the installer.
 
 Pair your AirPods in Plasma, close other apps using the AirPods control channel and add **PlasmaPods** in **System Tray Settings** or **Add Widgets**.
+
+Open **AirPods Settings → About and updates** to see the running version and update status. With the AirPods disconnected, open **About and updates** directly from the widget. For a per-user installation, **Check for updates** installs a newer verified release immediately, even when daily checks are off. A desktop notification links to the release notes after installation. Log out and back in to reload the widget.
 
 To disable daily updates for a per-user install, run `systemctl --user disable --now plasmapods-update.timer`. If you installed a [system package](docs/packaging.md#system-installation), use your package manager for updates and removal.
 

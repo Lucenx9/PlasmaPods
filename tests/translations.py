@@ -11,7 +11,7 @@ UI = Path(__file__).resolve().parents[1] / "plasmoid/contents/ui"
 SHARED = {
     "AirPods", "PlasmaPods", "Demo", "Firmware", "Firmware 2", "Software", "Standard",
     "Set", "SetFor", "SerialNumbers", "Wait", "Translations.js",
-    "Audio", "Profiles", "Hardware", "Desktop", "Nearby", "History", "Diagnostics",
+    "Audio", "Profiles", "Hardware", "Desktop", "Nearby", "History", "Diagnostics", "Updates", "UpdateStatus", "CheckUpdates",
     "English", "Italiano", "MM/dd  hh:mm", "dd/MM  hh:mm", "HH:mm:ss",
 }
 

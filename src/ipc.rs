@@ -88,9 +88,11 @@ impl Interface {
 pub async fn serve(
     state: watch::Receiver<Published>,
     actions: mpsc::Sender<Request>,
+    demo: bool,
 ) -> Result<zbus::Connection> {
     let conn = Builder::session()
         .serve_at("/PlasmaPods", Interface { state, actions })
+        .serve_at("/PlasmaPods", crate::updates::Updates { demo })
         .build()
         .await?;
     conn.request_name_with_flags(NAME, fdo::RequestNameFlags::DO_NOT_QUEUE)

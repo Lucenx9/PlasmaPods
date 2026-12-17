@@ -14,6 +14,32 @@ scripts="$tmp/plasmapods/scripts"
 # Never talk to the desktop user manager or GitHub, even on a developer machine.
 export SYSTEMCTL_LOG="$tmp/systemctl.log" GH_LOG="$tmp/gh.log" CURL_LOG="$tmp/curl.log" FIXTURE="$tmp"
 mkdir "$tmp/mock"
+export GNUPGHOME=$tmp/issuer
+mkdir -m700 "$GNUPGHOME"
+gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key 'Test only' rsa2048 sign 1d
+sign_feed() {
+    gpg --batch --yes --detach-sign -o "$tmp/releases.sig" "$tmp/releases"
+}
+# The production pin must match the shipped key. Use a disposable key for signed fixtures.
+key=$tmp/plasmapods/target/repository.gpg
+pin=$(sha256sum "$key" | cut -d' ' -f1)
+grep -Fx "        key_digest=$pin" scripts/get
+gpg --export > "$key"
+sed "s/$pin/$(sha256sum "$key" | cut -d' ' -f1)/" scripts/get > "$tmp/get"
+cat > "$tmp/mock/busctl" <<'STUB'
+#!/bin/bash
+if [[ $* == *"--auto-start=no"* ]]; then
+    [[ ! -e "$FIXTURE/fail-health" ]] || exit 1
+    echo 's "{}"'
+else
+    exec /usr/bin/busctl "$@"
+fi
+STUB
+cat > "$tmp/mock/notify-send" <<'STUB'
+#!/bin/bash
+echo "$*" >> "$FIXTURE/notifications"
+exit 1
+STUB
 cat > "$tmp/mock/systemctl" <<'STUB'
 #!/bin/bash
 echo "$*" >> "$SYSTEMCTL_LOG"
@@ -48,9 +74,15 @@ cat > "$tmp/mock/curl" <<'STUB'
 set -eu
 url=${!#}
 echo "$url" >> "$CURL_LOG"
+while (( $# )); do
+    if [[ $1 == --output ]]; then exec > "$2"; break; fi
+    shift
+done
 case "$url" in
     https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/packaging/releases.sha256)
         cat "$FIXTURE/releases" ;;
+    https://plasmapods.github.io/packages/releases.sha256.sig)
+        cat "$FIXTURE/releases.sig" ;;
     https://github.com/Lucenx9/PlasmaPods/releases/download/*/plasmapods-linux-x86_64.tar.gz)
         cat "$FIXTURE/new.tar.gz"
         if [[ -e "$FIXTURE/untrusted" ]]; then echo tampered; fi ;;
@@ -195,17 +227,24 @@ TEST
 
 # Exercise the installed updater with a synthetic release feed and the real tarball.
 updater="$HOME/.local/bin/plasmapods-update"
-cp "target/plasmapods-linux-$(uname -m).tar.gz" "$tmp/new.tar.gz"
+python3 -I tests/update.py "$updater"
+tar -C "$tmp" -czf "$tmp/new.tar.gz" plasmapods
 tag=v$(./scripts/version check)
 archive=plasmapods-linux-x86_64.tar.gz
 digest=$(sha256sum "$tmp/new.tar.gz" | cut -d' ' -f1)
 echo "$digest  $tag/$archive" > "$tmp/releases"
+sign_feed
 "$updater"
-test "$(wc -l < "$tmp/curl.log")" = 1
+test "$(wc -l < "$tmp/curl.log")" = 2
+test ! -e "$tmp/notifications"
+echo "$digest  v99.0.0/$archive" > "$tmp/releases"
+if "$updater" >"$tmp/report" 2>&1; then exit 1; fi
+test "$(wc -l < "$tmp/curl.log")" = 4
+echo "$digest  $tag/$archive" > "$tmp/releases"
 sed -i 's/"Version": "[^"]*"/"Version": "0.0.0-beta.1"/' "$widget/metadata.json"
 echo previous > "$widget/old.qml"
 echo previous >> "$HOME/.local/bin/plasmapods"
-for fault in untrusted fail-restart; do
+for fault in untrusted fail-restart fail-health; do
     touch "$tmp/$fault"
     if "$updater" >"$tmp/report" 2>&1; then
         echo "Unexpected update success during $fault" >&2
@@ -218,9 +257,13 @@ for fault in untrusted fail-restart; do
         rm "$tmp/untrusted"
     else
         grep -q 'Restored the previous installation' "$tmp/report"
+        rm -f "$tmp/$fault"
     fi
 done
-"$updater"
+test ! -e "$tmp/notifications"
+LANGUAGE=it "$updater"
+grep -F "PlasmaPods aggiornato alla versione ${tag#v}" "$tmp/notifications"
+grep -F "releases/tag/$tag" "$tmp/notifications"
 diff -r plasmoid "$widget"
 cmp target/release/plasmapods "$HOME/.local/bin/plasmapods"
 grep -qx retained "$prefs"
@@ -228,10 +271,13 @@ grep -qx retained "$history"
 # A stable install must never return to betas. Reinstallation preserves timer opt-out.
 sed -i 's/"Version": "[^"]*"/"Version": "0.1.0"/' "$widget/metadata.json"
 echo "$digest  v99.0.0-beta.1/$archive" > "$tmp/releases"
+sign_feed
 "$updater"
 echo "$digest  v0.0.1/$archive" > "$tmp/releases"
+sign_feed
 "$updater"
 echo "$digest  ../invalid/$archive" > "$tmp/releases"
+sign_feed
 if "$updater" >"$tmp/report" 2>&1; then
     echo "Accepted malformed release list" >&2
     exit 1
@@ -287,7 +333,7 @@ test -x "$HOME/.local/bin/plasmapods"
 "$scripts/install" --prebuilt --no-auto-update
 test "$(grep -c -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG")" = 1
 "$scripts/uninstall"
-for file in "$HOME"/.local/bin/plasmapods{,-cli,-update} "$widget" "$XDG_CONFIG_HOME"/systemd/user/plasmapods-update.{timer,service} \
+for file in "$XDG_DATA_HOME/plasmapods-update.gpg" "$HOME"/.local/bin/plasmapods{,-cli,-update} "$widget" "$XDG_CONFIG_HOME"/systemd/user/plasmapods-update.{timer,service} \
     "$XDG_DATA_HOME/kglobalaccel/$id.desktop" "$XDG_CONFIG_HOME/systemd/user/plasmapods.service"; do
     test ! -e "$file"
 done
@@ -298,7 +344,7 @@ grep -qx retained "$history"
 # The build container runs as root. Verify refusal, then use an unprivileged user.
 runner=()
 if (( EUID == 0 )); then
-    if bash <scripts/get >"$tmp/report" 2>&1; then exit 1; fi
+    if bash <"$tmp/get" >"$tmp/report" 2>&1; then exit 1; fi
     grep -q 'without sudo' "$tmp/report"
     runner=(setpriv --reuid=nobody --regid=nogroup --clear-groups)
     mkdir "$tmp/desktop"
@@ -311,27 +357,35 @@ if (( EUID == 0 )); then
     chmod 644 "$tmp/new.tar.gz"
 fi
 echo "$digest  $tag/$archive" > "$tmp/releases"
-chmod 644 "$tmp/releases"
+sign_feed
+chmod 644 "$tmp/releases" "$tmp/releases.sig" "$tmp/get"
+export GNUPGHOME=$HOME/.gnupg
 touch "$tmp/untrusted"
-if "${runner[@]}" bash <scripts/get >"$tmp/report" 2>&1; then
+if "${runner[@]}" bash <"$tmp/get" >"$tmp/report" 2>&1; then
     echo "Installed an unverified download" >&2
     exit 1
 fi
 test ! -e "$widget"
 rm "$tmp/untrusted"
+cp "$tmp/releases.sig" "$tmp/good.sig"
+echo invalid > "$tmp/releases.sig"
+if "${runner[@]}" bash <"$tmp/get" >"$tmp/report" 2>&1; then exit 1; fi
+test ! -e "$widget"
+mv "$tmp/good.sig" "$tmp/releases.sig"
+chmod 644 "$tmp/releases.sig"
 rm -f "$CURL_LOG" "$SYSTEMCTL_LOG"
-"${runner[@]}" bash -s -- --user <scripts/get
+"${runner[@]}" bash -s -- --user <"$tmp/get"
 grep -Fx "https://github.com/Lucenx9/PlasmaPods/releases/download/$tag/$archive" "$CURL_LOG"
 diff -r plasmoid "$widget"
 grep -Fx -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"
 rm "$CURL_LOG"
-"${runner[@]}" bash <scripts/get
-grep -Fx -- '--user start plasmapods-update.service' "$SYSTEMCTL_LOG"
+"${runner[@]}" bash <"$tmp/get"
+grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
 test ! -s "$CURL_LOG"
 # Beta 2 must migrate without starting its old gh-dependent updater.
 "${runner[@]}" sed -i 's/"Version": "[^"]*"/"Version": "0.1.0-beta.2"/' "$widget/metadata.json"
 rm "$SYSTEMCTL_LOG"
-"${runner[@]}" bash <scripts/get
+"${runner[@]}" bash <"$tmp/get"
 diff -r plasmoid "$widget"
 grep -Fx -- '--user try-restart plasmapods.service' "$SYSTEMCTL_LOG"
 if grep -q 'plasmapods-update' "$SYSTEMCTL_LOG"; then exit 1; fi
@@ -339,7 +393,7 @@ test ! -e "$GH_LOG"
 
 # A stale update unit without its widget needs an install, not an update.
 "${runner[@]}" mv "$widget" "$HOME/missing-widget"
-"${runner[@]}" bash <scripts/get
+"${runner[@]}" bash <"$tmp/get"
 diff -r plasmoid "$widget"
 
 # Model the Atomic desktop layout in a private root, when namespaces are available.

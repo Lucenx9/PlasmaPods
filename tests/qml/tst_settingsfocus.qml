@@ -35,7 +35,7 @@ TestCase {
     }
 
     function test_tab_reveals_lower_entries() {
-        for (const page of ["Audio", "Profiles", "Hardware", "Desktop", "Nearby", "History", "Diagnostics"]) {
+        for (const page of ["Audio", "Profiles", "Hardware", "Desktop", "Nearby", "History", "Diagnostics", "Updates"]) {
             keyClick(Qt.Key_Tab)
             checkFocus("open" + page)
         }

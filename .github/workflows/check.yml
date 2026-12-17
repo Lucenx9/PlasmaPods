@@ -85,7 +85,7 @@ jobs:
             qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window \
             qml6-module-qtquick-templates qml6-module-qtqml-workerscript \
             qml6-module-org-kde-kirigami plasma-workspace kglobalacceld xvfb xauth \
-            dpkg-dev rpm rpm2cpio cpio binutils bluez pulseaudio-utils libnotify-bin
+            dpkg-dev gpg gpg-agent gpgv rpm rpm2cpio cpio binutils bluez pulseaudio-utils libnotify-bin
           rustup component add clippy rustfmt
       - name: Verify Rust, private D-Bus, widget and agent scenarios
         run: ./scripts/check

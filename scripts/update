@@ -5,9 +5,11 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 REPO = "Lucenx9/PlasmaPods"
 ARCHIVE = "plasmapods-linux-x86_64.tar.gz"
@@ -29,21 +31,36 @@ def widget_tag(metadata):
     return "v" + plugin["Version"]
 
 
+class TemporaryFailure(Exception):
+    pass
+
+
 def download(url, output, limit):
-    subprocess.run(["curl", "-qfsSL", "--proto", "=https", "--connect-timeout", "15",
-                    "--max-time", "180", "--max-filesize", str(limit), url],
-                   stdout=output, check=True)
+    result = subprocess.run(
+        ["curl", "-qfsSL", "--proto", "=https", "--connect-timeout", "15",
+         "--max-time", "180", "--max-filesize", str(limit), "--output", output,
+         "--write-out", "%{response_code}", url], stdout=subprocess.PIPE, text=True)
+    # Retry DNS, connection, timeout, partial transfer and temporary HTTP failures.
+    if result.returncode in (5, 6, 7, 18, 28, 52, 55, 56, 92) or (
+            result.returncode == 22 and result.stdout in ("408", "429", "500", "502", "503", "504")):
+        raise TemporaryFailure(f"curl {result.returncode}, HTTP {result.stdout}")
+    result.check_returncode()
 
 
-def latest(current):
-    # Only the protected branch can promote an archive to the update channel.
-    with tempfile.TemporaryFile() as feed:
-        download(f"https://raw.githubusercontent.com/{REPO}/main/packaging/releases.sha256",
-                 feed, 16384)
-        feed.seek(0)
-        lines = feed.read().decode("ascii").splitlines()
-    if not lines:
-        raise ValueError("No verified release available")
+def verified_list(tmp, key):
+    feed = tmp / "releases"
+    signature = tmp / "releases.sig"
+    download(f"https://raw.githubusercontent.com/{REPO}/main/packaging/releases.sha256", feed, 16384)
+    download("https://plasmapods.github.io/packages/releases.sha256.sig", signature, 4096)
+    if shutil.which("gpgv"):
+        verifier = ["gpgv", "--keyring", key, signature, feed]
+    else:
+        verifier = ["sqv", "--keyring", key, "--signature-file", signature, feed]
+    subprocess.run(verifier, check=True)
+    return feed.read_text(encoding="ascii").splitlines()
+
+
+def latest(current, lines):
     best = current
     expected = None
     stable_only = version(current)[3]
@@ -60,44 +77,95 @@ def latest(current):
     return best, expected
 
 
-def main():
-    if len(sys.argv) != 1:
-        sys.exit("Usage: plasmapods-update")
-    data = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"
-    widget = Path(data) / "plasma/plasmoids" / ID
+def report(status):
+    if os.environ.get("NOTIFY_SOCKET") and shutil.which("systemd-notify"):
+        subprocess.run(["systemd-notify", "--status=" + status], check=False)
+
+
+def update():
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    widget = data / "plasma/plasmoids" / ID
     installed = (widget / "metadata.json").read_bytes()
     current = widget_tag(installed)
-    tag, expected = latest(current)
-    if tag == current:
-        print(f"PlasmaPods {current} is up to date.")
-        return
-    print(f"Updating PlasmaPods {current} to {tag}", flush=True)
-    with tempfile.TemporaryDirectory(dir=Path.home(), prefix=".plasmapods-update.") as tmp:
-        def run(*args):
-            subprocess.run(args, cwd=tmp, check=True)
-
-        with (Path(tmp) / ARCHIVE).open("w+b") as archive:
-            download(f"https://github.com/{REPO}/releases/download/{tag}/{ARCHIVE}",
-                     archive, 128 * 1024 * 1024)
-            archive.seek(0)
-            digest = hashlib.sha256()
-            for chunk in iter(lambda: archive.read(1024 * 1024), b""):
+    with tempfile.TemporaryDirectory(dir=Path.home(), prefix=".plasmapods-update.") as directory:
+        tmp = Path(directory)
+        lines = verified_list(tmp, data / "plasmapods-update.gpg")
+        if not lines:
+            report("paused")
+            return
+        tag, expected = latest(current, lines)
+        if tag == current:
+            print(f"PlasmaPods {current} is up to date.")
+            report("current")
+            return
+        print(f"Updating PlasmaPods {current} to {tag}", flush=True)
+        archive = tmp / ARCHIVE
+        download(f"https://github.com/{REPO}/releases/download/{tag}/{ARCHIVE}",
+                 archive, 128 * 1024 * 1024)
+        digest = hashlib.sha256()
+        with archive.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
-            if digest.hexdigest() != expected:
-                sys.exit("SHA-256 mismatch. Update cancelled.")
-        run("tar", "--no-same-owner", "-xzf", ARCHIVE)
-        metadata = Path(tmp) / "plasmapods/plasmoid/metadata.json"
+        if digest.hexdigest() != expected:
+            sys.exit("SHA-256 mismatch. Update cancelled.")
+        subprocess.run(["tar", "--no-same-owner", "-xzf", ARCHIVE], cwd=tmp, check=True)
+        metadata = tmp / "plasmapods/plasmoid/metadata.json"
         if widget_tag(metadata.read_bytes()) != tag:
             sys.exit("Unexpected widget version. Update cancelled.")
         # Compare under the install lock, in case another update finished meanwhile.
-        previous = Path(tmp) / "previous.json"
+        previous = tmp / "previous.json"
         previous.write_bytes(installed)
-        os.environ["PLASMAPODS_UPDATE_FROM"] = str(previous)
-        run("bash", "plasmapods/scripts/install", "--prebuilt")
+        subprocess.run(["bash", "plasmapods/scripts/install", "--prebuilt"], cwd=tmp, check=True,
+                       env={**os.environ, "PLASMAPODS_UPDATE_FROM": str(previous)})
+        report("updated")
+
+
+def notify():
+    if not shutil.which("notify-send"):
+        return
+    tag = widget_tag(Path("plasmoid/metadata.json").read_bytes())
+    version(tag)
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    try:
+        language = json.loads((config / "plasmapods/preferences.json").read_bytes()).get("language")
+    except (OSError, ValueError):
+        language = None
+    locale = next((os.environ[k] for k in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG")
+                   if os.environ.get(k)), "")
+    if language == 2 or (not language and re.match(r"it($|[-_.:@])", locale)):
+        title = f"PlasmaPods aggiornato alla versione {tag[1:]}"
+        message = "Esci e accedi di nuovo per ricaricare il widget."
+        link = "Novità della versione"
+    else:
+        title = f"PlasmaPods updated to {tag[1:]}"
+        message = "Log out and back in to reload the widget."
+        link = "Release notes"
+    body = f'{message}\n<a href="https://github.com/{REPO}/releases/tag/{tag}">{link}</a>'
+    subprocess.run(["notify-send", "--app-name=PlasmaPods", "--icon=audio-headphones", title, body],
+                   timeout=3, check=False)
+
+
+def main():
+    if sys.argv[1:] == ["--notify"]:
+        return notify()
+    if len(sys.argv) != 1:
+        sys.exit("Usage: plasmapods-update")
+    delays = iter((5, 15, 60))
+    while True:
+        report("checking")
+        try:
+            return update()
+        except TemporaryFailure as error:
+            minutes = next(delays, None)
+            if minutes is None:
+                raise
+            print(f"{error}. Retrying in {minutes} minutes.", flush=True)
+            report("retry")
+            time.sleep(minutes * 60)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+    except (TemporaryFailure, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         sys.exit(f"PlasmaPods update failed: {error}")

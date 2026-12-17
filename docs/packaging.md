@@ -8,6 +8,16 @@ Follow the [installation steps in the README](../README.md#install-or-update). R
 
 The prebuilt installer starts the service and enables daily updates on first install. For an offline install of an already verified archive, use `./scripts/install --prebuilt --no-auto-update`. A source build installs files only. Run the printed commands to activate it and rebuild manually for updates.
 
+### Per-user updates
+
+The timer checks daily and catches up on missed runs after login. The widget shows the running service version and the last result available from the systemd user session. **Check for updates** starts the same service without changing the timer setting. Running the installer again also queues a check. To inspect the log, run `journalctl --user -u plasmapods-update.service`.
+
+The updater checks the approved list on protected `main` against its detached signature on Pages, using the locally installed public key and `gpgv` or `sqv`. It verifies the archive digest and version before starting the installer. Missing or invalid signatures stop the update. During publication, Pages may briefly serve an older signature. Retry after deployment.
+
+Transient network errors trigger up to three retries with delays of 5, 15 and 60 minutes. To cancel a pending retry, stop `plasmapods-update.service` in your user session. After restarting an active service, the installer requests a read-only D-Bus snapshot. If the service fails to respond, it restores the previous files and restarts the previous service. A stopped service stays stopped. Successful updates use `notify-send` when available.
+
+The original Beta 4 archive remains installable by its exact pinned SHA-256 digest. Updaters shipped through Beta 4 still use the protected checksum list for the transition. The new installer installs the public certificate for subsequent checks. If you have Beta 2, rerun the installer once.
+
 The doctor checks cover the installation files, required commands and either build dependencies or shared libraries for the two executables. They do not connect to your session, Bluetooth or audio server. Check the QML modules and Plasma version listed in the README separately.
 
 The installer replaces the whole widget directory, including old files. Keep local customizations outside it. Both scripts refuse symlinks at installation destinations. If they report an unsafe destination, inspect the path before moving or restoring it.
@@ -48,7 +58,7 @@ Before removal, disable proximity for each pair and wait for KWallet confirmatio
 
 ## Build and verify the release files
 
-Use a clean x86-64 Debian 13 Git checkout with the [build and test dependencies](../README.md#requirements), Python 3.11+, GNU tar, `dpkg-dev`, `binutils`, `rpm`, `rpm2cpio` and `cpio`. Run from the repository root without elevated privileges.
+Use a clean x86-64 Debian 13 Git checkout with the [build and test dependencies](../README.md#requirements), Python 3.11+, GNU tar, `gpg`, `gpg-agent`, `gpgv`, `dpkg-dev`, `binutils`, `rpm`, `rpm2cpio` and `cpio`. Run from the repository root without elevated privileges.
 
 ```sh
 ./scripts/distribute &&
@@ -63,7 +73,7 @@ Tests extract the tarball into a temporary home and exercise updates, removal an
 
 Merging a change to [the approved release list](../packaging/releases.sha256) on `main` triggers [Publish package repositories](../.github/workflows/publish-packages.yml). The first entry selects one release for both APT and DNF. Creating a tag alone does not publish packages. Releases through Beta 4 lack the embedded checksums.
 
-The workflow checks the list against `main` before signing and again before pushing. It verifies the archive digest, the public key and both package checksums. Signing changes the repository RPM digest. The GitHub release assets stay unchanged.
+The workflow checks the list against `main` before signing and again before pushing. It signs the exact list, including an empty one, and publishes `packages/releases.sha256.sig` with the repositories. It verifies the archive digest, the public key and both package checksums. Signing changes the repository RPM digest. The GitHub release assets stay unchanged.
 
 After the push, the workflow downloads the version, indexes, signatures and packages from Pages and compares them with the files it just published. Allow up to 15 minutes for this step. If it fails, check the website’s Pages deployment and the last path in the log. The push may already be live. To retry, run **Publish package repositories** from the Actions tab on `main`.
 
@@ -73,7 +83,7 @@ To withdraw all packages, merge an empty list. The workflow publishes signed emp
 
 The `package-publishing` GitHub environment allows deployments only from the `main` branch. Keep administrator bypass disabled. Review changes to the publishing workflow and [publisher](../scripts/publish-packages) as carefully as changes to the release list.
 
-- `PACKAGE_SIGNING_SUBKEY` contains an ASCII-armored GnuPG signing subkey. Keep the primary private key and revocation certificate off GitHub. Include the public subkey in [the certificate](../packaging/repository.asc) before tagging a release.
+- `PACKAGE_SIGNING_SUBKEY` contains an ASCII-armored GnuPG signing subkey. Keep the primary private key and revocation certificate off GitHub. Include the public subkey in [the certificate](../packaging/repository.asc) before tagging a release. When the certificate changes, update the binary certificate digest in [the installer](../scripts/get). Keep a signing key trusted by existing installations available during key rotation.
 - `SITE_DEPLOY_KEY` is an SSH deploy key with write access only to `PlasmaPods/plasmapods.github.io`. The publisher updates `docs/packages` on `gh-pages`. The workflow pins [GitHub’s Ed25519 host key](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints).
 
 For a local rehearsal with the matching signing key, GitHub CLI, GnuPG, `apt-utils`, `createrepo-c` and `rpmsign`, run `./scripts/publish-packages`. This writes signed indexes to `target/packages`. The `--publish` option also pushes to the live website and requires SSH write access.

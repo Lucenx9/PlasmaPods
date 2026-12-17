@@ -109,5 +109,32 @@ for root in "" relative; do
     test ! -e "${root:+$root/}plasmapods/preferences.json"
     stop_service
 done
+# The widget can request the installed updater even when Bluetooth is unavailable.
+mkdir -p "$HOME/.local/bin"
+cp "$daemon" "$HOME/.local/bin/plasmapods"
+daemon=$HOME/.local/bin/plasmapods
+touch "$HOME/.local/bin/plasmapods-update"
+cat > "$HOME/.local/bin/systemctl" <<'STUB'
+#!/bin/bash
+case "$*" in
+    "--user show "*)
+        printf 'LoadState=loaded\nActiveState=inactive\nStatusText=current\n\nActiveState=inactive\n' ;;
+    "--user start --no-block plasmapods-update.service") touch "$HOME/check" ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$HOME/.local/bin/systemctl"
+export PATH="$HOME/.local/bin:$PATH"
+start_service
+reply=$(busctl --user --auto-start=no --timeout=20s call "$name" /PlasmaPods "$name" Wait s '')
+[[ $reply == 's "{'* ]]
+busctl --user --json=short call "$name" /PlasmaPods "$name.Updates" UpdateStatus |
+    python3 -c 'import sys,json
+info=json.loads(json.load(sys.stdin)["data"][0])
+assert info["method"]=="user" and info["update"]["status"]=="current" and not info["update"]["automatic"]'
+test ! -e "$HOME/check"
+busctl --user call "$name" /PlasmaPods "$name.Updates" CheckUpdates
+test -e "$HOME/check"
+stop_service
 echo 'Offline startup, preferences migration and language persistence verified'
 TEST

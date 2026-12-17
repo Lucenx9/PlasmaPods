@@ -8,6 +8,9 @@ target/debug/plasmapods --demo &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for _ in {1..50}; do busctl --user status "$name" >/dev/null 2>&1 && break; sleep .05; done
+busctl --user --json=short call "$name" /PlasmaPods "$name.Updates" UpdateStatus |
+    python3 -c 'import sys,json; s=json.loads(json.load(sys.stdin)["data"][0]); assert s["method"]=="demo" and s["version"]'
+if busctl --user call "$name" /PlasmaPods "$name.Updates" CheckUpdates 2>/dev/null; then exit 1; fi
 before=$(call Wait s '')
 echo "$before" | python3 -c 'import json,sys
 s=json.load(sys.stdin)

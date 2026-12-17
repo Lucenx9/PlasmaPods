@@ -15,7 +15,8 @@ ColumnLayout {
         ["Desktop", "Panel and notifications", "notifications-symbolic"],
         ["Nearby", "Proximity and connection", "network-bluetooth"],
         ["History", "Battery history", "office-chart-line"],
-        ["Diagnostics", "Device and diagnostics", "help-about"]
+        ["Diagnostics", "Device and diagnostics", "help-about"],
+        ["Updates", "About and updates", "system-software-update"]
     ]
     readonly property string title: api.translate(pages.find(item => item[0] === page)?.[1] ?? "AirPods Settings")
     onVisibleChanged: if (!visible) page = ""
@@ -164,6 +165,7 @@ ColumnLayout {
     Playback { api: settings.api; enabled: visible; visible: settings.page === "Audio"; Layout.fillWidth: true }
     Profiles { api: settings.api; enabled: visible; visible: settings.page === "Profiles"; Layout.fillWidth: true }
     Diagnostics { api: settings.api; enabled: visible; visible: settings.page === "Diagnostics"; Layout.fillWidth: true }
+    Updates { api: settings.api; enabled: visible; visible: settings.page === "Updates"; Layout.fillWidth: true }
     History { api: settings.api; enabled: visible; visible: settings.page === "History"; Layout.fillWidth: true }
     Hardware { api: settings.api; enabled: visible; visible: settings.page === "Hardware"; Layout.fillWidth: true }
     Desktop { api: settings.api; enabled: visible; visible: settings.page === "Desktop"; Layout.fillWidth: true }

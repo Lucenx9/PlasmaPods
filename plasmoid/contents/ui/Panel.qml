@@ -341,6 +341,23 @@ Flickable {
                     enabled: visible
                 }
             }
+            QQC.Button {
+                id: offlineUpdates
+                objectName: "offlineUpdates"
+                visible: ["offline","unpaired","radio","unavailable","multiple"].includes(panel.state.status)
+                enabled: visible
+                onVisibleChanged: if (!visible) checked = false
+                Layout.alignment: Qt.AlignHCenter
+                text: panel.api.translate("About and updates")
+                icon.name: "system-software-update"
+                checkable: true
+            }
+            Updates {
+                api: panel.api
+                visible: offlineUpdates.checked
+                enabled: visible
+                Layout.fillWidth: true
+            }
         }
     }
 }

@@ -20,7 +20,7 @@ TestCase {
         back.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Space)
         tryVerify(() => panel.preferences && audio.visible)
-        const pages = ["Audio", "Profiles", "Hardware", "Desktop", "Nearby", "History", "Diagnostics"]
+        const pages = ["Audio", "Profiles", "Hardware", "Desktop", "Nearby", "History", "Diagnostics", "Updates"]
         const entries = pages.map(page => findChild(panel, "open" + page)).filter(entry => entry.visible)
         for (const entry of entries) {
             keyClick(Qt.Key_Tab)

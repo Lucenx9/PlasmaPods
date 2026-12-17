@@ -7,6 +7,7 @@ mod preferences;
 mod profiles;
 mod proximity;
 mod session;
+mod updates;
 use anyhow::{Context, Result, bail};
 use plasmapods::Model;
 use tokio::sync::{mpsc, watch};
@@ -28,6 +29,6 @@ async fn main() -> Result<()> {
     };
     let (state, snapshot) = watch::channel(ipc::Published::default());
     let (actions, requests) = mpsc::channel(8);
-    let bus = ipc::serve(snapshot, actions).await?;
+    let bus = ipc::serve(snapshot, actions, demo.is_some()).await?;
     session::run(demo, state, requests, &bus).await
 }

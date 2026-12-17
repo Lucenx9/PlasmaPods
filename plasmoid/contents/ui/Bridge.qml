@@ -126,14 +126,14 @@ QtObject {
         interval: 2500
         onTriggered: root.watch()
     }
-    function request(method, args) {
+    function request(method, args, iface = service) {
         return DBus.SessionBus.asyncCall({
-            service: service, path: "/PlasmaPods", iface: service,
+            service: service, path: "/PlasmaPods", iface: iface,
             member: method, arguments: args
         })
     }
-    function call(method, args, callback) {
-        const reply = request(method, args)
+    function call(method, args, callback, iface = service) {
+        const reply = request(method, args, iface)
         function cancel() {
             if (reply) reply.finished.disconnect(finish)
         }

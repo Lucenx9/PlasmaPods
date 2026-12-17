@@ -15,6 +15,6 @@ if [[ -f $timer ]]; then
         [[ $active == inactive ]] || exit 1
     fi
 fi
-rm -f -- "$bin"/plasmapods{,-cli,-update} "$unit" "$update_unit" "$timer" "$shortcut"
+rm -f -- "$bin"/plasmapods{,-cli,-update} "$unit" "$update_unit" "$timer" "$update_key" "$shortcut"
 rm -rf -- "$dest"
 echo "PlasmaPods removed. Preferences and history retained. Run systemctl --user daemon-reload."

@@ -3,10 +3,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ./scripts/version check
 cargo build --target-dir target --release --locked
-extra=()
+# gpgv and sqv both accept the binary public certificate.
+gpg --batch --dearmor < packaging/repository.asc > target/repository.gpg
+extra=(target/repository.gpg)
 if [[ ${1:-} == --native ]]; then
     ./scripts/native-packages
-    extra=(target/native.sha256)
+    extra+=(target/native.sha256)
 fi
 archive="target/plasmapods-linux-$(uname -m).tar.gz"
 # Only tracked project files and the two binaries. Exclude local notes, caches and user data.
