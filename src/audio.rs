@@ -232,11 +232,14 @@ pub async fn active_app(bus: &zbus::Connection, address: bluer::Address) -> Resu
                 .context("Unknown audio application")?;
             let confirmed = timeout(
                 Duration::from_secs(2),
-                playback::playing_profile(bus, address, &sink, &streams),
+                playback::confirmed_profile_app(bus, address, &sink, &streams),
             )
             .await??;
-            ensure!(confirmed, "Unknown audio application");
-            return Ok(Some(icon.to_owned()));
+            ensure!(
+                confirmed.as_deref() == Some(icon),
+                "Unknown audio application"
+            );
+            return Ok(confirmed);
         }
         let app = app_id(props).context("Unknown audio application")?;
         ensure!(

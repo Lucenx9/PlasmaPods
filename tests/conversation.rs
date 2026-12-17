@@ -359,6 +359,62 @@ fn move_stream_on_status() {
     }
 }
 
+#[test]
+fn profile_requires_the_same_playing_app() -> Result<()> {
+    pulse::isolated(profile_changes)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn profile_changes() -> Result<()> {
+    fs::write("volume", "40000\n")?;
+    for change in ["app", "pause"] {
+        check_profile_change(change).await?;
+    }
+    Ok(())
+}
+
+async fn check_profile_change(change: &str) -> Result<()> {
+    static PLAYING: tokio::sync::Notify = tokio::sync::Notify::const_new();
+    let (_daemon, player, bus, _calls) =
+        mpris::setup_with_status(true, || PLAYING.notify_waiters()).await?;
+    fs::write("streams", format!("{}\n", native_streams()))?;
+    let pair = "00:11:22:33:44:55".parse()?;
+    // Hold the lookup at its first Playing reply while the same stream stays uncorked.
+    let mut lookup = std::pin::pin!(plasmapods::audio::active_app(&bus, pair));
+    tokio::select! {
+        biased;
+        _ = PLAYING.notified() => {}
+        _ = &mut lookup => panic!("missing status check"),
+    }
+    let path = "/org/mpris/MediaPlayer2";
+    if change == "pause" {
+        let transport = player
+            .object_server()
+            .interface::<_, mpris::Transport>(path)
+            .await?;
+        let mut player = transport.get_mut().await;
+        player.playing = false;
+        player
+            .playback_status_changed(transport.signal_emitter())
+            .await?;
+    } else {
+        let desktop = player
+            .object_server()
+            .interface::<_, mpris::Desktop>(path)
+            .await?;
+        let mut app = desktop.get_mut().await;
+        app.entry = "com.example.Video";
+        app.desktop_entry_changed(desktop.signal_emitter()).await?;
+        fs::write(
+            "streams",
+            format!("{}\n", native_streams()).replace("Music", "Video"),
+        )?;
+    }
+    let app = lookup.await;
+    assert!(app.is_err(), "stale match after {change}: {app:?}");
+    Ok(())
+}
+
 async fn check_profile_route(
     bus: &zbus::Connection,
     pair: bluer::Address,
