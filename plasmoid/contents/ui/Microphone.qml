@@ -92,7 +92,7 @@ ColumnLayout {
                     onObjectAdded: (index, item) => options.insertItem(index, item)
                     onObjectRemoved: (index, item) => options.removeItem(item)
                     model: mic.sides ? mic.choices : []
-                    delegate: QQC.MenuItem {
+                    delegate: SettingsMenuItem {
                         required property int index
                         required property string modelData
                         objectName: "micSide" + index
@@ -112,7 +112,7 @@ ColumnLayout {
                     visible: mic.sides
                     height: visible ? implicitHeight : 0
                 }
-                QQC.MenuItem {
+                SettingsMenuItem {
                     id: hdOption
                     objectName: "hdMic"
                     text: mic.api.translate("HD microphone (Experimental)")

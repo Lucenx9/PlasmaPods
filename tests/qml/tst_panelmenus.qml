@@ -36,11 +36,21 @@ TestCase {
         verify(waitForPolish(menu.contentItem))
     }
     function test_switch_data() {
-        return [{tag:"conversation", name:"conversation", index:0, key:"conversation", value:"1"},
-                {tag:"disable", name:"conversation", index:1, key:"conversation", value:"0"},
-                {tag:"personal", name:"personal", index:0, key:"personal", value:"1"},
-                {tag:"side", name:"micPicker", index:2, key:"microphone", value:"2"},
-                {tag:"hd", name:"micPicker", index:4, key:"hdMic", value:"0"}]
+        const rows = [
+            {tag:"conversation", name:"conversation", index:0, key:"conversation", value:"1"},
+            {tag:"disable", name:"conversation", index:1, key:"conversation", value:"0"},
+            {tag:"personal", name:"personal", index:0, key:"personal", value:"1"},
+            {tag:"side", name:"micPicker", index:2, key:"microphone", value:"2"},
+            {tag:"hd", name:"micPicker", index:4, key:"hdMic", value:"0"}
+        ]
+        const accessible = rows.map(row => Object.assign({}, row, {
+            tag:row.tag + "-accessible", accessible:true
+        }))
+        return rows.concat(accessible)
+    }
+    function activate(item, accessible) {
+        if (accessible) item.Accessible.pressAction()
+        else mouseClick(item)
     }
     function test_switch(data) {
         commands = []
@@ -64,13 +74,13 @@ TestCase {
         }
         report("second")
         verify(menu.visible && !menu.opened)
-        mouseClick(item)
+        activate(item, data.accessible)
         tryCompare(menu, "visible", false)
         compare(commands, [])
         if (data.name !== "conversation") verify(findChild(panel, "openAudio").visible)
 
         openMenu(button, menu)
-        mouseClick(menu.itemAt(data.index))
+        activate(menu.itemAt(data.index), data.accessible)
         tryCompare(menu, "visible", false)
         compare(commands, [["second", data.key, data.value]])
     }
