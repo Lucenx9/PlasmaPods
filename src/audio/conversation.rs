@@ -5,6 +5,39 @@ use tokio::{
     time::{Duration, Instant, sleep_until},
 };
 
+#[derive(Clone, Copy, Default)]
+pub struct ConversationPolicy {
+    pub mode: u8,
+    pub volume: u8,
+    pub resume: bool,
+}
+
+impl ConversationPolicy {
+    pub fn speech(self, device: &crate::Device, frame: &[u8]) -> Option<super::Speech> {
+        let [4, 0, 4, 0, 0x4b, 0, _, _, _, status] = frame else {
+            return None;
+        };
+        let level = if self.mode == 2 { 1 } else { self.volume };
+        if level == 0 || !device.supports("conversation") {
+            return None;
+        }
+        let (limit, resume) = match status {
+            1 | 3 => (level, self.resume),
+            2 => (((u16::from(level) * 3 / 5) as u8).max(1), self.resume),
+            4 | 6 | 7 => (100, self.resume),
+            // These can also follow removal or case closure. Restore volume only.
+            8 | 9 => (100, false),
+            _ => return None,
+        };
+        Some(super::Speech {
+            mode: self.mode,
+            limit,
+            start: *status == 1,
+            resume,
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Level {
     Cap(u8),

@@ -933,21 +933,16 @@ impl App<'_> {
     }
 
     async fn conversation_event(&mut self, frame: &[u8]) {
-        let mode = self.state.duck_mode;
-        let level = if mode == 2 { 1 } else { self.state.duck };
-        if let Some(limit) = self.state.session.device.conversation(frame, level)
+        let state = &self.state;
+        let policy = audio::ConversationPolicy {
+            mode: state.duck_mode,
+            volume: state.duck,
+            resume: state.duck_resume,
+        };
+        if let Some(speech) = policy.speech(&state.session.device, frame)
             && let Some(worker) = &self.conversation
         {
-            let action = self.playback.conversation(
-                self.bus,
-                worker,
-                audio::Speech {
-                    mode,
-                    limit,
-                    start: frame.last() == Some(&1),
-                    resume: self.state.duck_resume,
-                },
-            );
+            let action = self.playback.conversation(self.bus, worker, speech);
             let _ = timeout(Duration::from_secs(2), action).await;
             return;
         }
