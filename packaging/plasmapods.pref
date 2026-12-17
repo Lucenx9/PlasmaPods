@@ -1,0 +1,7 @@
+Package: plasmapods
+Pin: origin plasmapods.github.io
+Pin-Priority: 500
+
+Package: *
+Pin: origin plasmapods.github.io
+Pin-Priority: -1

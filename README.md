@@ -34,19 +34,23 @@ To build from source, install Git, Rust with Cargo, a C compiler and linker, pkg
 
 ## Install or update
 
-On Linux x86-64, the [installer](scripts/get) installs the widget and service for your user and enables daily updates by default. You'll need `curl` and Python 3. Run it without `sudo`.
+On Linux x86-64, run the [installer](scripts/get) as your desktop user. You'll need `curl` and Python 3.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
 ```
 
+On a new installation with Plasma 6.3 or later, Debian and Ubuntu users can choose APT and Fedora users can choose DNF. Confirm the prompt to install the system package and its signed update repository with `sudo`. Your package manager will offer updates according to your system settings.
+
+Choose **n** for a per-user installation without `sudo`, or replace `| bash` with `| bash -s -- --user`. Other distributions, Fedora Atomic desktops and noninteractive installs use this method by default. It checks for updates daily with systemd. Existing per-user installations keep their update method. Releases through Beta 4 only support this method in the installer.
+
 Pair your AirPods in Plasma, close other apps using the AirPods control channel and add **PlasmaPods** in **System Tray Settings** or **Add Widgets**.
 
-To disable daily updates, run `systemctl --user disable --now plasmapods-update.timer`. If you installed a [system package](docs/packaging.md#system-installation), use your package manager for updates and removal.
+To disable daily updates for a per-user install, run `systemctl --user disable --now plasmapods-update.timer`. If you installed a [system package](docs/packaging.md#system-installation), use your package manager for updates and removal.
 
 ## Uninstall
 
-Disable proximity for each pair and wait for KWallet to confirm removal. Remove the widget from Plasma. For a user installation, run these commands from the source directory or extracted archive.
+Disable proximity for each pair and wait for KWallet to confirm removal. Remove the widget from Plasma. For system packages, follow the [removal steps](docs/packaging.md#system-installation). For a user installation, run these commands from the source directory or extracted archive.
 
 ```sh
 systemctl --user disable --now plasmapods.service &&

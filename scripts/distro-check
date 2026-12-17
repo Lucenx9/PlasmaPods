@@ -7,7 +7,7 @@ tar -xzf "${2:-target/plasmapods-linux-x86_64.tar.gz}" -C "$tmp" --strip-compone
     plasmapods/target/release/plasmapods plasmapods/target/release/plasmapods-cli
 cp tests/distro.sh "$tmp"
 case $1 in
-    fedora) image=fedora:44
+    fedora) image=fedora:45
         setup='dnf -y --setopt=install_weak_deps=False install dbus-daemon dbus-libs libgcc' ;;
     arch) image=archlinux:base
         setup='command -v dbus-run-session' ;;

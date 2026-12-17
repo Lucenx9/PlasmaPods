@@ -22,7 +22,7 @@ check_payload() {
     cmp LICENSE "$root/usr/share/licenses/plasmapods/LICENSE"
     cmp NOTICE "$root/usr/share/licenses/plasmapods/NOTICE"
     test ! -e "$root/home"
-    test ! -e "$root/etc"
+    test ! -e "$root/usr/lib/systemd/user/plasmapods-update.service"
 }
 
 deb="target/plasmapods_${filename_version}-1_amd64.deb"
@@ -32,6 +32,10 @@ test "$(dpkg-deb -f "$deb" Architecture)" = amd64
 dpkg-deb -f "$deb" Depends | grep -q 'plasma-workspace'
 dpkg-deb -x "$deb" "$tmp/deb"
 check_payload "$tmp/deb"
+sources="$tmp/deb/etc/apt/sources.list.d/plasmapods.sources"
+sed '/^Signed-By:$/q' "$sources" | cmp packaging/plasmapods.sources -
+sed -n '/^ /{s/^ //;s/^\.$//;p;}' "$sources" | cmp packaging/repository.asc -
+cmp packaging/plasmapods.pref "$tmp/deb/etc/apt/preferences.d/plasmapods.pref"
 
 rpm_file="target/plasmapods-$filename_version-1.x86_64.rpm"
 test "$(rpm --dbpath "$tmp/rpmdb" -qp --qf '%{NAME} %{VERSION} %{ARCH}' "$rpm_file")" = "plasmapods $version x86_64"
@@ -39,6 +43,9 @@ rpm --dbpath "$tmp/rpmdb" -qp --requires "$rpm_file" | grep 'plasma-workspace' >
 mkdir "$tmp/rpm"
 rpm2cpio "$rpm_file" | (cd "$tmp/rpm" && cpio -idm --quiet --no-absolute-filenames)
 check_payload "$tmp/rpm"
+cmp packaging/repository.asc "$tmp/rpm/etc/pki/rpm-gpg/RPM-GPG-KEY-plasmapods"
+cmp packaging/plasmapods.repo "$tmp/rpm/etc/yum.repos.d/plasmapods.repo"
+(cd target && tar -xOzf plasmapods-linux-x86_64.tar.gz plasmapods/target/native.sha256 | sha256sum --check)
 
 # Exercise the makepkg packaging step against the local checkout without network or fakeroot.
 (
@@ -55,3 +62,4 @@ check_payload "$tmp/rpm"
     package
 )
 check_payload "$tmp/arch"
+test ! -e "$tmp/arch/etc"

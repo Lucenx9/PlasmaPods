@@ -1,0 +1,5 @@
+Types: deb
+URIs: https://plasmapods.github.io/packages/apt/
+Suites: ./
+Architectures: amd64
+Signed-By:

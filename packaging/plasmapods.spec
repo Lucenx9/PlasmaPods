@@ -15,7 +15,12 @@ Native widget, user service and CLI for battery levels and listening modes.
 mkdir -p "%{buildroot}"
 cp -a "%{_topdir}/debian/plasmapods/usr" "%{buildroot}/"
 
+install -Dm644 "%{_sourcedir}/repository.asc" "%{buildroot}/etc/pki/rpm-gpg/RPM-GPG-KEY-plasmapods"
+install -Dm644 "%{_sourcedir}/plasmapods.repo" "%{buildroot}/etc/yum.repos.d/plasmapods.repo"
+
 %files
+%config(noreplace) /etc/yum.repos.d/plasmapods.repo
+/etc/pki/rpm-gpg/RPM-GPG-KEY-plasmapods
 /usr/bin/plasmapods
 /usr/bin/plasmapods-cli
 /usr/lib/systemd/user/plasmapods.service

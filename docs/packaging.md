@@ -14,17 +14,27 @@ The installer replaces the whole widget directory, including old files. Keep loc
 
 ## System installation
 
-Download a [release](https://github.com/Lucenx9/PlasmaPods/releases) matching your distribution and architecture and [verify it](../CONTRIBUTING.md#verify-a-download). Repeat for each update. Local packages do not add a package repository or install the per-user updater. From a directory containing only the selected build, run one of these commands.
+Use the [installer](../README.md#install-or-update) for a new installation. It detects the installed Plasma version, asks before running the package manager with `sudo` and starts the service for the current desktop user. It never switches a per-user installation to a system package. If Pages is still deploying the selected release, retry later or choose the per-user installation explicitly.
 
-| System | Install or update | Remove |
+The DEB and RPM include the public key and one repository under `https://plasmapods.github.io/packages/`. APT verifies the signed index and package checksums. DNF verifies the metadata and the RPM signature separately. On Fedora, check the fingerprint when DNF asks to import the key. DNF can ask separately for the temporary repository, the RPM and the permanent repository. Confirm each matching prompt so the next refresh can run unattended.
+
+```text
+56D5 9FF2 5576 7B8C ADB5  9E69 8663 1200 AADE 5DAA
+```
+
+The repository tracks the single recommended release, including prereleases. Updates appear after the repository refresh. Automatic installation depends on local policy for third-party repositories. Neither package installs the per-user update timer. Log out and back in after upgrading to reload both the service and widget.
+
+| System (x86-64) | Check and apply updates | Remove |
 | --- | --- | --- |
-| Debian 13 x86-64 | `sudo apt install ./plasmapods_*_amd64.deb` | `sudo apt remove plasmapods` |
-| Fedora x86-64 | `sudo dnf install ./plasmapods-*.x86_64.rpm` | `sudo dnf remove plasmapods` |
-| Arch x86-64 | `makepkg -si` in `packaging/arch` | `sudo pacman -R plasmapods-git` |
+| Debian 13 / Ubuntu 26.04 | `sudo apt update && sudo apt install --only-upgrade plasmapods` | `sudo apt purge plasmapods` |
+| Fedora 45 / 44 | `sudo dnf upgrade --refresh plasmapods` | `sudo dnf remove plasmapods` |
+| Arch | `makepkg -si` in `packaging/arch` | `sudo pacman -R plasmapods-git` |
+
+For an older system package through Beta 4, install a repository-enabled version once. On Debian or Ubuntu, [verify the DEB](../CONTRIBUTING.md#verify-a-download) and run `sudo apt install ./plasmapods_*_amd64.deb` in a directory with only that version. On Fedora, remove the old RPM and run the installer to get the signed RPM. This keeps your preferences. Avoid installing the unsigned RPM from GitHub directly.
 
 The [Arch recipe](../packaging/arch/PKGBUILD) follows the upstream Git default branch. Review the recipe and source before building as a regular user with `base-devel` and Git. The VCS version comes from Cargo and the Git revision. To build a specific revision, append `#commit=<full commit ID>` to the Git URL in the recipe. Cargo fetches locked dependencies before the frozen build.
 
-Packages install the CLI and service in `/usr/bin`, the user unit in `/usr/lib/systemd/user`, and the Plasma widget and keyboard shortcut definitions under `/usr/share`. Each desktop user starts or updates the service separately.
+Packages install the CLI and service in `/usr/bin`, the user unit in `/usr/lib/systemd/user`, and the Plasma widget and keyboard shortcut definitions under `/usr/share`. For a manual package install or an additional desktop user, start the service once in that account.
 
 ```sh
 systemctl --user daemon-reload &&
@@ -48,3 +58,15 @@ Use a clean x86-64 Debian 13 Git checkout with the [build and test dependencies]
 The tarball includes both binaries, tracked source, lockfile, build scripts, license and notices. The native packages reuse those binaries and derive their version from Cargo. A beta suffix such as `-beta.1` becomes `~beta.1` so it sorts before the stable release. The download filenames use `.beta.1` because [GitHub renames special characters](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset). Distribute the matching source archive alongside the packages.
 
 Tests extract the tarball into a temporary home and exercise updates, removal and the demo on a private bus. Native tests inspect both packages and stage the Arch recipe in separate temporary directories. The Arch packaging test uses the local binaries. Run `makepkg` on Arch to verify the full source build.
+
+## Publish the signed repositories
+
+Use the signing machine with GitHub CLI, SSH write access to the site, GnuPG, `apt-utils`, `createrepo-c` and RPM 4.20 with `rpmsign`. The signing key stays in the maintainer’s GnuPG keyring. Back up the private key and revocation certificate securely offline. Only [the public key](../packaging/repository.asc) belongs in Git.
+
+After promoting a release on main, run `./scripts/publish-packages` from the updated checkout. It downloads the selected archive, checks the promoted digest, compares the public key and verifies the DEB and RPM against the checksums in the archive. It builds signed indexes in `target/packages`. Signing changes the repository RPM digest. The GitHub release assets stay unchanged. Signed metadata has no expiry. A stale mirror could keep serving a previously signed version. Compare the version offered by APT or DNF with the first entry in the protected release list after publication.
+
+Run `./scripts/publish-packages --publish` to rebuild and push the signed repositories to `docs/packages` on the website’s `gh-pages` branch. Wait for Pages to deploy before announcing the release. A tag alone does not publish the repositories. Releases through Beta 4 lack the embedded checksums.
+
+To withdraw all packages, merge an empty `packaging/releases.sha256` on main and run `./scripts/publish-packages --publish` from the updated checkout. This replaces both repositories with signed empty indexes and sets `packages/version` to `paused`. Verify that a refresh offers no package. Existing installations are left intact.
+
+For an offline upgrade test, run `bash tests/repositories.sh` after `./scripts/distribute` with the Debian 13, Ubuntu 26.04 and Fedora 45 and 44 Docker images available. The test uses a temporary key, simulated desktop dependencies and isolated package databases.
