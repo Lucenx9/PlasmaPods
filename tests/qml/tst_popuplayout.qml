@@ -1,0 +1,86 @@
+import QtQuick
+import QtTest
+import org.kde.kirigami as K
+import "../../plasmoid/contents/ui" as Pods
+
+TestCase {
+    name: "PopupLayout"
+    when: windowShown
+    width: 335
+    height: 562
+    visible: true
+
+    Pods.Bridge {
+        id: bridge
+        function watch() {}
+    }
+    Rectangle { anchors.fill: parent; color: panel.K.Theme.backgroundColor }
+    Pods.Panel {
+        id: panel
+        api: bridge
+        width: parent.width
+        height: implicitHeight
+        K.Theme.inherit: false
+        K.Theme.textColor: "#fcfcfc"
+        K.Theme.backgroundColor: "#202326"
+        K.Theme.linkColor: "#3daee9"
+    }
+
+    function init() {
+        const model = {number: "A3048", name: "AirPods Pro 2", controls: ["mode", "level"]}
+        const device = {model, levels: [80, 92, 64], charging: [false, false, true],
+                        optimized: [true, false, false], settings: {mode: 3}}
+        bridge.state = {status: "ready", modes: [1, 2, 3, 4], device, volume: 62}
+        verify(waitForPolish(panel.Window.window))
+    }
+
+    function test_optimized_ring_alignment() {
+        const left = findChild(panel, "art0")
+        for (let slot = 0; slot < 3; slot++) {
+            const gauge = findChild(panel, "gauge" + slot)
+            const status = findChild(gauge, "optimizedStatus")
+            compare(status.visible ? status.text : "", slot === 0 ? bridge.translate("Optimized") : "")
+            const art = findChild(gauge, "art" + slot)
+            compare(art.height, left.height, art.objectName)
+            compare(art.mapToItem(panel, 0, 0).y, left.mapToItem(panel, 0, 0).y)
+        }
+    }
+
+    function test_press_feedback_before_release() {
+        const mode = findChild(panel, "mode2")
+        mouseMove(mode, 10, 10)
+        const hover = String(mode.background.color)
+        mousePress(mode, 10, 10)
+        const pressed = String(mode.background.color)
+        mouseMove(panel, 1, 1)
+        mouseRelease(panel, 1, 1)
+        verify(!mode.selected)
+        verify(pressed !== hover, "Press and hover must look distinct")
+    }
+
+    function test_mode_label_padding() {
+        const mode = findChild(panel, "mode3")
+        verify(mode.selected)
+        const label = mode.contentItem.children.find(item => item.text === mode.text)
+        verify(mode.width >= label.paintedWidth + 8, label.text + " " + label.paintedWidth + " in " + mode.width)
+    }
+
+    function test_dark_icons_data() {
+        return [{tag: "ready", pending: 0}, {tag: "waiting", pending: 3}]
+    }
+
+    function test_dark_icons(data) {
+        bridge.state = Object.assign({}, bridge.state, {pending: data.pending})
+        const mode = findChild(panel, "mode1")
+        compare(mode.enabled, !data.pending)
+        const icon = mode.contentItem.children.find(item => item.source !== undefined)
+        waitForRendering(panel, 250)
+        const image = grabImage(panel)
+        const origin = icon.mapToItem(panel, 0, 0)
+        let bright = 0
+        for (let x = origin.x; x < origin.x + icon.width; x++)
+            for (let y = origin.y; y < origin.y + icon.height; y++)
+                if (image.red(x, y) > 130) bright++
+        verify(bright > 10, "Light icon pixels " + bright)
+    }
+}
