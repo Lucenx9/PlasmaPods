@@ -106,11 +106,9 @@ impl App<'_> {
             self.schedule_restore(startup);
         }
         startup.cancel_deferred(req.control_key());
-        match (req.control_key(), req.value) {
-            ("duck" | "duckMode" | "duckResume", _) | ("conversation", 0) => {
-                self.restore_volume().await;
-            }
-            ("pauseLast", _) => self.playback.cancel_resume(),
+        match req.key.as_str() {
+            "duck" | "duckMode" | "duckResume" => self.restore_volume().await,
+            "pauseLast" => self.playback.cancel_resume(),
             _ => {}
         }
     }

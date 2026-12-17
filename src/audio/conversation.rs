@@ -21,6 +21,15 @@ impl ConversationPolicy {
         if level == 0 || !device.supports("conversation") {
             return None;
         }
+        // A late speech packet must not undo Off while the readback is pending.
+        // A missing report alone leaves speech handling available.
+        let enabled = device
+            .sent
+            .get("conversation")
+            .or_else(|| device.settings.get("conversation"));
+        if enabled == Some(&0) {
+            return None;
+        }
         let (limit, resume) = match status {
             1 | 3 => (level, self.resume),
             2 => (((u16::from(level) * 3 / 5) as u8).max(1), self.resume),
@@ -101,9 +110,24 @@ impl Fade {
         self.steps -= 1;
         Some(self.expected)
     }
-    async fn advance(&mut self, address: bluer::Address) -> Result<()> {
+    async fn advance(&mut self, address: bluer::Address) -> bool {
+        // Retry one mixer failure against a fresh output and the last successful
+        // level. A different output or a manual volume change ends the fade.
+        let previous = (self.expected, self.steps);
+        match self.try_advance(address).await {
+            Ok(owned) => owned,
+            Err(_) => {
+                (self.expected, self.steps) = previous;
+                self.try_advance(address).await.unwrap_or(false)
+            }
+        }
+    }
+
+    async fn try_advance(&mut self, address: bluer::Address) -> Result<bool> {
         let sink = Sink::find(address).await?;
-        let volume = self.step(&sink).context("Volume changed")?;
+        let Some(volume) = self.step(&sink) else {
+            return Ok(false);
+        };
         if sink.raw != Some(volume) {
             pactl(&[
                 "set-sink-volume",
@@ -112,7 +136,7 @@ impl Fade {
             ])
             .await?;
         }
-        Ok(())
+        Ok(true)
     }
     async fn restore(mut self, address: bluer::Address) {
         self.target(100);
@@ -197,7 +221,7 @@ impl Transition {
         if self.next >= self.deadline {
             self.set_limit(Level::Cap(100))
         }
-        if self.fade.advance(address).await.is_err() {
+        if !self.fade.advance(address).await {
             return false;
         }
         if self.fade.steps == 0 {

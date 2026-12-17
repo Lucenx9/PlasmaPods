@@ -126,6 +126,35 @@ fn conversation_packet(status: u8) -> [u8; 10] {
 }
 
 #[test]
+fn disabled_conversation_ignores_late_speech() {
+    let mut device = Device {
+        model: Model::lookup("A3048"),
+        ..Default::default()
+    };
+    let on = [4, 0, 4, 0, 9, 0, 0x28, 1, 0, 0, 0];
+    let off = [4, 0, 4, 0, 9, 0, 0x28, 2, 0, 0, 0];
+    let pause = audio::ConversationPolicy {
+        mode: 2,
+        volume: 0,
+        resume: true,
+    };
+    assert!(device.receive(&on));
+    device.mark_sent("conversation", 0);
+    for confirmed in [false, true] {
+        if confirmed {
+            assert!(device.receive(&off));
+        }
+        for status in [1, 2, 3, 6] {
+            let frame = conversation_packet(status);
+            assert_eq!(device.conversation(&frame, 25), None);
+            assert!(pause.speech(&device, &frame).is_none());
+        }
+    }
+    assert!(device.receive(&on));
+    assert_eq!(device.conversation(&conversation_packet(1), 25), Some(25));
+}
+
+#[test]
 fn conversation_events_are_bounded_and_only_for_adaptive_models() {
     let mut d = Device {
         model: Model::lookup("A3048"),

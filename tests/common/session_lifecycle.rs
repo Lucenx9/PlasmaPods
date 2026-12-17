@@ -7,7 +7,7 @@ use tokio::{
 use zbus::{Connection, connection::Builder};
 
 async fn private_bus() -> (tokio::process::Child, Connection) {
-    let mut daemon = Command::new("dbus-daemon")
+    let mut daemon = Command::new("/usr/bin/dbus-daemon")
         .args(["--session", "--nofork", "--print-address=1"])
         .env("XDG_DATA_DIRS", "/nonexistent")
         .env("XDG_DATA_HOME", "/nonexistent")
@@ -630,4 +630,38 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
     assert_eq!(settings.get("conversation"), Some(&0));
     assert_eq!(settings.get("level"), Some(&0));
     Ok(())
+}
+
+mod pulse;
+
+#[test]
+fn profile_disabling_conversation_restores_volume() -> Result<()> {
+    pulse::isolated(profile_during_speech)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn profile_during_speech() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    ready_pair(&mut app, model);
+    app.control("mode", 3, None).await?;
+    app.control("conversation", 1, None).await?;
+    app.state.duck = 25;
+    std::fs::write("volume", "40000\n")?;
+    app.conversation = Some(audio::Conversation::new("00:11:22:33:44:55".parse()?));
+    app.conversation_event(&[4, 0, 4, 0, 0x4b, 0, 2, 0, 1, 1])
+        .await;
+    pulse::wait_for("16384").await?;
+    // An invalid flag report must leave the active conversation intact.
+    app.conversation_event(&[4, 0, 4, 0, 9, 0, 0x28, 2, 1, 0, 0])
+        .await;
+    app.conversation_event(&[4, 0, 4, 0, 0x4b, 0, 2, 0, 1, 2])
+        .await;
+    pulse::wait_for("9830").await?;
+    app.apply_preset(preset_for(model, 3)?, None).await?;
+    assert_eq!(app.state.session.device.settings["conversation"], 0);
+    pulse::wait_for("40000")
+        .await
+        .context("profile left volume low")
 }

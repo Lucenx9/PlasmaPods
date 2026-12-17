@@ -946,7 +946,7 @@ impl App<'_> {
             let _ = timeout(Duration::from_secs(2), action).await;
             return;
         }
-        if matches!(frame, [4, 0, 4, 0, 9, 0, 0x28, 2, _, _, _]) {
+        if matches!(frame, [4, 0, 4, 0, 9, 0, 0x28, 2, 0, _, _]) {
             self.restore_volume().await
         }
     }
@@ -1151,6 +1151,10 @@ impl App<'_> {
             self.schedule_readback(key);
         } else {
             self.state.session.report(&frame);
+        }
+        // Profiles and reconnects can also turn detection off without a reply.
+        if key == "conversation" && value == 0 {
+            self.restore_volume().await;
         }
         Ok(())
     }
