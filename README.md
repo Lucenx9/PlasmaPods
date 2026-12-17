@@ -4,7 +4,9 @@
 curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
 ```
 
-Run the [installer](scripts/get) as your desktop user on **Linux x86-64 with KDE Plasma 6.3 or later**. Start without `sudo`. You need `curl`, Python 3 and either `gpgv` or `sqv`. You can also [install from Plasma](#install-from-plasma) without a terminal.
+Run the [installer](scripts/get) as your desktop user on **Linux x86-64 with KDE Plasma 6.3 or later**. Start without `sudo`. You need `curl`, Python 3 and either `gpgv` or `sqv`.
+
+Prefer to install without a terminal? [Get PlasmaPods on the KDE Store](https://store.kde.org/p/2384657/) and [finish setup in Plasma](#install-from-plasma).
 
 PlasmaPods puts AirPods battery levels, noise control and volume in your Plasma panel. Pair your AirPods in Plasma, close other apps using the AirPods control channel, then add **PlasmaPods** in **System Tray Settings** or **Add Widgets**.
 
@@ -32,9 +34,11 @@ The installer offers APT on Debian and Ubuntu, DNF on Fedora and Pacman on [supp
 
 ### Install from Plasma
 
-1. Download `plasmapods.plasmoid` from the [Beta 5 release](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.5) and [verify it](CONTRIBUTING.md#verify-a-download).
-2. In Plasma, choose **Install Widget From Local File**, select the file and add **PlasmaPods** to your panel.
+1. Install [PlasmaPods from the KDE Store](https://store.kde.org/p/2384657/).
+2. In Plasma, open **Add Widgets** and add **PlasmaPods** to your panel.
 3. Open the [standalone widget](docs/packaging.md#kde-store-widget) and choose the suggested package manager or **Only for me**. The widget installs and starts the service.
+
+To install from a local file instead, download `plasmapods.plasmoid` from the [Beta 5 release](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.5), [verify it](CONTRIBUTING.md#verify-a-download) and choose **Install Widget From Local File** in Plasma. Continue with step 2.
 
 The full package and the terminal installer already include a widget. Use only one installation method.
 
