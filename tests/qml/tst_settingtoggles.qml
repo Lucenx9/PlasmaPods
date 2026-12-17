@@ -142,6 +142,33 @@ TestCase {
         compare(commands.length, 2)
     }
 
+    function test_partial_pinned_reconnect() {
+        const model = {number: "A3048", controls: ["mode", "personal", "level", "conversation"]}
+        const settings = {mode: 3, personal: 1, level: 0, conversation: 0}
+        report({restore: true, device: {model, settings}})
+        bridge.state = {status: "offline", current: "demo-0"}
+        const sent = {personal: 1, level: 0, conversation: 0}
+        report({restore: true, device: {model, settings: {mode: 3}, sent}})
+        const personal = open("Audio", "personal")
+        verify(findChild(panel, "restore").enabledValue)
+        verify(personal.enabledValue && personal.text.endsWith(bridge.translate("sent")))
+        compare(bridge.settings.level, 0)
+        compare(bridge.conversation.value, 0)
+        verify(bridge.conversation.awaitingReport)
+        verify(!bridge.isDefault("level"))
+        report({current: "demo-1", device: {model, settings: {mode: 3}}})
+        verify(!findChild(panel, "restore").enabledValue)
+        verify(!personal.enabledValue && bridge.isDefault("personal"))
+        compare(bridge.settings.level, 50)
+        verify(!bridge.conversation.awaitingReport)
+        report({restore: true, device: {model, settings: {mode: 3, personal: 0, level: 40, conversation: 1}}})
+        compare(personal.text, bridge.translate("Personalized Volume"))
+        verify(!personal.enabledValue)
+        compare(bridge.settings.level, 40)
+        compare(bridge.conversation.value, 1)
+        compare(commands, [])
+    }
+
     function test_restored_choice_deadline() {
         const device = {settings: {}, sent: {allowOff: 0}}
         report({device})

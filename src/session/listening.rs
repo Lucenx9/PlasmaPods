@@ -7,7 +7,8 @@ impl App<'_> {
     pub(super) async fn restore_listening(&mut self, link: Option<&Link>) {
         let preset = self.prefs.get(self.preference_key().as_deref()).preset;
         let result = if let Some(preset) = preset {
-            self.send_changes(preset, link).await
+            let changes = preset.reconnect_changes(&self.state.session.device);
+            self.send_changes(changes, link).await
         } else {
             self.restore_manual_mode(link).await
         };
@@ -31,15 +32,16 @@ impl App<'_> {
                 && session.device.command("mode", preset.mode).is_some(),
             "Listening mode unavailable"
         );
-        self.send_changes(preset, link).await
+        let changes = preset.profile_changes(&session.device);
+        self.send_changes(changes, link).await
     }
 
     async fn send_changes(
         &mut self,
-        preset: crate::preferences::Preset,
+        changes: Vec<(&'static str, u8)>,
         link: Option<&Link>,
     ) -> Result<()> {
-        for (key, value) in preset.changes(&self.state.session.device) {
+        for (key, value) in changes {
             self.control(key, value, link).await?;
         }
         Ok(())
