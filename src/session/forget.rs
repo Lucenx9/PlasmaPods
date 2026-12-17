@@ -56,6 +56,8 @@ impl App<'_> {
 
     async fn clear_session_choices(&mut self, link: Option<&Link>) {
         self.state.save_pending_mode = false;
+        // Forget leaves the link open. Ignore further stem events until a new opt-in.
+        self.state.session.device.stem = false;
         self.trigger = Default::default();
         self.playback.cancel_resume();
         self.restore_volume().await;
