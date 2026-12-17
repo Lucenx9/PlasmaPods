@@ -5,6 +5,7 @@ import org.kde.plasma.workspace.dbus as DBus
 QtObject {
     id: root
     readonly property string service: "io.github.Lucenx9.PlasmaPods"
+    property bool storeWidget: false
     property var state: ({})
     readonly property bool ready: state.status === "ready"
     readonly property bool capturing: ready && ["starting","active"].includes(state.hdMic)

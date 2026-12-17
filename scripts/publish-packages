@@ -34,24 +34,29 @@ if [[ -s $work/releases ]]; then
     fi
     tag=${path%/*}
     version=${tag#v}
-    arch_pkg="plasmapods-${version/-/}-1-x86_64.pkg.tar.zst"
-    version=${version/-/.}
-    deb="plasmapods_${version}-1_amd64.deb"
-    rpm="plasmapods-$version-1.x86_64.rpm"
-    gh release download "$tag" --repo Lucenx9/PlasmaPods --dir "$work" \
-        --pattern "$archive" --pattern "$deb" --pattern "$rpm" --pattern "$arch_pkg"
+    patterns=(--pattern "$archive")
+    packages=()
+    for name in plasmapods plasmapods-service; do
+        deb="${name}_${version/-/.}-1_amd64.deb"
+        rpm="$name-${version/-/.}-1.x86_64.rpm"
+        arch_pkg="$name-${version/-/}-1-x86_64.pkg.tar.zst"
+        patterns+=(--pattern "$deb" --pattern "$rpm" --pattern "$arch_pkg")
+        packages+=("$deb" "$rpm" "$arch_pkg")
+    done
+    gh release download "$tag" --repo Lucenx9/PlasmaPods --dir "$work" "${patterns[@]}"
     printf '%s  %s\n' "$digest" "$work/$archive" | sha256sum --check
     tar -xOzf "$work/$archive" plasmapods/packaging/repository.asc | cmp "$key" -
     tar -xOzf "$work/$archive" plasmapods/target/native.sha256 > "$work/checksums"
-    for file in "$deb" "$rpm" "$arch_pkg"; do
+    for file in "${packages[@]}"; do
         grep -Fxq "$(cd "$work" && sha256sum "$file")" "$work/checksums" ||
             { echo "Unverified package: $file" >&2; exit 1; }
+        case $file in
+            *.deb) mv "$work/$file" "$output/apt/" ;;
+            *.rpm) mv "$work/$file" "$output/rpm/" ;;
+            *.zst) mv "$work/$file" "$output/arch/" ;;
+        esac
     done
-    mv "$work/$deb" "$output/apt/"
-    mv "$work/$arch_pkg" "$output/arch/"
-    mv "$work/$rpm" "$output/rpm/"
-    # Signing changes the RPM digest, so it must happen before indexing.
-    rpmsign --define "_gpg_name $fingerprint" --addsign "$output/rpm/$rpm"
+    rpmsign --define "_gpg_name $fingerprint" --addsign "$output/rpm/"*.rpm
 fi
 (
     cd "$output/apt"
@@ -70,8 +75,10 @@ fi
 (
     cd "$output/arch"
     if [[ $tag != paused ]]; then
-        gpg --local-user "$fingerprint" --no-armor --detach-sign "$arch_pkg"
-        repo-add plasmapods.db.tar.gz "$arch_pkg"
+        for package in *.pkg.tar.zst; do
+            gpg --local-user "$fingerprint" --no-armor --detach-sign "$package"
+        done
+        repo-add plasmapods.db.tar.gz *.pkg.tar.zst
     else
         tar -czf plasmapods.db.tar.gz --files-from /dev/null
         cp plasmapods.db.tar.gz plasmapods.files.tar.gz

@@ -141,5 +141,8 @@ TestCase {
         bridge.state = original
         verify(item("installedVersion").text.includes("1.2.3"))
         compare(item("updateStatus").text, bridge.translate("Updated. Log out and back in to reload the widget."))
+        bridge.storeWidget = true
+        compare(item("updateStatus").text, "Servizio aggiornato.")
+        bridge.storeWidget = false
     }
 }

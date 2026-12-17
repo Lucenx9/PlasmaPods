@@ -1,0 +1,45 @@
+#!/bin/bash
+# Called by the Store widget. Probing is local and never starts a service.
+set -euo pipefail
+export PATH=/usr/bin:/bin
+cd "$(dirname "$0")"
+# shellcheck source=packaging/select-manager.sh
+source select-manager.sh
+probe() {
+    if ! command -v busctl >/dev/null || ! systemctl --user show --property=Version >/dev/null 2>&1; then
+        echo systemd
+    elif [[ -f $config/plasmapods.service || -f /usr/lib/systemd/user/plasmapods.service ]]; then
+        echo start
+    elif [[ -e $widget || -e $HOME/.local/bin/plasmapods || -e $config/plasmapods-update.service ]]; then
+        echo existing
+    elif [[ $(uname -sm) != "Linux x86_64" ]]; then
+        echo unsupported
+    elif ! command -v curl >/dev/null || [[ ! -x /usr/bin/python3 ]] ||
+        ! { command -v gpgv || command -v sqv; } >/dev/null; then
+        echo missing
+    else
+        local manager
+        manager=$(select_manager)
+        if [[ -n $manager && ! -x /usr/bin/pkexec ]]; then
+            echo "$manager-no-pkexec"
+        else
+            echo "${manager:-user}"
+        fi
+    fi
+}
+if [[ $1 == probe ]]; then probe; exit 0; fi
+# Two applets can be open at once, including while Polkit is waiting.
+exec 8<.
+flock -n 8 || exit 1
+current=$(probe)
+case $1 in
+    start)
+        [[ $current == start ]] || exit 1
+        systemctl --user daemon-reload
+        systemctl --user enable --now plasmapods.service ;;
+    apt|dnf|pacman|user)
+        if [[ $current == *-no-pkexec ]]; then current=user; fi
+        [[ $current =~ ^(apt|dnf|pacman|user)$ && ( $1 == user || $1 == "$current" ) ]] || exit 1
+        exec /usr/bin/bash get --store "$1" ;;
+    *) exit 1 ;;
+esac

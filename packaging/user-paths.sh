@@ -8,6 +8,7 @@ dest="$data/plasma/plasmoids/$id"
 unit="$config/systemd/user/plasmapods.service"
 update_unit="$config/systemd/user/plasmapods-update.service"
 timer="$config/systemd/user/plasmapods-update.timer"
+service_metadata="$data/plasmapods-service.json"
 update_key="$data/plasmapods-update.gpg"
 shortcut="$data/kglobalaccel/$id.desktop"
 
@@ -31,7 +32,7 @@ for path in "$HOME/.local" "$bin" "$config" "$config/systemd" "$config/systemd/u
     "$data" "$data/kglobalaccel" "$data/plasma" "$data/plasma/plasmoids" "$dest"; do
     [[ ! -L "$path" && ( ! -e "$path" || -d "$path" ) ]] || unsafe "$path"
 done
-for path in "$bin"/plasmapods{,-cli,-update} "$unit" "$update_unit" "$timer" "$update_key" "$shortcut"; do
+for path in "$bin"/plasmapods{,-cli,-update} "$unit" "$update_unit" "$timer" "$update_key" "$service_metadata" "$shortcut"; do
     [[ ! -L "$path" && ( ! -e "$path" || -f "$path" ) ]] || unsafe "$path"
 done
 # Only replace/remove a widget directory belonging to PlasmaPods.

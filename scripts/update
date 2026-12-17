@@ -109,8 +109,13 @@ def report(status):
 
 def update():
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    widget = data / "plasma/plasmoids" / ID
-    installed = (widget / "metadata.json").read_bytes()
+    metadata = data / "plasmapods-service.json"
+    options = ["--prebuilt"]
+    if metadata.is_file():
+        options.append("--service-only")
+    else:
+        metadata = data / "plasma/plasmoids" / ID / "metadata.json"
+    installed = metadata.read_bytes()
     current = widget_tag(installed)
     with tempfile.TemporaryDirectory(dir=Path.home(), prefix=".plasmapods-update.") as directory:
         tmp = Path(directory)
@@ -140,7 +145,7 @@ def update():
         # Compare under the install lock, in case another update finished meanwhile.
         previous = tmp / "previous.json"
         previous.write_bytes(installed)
-        subprocess.run(["bash", "plasmapods/scripts/install", "--prebuilt"], cwd=tmp, check=True,
+        subprocess.run(["bash", "plasmapods/scripts/install", *options], cwd=tmp, check=True,
                        env={**os.environ, "PLASMAPODS_UPDATE_FROM": str(previous)})
 
 
@@ -164,8 +169,11 @@ def notify():
         title = f"PlasmaPods updated to {tag[1:]}"
         message = "Log out and back in to reload the widget."
         link = "Release notes"
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    if (data / "plasmapods-service.json").is_file():
+        message = ""
     body = f'{message}\n<a href="https://github.com/{REPO}/releases/tag/{tag}">{link}</a>'
-    subprocess.run(["notify-send", "--app-name=PlasmaPods", "--icon=audio-headphones", title, body],
+    subprocess.run(["notify-send", "--app-name=PlasmaPods", "--icon=audio-headphones", title, body.strip()],
                    timeout=3, check=False)
 
 

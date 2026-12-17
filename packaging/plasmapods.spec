@@ -1,4 +1,9 @@
-Name: plasmapods
+Name: %{plasmapods_name}
+%if "%{name}" == "plasmapods"
+Conflicts: plasmapods-service
+%else
+Conflicts: plasmapods
+%endif
 Version: %{plasmapods_version}
 Release: 1
 Summary: AirPods controls for KDE Plasma 6
@@ -9,7 +14,7 @@ Requires: plasma-workspace >= 6.3, kf6-kirigami, qt6-qtdeclarative, qt6-qtsvg, b
 Recommends: /usr/bin/pactl, /usr/bin/notify-send
 
 %description
-Native widget, user service and CLI for battery levels and listening modes.
+User service and CLI for battery levels and listening modes.
 
 %install
 mkdir -p "%{buildroot}"
@@ -25,5 +30,7 @@ install -Dm644 "%{_sourcedir}/plasmapods.repo" "%{buildroot}/etc/yum.repos.d/pla
 /usr/bin/plasmapods-cli
 /usr/lib/systemd/user/plasmapods.service
 /usr/share/kglobalaccel/io.github.Lucenx9.PlasmaPods.desktop
+%if "%{name}" == "plasmapods"
 /usr/share/plasma/plasmoids/io.github.Lucenx9.PlasmaPods
+%endif
 %license /usr/share/licenses/plasmapods

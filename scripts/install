@@ -3,18 +3,27 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( $# == 0 )); then
     ./scripts/doctor
-elif [[ $1 == --prebuilt && ( $# == 1 || ( $# == 2 && $2 == --no-auto-update ) ) ]]; then
+elif [[ $1 == --prebuilt && ( $# == 1 || ( $# == 2 && ( $2 == --no-auto-update || $2 == --service-only ) ) ) ]]; then
     ./scripts/doctor --prebuilt
 else
-    echo "Usage: scripts/install [--prebuilt [--no-auto-update]]" >&2
+    echo "Usage: scripts/install [--prebuilt [--no-auto-update | --service-only]]" >&2
     exit 2
 fi
 # shellcheck source=packaging/user-paths.sh
 source packaging/user-paths.sh
 mkdir -p "${unit%/*}"
 lock_installation
+metadata="$dest/metadata.json"
+if [[ ${2:-} == --service-only ]]; then
+    [[ ! -e $dest && ! -e /usr/lib/systemd/user/plasmapods.service ]] || exit 1
+    [[ ! -e $unit || -f $service_metadata ]] || exit 1
+    metadata=$service_metadata
+elif [[ -e $service_metadata ]]; then
+    echo "Remove the Store service before installing the full widget." >&2
+    exit 1
+fi
 if [[ -n ${PLASMAPODS_UPDATE_FROM:-} ]] &&
-    ! cmp -s "$PLASMAPODS_UPDATE_FROM" "$dest/metadata.json"; then
+    ! cmp -s "$PLASMAPODS_UPDATE_FROM" "$metadata"; then
     echo "Installation changed during download. Update cancelled." >&2
     exit 1
 fi
@@ -75,7 +84,11 @@ stage_file() {
     paths+=("$2")
     stages+=("$stage")
 }
-stage_file plasmoid "$dest" directory
+if [[ $metadata == "$service_metadata" ]]; then
+    stage_file plasmoid/metadata.json "$service_metadata" 644
+else
+    stage_file plasmoid "$dest" directory
+fi
 stage_file target/release/plasmapods "$bin/plasmapods" 755
 stage_file target/release/plasmapods-cli "$bin/plasmapods-cli" 755
 stage_file packaging/plasmapods.service "$unit" 644
@@ -116,22 +129,30 @@ if (( $# )); then
             exit 1
         fi
     fi
+    if [[ $auto == enable ]] && ! systemctl --user enable --now plasmapods-update.timer; then
+        # The Store closes setup when the service appears, hiding a failed timer.
+        if "$first" && [[ $metadata == "$service_metadata" ]]; then
+            systemctl --user disable --now plasmapods-update.timer || true
+            systemctl --user disable --now plasmapods.service || true
+            rollback_units
+            exit 1
+        fi
+        committed=true
+        echo "Installed, but automatic updates failed to start. Retry systemctl --user enable --now plasmapods-update.timer" >&2
+        exit 1
+    fi
     committed=true
     case $auto in
-        enable)
-            if ! systemctl --user enable --now plasmapods-update.timer; then
-                echo "Installed, but automatic updates failed to start. Retry systemctl --user enable --now plasmapods-update.timer" >&2
-                exit 1
-            fi
-            echo "Daily updates enabled. To turn off: systemctl --user disable --now plasmapods-update.timer"
-            ;;
+        enable) echo "Daily updates enabled. To turn off: systemctl --user disable --now plasmapods-update.timer" ;;
         disable) systemctl --user disable --now plasmapods-update.timer ;;
     esac
 else
     committed=true
     echo 'systemctl --user daemon-reload && systemctl --user enable plasmapods.service && systemctl --user restart plasmapods.service'
 fi
-if "$first"; then
+if [[ $metadata == "$service_metadata" ]]; then
+    echo "PlasmaPods service installed."
+elif "$first"; then
     echo "Add PlasmaPods from the Plasma widget menu."
 else
     echo "PlasmaPods updated. Log out and back in to reload the widget."

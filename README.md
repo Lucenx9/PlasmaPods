@@ -30,6 +30,10 @@ On a fresh install, if the installer asks `[Y/n]`, choose how to receive updates
 
 The installer offers APT on Debian and Ubuntu, DNF on Fedora and Pacman on [supported Arch systems](docs/packaging.md#arch-linux-and-derivatives). On Fedora, verify the [key fingerprint](docs/packaging.md#verify-the-signing-key) and answer **y** at DNF’s confirmation prompts. Pacman trusts the signing key system-wide. Other distributions and Fedora Atomic use the per-user installer. To choose it explicitly, replace `| bash` with `| bash -s -- --user`. Existing per-user installations keep their update method.
 
+### Install from Plasma
+
+Newer releases also build a [standalone widget](docs/packaging.md#kde-store-widget) for the KDE Store. If you have that widget, open **PlasmaPods** and choose the suggested package manager or **Only for me**. The widget can install and start the service without a terminal. Beta 4 does not include this option.
+
 ### Check for updates
 
 Open **AirPods Settings → About and updates** to find the running version and update method. When your AirPods are disconnected, open **About and updates** directly from the widget.

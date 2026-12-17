@@ -1,0 +1,58 @@
+#!/bin/bash
+# Only this part runs as root. No user paths, environment or downloaded scripts.
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+umask 022
+[[ $EUID == 0 && $2 =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || exit 1
+[[ ! -e /usr/lib/systemd/user/plasmapods.service ]] || exit 1
+work=$(mktemp -d /var/tmp/plasmapods.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+# The Store build embeds the same public certificate as the signed release.
+base64 -d > key.asc <<< '@CERTIFICATE@'
+if [[ $1 != dnf ]]; then
+    [[ $3 =~ ^[a-f0-9]{64}$ ]] || exit 1
+    head -c 134217729 > package
+    printf '%s  package\n' "$3" | sha256sum --check -
+fi
+exec </dev/null
+case $1 in
+    apt)
+        mv package plasmapods-service.deb
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update
+        apt-get -o DPkg::Lock::Timeout=60 -y --no-remove install ./plasmapods-service.deb ;;
+    dnf)
+        dnf -y \
+            --repofrompath=plasmapods-install,https://plasmapods.github.io/packages/rpm/ \
+            --setopt="plasmapods-install.gpgkey=file://$work/key.asc" \
+            --setopt=plasmapods-install.gpgcheck=1 --setopt=plasmapods-install.repo_gpgcheck=1 \
+            --setopt=plasmapods-install.includepkgs=plasmapods-service --refresh \
+            install --from-repo=plasmapods-install "plasmapods-service-${2/-/\~}-1.x86_64"
+        dnf -y --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache || exit 78 ;;
+    pacman)
+        base=https://plasmapods.github.io/packages/arch/
+        repos=$(pacman-conf --repo-list)
+        if grep -Fxq plasmapods <<< "$repos"; then
+            [[ $(pacman-conf -r plasmapods Server) == "$base" &&
+                $(pacman-conf -r plasmapods SigLevel) == $'PackageRequired\nPackageTrustedOnly\nDatabaseRequired\nDatabaseTrustedOnly' ]] || exit 1
+        fi
+        mv package service.pkg.tar.zst
+        base64 -d > service.pkg.tar.zst.sig <<< "$4"
+        mkdir -m700 gnupg
+        export GNUPGHOME=$work/gnupg
+        gpg --batch --dearmor < key.asc > key.gpg
+        gpgv --keyring "$work/key.gpg" service.pkg.tar.zst.sig service.pkg.tar.zst
+        fingerprint='@FINGERPRINT@'
+        existing=false
+        if pacman-key --list-keys "$fingerprint" >/dev/null 2>&1; then existing=true; fi
+        if ! pacman-key --add key.gpg || ! pacman-key --lsign-key "$fingerprint" ||
+            ! pacman --noconfirm -U ./service.pkg.tar.zst; then
+            if ! "$existing"; then pacman-key --delete "$fingerprint"; fi
+            exit 1
+        fi
+        if ! grep -Fxq plasmapods <<< "$repos"; then
+            printf '\n[plasmapods]\nSigLevel = Required TrustedOnly\nServer = %s\n' "$base" >> /etc/pacman.conf
+        fi ;;
+    *) exit 1 ;;
+esac

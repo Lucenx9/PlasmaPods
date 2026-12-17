@@ -1,4 +1,4 @@
-Package: plasmapods
+Package: plasmapods plasmapods-service
 Pin: origin plasmapods.github.io
 Pin-Priority: 500
 

@@ -20,5 +20,9 @@ if [[ ${XDG_RUNTIME_DIR:-} == /* ]]; then
     result="$XDG_RUNTIME_DIR/plasmapods-update.json"
     if [[ -f $result && ! -L $result ]]; then rm -f -- "$result"; fi
 fi
-rm -rf -- "$dest"
+if [[ -f $service_metadata ]]; then
+    rm -f -- "$service_metadata"
+else
+    rm -rf -- "$dest"
+fi
 echo "PlasmaPods removed. Preferences and history retained. Run systemctl --user daemon-reload."

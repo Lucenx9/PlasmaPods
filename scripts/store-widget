@@ -1,0 +1,38 @@
+#!/usr/bin/python3 -I
+"""Build a self-contained setup UI without shipping a second copy of the daemon."""
+import base64
+import json
+from pathlib import Path
+import subprocess
+import sys
+import zipfile
+
+widget = Path("plasmoid")
+metadata = json.loads((widget / "metadata.json").read_bytes())
+metadata["KPlugin"]["Id"] += ".Store"
+metadata["KPlugin"]["Website"] = "https://plasmapods.github.io/"
+# The applet must be visible before the service owns its bus name.
+del metadata["X-Plasma-DBusActivationService"]
+key = Path("packaging/repository.asc")
+records = subprocess.check_output(["gpg", "--batch", "--show-keys", "--with-colons", key], text=True)
+fingerprint = next(line.split(":")[9] for line in records.splitlines() if line.startswith("fpr:"))
+
+# KPackage preserves Unix permissions, even for a global installation.
+def write_file(name, content):
+    entry = zipfile.ZipInfo(str(name))
+    entry.external_attr = 0o100644 << 16
+    archive.writestr(entry, content, compress_type=zipfile.ZIP_DEFLATED)
+
+
+with zipfile.ZipFile(sys.argv[1], "w") as archive:
+    for name in ("LICENSE", "NOTICE"):
+        write_file(name, Path(name).read_bytes())
+    write_file("metadata.json", json.dumps(metadata, indent=4))
+    files = subprocess.check_output(["git", "ls-files", "-z", "plasmoid/contents"]).decode()
+    for path in filter(None, files.split("\0")):
+        write_file(Path(path).relative_to(widget), Path(path).read_bytes())
+    for script in ("scripts/get", "packaging/select-manager.sh", "packaging/store/setup",
+                   "packaging/store/native", "packaging/store/system"):
+        content = Path(script).read_text(encoding="utf-8").replace("@FINGERPRINT@", fingerprint)
+        content = content.replace("@CERTIFICATE@", base64.b64encode(key.read_bytes()).decode())
+        write_file("contents/setup/" + Path(script).name, content)

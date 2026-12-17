@@ -4,7 +4,14 @@ import org.kde.plasma.core as PlasmaCore
 
 PlasmoidItem {
     id: root
-    Bridge { id: bridge }
+    Bridge { id: bridge; storeWidget: setup.active }
+    // A Polkit prompt can dismiss the popup. Keep the operation with the applet.
+    Loader {
+        id: setup
+        active: Plasmoid.pluginName === "io.github.Lucenx9.PlasmaPods.Store"
+        source: "StoreProcess.qml"
+        onLoaded: item.api = bridge
+    }
     ModeOsd { api: bridge }
     LidPopup { api: bridge }
     Plasmoid.status: bridge.ready ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.PassiveStatus
@@ -30,10 +37,12 @@ PlasmoidItem {
     fullRepresentation: Panel {
         id: popup
         api: bridge
+        store: setup.active ? (setup.item ?? setup) : null
         Connections {
             target: root
             function onExpandedChanged() {
                 if (!root.expanded) popup.preferences = false
+                else if (setup.item?.method && !bridge.state.status) setup.item.run("probe")
             }
         }
     }
