@@ -95,6 +95,7 @@ ColumnLayout {
         }
     }
     QQC.Label {
+        objectName: "serialUnavailable"
         Layout.fillWidth: true
         visible: details.serials.length > 0 && !versions.serialRows.length
         wrapMode: Text.Wrap

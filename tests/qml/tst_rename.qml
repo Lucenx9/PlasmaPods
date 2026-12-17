@@ -152,6 +152,23 @@ TestCase {
         report("Old")
         compare(page.sentName, "")
     }
+    function test_missing_serial_numbers_data() {
+        return [{tag: "error", reply: {isError: true}},
+                {tag: "empty", reply: {isError: false, value: "[null,null,null]"}}]
+    }
+    function test_missing_serial_numbers(data) {
+        const unavailable = findChild(page, "serialUnavailable")
+        const values = () => findChild(page, "versions").children.filter(cell => cell.objectName === "value")
+        const toggle = findChild(page, "serialToggle")
+        toggle.clicked()
+        respond(data.reply)
+        verify(unavailable.visible)
+        compare(unavailable.text, bridge.translate("Serial number unavailable"))
+        compare(values().map(cell => cell.text), ["—"])
+        toggle.clicked()
+        verify(!unavailable.visible)
+        compare(page.serials.length, 0)
+    }
     function test_reopen_ignores_late_serial_numbers() {
         findChild(page, "serialToggle").clicked()
         const serialReply = respond
