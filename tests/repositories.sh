@@ -1,5 +1,5 @@
 #!/bin/bash
-# Exercise real APT and DNF clients offline, with a disposable signing key.
+# Exercise real APT, DNF and Pacman clients offline, with a disposable signing key.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
@@ -9,7 +9,7 @@ mkdir -m700 "$GNUPGHOME" "$HOME" "$tmp/issuer"
 mkdir "$tmp"/{scripts,packaging,bin,release}
 cp scripts/{install-native,publish-packages,check-published-packages} "$tmp/scripts"
 cp packaging/plasmapods.{sources,pref,repo} "$tmp/packaging/"
-cp target/dist/*.{deb,rpm} "$tmp/release"
+cp target/dist/*.{deb,rpm,pkg.tar.zst} "$tmp/release"
 tag=v$(./scripts/version check)
 cd "$tmp"
 # Match Actions. The signing environment never receives the primary private key.
@@ -20,7 +20,7 @@ fingerprint=$("${issuer[@]}" --with-colons --list-keys | awk -F: '$1=="fpr" {pri
 "${issuer[@]}" --armor --export-secret-subkeys "$fingerprint" | gpg --batch --quiet --import
 gpg --armor --export > packaging/repository.asc
 mkdir target
-(cd release && sha256sum *.deb *.rpm) > target/native.sha256
+(cd release && sha256sum *.deb *.rpm *.pkg.tar.zst) > target/native.sha256
 archive=plasmapods-linux-x86_64.tar.gz
 tar --transform='s,^,plasmapods/,' -czf "release/$archive" packaging/repository.asc target/native.sha256
 echo "$(sha256sum "release/$archive" | cut -d' ' -f1)  $tag/$archive" > packaging/releases.sha256
@@ -30,18 +30,68 @@ set -eu
 if [[ $1 == api ]]; then cat "$FIXTURE/packaging/releases.sha256"; exit; fi
 while [[ $1 != --dir ]]; do shift; done
 cp release/* "$2/"
-if [[ -f corrupt ]]; then echo broken >> "$2/"*.rpm; fi
+if [[ -f corrupt ]]; then echo broken >> "$2/"*."$(cat corrupt)"; fi
 MOCK
 chmod +x bin/gh
 export PATH="$tmp/bin:$PATH" FIXTURE="$tmp"
-touch corrupt
-if scripts/publish-packages > log 2>&1; then exit 1; fi
-grep -q 'Unverified package' log || { cat log; exit 1; }
+for suffix in rpm pkg.tar.zst; do
+    echo "$suffix" > corrupt
+    if scripts/publish-packages > log 2>&1; then exit 1; fi
+    grep -q 'Unverified package' log || { cat log; exit 1; }
+done
 rm corrupt
 scripts/publish-packages
-cp packaging/* scripts/install-native target/packages/
+cp packaging/* scripts/install-native target/native.sha256 target/packages/
 gpg --export > target/packages/key.gpg
 gpgv --keyring "$tmp/target/packages/key.gpg" target/packages/releases.sha256.sig packaging/releases.sha256
+verify_arch_indexes() {
+    local index
+    for index in "$1/arch/plasmapods.db" "$1/arch/plasmapods.files"; do
+        test -f "$index"
+        test ! -L "$index"
+        gpgv --keyring "$tmp/target/packages/key.gpg" "$index.sig" "$index"
+    done
+}
+verify_arch_indexes target/packages
+docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$tag" archlinux:base bash -euc '
+    cd /tmp
+    mkdir scripts target
+    sed "s@/dev/tty@/tmp/answer@g; s@>\\&3@>\\&2@g; s@https://plasmapods.github.io/packages@file:///packages@g" \
+        /packages/install-native > scripts/install-native
+    cp /packages/key.gpg target/repository.gpg
+    cp /packages/native.sha256 target/
+    echo > answer
+    printf "[options]\\nArchitecture = auto\\nSigLevel = Required DatabaseOptional\\n" > /etc/pacman.conf
+    pacman-key --init
+    desktop=/var/lib/pacman/local/desktop-1-1
+    mkdir "$desktop"
+    printf "%s\\n" %NAME% desktop "" %VERSION% 1-1 "" %PROVIDES% plasma-workspace=6.8 \
+        kirigami qt6-declarative qt6-svg bluez dbus systemd gcc-libs "" > "$desktop/desc"
+    touch "$desktop/files"
+    sudo() {
+        if [[ $1 == pacman ]]; then shift; pacman --noconfirm "$@"; else "$@"; fi
+    }
+    curl() { local url=${!#}; cat "${url#file://}"; }
+    systemctl() { true; }
+    export -f sudo curl systemctl
+    bash scripts/install-native auto "$TAG"
+    test -x /usr/bin/plasmapods
+    version=$(pacman -Q plasmapods | cut -d" " -f2)
+    cd /var/lib/pacman/local
+    mv "plasmapods-$version" plasmapods-0.0.0-1
+    sed -i "/^%VERSION%$/{n;s/.*/0.0.0-1/;}" plasmapods-0.0.0-1/desc
+    pacman -Syu --noconfirm
+    test "$(pacman -Q plasmapods)" = "plasmapods $version"
+    pacman -Fy
+    cd /tmp
+    pacman -R --noconfirm plasmapods
+    bash scripts/install-native auto "$TAG"
+    test "$(pacman-conf --repo-list)" = plasmapods
+    cp -R /packages/arch /tmp/
+    sed -i "s@file:///packages/arch/@file:///tmp/arch/@" /etc/pacman.conf
+    echo invalid > arch/plasmapods.db.sig
+    if pacman -Syy --noconfirm; then exit 1; fi
+'
 # Seed the package databases with an earlier revision to exercise upgrade discovery.
 cat > old.spec <<'SPEC'
 Name: plasmapods
@@ -188,7 +238,9 @@ cd pages/docs/packages
 test ! -s apt/Packages
 test -s apt/InRelease
 test -s rpm/repodata/repomd.xml.asc
-test -z "$(find . -name '*.rpm' -o -name '*.deb')"
+verify_arch_indexes .
+test -z "$(tar -tzf arch/plasmapods.db)"
+test -z "$(find . -name '*.rpm' -o -name '*.deb' -o -name '*.pkg.tar.zst')"
 grep -Fx paused version
 # The withdrawn index is empty. A failed download must still fail verification.
 rm apt/Packages

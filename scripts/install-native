@@ -14,6 +14,13 @@ select_manager() {
     # shellcheck source=/dev/null
     . /etc/os-release
     case ${ID:-} in
+        arch|cachyos|endeavouros|garuda|manjaro)
+            for tool in pacman pacman-conf pacman-key gpg gpgv; do
+                command -v "$tool" >/dev/null || return 0
+            done
+            pacman -T 'plasma-workspace>=6.3' 'glibc>=2.39' >/dev/null 2>&1 || return 0
+            echo pacman
+            return 0 ;;
         debian|ubuntu)
             command -v apt-get >/dev/null || return 0
             status=$(dpkg-query -W -f='${db:Status-Status} ${Version}' plasma-workspace 2>/dev/null) || return 0
@@ -32,7 +39,14 @@ select_manager() {
 native=$(select_manager)
 if [[ -n $native ]] && { exec 3<>/dev/tty; } 2>/dev/null; then
     echo "Install PlasmaPods system-wide with $native and enable its signed update repository?" >&3
-    echo "This uses sudo. Choose n for a user-only install with daily systemd updates." >&3
+    if [[ $native == pacman ]]; then
+        key=$PWD/target/repository.gpg
+        fingerprint=$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr" {print $10; exit}')
+        [[ $fingerprint =~ ^[A-F0-9]{40}$ ]]
+        echo "This adds [plasmapods] to /etc/pacman.conf and trusts this key system-wide in pacman:" >&3
+        echo "$fingerprint" >&3
+    fi
+    echo "Press Enter to use $native with sudo, or n for a user-only install with daily systemd updates." >&3
     read -r -p '[Y/n] ' answer <&3 || exit 1
     case $answer in
         y|Y|yes|YES|'') ;;
@@ -52,15 +66,41 @@ if ! published=$("${fetch[@]}" --max-filesize 128 https://plasmapods.github.io/p
     echo "The package repositories for $tag are unavailable. Retry later or use bash -s -- --user." >&2
     exit 1
 fi
+download_package() {
+    local digest
+    "${fetch[@]}" --max-filesize 134217728 "$1/$2" > "$2"
+    digest=$(sha256sum "$2")
+    grep -Fxq "$digest" target/native.sha256 || { echo "Invalid package checksum." >&2; exit 1; }
+}
+
 version=${tag#v}
 if [[ $native == apt ]]; then
     file="plasmapods_${version/-/.}-1_amd64.deb"
-    "${fetch[@]}" --max-filesize 134217728 \
-        "https://github.com/Lucenx9/PlasmaPods/releases/download/$tag/$file" > "$file"
-    digest=$(sha256sum "$file")
-    grep -Fxq "$digest" target/native.sha256 || { echo "Invalid package checksum." >&2; exit 1; }
+    download_package "https://github.com/Lucenx9/PlasmaPods/releases/download/$tag" "$file"
     sudo apt-get update <&3
     sudo apt-get install "./$file" <&3
+elif [[ $native == pacman ]]; then
+    base=https://plasmapods.github.io/packages/arch
+    repos=$(pacman-conf --repo-list)
+    if grep -Fxq plasmapods <<< "$repos"; then
+        if [[ $(pacman-conf -r plasmapods Server) != "$base/" ||
+              $(pacman-conf -r plasmapods SigLevel) != $'PackageRequired\nPackageTrustedOnly\nDatabaseRequired\nDatabaseTrustedOnly' ]]; then
+            echo "Conflicting [plasmapods] repository in /etc/pacman.conf. Check its server and SigLevel." >&2
+            exit 1
+        fi
+    fi
+    # Installing a local package avoids a partial database refresh or a full system upgrade.
+    file="plasmapods-${version/-/}-1-x86_64.pkg.tar.zst"
+    download_package "$base" "$file"
+    "${fetch[@]}" --max-filesize 65536 "$base/$file.sig" > "$file.sig"
+    gpgv --keyring "$key" "$file.sig" "$file"
+    sudo pacman-key --add "$key" <&3
+    sudo pacman-key --lsign-key "$fingerprint" <&3
+    sudo pacman -U "./$file" <&3
+    if ! grep -Fxq plasmapods <<< "$repos"; then
+        printf '\n[plasmapods]\nSigLevel = Required TrustedOnly\nServer = %s/\n' "$base" |
+            sudo tee -a /etc/pacman.conf >/dev/null
+    fi
 else
     # The release asset is unsigned. Only the repository copy has an RPM signature.
     baseurl=$(sed -n 's/^baseurl=//p' packaging/plasmapods.repo)

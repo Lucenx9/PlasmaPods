@@ -85,7 +85,10 @@ jobs:
             qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window \
             qml6-module-qtquick-templates qml6-module-qtqml-workerscript \
             qml6-module-org-kde-kirigami plasma-workspace kglobalacceld xvfb xauth \
+            makepkg pacman-package-manager libarchive-tools zstd \
             dpkg-dev gpg gpg-agent gpgv rpm rpm2cpio cpio binutils bluez pulseaudio-utils libnotify-bin
+          # Initialize the empty local database before makepkg queries it as nobody.
+          pacman -Dk
           rustup component add clippy rustfmt
       - name: Verify Rust, private D-Bus, widget and agent scenarios
         run: ./scripts/check
@@ -128,10 +131,10 @@ jobs:
         with:
           name: plasmapods-linux-x86_64
           path: target/dist
-      - name: Test signed APT and DNF upgrades and withdrawal with disposable keys
+      - name: Test signed APT, DNF and Pacman upgrades and withdrawal with disposable keys
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends apt-utils createrepo-c gnupg2 rpm
+          sudo apt-get install -y --no-install-recommends apt-utils createrepo-c gnupg2 rpm makepkg pacman-package-manager libarchive-tools zstd
           bash tests/repositories.sh
 
   codeql:

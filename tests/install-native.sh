@@ -16,36 +16,62 @@ cat > bin/mock <<'MOCK'
 case ${0##*/} in
     rpm) echo 6.8.4 ;;
     dpkg-query) echo "${PLASMA:-installed 4:6.8.4}" ;;
+    pacman) [[ $1 == -T && ${COMPATIBLE:-yes} == yes ]] ;;
+    pacman-conf) echo "${REPOS:-core}" ;;
+    gpg) echo 'fpr:::::::::0123456789012345678901234567890123456789:' ;;
+    gpgv) [[ ${SIGNATURE:-valid} == valid ]] ;;
+    sudo) echo "sudo $*" >> calls; if [[ $1 == tee ]]; then cat >> calls; fi ;;
     curl) if [[ ${!#} == */version ]]; then echo "${PUBLISHED:-v1.2.3-beta.4}"; else echo package; fi ;;
     *) echo "${0##*/} $*" >> calls ;;
 esac
 MOCK
 chmod +x bin/mock
-for cmd in sudo rpm dnf apt-get dpkg-query curl systemctl; do ln -s mock "bin/$cmd"; done
+for cmd in sudo rpm dnf apt-get dpkg-query curl systemctl pacman pacman-key pacman-conf gpg gpgv; do ln -s mock "bin/$cmd"; done
 ln -s ../bin/mock scripts/install
 file=plasmapods_1.2.3.beta.4-1_amd64.deb
 echo package > "$file"
-sha256sum "$file" > target/native.sha256
-rm "$file"
+pkg=plasmapods-1.2.3beta.4-1-x86_64.pkg.tar.zst
+cp "$file" "$pkg"
+sha256sum "$file" "$pkg" > target/native.sha256
+rm "$file" "$pkg"
 
 run_install() {
     echo "ID=$1" > os-release
     : > calls
-    printf '%s\n' "${2:-y}" | script -qec "bash scripts/install-native ${3:-auto} v1.2.3-beta.4" /dev/null >/dev/null
+    printf '%s\n' "${2-}" | script -qec "bash scripts/install-native ${3:-auto} v1.2.3-beta.4" /dev/null > transcript
 }
 for distro in debian ubuntu; do
     run_install "$distro"
+    grep -F '[Y/n]' transcript
     grep -Fx "sudo apt-get install ./$file" calls
     grep -Fx 'sudo apt-get update' calls
     grep -Fx 'systemctl --user enable plasmapods.service' calls
     grep -Fx 'systemctl --user restart plasmapods.service' calls
 done
 run_install fedora
+grep -F '[Y/n]' transcript
 grep -E '^sudo dnf .*repo_gpgcheck=1 .* install --from-repo=plasmapods-install plasmapods-1.2.3~beta.4-1.x86_64$' calls
-run_install arch
+for distro in arch cachyos endeavouros garuda manjaro; do
+    run_install "$distro"
+    grep -F '[Y/n]' transcript
+    grep -Fx "sudo pacman -U ./$pkg" calls
+    grep -Fx 'SigLevel = Required TrustedOnly' calls
+    grep -Fx 'Server = https://plasmapods.github.io/packages/arch/' calls
+done
+run_install arch Y
+grep -Fx "sudo pacman -U ./$pkg" calls
+if REPOS=plasmapods run_install arch; then exit 1; fi
+test ! -s calls
+if SIGNATURE=invalid run_install arch; then exit 1; fi
+test ! -s calls
+COMPATIBLE=no run_install arch
 grep -Fx 'install --prebuilt' calls
-run_install fedora n
+run_install steamos
 grep -Fx 'install --prebuilt' calls
+for distro in debian fedora arch; do
+    run_install "$distro" n
+    test "$(cat calls)" = 'install --prebuilt'
+done
 run_install debian y user
 grep -Fx 'install --prebuilt' calls
 if PUBLISHED=v1.2.2 run_install fedora; then exit 1; fi
