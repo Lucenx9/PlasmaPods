@@ -539,7 +539,7 @@ impl App<'_> {
                 }
                 Ok(())
             }
-            _ => self.apply(req, None).await,
+            _ => self.link_request(req, None).await.map(|_| ()),
         }
     }
 
