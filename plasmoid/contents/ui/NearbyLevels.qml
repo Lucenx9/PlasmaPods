@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
-import org.kde.kirigami as K
 
 RowLayout {
     id: row
@@ -33,13 +32,11 @@ RowLayout {
                     font.bold: true
                     font.pixelSize: 16
                 }
-                K.Icon {
+                SymbolIcon {
                     visible: row.reading?.charging[slot.index] ?? false
-                    source: Qt.resolvedUrl("../images/bolt.svg")
-                    isMask: true
+                    symbol: Qt.resolvedUrl("../images/bolt.svg")
+                    size: 16
                     color: bar.ink
-                    implicitWidth: 16
-                    implicitHeight: 16
                     Accessible.name: row.api.translate("Charging")
                 }
             }

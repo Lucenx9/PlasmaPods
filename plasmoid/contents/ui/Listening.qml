@@ -42,10 +42,18 @@ ColumnLayout {
                 objectName: "mode"+mode
                 text: modelData[1]
                 Layout.fillWidth: true
-                Layout.preferredWidth: mode === 3 ? 100 : mode === 1 ? 62 : 83
+                Layout.preferredWidth: Math.max(50, caption.advanceWidth + 14)
                 Layout.preferredHeight: 67
+                // Reserve the selected caption's width even before the user switches modes.
+                TextMetrics {
+                    id: caption
+                    text: choice.text
+                    font.family: label.font.family
+                    font.pixelSize: label.font.pixelSize
+                    font.bold: true
+                }
                 enabled: !root.api.state.pending && (root.api.state.modes ?? []).includes(mode)
-                opacity: enabled ? 1 : 0.42
+                opacity: enabled ? 1 : 0.65
                 Accessible.name: mode === 2 ? root.api.translate("Noise Cancellation") : text
                 Accessible.description: mode === 1 ? root.api.offModeWarning : ""
                 Accessible.checked: selected
@@ -53,7 +61,8 @@ ColumnLayout {
                 onClicked: root.api.send("mode",mode)
                 background: Rectangle {
                     radius: 8
-                    color: choice.selected ? Qt.alpha(K.Theme.highlightColor,0.21)
+                    color: choice.down ? Qt.alpha(K.Theme.highlightColor, 0.32)
+                         : choice.selected ? Qt.alpha(K.Theme.highlightColor, 0.21)
                          : Qt.alpha(K.Theme.textColor, choice.hovered ? 0.1 : 0.045)
                     border.width: choice.visualFocus ? 2 : 1
                     border.color: choice.visualFocus ? Qt.tint(K.Theme.textColor, Qt.alpha(K.Theme.highlightColor, 0.65))
@@ -61,17 +70,17 @@ ColumnLayout {
                 }
                 contentItem: ColumnLayout {
                     spacing: 3
-                    K.Icon {
-                        Layout.alignment: Qt.AlignHCenter
-                        source: Qt.resolvedUrl("../images/"+choice.modelData[2]+".svg")
-                        isMask: true
-                        implicitHeight: 23
-                        implicitWidth: 23
-                        color: choice.selected ? K.Theme.linkColor : K.Theme.textColor
+                    SymbolIcon {
+                        Layout.alignment: Qt.AlignHCenter | Qt.AlignBottom
+                        symbol: Qt.resolvedUrl("../images/"+choice.modelData[2]+".svg")
+                        size: 23
+                        color: choice.selected ? root.K.Theme.linkColor : root.K.Theme.textColor
                     }
                     QQC.Label {
-                        Layout.alignment: Qt.AlignHCenter
+                        id: label
+                        Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
                         text: choice.text
+                        color: root.K.Theme.textColor
                         font.bold: choice.selected
                         font.pixelSize: 12
                     }

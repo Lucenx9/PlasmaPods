@@ -44,7 +44,7 @@ QQC.AbstractButton {
     }
     contentItem: RowLayout {
         spacing: 10
-        K.Icon { source: root.symbol; isMask: true; color: K.Theme.textColor; implicitWidth: 22; implicitHeight: 22 }
+        SymbolIcon { symbol: root.symbol; size: 22; color: K.Theme.textColor }
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 1

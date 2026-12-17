@@ -80,14 +80,12 @@ ColumnLayout {
                 font.bold: !root.compact
                 font.pixelSize: root.compact ? part.font.pixelSize : 16
             }
-            K.Icon {
+            SymbolIcon {
                 visible: root.charging
-                source: !root.compact ? Qt.resolvedUrl("../images/bolt.svg") :
+                symbol: !root.compact ? Qt.resolvedUrl("../images/bolt.svg") :
                     root.level < 20 ? "battery-low-charging-symbolic" : "battery-good-charging-symbolic"
-                isMask: true
+                size: 16
                 color: root.ink
-                implicitWidth: 16
-                implicitHeight: 16
                 Accessible.name: root.api.translate("Charging")
             }
         }
@@ -105,14 +103,15 @@ ColumnLayout {
             color: root.ink
         }
     }
+    QQC.Label { visible: !root.compact; text: root.title; Layout.alignment: Qt.AlignHCenter; opacity: 0.82; font.pixelSize: 12 }
     QQC.Label {
         id: status
         objectName: "optimizedStatus"
-        visible: root.optimized
-        text: root.api.translate("Optimized")
+        // Keep the ring columns aligned when only one AirPod reports optimized charging.
+        visible: root.compact ? root.optimized : !!root.device?.optimized?.some(Boolean)
+        text: root.optimized ? root.api.translate("Optimized") : ""
         color: BatteryText.readable(root.ink, K.Theme.backgroundColor, K.Theme.textColor)
         font.pixelSize: root.compact ? part.font.pixelSize : 12
         Layout.alignment: root.compact ? Qt.AlignLeft : Qt.AlignHCenter
     }
-    QQC.Label { visible: !root.compact; text: root.title; Layout.alignment: Qt.AlignHCenter; opacity: 0.82; font.pixelSize: 12 }
 }
