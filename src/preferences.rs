@@ -93,15 +93,26 @@ impl Preset {
         })
     }
 
-    pub fn changes(self, device: &plasmapods::Device) -> Vec<(&'static str, u8)> {
+    pub fn profile_changes(self, device: &plasmapods::Device) -> Vec<(&'static str, u8)> {
+        self.reconnect_changes(device)
+            .into_iter()
+            .filter(|(key, _)| device.settings.contains_key(key))
+            .collect()
+    }
+
+    // Only an explicitly pinned snapshot may fill gaps in the new session.
+    // Mode still needs a live report and permission from the current pair.
+    pub fn reconnect_changes(self, device: &plasmapods::Device) -> Vec<(&'static str, u8)> {
         self.entries()
             .into_iter()
             .filter_map(|(key, desired)| {
                 let value = desired?;
-                let actual = device.settings.get(key)?;
-                let pending = device.sent.get(key).is_some_and(|sent| *sent != value);
-                ((*actual != value || pending) && device.command(key, value).is_some())
-                    .then_some((key, value))
+                let sent = device.sent.get(key);
+                let needed = match device.settings.get(key) {
+                    Some(actual) => *actual != value || sent.is_some_and(|sent| *sent != value),
+                    None => key != "mode" && sent != Some(&value),
+                };
+                (needed && device.command(key, value).is_some()).then_some((key, value))
             })
             .collect()
     }
@@ -415,6 +426,29 @@ mod tests {
     }
 
     #[test]
+    fn only_pinned_confirmed_values_fill_gaps_on_reconnect() {
+        let mut session = plasmapods::Session::new("ready", false);
+        session.device.model = plasmapods::Model::lookup("A3048");
+        session
+            .device
+            .settings
+            .extend([("mode", 3), ("level", 0), ("personal", 1)]);
+        session.device.mark_sent("personal", 0);
+        let pinned = Preset::capture(&session).unwrap();
+        let device = &mut session.device;
+        device.settings.clear();
+        device.sent.clear();
+        device.settings.insert("mode", 3);
+        assert!(pinned.profile_changes(device).is_empty());
+        assert_eq!(pinned.reconnect_changes(device), [("level", 0)]);
+        device.mark_sent("level", 0);
+        assert!(pinned.reconnect_changes(device).is_empty());
+        device.sent.clear();
+        device.model = plasmapods::Model::lookup("A2084");
+        assert!(pinned.reconnect_changes(device).is_empty());
+    }
+
+    #[test]
     fn preset_reverses_an_opposite_pending_command() {
         let mut device = plasmapods::Device {
             model: plasmapods::Model::lookup("A3048"),
@@ -427,8 +461,8 @@ mod tests {
             conversation: None,
         };
         device.settings.insert("level", 20);
-        assert!(preset.changes(&device).is_empty());
+        assert!(preset.profile_changes(&device).is_empty());
         device.mark_sent("level", 80);
-        assert_eq!(preset.changes(&device), [("level", 20)]);
+        assert_eq!(preset.profile_changes(&device), [("level", 20)]);
     }
 }

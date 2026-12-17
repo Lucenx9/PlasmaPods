@@ -602,3 +602,32 @@ async fn hd_opt_out_holds_when_settings_cannot_be_saved() {
     let key = pair.preference_key();
     assert!(app.prefs.get(Some(&key)).remembered_hd.is_none());
 }
+
+#[tokio::test]
+async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    ready_pair(&mut app, model);
+    for (key, value) in [
+        ("mode", 3),
+        ("personal", 1),
+        ("conversation", 0),
+        ("level", 0),
+    ] {
+        app.control(key, value, None).await?;
+    }
+    app.preference("restore", 1)?;
+    let mut startup = app.startup()?;
+    app.state.session.device.settings.clear();
+    app.control("mode", 3, None).await?;
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_some());
+    app.consume_restore(&mut startup);
+    app.restore_listening(None).await;
+    let settings = &app.state.session.device.settings;
+    assert_eq!(settings.get("personal"), Some(&1));
+    assert_eq!(settings.get("conversation"), Some(&0));
+    assert_eq!(settings.get("level"), Some(&0));
+    Ok(())
+}
