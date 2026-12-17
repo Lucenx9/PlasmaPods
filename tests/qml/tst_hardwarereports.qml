@@ -10,23 +10,27 @@ TestCase {
     height: 900
     visible: true
     property var commands: []
+    property var delayedReply
+    property bool delay: false
     Pods.Bridge {
         id: bridge
         function watch() {}
         function call(method, args, callback) {
             test.commands.push(args)
-            callback({isError: false})
+            if (test.delay) test.delayedReply = callback
+            else callback({isError: false})
         }
     }
     Pods.Hardware { id: page; api: bridge; width: parent.width }
 
-    function report(sent = {}, changes = {}, current = "demo-0") {
+    function report(sent = {}, changes = {}, current = "demo-0", savedControls = sent) {
         const settings = {cycle: 6, optimized: 1, swipe: 1, chime: 60, press: 0, hold: 0, calls: 0, swipeInterval: 1}
         const model = {number: "A3063", controls: Object.keys(settings)}
-        bridge.state = {status: "ready", current, cycle_mask: 14, savedControls: sent,
+        bridge.state = {status: "ready", current, cycle_mask: 14, savedControls,
                         device: {model, sent, settings: Object.assign(settings, changes)}}
     }
     function init() {
+        delay = false
         commands = []
         report()
         waitForRendering(page, 150)
@@ -43,6 +47,12 @@ TestCase {
         report()
         verify(button.enabledValue, "A fresh report can repeat the previous value")
         compare(button.text, bridge.translate("Optimized charge limit"))
+        bridge.state = {status: "offline", current: "demo-0"}
+        const saved = {optimized: 0}
+        report({}, {optimized: undefined}, "demo-0", saved)
+        verify(!button.visible)
+        report({}, {optimized: 1}, "demo-0", saved)
+        verify(button.visible && button.enabledValue)
         report({}, {optimized: undefined})
         verify(!button.visible)
         compare(commands.length, 1)
@@ -68,14 +78,75 @@ TestCase {
         compare(commands.length, 1)
     }
 
+    function test_cycle_report_before_reply() {
+        delay = true
+        const adaptive = findChild(page, "cycle8")
+        mouseClick(adaptive)
+        mouseClick(findChild(page, "applyCycle"))
+        report({cycle: 14})
+        report()
+        delayedReply({isError: false})
+        verify(!adaptive.checked)
+        compare(findChild(page, "cycleTitle").text, bridge.translate("Listening mode cycle"))
+    }
+
+    function test_cycle_report_during_second_apply() {
+        const apply = findChild(page, "applyCycle")
+        mouseClick(findChild(page, "cycle8"))
+        mouseClick(apply)
+        report({cycle: 14})
+        mouseClick(findChild(page, "cycle2"))
+        delay = true
+        mouseClick(apply)
+        report()
+        delayedReply({isError: true, error: {message: "Command failed"}})
+        verify(apply.enabled, "Keep the second draft for retry")
+        mouseClick(apply)
+        compare(commands[2], ["demo-0", "remember.cycle", "12"])
+    }
+
+    function test_tone_report_before_reply() {
+        delay = true
+        const tone = findChild(page, "chime")
+        tone.value = 50
+        report({chime: 50})
+        report()
+        delayedReply({isError: false})
+        compare(tone.value, 60)
+        compare(tone.Accessible.name, bridge.translate("Tone volume"))
+    }
+
+    function test_press_speed_after_two_choices() {
+        const field = findChild(page, "press")
+        field.activated(1)
+        report({press: 1})
+        field.activated(2)
+        report({press: 2})
+        report()
+        compare(field.currentIndex, 0)
+        compare(field.Accessible.name, bridge.translate("Press speed"))
+    }
+
+    function test_call_report_before_reply() {
+        delay = true
+        const field = findChild(page, "calls")
+        field.activated(1)
+        report({calls: 1})
+        report()
+        delayedReply({isError: false})
+        compare(field.currentIndex, 0)
+        compare(field.Accessible.name, bridge.translate("Single press on a call"))
+    }
+
     function test_call_action_before_state_update() {
         const field = findChild(page, "calls")
         field.forceActiveFocus()
         keyClick(Qt.Key_Down)
         compare(commands, [["demo-0", "remember.calls", "1"]])
         compare(field.currentIndex, 1)
-        const hint = field.parent.children.find(item => item.visible && item.text === bridge.translate("Press twice to mute or unmute."))
-        verify(!!hint)
+        const hint = findChild(page, "doublePressAction")
+        verify(hint.visible)
+        compare(hint.text, bridge.translate("Press twice to mute or unmute."))
         verify(field.Accessible.name.endsWith(bridge.translate("sent")))
         report({calls: 1})
         report()
@@ -99,11 +170,15 @@ TestCase {
         tryVerify(() => marked("unconfirmed"), 5500)
         report(sent)
         verify(marked("unconfirmed"))
+        compare(commands, [])
+        const calls = findChild(page, "calls")
+        calls.activated(calls.currentIndex)
+        verify(calls.Accessible.name.endsWith(bridge.translate("sent")), calls.Accessible.name)
         report(sent, {}, "demo-1")
         verify(marked("sent"))
         bridge.state = {status: "offline", current: "demo-1"}
         report()
         verify(labels().every(label => !label.includes(" · ")))
-        compare(commands, [])
+        compare(commands, [["demo-0", "remember.calls", "1"]])
     }
 }

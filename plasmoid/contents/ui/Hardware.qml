@@ -21,7 +21,7 @@ ColumnLayout {
         ReadbackTimer { id: readback }
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: view.api.label(setting, title, sent >= 0 ? readback.running : submitted)
+        text: view.api.label(setting, title, submitted || (sent >= 0 && readback.running))
     }
 
     SettingToggle {
@@ -43,7 +43,8 @@ ColumnLayout {
         readonly property string device: view.api.ready ? view.api.current : ""
         readonly property int available: view.api.state.cycle_mask ?? 0
         readonly property int effectiveCycle: view.api.settings.cycle ?? -1
-        readonly property int confirmedCycle: view.api.state.device?.sent?.cycle !== undefined
+        readonly property int sentCycle: view.api.state.device?.sent?.cycle ?? -1
+        readonly property int confirmedCycle: sentCycle >= 0
             ? -1 : view.api.state.device?.settings?.cycle ?? -1
         property int draft: -1
         property int revision: 0
@@ -71,6 +72,7 @@ ColumnLayout {
         onVisibleChanged: if (!visible) draft = -1
         onDeviceChanged: reset()
         onAvailableChanged: reset()
+        onSentCycleChanged: if (latest?.value === sentCycle) latest.sent = true
         // A sent hint can precede a report for an earlier Apply.
         onConfirmedCycleChanged: {
             if (confirmedCycle < 0) return
@@ -79,10 +81,13 @@ ColumnLayout {
                 // Consecutive retries can share a report, but 14 → 6 → 14 needs both 14s.
                 while (requests[index]?.value === confirmedCycle) ++index
                 requests = requests.slice(index)
-            } else if (latest) {
-                // A different report replaces the applied draft, never an edit made since.
-                if (revision === latest.revision) draft = -1
-                requests = []
+            } else {
+                // A conflicting report may precede the reply to a newer Apply.
+                const applied = latest?.sent ? latest : cycleReadback.lastAccepted
+                index = requests.indexOf(applied)
+                if (index < 0) return
+                if (revision === applied.revision) draft = -1
+                requests = requests.slice(index + 1)
             }
             if (!requests.length && confirmedCycle === draft) draft = -1
         }
@@ -171,7 +176,7 @@ ColumnLayout {
                 objectName: "toneTitle"
                 setting: "chime"
                 title: view.api.translate("Tone volume")
-                submitted: tone.awaitingReport
+                submitted: !!tone.latest && tone.awaitingReport
             }
             QQC.Label {
                 objectName: "chimePercent"
@@ -223,11 +228,13 @@ ColumnLayout {
                 implicitContentWidthPolicy: QQC.ComboBox.WidestText
                 model: row.modelData[2].map(label => view.api.translate(label))
                 reportedIndex: (view.api.settings[row.key] ?? row.first - 1) - row.first
-                confirmedIndex: (view.api.state.device?.settings?.[row.key] ?? row.first - 1) - row.first
+                confirmedIndex: view.api.state.device?.sent?.[row.key] !== undefined
+                    ? -1 : (view.api.state.device?.settings?.[row.key] ?? row.first - 1) - row.first
                 displayText: currentIndex < 0 ? "—" : currentText
                 onActivated: i => submit(row.key, i + row.first, i)
             }
             QQC.Label {
+                objectName: row.key === "calls" ? "doublePressAction" : ""
                 Layout.columnSpan: row.columns
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
