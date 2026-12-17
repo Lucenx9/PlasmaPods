@@ -40,7 +40,9 @@ On Linux x86-64, run the [installer](scripts/get) as your desktop user. You'll n
 curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
 ```
 
-On a new installation with Plasma 6.3 or later, Debian and Ubuntu users can choose APT and Fedora users can choose DNF. Confirm the prompt to install the system package and its signed update repository with `sudo`. Your package manager will offer updates according to your system settings.
+On a new installation with Plasma 6.3 or later, press **Enter** or **Y** at `[Y/n]` to install system-wide with `sudo` and enable the signed update repository. The installer offers APT on Debian and Ubuntu, DNF on Fedora, and Pacman on Arch Linux, CachyOS, EndeavourOS, Garuda and Manjaro. Your package manager offers updates according to your system settings.
+
+On Arch and supported derivatives, the installer [adds the signing key to Pacman's system-wide keyring](docs/packaging.md#system-installation). Update with `sudo pacman -Syu`, `paru -Syu` or `yay -Syu`. No AUR account is needed.
 
 Choose **n** for a per-user installation without `sudo`, or replace `| bash` with `| bash -s -- --user`. Other distributions, Fedora Atomic desktops and noninteractive installs use this method by default. It checks for updates daily with systemd. Existing per-user installations keep their update method. Releases through Beta 4 only support this method in the installer.
 

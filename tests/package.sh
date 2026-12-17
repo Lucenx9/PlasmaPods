@@ -365,6 +365,7 @@ if "${runner[@]}" bash <"$tmp/get" >"$tmp/report" 2>&1; then
     echo "Installed an unverified download" >&2
     exit 1
 fi
+if grep -Fq 'AirPods for KDE Plasma' "$tmp/report"; then exit 1; fi
 test ! -e "$widget"
 rm "$tmp/untrusted"
 cp "$tmp/releases.sig" "$tmp/good.sig"
@@ -379,7 +380,8 @@ grep -Fx "https://github.com/Lucenx9/PlasmaPods/releases/download/$tag/$archive"
 diff -r plasmoid "$widget"
 grep -Fx -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"
 rm "$CURL_LOG"
-"${runner[@]}" bash <"$tmp/get"
+"${runner[@]}" script -qec "bash < '$tmp/get'" /dev/null > "$tmp/banner"
+grep -F 'AirPods for KDE Plasma' "$tmp/banner"
 grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
 test ! -s "$CURL_LOG"
 # Beta 2 must migrate without starting its old gh-dependent updater.

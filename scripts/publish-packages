@@ -15,7 +15,7 @@ mkdir -p target
 work=$(mktemp -d "$PWD/target/repository.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 output=$work/packages
-mkdir -p "$output/apt" "$output/rpm"
+mkdir -p "$output"/{apt,rpm,arch}
 cp packaging/releases.sha256 "$work/releases"
 check_promotion() {
     gh api 'repos/Lucenx9/PlasmaPods/contents/packaging/releases.sha256?ref=main' \
@@ -23,7 +23,7 @@ check_promotion() {
 }
 if [[ ${1:-} == --publish ]]; then check_promotion; fi
 
-# An empty approved list withdraws all packages while keeping both indexes valid.
+# An empty approved list withdraws all packages while keeping all indexes valid.
 tag=paused
 if [[ -s $work/releases ]]; then
     archive=plasmapods-linux-x86_64.tar.gz
@@ -34,19 +34,21 @@ if [[ -s $work/releases ]]; then
     fi
     tag=${path%/*}
     version=${tag#v}
+    arch_pkg="plasmapods-${version/-/}-1-x86_64.pkg.tar.zst"
     version=${version/-/.}
     deb="plasmapods_${version}-1_amd64.deb"
     rpm="plasmapods-$version-1.x86_64.rpm"
     gh release download "$tag" --repo Lucenx9/PlasmaPods --dir "$work" \
-        --pattern "$archive" --pattern "$deb" --pattern "$rpm"
+        --pattern "$archive" --pattern "$deb" --pattern "$rpm" --pattern "$arch_pkg"
     printf '%s  %s\n' "$digest" "$work/$archive" | sha256sum --check
     tar -xOzf "$work/$archive" plasmapods/packaging/repository.asc | cmp "$key" -
     tar -xOzf "$work/$archive" plasmapods/target/native.sha256 > "$work/checksums"
-    for file in "$deb" "$rpm"; do
+    for file in "$deb" "$rpm" "$arch_pkg"; do
         grep -Fxq "$(cd "$work" && sha256sum "$file")" "$work/checksums" ||
             { echo "Unverified package: $file" >&2; exit 1; }
     done
     mv "$work/$deb" "$output/apt/"
+    mv "$work/$arch_pkg" "$output/arch/"
     mv "$work/$rpm" "$output/rpm/"
     # Signing changes the RPM digest, so it must happen before indexing.
     rpmsign --define "_gpg_name $fingerprint" --addsign "$output/rpm/$rpm"
@@ -65,6 +67,21 @@ fi
     createrepo_c .
     gpg --local-user "$fingerprint" --armor --detach-sign repodata/repomd.xml
 )
+(
+    cd "$output/arch"
+    if [[ $tag != paused ]]; then
+        gpg --local-user "$fingerprint" --no-armor --detach-sign "$arch_pkg"
+        repo-add plasmapods.db.tar.gz "$arch_pkg"
+    else
+        tar -czf plasmapods.db.tar.gz --files-from /dev/null
+        cp plasmapods.db.tar.gz plasmapods.files.tar.gz
+    fi
+    # Pages needs regular files at the exact names Pacman requests.
+    for index in plasmapods.db plasmapods.files; do
+        mv -Tf "$index.tar.gz" "$index"
+        gpg --local-user "$fingerprint" --no-armor --detach-sign "$index"
+    done
+)
 gpg --local-user "$fingerprint" --detach-sign --output "$output/releases.sha256.sig" "$work/releases"
 echo "$tag" > "$output/version"
 
@@ -73,19 +90,19 @@ if [[ ${1:-} == --publish ]]; then
         cd "$output"
         # Check the version and signed indexes before downloading the larger packages.
         shopt -s nullglob
-        sha256sum version releases.sha256.sig apt/InRelease apt/Packages apt/Packages.gz rpm/repodata/* apt/*.deb rpm/*.rpm
+        sha256sum version releases.sha256.sig apt/InRelease apt/Packages apt/Packages.gz rpm/repodata/* apt/*.deb rpm/*.rpm arch/*
     ) > target/published.sha256
     git clone --single-branch --depth 1 --branch gh-pages \
         git@github.com:PlasmaPods/plasmapods.github.io.git "$work/site"
     cd "$work/site"
     test -f docs/.nojekyll && test -f docs/index.html || exit 1
     test ! -L docs && test ! -L docs/packages || exit 1
-    files=(docs/packages/{apt,rpm,version,releases.sha256.sig})
+    files=(docs/packages/{apt,rpm,arch,version,releases.sha256.sig})
     git rm -rq --ignore-unmatch -- "${files[@]}"
     mkdir -p docs/packages
-    mv "$output"/{apt,rpm,version,releases.sha256.sig} docs/packages/
+    mv "$output"/{apt,rpm,arch,version,releases.sha256.sig} docs/packages/
     git add -- "${files[@]}"
-    git commit -m "Publish PlasmaPods $tag for APT and DNF" -- docs/packages
+    git commit -m "Publish PlasmaPods $tag for APT, DNF and Pacman" -- docs/packages
     check_promotion
     git push origin HEAD:gh-pages
 else

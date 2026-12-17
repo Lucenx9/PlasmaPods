@@ -8,6 +8,7 @@ mkdir "$HOME"
 id=io.github.Lucenx9.PlasmaPods
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
 filename_version=${version/-/.}
+arch_version=${version/-/}
 version=${version/-/\~}
 
 check_payload() {
@@ -46,6 +47,17 @@ check_payload "$tmp/rpm"
 cmp packaging/repository.asc "$tmp/rpm/etc/pki/rpm-gpg/RPM-GPG-KEY-plasmapods"
 cmp packaging/plasmapods.repo "$tmp/rpm/etc/yum.repos.d/plasmapods.repo"
 (cd target && tar -xOzf plasmapods-linux-x86_64.tar.gz plasmapods/target/native.sha256 | sha256sum --check)
+
+mkdir "$tmp/pacman"
+bsdtar -xf "target/plasmapods-$arch_version-1-x86_64.pkg.tar.zst" -C "$tmp/pacman"
+check_payload "$tmp/pacman"
+grep -Fx "pkgver = $arch_version-1" "$tmp/pacman/.PKGINFO"
+grep -Fx 'arch = x86_64' "$tmp/pacman/.PKGINFO"
+for binary in plasmapods plasmapods-cli; do
+    cmp "target/release/$binary" "$tmp/pacman/usr/bin/$binary"
+done
+test "$(vercmp 0.1.0beta.4 0.1.0beta.10)" -lt 0
+test "$(vercmp 0.1.0beta.10 0.1.0)" -lt 0
 
 # Exercise the makepkg packaging step against the local checkout without network or fakeroot.
 (

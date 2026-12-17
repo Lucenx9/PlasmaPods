@@ -20,6 +20,25 @@ fi
 root="$work/debian/plasmapods"
 packaging/install-system "$root"
 
+# makepkg refuses root. The Debian CI container runs as root, so isolate its build.
+arch_version=${version/\~/}
+arch_pkg="plasmapods-$arch_version-1-x86_64.pkg.tar.zst"
+mkdir "$work/arch"
+cp -R "$root/usr" "$work/arch/"
+sed "s/^pkgver=.*/pkgver=$arch_version/" packaging/arch/release.PKGBUILD > "$work/arch/PKGBUILD"
+(
+    cd "$work/arch"
+    runner=()
+    if (( EUID == 0 )); then
+        chmod 711 "$work"
+        chown -R nobody:nogroup .
+        runner=(setpriv --reuid=nobody --regid=nogroup --clear-groups)
+    fi
+    HOME=$PWD PKGEXT=.pkg.tar.zst PACKAGER='PlasmaPods <packages@plasmapods.github.io>' \
+        "${runner[@]}" makepkg --nodeps --nosign --noconfirm
+)
+cp "$work/arch/$arch_pkg" target/
+
 mkdir "$work/home"
 HOME="$work/home" rpmbuild -bb --define "_topdir $work" --define "_tmppath $work" \
     --define "_dbpath $work/rpmdb" --define "_buildhost localhost" \
@@ -51,5 +70,5 @@ CONTROL
 install -Dm644 LICENSE "$root/usr/share/doc/plasmapods/copyright"
 dpkg-deb --root-owner-group --build "$root" "target/plasmapods_${filename_version}-1_amd64.deb"
 
-# Bind both downloads to the archive digest reviewed on main.
-(cd target && sha256sum "plasmapods_${filename_version}-1_amd64.deb" "plasmapods-$filename_version-1.x86_64.rpm" > native.sha256)
+# Bind all native downloads to the archive digest reviewed on main.
+(cd target && sha256sum "plasmapods_${filename_version}-1_amd64.deb" "plasmapods-$filename_version-1.x86_64.rpm" "$arch_pkg" > native.sha256)
