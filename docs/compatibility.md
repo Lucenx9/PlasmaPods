@@ -29,9 +29,9 @@ The model list and Adaptive features follow Apple’s [model guide](https://supp
 
 With **Auto Pause** on, removing an AirPod pauses one local player using the selected AirPods output. The first wear report after connecting establishes a baseline. To keep listening with one AirPod, choose **Audio and playback → Pause only when the last AirPod is removed**.
 
-**Resume when worn again** waits for the previous number of AirPods to be back in ear within 30 seconds. PlasmaPods checks that the same player confirmed the pause and the same stream is still on that output. Changing tracks while paused cancels resume when the player reports a different [MPRIS track ID](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html#Property:Metadata). Players that omit or reuse IDs can hide track changes. If a player closes its stream on pause, resume playback manually.
+**Resume when worn again** waits for the previous number of AirPods to be back in ear within 30 seconds. PlasmaPods checks that the same player confirmed the pause and the same stream is still on that output. Changing tracks while paused cancels resume when the player reports a different [MPRIS track ID](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html#Property:Metadata). Players that omit or reuse IDs can hide track changes. If a player closes its stream or fails to answer the metadata request, resume playback manually.
 
-[Apple enables Automatic Ear Detection by default](https://support.apple.com/en-us/108764). PlasmaPods uses [widget defaults](../src/preferences.rs) of Auto Pause and Resume on and last removal only off for new setups. Unlike Apple’s documented behavior after removing both AirPods, PlasmaPods can resume when both are back. Turning Auto Pause off preserves the saved resume choice for that pair.
+[Apple enables Automatic Ear Detection by default](https://support.apple.com/en-us/108764). On a fresh setup, the [widget defaults](../src/preferences.rs) enable Auto Pause and Resume and leave the last-removal option off. Apple documents that removing both AirPods stops automatic resume. PlasmaPods can resume when both are back. Turning Auto Pause off preserves the saved resume choice for that pair.
 
 ### Conversation Awareness
 

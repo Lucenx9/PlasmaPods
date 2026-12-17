@@ -243,19 +243,18 @@ async fn pause_invalidation_is_confirmed_by_a_fresh_read() -> Result<()> {
 #[tokio::test]
 async fn invalidation_after_confirmation_cancels_resume_even_without_a_pause_signal() -> Result<()>
 {
-    for property in ["PlaybackStatus", "Metadata"] {
-        invalidate_after_confirmation(property).await?;
-    }
-    Ok(())
+    invalidate_after_confirmation("PlaybackStatus", None).await?;
+    invalidate_after_confirmation("Metadata", None).await?;
+    invalidate_after_confirmation("Metadata", Some("/track/1")).await
 }
 
-async fn invalidate_after_confirmation(property: &str) -> Result<()> {
+async fn invalidate_after_confirmation(property: &str, track: Option<&'static str>) -> Result<()> {
     let (mut daemon, player, bus, mut calls) = mpris::setup(true).await?;
     let transport = player
         .object_server()
         .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
         .await?;
-    transport.get_mut().await.track = Some("/track/1");
+    transport.get_mut().await.track = track;
     transport
         .get()
         .await
@@ -352,5 +351,21 @@ async fn changed_track_while_paused_blocks_resume() -> Result<()> {
         }
         daemon.kill().await?;
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn metadata_error_allows_pause_but_not_resume() -> Result<()> {
+    let (mut daemon, player, bus, mut calls) = mpris::setup(true).await?;
+    let transport = player
+        .object_server()
+        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+        .await?;
+    transport.get_mut().await.metadata_error = true;
+    let (sink, stream) = route();
+    let ticket = pause_routed(&bus, &sink, &[stream]).await?;
+    assert_eq!(calls.try_recv()?, "Pause");
+    assert!(ticket.is_none(), "unable to verify track identity");
+    daemon.kill().await?;
     Ok(())
 }
