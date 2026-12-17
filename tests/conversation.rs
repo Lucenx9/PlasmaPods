@@ -84,6 +84,9 @@ async fn exercise() -> Result<()> {
     let worker = Conversation::new(pair);
     check_conversation_terminals(&worker).await?;
     check_speech_pause(&worker).await?;
+    for terminal in [8, 9] {
+        check_late_speech_end(&worker, terminal).await?;
+    }
     check_resume_route(pair).await?;
     check_reinsertion(pair, &[2, 1, 2]).await?;
     check_reinsertion(pair, &[2, 1, 0, 1, 2]).await?;
@@ -126,17 +129,25 @@ async fn exercise() -> Result<()> {
     Ok(())
 }
 
-async fn check_conversation_terminals(worker: &Conversation) -> Result<()> {
+fn speech_report(status: u8, mode: u8) -> plasmapods::audio::Speech {
     let device = plasmapods::Device {
         model: plasmapods::Model::lookup("A3048"),
         ..Default::default()
     };
+    let frame = [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
+    let policy = plasmapods::audio::ConversationPolicy {
+        mode,
+        volume: 25,
+        resume: true,
+    };
+    policy.speech(&device, &frame).unwrap()
+}
+
+async fn check_conversation_terminals(worker: &Conversation) -> Result<()> {
     for terminal in [8, 9] {
         for status in [1, 2, 3, terminal] {
-            let frame = [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
-            if let Some(limit) = device.conversation(&frame, 25) {
-                worker.relative(limit, status == 1).await;
-            }
+            let speech = speech_report(status, 1);
+            worker.relative(speech.limit, speech.start).await;
             if status == 2 {
                 wait_for("6000").await?;
             }
@@ -253,6 +264,31 @@ async fn check_active_app(pair: bluer::Address) -> Result<()> {
 
 #[path = "common/mpris.rs"]
 mod mpris;
+
+async fn check_late_speech_end(worker: &Conversation, terminal: u8) -> Result<()> {
+    let (mut daemon, _player, bus, mut calls) = mpris::setup(true).await?;
+    let mut playback = plasmapods::audio::Playback::default();
+    let mut inputs = native_streams();
+    fs::write("streams", format!("{inputs}\n"))?;
+    playback
+        .conversation(&bus, worker, speech_report(1, 2))
+        .await?;
+    assert_eq!(calls.try_recv()?, "Pause");
+    inputs[0]["corked"] = true.into();
+    fs::write("streams", format!("{inputs}\n"))?;
+    for status in [terminal, 6] {
+        playback
+            .conversation(&bus, worker, speech_report(status, 2))
+            .await?;
+    }
+    assert!(
+        timeout(Duration::from_millis(150), calls.recv())
+            .await
+            .is_err()
+    );
+    daemon.kill().await?;
+    Ok(())
+}
 
 async fn check_speech_pause(worker: &Conversation) -> Result<()> {
     use plasmapods::audio::{Playback, Speech};

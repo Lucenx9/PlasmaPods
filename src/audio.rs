@@ -256,7 +256,7 @@ pub async fn active_app(bus: &zbus::Connection, address: bluer::Address) -> Resu
 }
 
 mod conversation;
-pub use conversation::{Conversation, Fade};
+pub use conversation::{Conversation, ConversationPolicy, Fade};
 mod playback;
 pub use playback::{
     PausePolicy, Paused, Playback, Player, Speech, Wear, pause_routed, skip_routed, streams,

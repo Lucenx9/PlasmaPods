@@ -63,25 +63,6 @@ fn request(key: &str, value: u8) -> (Request, oneshot::Receiver<Result<()>>) {
     )
 }
 
-#[test]
-fn volume_recovery_alone_does_not_authorize_speech_resume() {
-    let mut state = State {
-        duck_mode: 2,
-        duck_resume: true,
-        ..State::default()
-    };
-    state.session.device.model = Model::lookup("A3048");
-    let frame = |status| [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
-    for status in [8, 9] {
-        let speech = state.speech(&frame(status)).unwrap();
-        assert_eq!(speech.limit, 100);
-        assert!(!speech.start && !speech.resume);
-    }
-    assert!(state.speech(&frame(6)).unwrap().resume);
-    state.duck_resume = false;
-    assert!(!state.speech(&frame(6)).unwrap().resume);
-}
-
 #[tokio::test]
 async fn sync_retry_preserves_restore_until_a_model_arrives() -> Result<()> {
     let (_daemon, bus) = private_bus().await;

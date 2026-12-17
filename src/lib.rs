@@ -117,15 +117,11 @@ const CONTROLS: &[(&str, u8, Format)] = &[
 
 impl Device {
     pub fn conversation(&self, frame: &[u8], limit: u8) -> Option<u8> {
-        if limit == 0 || !self.supports("conversation") {
-            return None;
-        }
-        match frame {
-            [4, 0, 4, 0, 0x4b, 0, _, _, _, 1 | 3] => Some(limit),
-            [4, 0, 4, 0, 0x4b, 0, _, _, _, 2] => Some(((u16::from(limit) * 3 / 5) as u8).max(1)),
-            [4, 0, 4, 0, 0x4b, 0, _, _, _, 4 | 6 | 7 | 8 | 9] => Some(100),
-            _ => None,
-        }
+        let policy = audio::ConversationPolicy {
+            volume: limit,
+            ..Default::default()
+        };
+        policy.speech(self, frame).map(|speech| speech.limit)
     }
 
     pub fn press(&self, frame: &[u8]) -> Option<Press> {

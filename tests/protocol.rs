@@ -143,6 +143,32 @@ fn conversation_events_are_bounded_and_only_for_adaptive_models() {
 }
 
 #[test]
+fn only_an_unambiguous_end_permits_opted_in_speech_resume() {
+    let device = Device {
+        model: Model::lookup("A3048"),
+        ..Default::default()
+    };
+    for (status, resume, expected) in [
+        (6, true, true),
+        (6, false, false),
+        (8, true, false),
+        (9, true, false),
+    ] {
+        let frame = [4, 0, 4, 0, 0x4b, 0, 1, 1, 0, status];
+        let policy = audio::ConversationPolicy {
+            mode: 2,
+            volume: 0,
+            resume,
+        };
+        let speech = policy.speech(&device, &frame).unwrap();
+        assert_eq!(
+            (speech.limit, speech.start, speech.resume),
+            (100, false, expected)
+        );
+    }
+}
+
+#[test]
 fn ear_reports_keep_primary_and_secondary_positions_without_guessing_sides() {
     let mut device = Device::default();
     device.receive(&[4, 0, 4, 0, 6, 0, 0, 2]);
