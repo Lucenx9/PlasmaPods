@@ -51,6 +51,14 @@ TestCase {
         return hd
     }
 
+    function test_menu_opens_from_accessibility() {
+        const picker = findChild(mic, "micPicker")
+        compare(picker.Accessible.role, Accessible.ButtonMenu)
+        picker.Accessible.pressAction()
+        tryCompare(findChild(mic, "micOptions"), "opened", true)
+        findChild(mic, "micOptions").close()
+    }
+
     function test_default_side() {
         bridge.state = {status: "ready", current: "first", language: 2, hdMic: "ready",
                         device: {model: {controls: ["microphone"]}}}

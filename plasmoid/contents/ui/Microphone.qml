@@ -60,7 +60,11 @@ ColumnLayout {
             id: picker
             objectName: "micPicker"
             Layout.minimumHeight: 40
-            icon.name: "arrow-down"
+            Layout.preferredWidth: Math.max(150, implicitWidth)
+            // The desktop style draws its own menu arrow for this role.
+            Accessible.role: Accessible.ButtonMenu
+            // Qt exposes Press for this role only with a handler.
+            Accessible.onPressAction: if (picker.visible && picker.enabled) picker.clicked()
             text: mic.sides ? mic.side + (mic.enabledHD ? " · HD" : "")
                 : mic.api.translate(mic.enabledHD ? "High quality" : "Standard")
             Accessible.name: label.text + " · " + text

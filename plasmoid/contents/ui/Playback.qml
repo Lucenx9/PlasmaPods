@@ -74,6 +74,7 @@ ColumnLayout {
             id: speechMode
             api: view.api
             Layout.fillWidth: parent.columns === 1
+            Layout.preferredWidth: Math.max(150, implicitWidth)
             objectName: "duckMode"
             Accessible.name: modeTitle.text
             implicitContentWidthPolicy: QQC.ComboBox.WidestText
@@ -107,11 +108,13 @@ ColumnLayout {
         SettingPicker {
             api: view.api
             Layout.fillWidth: parent.columns === 1
+            Layout.preferredWidth: Math.max(150, implicitWidth)
             objectName: "duck"
             Accessible.name: limitTitle.text
             readonly property var limits: [0,15,25,40,60]
             model: [view.api.translate("Unchanged"),"15%","25%","40%","60%"]
             reportedIndex: limits.indexOf(view.api.state.duck ?? 0)
+            implicitContentWidthPolicy: QQC.ComboBox.WidestText
             displayText: currentIndex < 0 ? view.api.state.duck + "%" : currentText
             onActivated: i => submit("duck", limits[i], i)
         }

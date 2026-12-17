@@ -45,11 +45,24 @@ QQC.AbstractButton {
     contentItem: RowLayout {
         spacing: 10
         K.Icon { source: root.symbol; isMask: true; color: K.Theme.textColor; implicitWidth: 22; implicitHeight: 22 }
-        QQC.Label {
-            text: root.explanation ? root.text + "\n" + root.explanation : root.text
+        ColumnLayout {
             Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            color: root.enabled ? K.Theme.textColor : Qt.alpha(root.K.Theme.textColor, 0.68)
+            spacing: 1
+            QQC.Label {
+                objectName: "toggleTitle"
+                text: root.text
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: root.enabled ? K.Theme.textColor : Qt.alpha(root.K.Theme.textColor, 0.68)
+            }
+            QQC.Label {
+                visible: !!root.explanation
+                text: root.explanation
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: root.enabled ? K.Theme.textColor : Qt.alpha(root.K.Theme.textColor, 0.68)
+                opacity: 0.8
+            }
         }
         QQC.Label { visible: !root.known; text: "—"; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 36 }
         Rectangle {
