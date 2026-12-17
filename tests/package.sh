@@ -48,6 +48,8 @@ echo "$*" >> "$SYSTEMCTL_LOG"
 case "$*" in
     "--user enable --now plasmapods.service")
         if [[ -e "$FIXTURE/fail-enable" ]]; then exit 1; fi ;;
+    "--user enable --now plasmapods-update.timer")
+        if [[ -e "$FIXTURE/fail-timer" ]]; then exit 1; fi ;;
     "--user stop plasmapods-update.service")
         if [[ -e "$FIXTURE/fail-stop" ]]; then exit 1; fi
         if [[ ! -f "$XDG_CONFIG_HOME/systemd/user/plasmapods-update.service" ]]; then exit 5; fi ;;
@@ -369,6 +371,15 @@ grep -qx retained "$history"
 mkdir -p "$widget.Store"
 echo retained > "$widget.Store/metadata.json"
 service="$XDG_DATA_HOME/plasmapods-service.json"
+touch "$tmp/fail-timer"
+: > "$SYSTEMCTL_LOG"
+if "$scripts/install" --prebuilt --service-only; then exit 1; fi
+test ! -e "$service"
+test ! -e "$HOME/.local/bin/plasmapods"
+test ! -e "$XDG_CONFIG_HOME/systemd/user/plasmapods.service"
+grep -Fx -- '--user disable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"
+grep -Fx -- '--user disable --now plasmapods.service' "$SYSTEMCTL_LOG"
+rm "$tmp/fail-timer"
 "$scripts/install" --prebuilt --service-only
 test ! -e "$widget"
 sed -i 's/"Version": "[^"]*"/"Version": "0.0.0-beta.1"/' "$service"

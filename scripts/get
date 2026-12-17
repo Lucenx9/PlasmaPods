@@ -97,7 +97,6 @@ ART
         exit 1
     fi
     if [[ $mode == store ]]; then
-        [[ -f plasmapods/packaging/select-manager.sh ]] || exit 1
         cd plasmapods
         if [[ $2 == user ]]; then
             ./scripts/install --prebuilt --service-only

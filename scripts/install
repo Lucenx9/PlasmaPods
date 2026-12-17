@@ -129,15 +129,21 @@ if (( $# )); then
             exit 1
         fi
     fi
+    if [[ $auto == enable ]] && ! systemctl --user enable --now plasmapods-update.timer; then
+        # The Store closes setup when the service appears, hiding a failed timer.
+        if "$first" && [[ $metadata == "$service_metadata" ]]; then
+            systemctl --user disable --now plasmapods-update.timer || true
+            systemctl --user disable --now plasmapods.service || true
+            rollback_units
+            exit 1
+        fi
+        committed=true
+        echo "Installed, but automatic updates failed to start. Retry systemctl --user enable --now plasmapods-update.timer" >&2
+        exit 1
+    fi
     committed=true
     case $auto in
-        enable)
-            if ! systemctl --user enable --now plasmapods-update.timer; then
-                echo "Installed, but automatic updates failed to start. Retry systemctl --user enable --now plasmapods-update.timer" >&2
-                exit 1
-            fi
-            echo "Daily updates enabled. To turn off: systemctl --user disable --now plasmapods-update.timer"
-            ;;
+        enable) echo "Daily updates enabled. To turn off: systemctl --user disable --now plasmapods-update.timer" ;;
         disable) systemctl --user disable --now plasmapods-update.timer ;;
     esac
 else

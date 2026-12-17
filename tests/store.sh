@@ -41,11 +41,23 @@ printf 'ID=debian\n' > os-release
 printf '#!/bin/bash\necho installed 4:6.3\n' > bin/dpkg-query
 printf '#!/bin/bash\ncat > authorized\nexit 126\n' > bin/pkexec
 printf '#!/bin/bash\nexit 1\n' > bin/apt-get
-printf '#!/bin/bash\necho "$*" >> "$HOME/systemctl.calls"\n' > bin/systemctl
+cat > bin/systemctl <<'STUB'
+#!/bin/bash
+if [[ $* == "--user show --property=Version" ]]; then
+    [[ ! -e $HOME/no-manager ]]
+    exit
+fi
+echo "$*" >> "$HOME/systemctl.calls"
+STUB
 printf '#!/bin/bash\nexit 1\n' > bin/curl
 mkdir "$HOME"
 chmod +x bin/*
 test "$(bash "$setup/setup" probe)" = apt
+touch "$HOME/no-manager"
+test "$(bash "$setup/setup" probe)" = systemd
+if bash "$setup/setup" apt; then exit 1; fi
+test ! -e authorized
+rm "$HOME/no-manager"
 chmod -x bin/pkexec
 test "$(bash "$setup/setup" probe)" = apt-no-pkexec
 if bash "$setup/setup" apt; then exit 1; fi
