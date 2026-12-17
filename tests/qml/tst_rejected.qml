@@ -82,7 +82,9 @@ TestCase {
         }
     }
 
-    function test_wait_for_listening_permissions() {
+    function test_unconfirmed_listening_permissions() {
+        const oneUnconfirmed = "AirPods haven’t confirmed noise cancellation with one AirPod."
+        const offUnconfirmed = "AirPods haven’t confirmed that Off mode is available."
         showPage(listening)
         const original = bridge.state
         function report(settings, sent, modes) {
@@ -91,24 +93,24 @@ TestCase {
         }
         try {
             report({one:0, mode:3}, {one:1}, [3])
-            verify(hasMessage("Waiting for AirPods to confirm noise cancellation with one AirPod."))
+            verify(hasMessage(oneUnconfirmed))
             verify(!findChild(listening, "mode2").enabled)
             report({one:1, mode:3}, {allowOff:1}, [3,2,4])
             verify(findChild(listening, "mode2").enabled)
             verify(!findChild(listening, "mode1").enabled)
-            verify(hasMessage("Waiting for AirPods to allow Off mode."))
+            verify(hasMessage(offUnconfirmed))
             report({one:1, allowOff:1, mode:3}, {}, [3,2,4,1])
             verify(findChild(listening, "mode1").enabled)
-            verify(!hasMessage("Waiting for AirPods to allow Off mode."))
+            verify(!hasMessage(offUnconfirmed))
             // Rapid off/on can leave a previous positive report on screen.
             const previous = {one:1, allowOff:1, mode:3}
             report(previous, {one:0, allowOff:0}, [3])
             verify(!findChild(listening, "mode2").enabled)
             verify(!findChild(listening, "mode1").enabled)
             report(previous, {one:1}, [3,2,4,1])
-            verify(hasMessage("Waiting for AirPods to confirm noise cancellation with one AirPod."))
+            verify(hasMessage(oneUnconfirmed))
             report(previous, {allowOff:1}, [3,2,4,1])
-            verify(hasMessage("Waiting for AirPods to allow Off mode."))
+            verify(hasMessage(offUnconfirmed))
             report({one:0, allowOff:0, mode:3}, {}, [3])
             verify(hasMessage("Wear both AirPods to use Noise Cancellation."))
             compare(commands, 0)
