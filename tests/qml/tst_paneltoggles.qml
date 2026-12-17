@@ -165,6 +165,23 @@ TestCase {
         compare(commands.length, 1)
     }
 
+    function test_conversation_off_survives_missing_reports_per_pair() {
+        const button = findChild(panel, "conversation")
+        report({device: {settings: {conversation: 1}}})
+        mouseClick(button)
+        compare(commands, [["demo-0", "remember.conversation", "0"]])
+        report({current: "demo-1", device: {settings: {conversation: 1}}})
+        replies[0]({isError: false})
+        verify(button.enabledValue && conversation.checked)
+        bridge.state = {status: "offline", current: "demo-0"}
+        report({savedControls: {conversation: 0}, device: {settings: {}}})
+        verify(!button.enabledValue && !conversation.checked)
+        verify(button.text.endsWith(bridge.translate("saved")))
+        report({savedControls: {conversation: 0}, device: {settings: {conversation: 1}}})
+        verify(button.enabledValue && conversation.checked)
+        compare(commands.length, 1)
+    }
+
     function test_new_session_data() {
         return [{tag: "switch", pair: "demo-1"}, {tag: "reconnect", pair: "demo-0"}]
     }

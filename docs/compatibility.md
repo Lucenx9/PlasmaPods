@@ -25,6 +25,16 @@ Adaptive includes ANC, Transparency, Adaptive Audio, Personalized Volume and Con
 
 The model list and Adaptive features follow Apple’s [model guide](https://support.apple.com/en-us/109525) and [listening feature guide](https://support.apple.com/en-us/104979). The exact Max controls, microphone selection and press duration on AirPods 3–5 are inferred. Older firmware may ignore commands. D-Bus rejects unavailable modes even if the last reported mode matches the request.
 
+### Conversation Awareness
+
+Turn on **Conversation Awareness** in the main panel. To also lower the volume on Linux, open **Audio and playback** and choose a percentage under **During conversations**. **Volume cap** limits the output to that level. **Relative volume** uses a percentage of the starting volume. **Unchanged** is the default. **Pause playback** has a separate option to resume within 30 seconds.
+
+If a profile turns detection off during speech, PlasmaPods cancels automatic resume and restores the original volume only if it still controls the same output at the expected level. A manual volume change takes priority. After a mixer error, PlasmaPods checks the output once more. If a volume write took effect but timed out, recovery can stop at an intermediate level because that change could also be manual.
+
+If you switch On and immediately back to Off, an On report can belong to the first command. PlasmaPods keeps Off pending until the next report. Without another report the switch stays unconfirmed.
+
+[Apple’s guide](https://support.apple.com/en-us/104979) describes the feature without specifying a macOS default. With no report or saved choice, the switch shows Off as a **widget default** from [Bridge.qml](../plasmoid/contents/ui/Bridge.qml). That hint sends no command. The [setting and speech packets](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/AAP%20Definitions.md#conversational-awareness) have synthetic coverage. The exact speech stages remain unverified on hardware.
+
 ### Noise cancellation with one AirPod
 
 [Apple documents this option](https://support.apple.com/guide/airpods/adjust-listening-mode-settings-dev6d977ff21/web) for AirPods 4 (ANC), AirPods 5 and AirPods Pro. Turn on **Noise Cancellation with One AirPod** in **Audio and playback**. The switch leaves the current listening mode unchanged. With one AirPod in your ear, wait for the AirPods to confirm the setting, then select **ANC** under **Noise Control**.

@@ -1,0 +1,79 @@
+use anyhow::Result;
+use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
+use tokio::time::{Duration, sleep, timeout};
+
+// Run the async worker with only a fake pactl on its PATH.
+pub fn isolated(exercise: fn() -> Result<()>) -> Result<()> {
+    if env::var_os("PLASMAPODS_FAKE_PULSE").is_some() {
+        assert_eq!(env::var_os("PATH").unwrap(), env::current_dir()?);
+        return exercise();
+    }
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let fake = dir.join("pactl");
+    fs::write(
+        &fake,
+        r#"#!/bin/sh
+set -eu
+case "$1" in
+--format=json)
+    if test "$3" = sink-inputs; then
+        read -r streams <streams
+        printf '%s\n' "$streams"
+        exit 0
+    fi
+    if test -f fail-read && ! test -f failed; then
+        : >failed
+        exit 1
+    fi
+    read -r level <volume
+    printf '[{"index":42,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"volume":{"left":{"value":%s},"right":{"value":%s}},"mute":false}]' "$level" "$level";;
+get-default-sink)
+    read -r name <default
+    printf '%s\n' "$name";;
+set-default-sink)
+    test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
+    printf '%s\n' "$2" >default;;
+set-sink-volume)
+    test "$2" = 42 || exit 1
+    if test -f fail-write && ! test -f failed; then
+        if test -f manual; then printf '12500\n' >volume; fi
+        : >failed
+        exit 1
+    fi
+    if test -f quantize; then
+        printf '%s\n' "$(( (($3 * 127 + 32768) / 65536 * 65536 + 63) / 127 ))" >volume
+    else
+        printf '%s\n' "$3" >volume
+    fi;;
+*) exit 1;;
+esac
+"#,
+    )?;
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o700))?;
+    let status = Command::new(env::current_exe()?)
+        .arg("--exact")
+        .arg(std::thread::current().name().unwrap())
+        .current_dir(dir)
+        .env("PLASMAPODS_FAKE_PULSE", "1")
+        .env("PATH", dir)
+        .status()?;
+    assert!(status.success());
+    Ok(())
+}
+
+pub async fn wait_for(level: &str) -> Result<()> {
+    timeout(Duration::from_secs(3), async {
+        while fs::read_to_string("volume").unwrap_or_default().trim() != level {
+            sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await?;
+    Ok(())
+}
+
+pub fn music_stream(paused: bool) -> std::io::Result<()> {
+    let inputs = serde_json::json!([{"index":7,"sink":42,"corked":paused,
+        "properties":{"pipewire.access.portal.app_id":"com.example.Music"}}]);
+    fs::write("streams", format!("{inputs}\n"))
+}

@@ -1,67 +1,15 @@
 use anyhow::{Context, Result};
 use plasmapods::audio::{Conversation, ConversationPolicy, Sink};
-use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
+use std::fs;
 use tokio::time::{Duration, sleep, timeout};
 
-// Run the async worker with only a fake pactl on its PATH.
+#[path = "common/pulse.rs"]
+mod pulse;
+use pulse::wait_for;
+
 #[test]
 fn conversation_uses_only_the_matching_sink() -> Result<()> {
-    if env::var_os("PLASMAPODS_FAKE_PULSE").is_some() {
-        assert_eq!(env::var_os("PATH").unwrap(), env::current_dir()?);
-        return exercise();
-    }
-    let dir = env::temp_dir().join(format!("plasmapods-audio-{}", std::process::id()));
-    fs::create_dir(&dir)?;
-    let fake = dir.join("pactl");
-    fs::write(
-        &fake,
-        r#"#!/bin/sh
-set -eu
-case "$1" in
---format=json)
-    if test "$3" = sink-inputs; then
-        read -r streams <streams
-        printf '%s\n' "$streams"
-        exit 0
-    fi
-    read -r level <volume
-    printf '[{"index":42,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"volume":{"left":{"value":%s},"right":{"value":%s}},"mute":false}]' "$level" "$level";;
-get-default-sink)
-    read -r name <default
-    printf '%s\n' "$name";;
-set-default-sink)
-    test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
-    printf '%s\n' "$2" >default;;
-set-sink-volume)
-    test "$2" = 42 || exit 1
-    if test -f quantize; then
-        printf '%s\n' "$(( (($3 * 127 + 32768) / 65536 * 65536 + 63) / 127 ))" >volume
-    else
-        printf '%s\n' "$3" >volume
-    fi;;
-*) exit 1;;
-esac
-"#,
-    )?;
-    fs::set_permissions(&fake, fs::Permissions::from_mode(0o700))?;
-    let status = Command::new(env::current_exe()?)
-        .current_dir(&dir)
-        .env("PLASMAPODS_FAKE_PULSE", "1")
-        .env("PATH", &dir)
-        .status()?;
-    fs::remove_dir_all(&dir)?;
-    assert!(status.success());
-    Ok(())
-}
-
-async fn wait_for(level: &str) -> Result<()> {
-    timeout(Duration::from_secs(3), async {
-        while fs::read_to_string("volume").unwrap_or_default().trim() != level {
-            sleep(Duration::from_millis(15)).await;
-        }
-    })
-    .await?;
-    Ok(())
+    pulse::isolated(exercise)
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -303,7 +251,6 @@ async fn check_no_speech_resume(worker: &Conversation, resume: bool, reports: &[
 
 async fn check_speech_pause(worker: &Conversation) -> Result<()> {
     use plasmapods::audio::{Playback, Speech};
-    use serde_json::json;
     let (mut daemon, _player, bus, mut calls) = mpris::setup(true).await?;
     let mut playback = Playback::default();
     let start = Speech {
@@ -320,29 +267,25 @@ async fn check_speech_pause(worker: &Conversation) -> Result<()> {
         limit: 100,
         ..update
     };
-    let route = |paused| {
-        let input = json!([{"index":7,"sink":42,"corked":paused,"properties":{"pipewire.access.portal.app_id":"com.example.Music"}}]);
-        fs::write("streams", format!("{input}\n"))
-    };
     // A transient stream lookup failure must not consume the next speech start.
     fs::write("streams", "invalid\n")?;
     assert!(playback.conversation(&bus, worker, start).await.is_err());
-    route(false)?;
+    pulse::music_stream(false)?;
     playback.conversation(&bus, worker, update).await?;
     assert!(calls.try_recv().is_err());
     playback.conversation(&bus, worker, start).await?;
     assert_eq!(calls.try_recv().ok(), Some("Pause"), "missed speech pause");
-    route(true)?;
+    pulse::music_stream(true)?;
     playback.conversation(&bus, worker, start).await?;
     playback.conversation(&bus, worker, end).await?;
     assert_eq!(
         timeout(Duration::from_secs(2), calls.recv()).await?,
         Some("Play")
     );
-    route(false)?;
+    pulse::music_stream(false)?;
     playback.conversation(&bus, worker, start).await?;
     assert_eq!(calls.try_recv()?, "Pause");
-    route(true)?;
+    pulse::music_stream(true)?;
     playback.cancel_conversation();
     playback.conversation(&bus, worker, end).await?;
     assert!(
@@ -575,4 +518,39 @@ async fn check_reinsertion(pair: bluer::Address, worn: &[u8]) -> Result<()> {
     );
     daemon.kill().await?;
     Ok(())
+}
+
+#[test]
+fn conversation_recovers_from_a_transient_mixer_error() -> Result<()> {
+    pulse::isolated(mixer_error)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn mixer_error() -> Result<()> {
+    fs::write("volume", "40000\n")?;
+    for failure in ["fail-write", "fail-read"] {
+        let worker = lower_volume().await?;
+        fs::write(failure, "")?;
+        worker.limit(100, false).await;
+        wait_for("40000")
+            .await
+            .with_context(|| format!("volume stayed low after {failure}"))?;
+        worker.shutdown().await;
+        fs::remove_file("failed")?;
+        fs::remove_file(failure)?;
+    }
+    // A failed write during shutdown races with a manual volume change.
+    let worker = lower_volume().await?;
+    fs::write("manual", "")?;
+    fs::write("fail-write", "")?;
+    worker.shutdown().await;
+    assert_eq!(fs::read_to_string("volume")?, "12500\n");
+    Ok(())
+}
+
+async fn lower_volume() -> Result<Conversation> {
+    let worker = Conversation::new("00:11:22:33:44:55".parse()?);
+    worker.limit(25, true).await;
+    wait_for("16384").await?;
+    Ok(worker)
 }

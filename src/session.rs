@@ -944,10 +944,6 @@ impl App<'_> {
         {
             let action = self.playback.conversation(self.bus, worker, speech);
             let _ = timeout(Duration::from_secs(2), action).await;
-            return;
-        }
-        if matches!(frame, [4, 0, 4, 0, 9, 0, 0x28, 2, _, _, _]) {
-            self.restore_volume().await
         }
     }
 
@@ -955,8 +951,7 @@ impl App<'_> {
         let device = &self.state.session.device;
         let address = link.device.address();
         let before = device.worn;
-        self.conversation_event(frame).await;
-        if let Some(press) = self.state.session.device.press(frame) {
+        if let Some(press) = device.press(frame) {
             let _ = timeout(
                 Duration::from_secs(2),
                 self.playback.skip(self.bus, address, press),
@@ -965,9 +960,14 @@ impl App<'_> {
             return;
         }
         let pending = self.state.session.pending;
+        let was_disabled = device.conversation_disabled();
         let Some(event) = self.state.session.report(frame) else {
+            self.conversation_event(frame).await;
             return;
         };
+        if !was_disabled && self.state.session.device.conversation_disabled() {
+            self.restore_volume().await;
+        }
         self.confirm_manual_mode(pending);
         self.update_readings(frame);
         if event.connected {
@@ -1151,6 +1151,10 @@ impl App<'_> {
             self.schedule_readback(key);
         } else {
             self.state.session.report(&frame);
+        }
+        // Profiles and reconnects can also turn detection off without a reply.
+        if key == "conversation" && value == 0 {
+            self.restore_volume().await;
         }
         Ok(())
     }
