@@ -179,17 +179,20 @@ call Set ss history 1
 call Set ss profileSave 1
 call Set ss profileRule "1:org.example.Player"
 call Set ss remember.level 35
+call Set ss remember.stem 1
 if busctl --user call "$name" /PlasmaPods "$name" SetFor sss demo-1 forgetPair demo-1 2>/dev/null; then exit 1; fi
 if busctl --user call "$name" /PlasmaPods "$name" SetFor sss demo-0 forgetPair demo-1 2>/dev/null; then exit 1; fi
 call Wait s '' | python3 -c 'import json,sys
 s=json.load(sys.stdin)
-assert s["history"]["samples"] and s["savedControls"]["level"]==35 and s["autoConnect"]'
+assert s["history"]["samples"] and s["savedControls"]["level"]==35 and s["autoConnect"]
+assert s["device"]["stem"] and s["savedControls"]["stem"]==1'
 call SetFor sss demo-0 forgetPair demo-0
 call Wait s '' | python3 -c 'import json,sys
 s=json.load(sys.stdin)
 assert s["current"]=="demo-0" and s["status"]=="ready" and len(s["pairs"])==2
 assert not any(s[k] for k in ["savedControls","proximity","autoConnect","history_enabled","restore","exportBattery"])
 assert not s["history"]["samples"] and not s["nearby"]
+assert not s["device"]["stem"], "Forgotten pair can still skip tracks"
 assert all(not p["settings"] and not p["app"] for p in s["profiles"])
 assert s["language"]==2 and s["indicator"]'
 call Set ss select demo-1
