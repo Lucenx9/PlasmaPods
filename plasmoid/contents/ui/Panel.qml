@@ -121,8 +121,11 @@ Flickable {
                 icon.name: panel.preferences ? "go-previous" : "configure"
                 Accessible.name: panel.preferences ? panel.api.translate("Back") : panel.api.translate("AirPods Settings")
                 onClicked: {
-                    if (!panel.ready) panel.preferences = false
-                    else if (settingsView.page) {
+                    if (!panel.ready) {
+                        const keyboard = visualFocus
+                        panel.preferences = false
+                        if (keyboard && offlineUpdates.visible) offlineUpdates.forceActiveFocus(Qt.BacktabFocusReason)
+                    } else if (settingsView.page) {
                         const entry = settingsView.previousEntry
                         settingsView.page = ""
                         if (visualFocus && entry?.visible) entry.forceActiveFocus(Qt.BacktabFocusReason)
@@ -344,6 +347,7 @@ Flickable {
                 }
             }
             QQC.Button {
+                id: offlineUpdates
                 objectName: "offlineUpdates"
                 visible: ["offline","unpaired","radio","unavailable","multiple"].includes(panel.state.status)
                 enabled: visible
@@ -351,8 +355,10 @@ Flickable {
                 text: panel.api.translate("About and updates")
                 icon.name: "system-software-update"
                 onClicked: {
+                    const keyboard = visualFocus
                     settingsView.page = "Updates"
                     panel.preferences = true
+                    if (keyboard) backButton.forceActiveFocus(Qt.TabFocusReason)
                 }
             }
         }

@@ -45,6 +45,18 @@ TestCase {
         item("preferences").clicked()
         verify(button.visible && !panel.preferences)
     }
+    function test_disconnected_keyboard() {
+        bridge.state = {status:"offline"}
+        const button = item("offlineUpdates")
+        const back = item("preferences")
+        button.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        verify(item("checkUpdates").visible)
+        verify(back.visualFocus)
+        keyClick(Qt.Key_Space)
+        verify(!panel.preferences)
+        verify(button.visualFocus)
+    }
     function test_manual_check() {
         item("openUpdates").clicked()
         compare(requests, ["UpdateStatus"])

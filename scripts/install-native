@@ -39,11 +39,15 @@ select_manager() {
 native=$(select_manager)
 if [[ -n $native ]] && { exec 3<>/dev/tty; } 2>/dev/null; then
     echo "Install PlasmaPods system-wide with $native and enable its signed update repository?" >&3
-    if [[ $native == pacman ]]; then
+    if [[ $native == pacman ]] || { [[ $native == dnf ]] && command -v gpg >/dev/null; }; then
         key=$PWD/target/repository.gpg
         fingerprint=$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr" {print $10; exit}')
         [[ $fingerprint =~ ^[A-F0-9]{40}$ ]]
-        echo "This adds [plasmapods] to /etc/pacman.conf and trusts this key system-wide in pacman:" >&3
+        if [[ $native == pacman ]]; then
+            echo "This adds [plasmapods] to /etc/pacman.conf and trusts this key system-wide in pacman:" >&3
+        else
+            echo "DNF may ask more than once. Type y only for a PlasmaPods key with this fingerprint:" >&3
+        fi
         echo "$fingerprint" >&3
     fi
     echo "Press Enter to use $native with sudo, or n for a user-only install with daily systemd updates." >&3
