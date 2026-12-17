@@ -1,0 +1,83 @@
+#!/bin/bash
+# Called only from the verified release archive, as the desktop user.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mode=${1:-auto}
+config=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+widget=${XDG_DATA_HOME:-$HOME/.local/share}/plasma/plasmoids/io.github.Lucenx9.PlasmaPods
+
+select_manager() {
+    [[ $mode == auto && -s target/native.sha256 ]] || return 0
+    [[ ! -e $config/plasmapods.service && ! -e $config/plasmapods-update.service &&
+        ! -e $widget && ! -e $HOME/.local/bin/plasmapods && ! -e /run/ostree-booted && -r /etc/os-release ]] || return 0
+    command -v sudo >/dev/null || return 0
+    # shellcheck source=/dev/null
+    . /etc/os-release
+    case ${ID:-} in
+        debian|ubuntu)
+            command -v apt-get >/dev/null || return 0
+            status=$(dpkg-query -W -f='${db:Status-Status} ${Version}' plasma-workspace 2>/dev/null) || return 0
+            [[ $status == "installed "* ]] || return 0
+            plasma=${status#installed }
+            manager=apt ;;
+        fedora)
+            command -v dnf >/dev/null || return 0
+            plasma=$(rpm -q --qf '%{VERSION}' plasma-workspace) || return 0
+            manager=dnf ;;
+        *) return 0 ;;
+    esac
+    if printf '%s\n' 6.3 "${plasma#*:}" | sort -VC; then echo "$manager"; fi
+}
+
+native=$(select_manager)
+if [[ -n $native ]] && { exec 3<>/dev/tty; } 2>/dev/null; then
+    echo "Install PlasmaPods system-wide with $native and enable its signed update repository?" >&3
+    echo "This uses sudo. Choose n for a user-only install with daily systemd updates." >&3
+    read -r -p '[Y/n] ' answer <&3 || exit 1
+    case $answer in
+        y|Y|yes|YES|'') ;;
+        n|N|no|NO) native= ;;
+        *) echo "Installation cancelled." >&2; exit 1 ;;
+    esac
+else
+    native=
+fi
+if [[ -z $native ]]; then exec ./scripts/install --prebuilt; fi
+
+tag=$2
+# Pages deploys separately from the release. Never enroll a machine in an absent repository.
+fetch=(curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180)
+if ! published=$("${fetch[@]}" --max-filesize 128 https://plasmapods.github.io/packages/version) ||
+    [[ $published != "$tag" ]]; then
+    echo "The package repositories for $tag are unavailable. Retry later or use bash -s -- --user." >&2
+    exit 1
+fi
+version=${tag#v}
+if [[ $native == apt ]]; then
+    file="plasmapods_${version/-/.}-1_amd64.deb"
+    "${fetch[@]}" --max-filesize 134217728 \
+        "https://github.com/Lucenx9/PlasmaPods/releases/download/$tag/$file" > "$file"
+    digest=$(sha256sum "$file")
+    grep -Fxq "$digest" target/native.sha256 || { echo "Invalid package checksum." >&2; exit 1; }
+    sudo apt-get update <&3
+    sudo apt-get install "./$file" <&3
+else
+    # The release asset is unsigned. Only the repository copy has an RPM signature.
+    baseurl=$(sed -n 's/^baseurl=//p' packaging/plasmapods.repo)
+    sudo dnf --repofrompath="plasmapods-install,$baseurl" \
+        --setopt="plasmapods-install.gpgkey=file://$PWD/packaging/repository.asc" \
+        --setopt=plasmapods-install.gpgcheck=1 --setopt=plasmapods-install.repo_gpgcheck=1 \
+        --setopt=plasmapods-install.includepkgs=plasmapods --refresh \
+        install --from-repo=plasmapods-install "plasmapods-${version/-/\~}-1.x86_64" <&3
+fi
+systemctl --user daemon-reload
+systemctl --user enable plasmapods.service
+systemctl --user restart plasmapods.service
+if [[ $native == dnf ]]; then
+    # DNF keeps a separate metadata keyring for each repository ID.
+    sudo dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache <&3 || {
+        echo "Installed. To enable updates, retry sudo dnf --repo=plasmapods --refresh makecache." >&2
+        exit 1
+    }
+fi
+echo "Add PlasmaPods from the Plasma widget menu. Updates are managed by $native."

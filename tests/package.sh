@@ -320,7 +320,7 @@ fi
 test ! -e "$widget"
 rm "$tmp/untrusted"
 rm -f "$CURL_LOG" "$SYSTEMCTL_LOG"
-"${runner[@]}" bash <scripts/get
+"${runner[@]}" bash -s -- --user <scripts/get
 grep -Fx "https://github.com/Lucenx9/PlasmaPods/releases/download/$tag/$archive" "$CURL_LOG"
 diff -r plasmoid "$widget"
 grep -Fx -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"

@@ -1,0 +1,67 @@
+#!/bin/bash
+# Keep manager selection and elevation inside a mock desktop, even on a developer's Plasma session.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export HOME=$tmp XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data
+mkdir "$tmp"/{scripts,packaging,target,bin}
+cp packaging/plasmapods.repo "$tmp/packaging"
+sed -e 's@/etc/os-release@./os-release@g' -e 's@/run/ostree-booted@./ostree-booted@g' \
+    scripts/install-native > "$tmp/scripts/install-native"
+cd "$tmp"
+export PATH=$tmp/bin:$PATH
+cat > bin/mock <<'MOCK'
+#!/bin/bash
+case ${0##*/} in
+    rpm) echo 6.8.4 ;;
+    dpkg-query) echo "${PLASMA:-installed 4:6.8.4}" ;;
+    curl) if [[ ${!#} == */version ]]; then echo "${PUBLISHED:-v1.2.3-beta.4}"; else echo package; fi ;;
+    *) echo "${0##*/} $*" >> calls ;;
+esac
+MOCK
+chmod +x bin/mock
+for cmd in sudo rpm dnf apt-get dpkg-query curl systemctl; do ln -s mock "bin/$cmd"; done
+ln -s ../bin/mock scripts/install
+file=plasmapods_1.2.3.beta.4-1_amd64.deb
+echo package > "$file"
+sha256sum "$file" > target/native.sha256
+rm "$file"
+
+run_install() {
+    echo "ID=$1" > os-release
+    : > calls
+    printf '%s\n' "${2:-y}" | script -qec "bash scripts/install-native ${3:-auto} v1.2.3-beta.4" /dev/null >/dev/null
+}
+for distro in debian ubuntu; do
+    run_install "$distro"
+    grep -Fx "sudo apt-get install ./$file" calls
+    grep -Fx 'sudo apt-get update' calls
+    grep -Fx 'systemctl --user enable plasmapods.service' calls
+    grep -Fx 'systemctl --user restart plasmapods.service' calls
+done
+run_install fedora
+grep -E '^sudo dnf .*repo_gpgcheck=1 .* install --from-repo=plasmapods-install plasmapods-1.2.3~beta.4-1.x86_64$' calls
+run_install arch
+grep -Fx 'install --prebuilt' calls
+run_install fedora n
+grep -Fx 'install --prebuilt' calls
+run_install debian y user
+grep -Fx 'install --prebuilt' calls
+if PUBLISHED=v1.2.2 run_install fedora; then exit 1; fi
+test ! -s calls
+PLASMA="config-files 4:6.8" run_install debian
+grep -Fx 'install --prebuilt' calls
+PLASMA="installed 4:5.27.11" run_install ubuntu
+grep -Fx 'install --prebuilt' calls
+touch ostree-booted
+run_install fedora
+grep -Fx 'install --prebuilt' calls
+rm ostree-booted
+echo bad > target/native.sha256
+if run_install debian; then exit 1; fi
+test ! -s calls
+mkdir -p config/systemd/user
+touch config/systemd/user/plasmapods.service
+run_install fedora
+grep -Fx 'install --prebuilt' calls

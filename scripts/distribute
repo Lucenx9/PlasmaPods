@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-./scripts/package
+./scripts/package --native
 bash tests/package.sh
-./scripts/native-packages
 bash tests/native-packages.sh
+bash tests/install-native.sh
 version=$(./scripts/version check)
 version=${version/-/.}
 work=$(mktemp -d target/dist.XXXXXXXX)

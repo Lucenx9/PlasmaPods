@@ -1,0 +1,87 @@
+#!/bin/bash
+# Build from the same promoted archive as scripts/get. Only --publish writes to Pages.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if (( $# > 1 )) || [[ $# == 1 && $1 != --publish ]]; then
+    echo "Usage: scripts/publish-packages [--publish]" >&2
+    exit 2
+fi
+key=packaging/repository.asc
+fingerprint=$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr" {print $10; exit}')
+[[ $fingerprint =~ ^[A-F0-9]{40}$ ]]
+gpg --batch --list-secret-keys "$fingerprint" >/dev/null
+
+mkdir -p target
+work=$(mktemp -d "$PWD/target/repository.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+output=$work/packages
+mkdir -p "$output/apt" "$output/rpm"
+cp packaging/releases.sha256 "$work/releases"
+check_promotion() {
+    gh api 'repos/Lucenx9/PlasmaPods/contents/packaging/releases.sha256?ref=main' \
+        -H 'Accept: application/vnd.github.raw+json' | cmp "$work/releases" -
+}
+if [[ ${1:-} == --publish ]]; then check_promotion; fi
+
+# An empty approved list withdraws all packages while keeping both indexes valid.
+tag=paused
+if [[ -s $work/releases ]]; then
+    archive=plasmapods-linux-x86_64.tar.gz
+    if ! read -r digest path < "$work/releases" ||
+        [[ ! $digest =~ ^[0-9a-f]{64}$ || ! ${path%/*} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ || ${path#*/} != "$archive" ]]; then
+        echo "No verified release selected." >&2
+        exit 1
+    fi
+    tag=${path%/*}
+    version=${tag#v}
+    version=${version/-/.}
+    deb="plasmapods_${version}-1_amd64.deb"
+    rpm="plasmapods-$version-1.x86_64.rpm"
+    gh release download "$tag" --repo Lucenx9/PlasmaPods --dir "$work" \
+        --pattern "$archive" --pattern "$deb" --pattern "$rpm"
+    printf '%s  %s\n' "$digest" "$work/$archive" | sha256sum --check
+    tar -xOzf "$work/$archive" plasmapods/packaging/repository.asc | cmp "$key" -
+    tar -xOzf "$work/$archive" plasmapods/target/native.sha256 > "$work/checksums"
+    for file in "$deb" "$rpm"; do
+        grep -Fxq "$(cd "$work" && sha256sum "$file")" "$work/checksums" ||
+            { echo "Unverified package: $file" >&2; exit 1; }
+    done
+    mv "$work/$deb" "$output/apt/"
+    mv "$work/$rpm" "$output/rpm/"
+    # Signing changes the RPM digest, so it must happen before indexing.
+    rpmsign --define "_gpg_name $fingerprint" --addsign "$output/rpm/$rpm"
+fi
+(
+    cd "$output/apt"
+    apt-ftparchive packages . > Packages
+    gzip -nk Packages
+    apt-ftparchive -o APT::FTPArchive::Release::Origin=PlasmaPods \
+        -o APT::FTPArchive::Release::Suite=plasmapods release . > ../Release
+    gpg --local-user "$fingerprint" --clearsign --output InRelease ../Release
+    rm ../Release
+)
+(
+    cd "$output/rpm"
+    createrepo_c .
+    gpg --local-user "$fingerprint" --armor --detach-sign repodata/repomd.xml
+)
+echo "$tag" > "$output/version"
+
+if [[ ${1:-} == --publish ]]; then
+    git clone --single-branch --depth 1 --branch gh-pages \
+        git@github.com:PlasmaPods/plasmapods.github.io.git "$work/site"
+    cd "$work/site"
+    test -f docs/.nojekyll && test -f docs/index.html || exit 1
+    test ! -L docs && test ! -L docs/packages || exit 1
+    mkdir -p docs/packages
+    git rm -rq --ignore-unmatch -- docs/packages/apt docs/packages/rpm docs/packages/version
+    mv "$output/apt" "$output/rpm" "$output/version" docs/packages/
+    git add -- docs/packages/apt docs/packages/rpm docs/packages/version
+    git commit -m "Publish PlasmaPods $tag for APT and DNF" -- docs/packages
+    check_promotion
+    git push origin HEAD:gh-pages
+else
+    rm -rf -- target/packages
+    mv -T "$output" target/packages
+    echo "Signed $tag in target/packages. Nothing was published."
+fi

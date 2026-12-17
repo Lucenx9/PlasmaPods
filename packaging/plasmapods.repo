@@ -1,0 +1,8 @@
+[plasmapods]
+name=PlasmaPods
+baseurl=https://plasmapods.github.io/packages/rpm/
+enabled=1
+includepkgs=plasmapods
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-plasmapods
+gpgcheck=1
+repo_gpgcheck=1

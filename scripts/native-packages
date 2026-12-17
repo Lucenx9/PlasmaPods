@@ -23,11 +23,18 @@ packaging/install-system "$root"
 mkdir "$work/home"
 HOME="$work/home" rpmbuild -bb --define "_topdir $work" --define "_tmppath $work" \
     --define "_dbpath $work/rpmdb" --define "_buildhost localhost" \
+    --define "_sourcedir $PWD/packaging" \
     --define "plasmapods_version $version" packaging/plasmapods.spec
 cp "$work"/RPMS/x86_64/plasmapods-*.rpm "target/plasmapods-$filename_version-1.x86_64.rpm"
 
 # Use the actual ELF requirements, including the minimum glibc version.
 mkdir "$root/DEBIAN"
+# Keep the scoped key with the source, including when apt remove retains conffiles.
+sources="$root/etc/apt/sources.list.d/plasmapods.sources"
+install -Dm644 packaging/plasmapods.sources "$sources"
+sed -e 's/^$/./' -e 's/^/ /' packaging/repository.asc >> "$sources"
+install -Dm644 packaging/plasmapods.pref "$root/etc/apt/preferences.d/plasmapods.pref"
+printf '%s\n' /etc/apt/{sources.list.d/plasmapods.sources,preferences.d/plasmapods.pref} > "$root/DEBIAN/conffiles"
 touch "$work/debian/control"
 deps=$(cd "$work" && dpkg-shlibdeps -O debian/plasmapods/usr/bin/plasmapods{,-cli})
 cat > "$root/DEBIAN/control" <<CONTROL
@@ -43,3 +50,6 @@ Description: AirPods controls for KDE Plasma 6
 CONTROL
 install -Dm644 LICENSE "$root/usr/share/doc/plasmapods/copyright"
 dpkg-deb --root-owner-group --build "$root" "target/plasmapods_${filename_version}-1_amd64.deb"
+
+# Bind both downloads to the archive digest reviewed on main.
+(cd target && sha256sum "plasmapods_${filename_version}-1_amd64.deb" "plasmapods-$filename_version-1.x86_64.rpm" > native.sha256)
