@@ -187,7 +187,7 @@ fn single_stream<'a>(sink: &Sink, streams: &'a [Value]) -> Option<(&'a Value, u6
     Some((stream, stream["index"].as_u64()?))
 }
 
-pub(super) async fn playing(
+async fn playing(
     bus: &Connection,
     sink: &Sink,
     streams: &[Value],
@@ -511,18 +511,31 @@ async fn pause_on(bus: &Connection, address: bluer::Address) -> Result<Option<Pa
     pause_checked(bus, &sink, &streams().await?, Some(address)).await
 }
 
-async fn same_playing_stream(
+fn matching_stream<'a>(
+    sink: &Sink,
+    players: &Players,
+    inputs: &'a [Value],
+    target: (&str, u64),
+) -> Option<&'a Value> {
+    let (input, index) = single_stream(sink, inputs)?;
+    let (owner, stream) = target;
+    (index == stream && routed_owner(&players.local, inputs, input)? == owner).then_some(input)
+}
+
+pub(super) async fn playing_profile(
     bus: &Connection,
     address: bluer::Address,
     sink: &Sink,
-    target: (&str, u64),
+    streams: &[Value],
 ) -> Result<bool> {
-    let (players, inputs) = current_route(bus, address, sink).await?;
-    let Some((input, index)) = single_stream(sink, &inputs) else {
+    let Some((owner, stream)) = playing(bus, sink, streams).await? else {
         return Ok(false);
     };
-    let (owner, stream) = target;
-    Ok(index == stream && routed_owner(&players.local, &inputs, input).as_deref() == Some(owner))
+    let (players, inputs) = current_route(bus, address, sink).await?;
+    let Some(input) = matching_stream(sink, &players, &inputs, (&owner, stream)) else {
+        return Ok(false);
+    };
+    Ok(input["mute"] != true && !super::has_process_identity(&input["properties"]))
 }
 
 async fn pause_checked(
@@ -549,10 +562,11 @@ async fn pause_checked(
     if player.get_property::<String>("PlaybackStatus").await? != "Playing" {
         return Ok(None);
     }
-    if let Some(address) = address
-        && !same_playing_stream(bus, address, sink, (&owner, stream)).await?
-    {
-        return Ok(None);
+    if let Some(address) = address {
+        let (players, inputs) = current_route(bus, address, sink).await?;
+        if matching_stream(sink, &players, &inputs, (&owner, stream)).is_none() {
+            return Ok(None);
+        }
     }
     if changed_before_pause(&mut changes) {
         return Ok(None);

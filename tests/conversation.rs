@@ -359,6 +359,32 @@ fn move_stream_on_status() {
     }
 }
 
+async fn check_profile_route(
+    bus: &zbus::Connection,
+    pair: bluer::Address,
+    speakers: &serde_json::Value,
+) -> Result<()> {
+    use plasmapods::audio::active_app;
+
+    let mut muted = native_streams();
+    muted[0]["mute"] = true.into();
+    let mut replaced = native_streams();
+    replaced[0]["index"] = 8.into();
+    for changed in [speakers, &muted, &replaced] {
+        fs::write("streams", format!("{}\n", native_streams()))?;
+        fs::write("moved", format!("{changed}\n"))?;
+        let app = active_app(bus, pair).await;
+        assert_eq!(fs::read_to_string("streams")?, format!("{changed}\n"));
+        assert!(app.is_err(), "stale AirPods profile match: {app:?}");
+    }
+    fs::write("streams", format!("{}\n", native_streams()))?;
+    assert_eq!(
+        active_app(bus, pair).await?.as_deref(),
+        Some("com.example.Music")
+    );
+    Ok(())
+}
+
 async fn check_moved_player(pair: bluer::Address) -> Result<()> {
     use plasmapods::Press;
     use plasmapods::audio::{Playback, Wear};
@@ -368,6 +394,7 @@ async fn check_moved_player(pair: bluer::Address) -> Result<()> {
     let mut playback = Playback::default();
     let mut speakers = native_streams();
     speakers[0]["sink"] = 19.into();
+    check_profile_route(&bus, pair, &speakers).await?;
     for (action, press) in [
         ("removal", None),
         ("double press", Some(Press::Double)),

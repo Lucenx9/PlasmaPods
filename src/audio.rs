@@ -203,31 +203,11 @@ pub fn application_id(raw: &str) -> Option<&str> {
     .then_some(app)
 }
 
-// Only accept labels when the same local MPRIS player would qualify for auto-pause.
-async fn profile_id<'a>(
-    bus: &zbus::Connection,
-    sink: &Sink,
-    streams: &[Value],
-    props: &'a Value,
-) -> Result<Option<&'a str>> {
-    let has_app_id = APP_KEYS
-        .into_iter()
-        .any(|key| !props[key].is_null() && props[key] != "");
-    if has_app_id || !props["application.process.id"].is_null() {
-        return Ok(app_id(props));
-    }
-    let Some(icon) = props["application.icon_name"]
-        .as_str()
-        .and_then(application_id)
-    else {
-        return Ok(None);
-    };
-    let playing = timeout(
-        Duration::from_secs(2),
-        playback::playing(bus, sink, streams),
-    )
-    .await??;
-    Ok(playing.map(|_| icon))
+fn has_process_identity(props: &Value) -> bool {
+    !props["application.process.id"].is_null()
+        || APP_KEYS
+            .into_iter()
+            .any(|key| !props[key].is_null() && props[key] != "")
 }
 
 /// Only an unambiguous active application on this pair can select a profile.
@@ -243,9 +223,22 @@ pub async fn active_app(bus: &zbus::Connection, address: bluer::Address) -> Resu
         if stream["mute"] == true {
             continue;
         }
-        let app = profile_id(bus, &sink, &streams, &stream["properties"])
-            .await?
-            .context("Unknown audio application")?;
+        let props = &stream["properties"];
+        if !has_process_identity(props) {
+            // Labels alone need a single stream verified by its local MPRIS player.
+            let icon = props["application.icon_name"]
+                .as_str()
+                .and_then(application_id)
+                .context("Unknown audio application")?;
+            let confirmed = timeout(
+                Duration::from_secs(2),
+                playback::playing_profile(bus, address, &sink, &streams),
+            )
+            .await??;
+            ensure!(confirmed, "Unknown audio application");
+            return Ok(Some(icon.to_owned()));
+        }
+        let app = app_id(props).context("Unknown audio application")?;
         ensure!(
             active.is_none_or(|previous| previous == app),
             "Ambiguous audio"
