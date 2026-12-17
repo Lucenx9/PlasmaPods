@@ -131,6 +131,11 @@ fn conversation_events_are_bounded_and_only_for_adaptive_models() {
     for (status, limit) in [(1, 25), (2, 15), (3, 25), (4, 100), (6, 100), (7, 100)] {
         assert_eq!(d.conversation(&packet(status), 25), Some(limit));
     }
+    for status in [8, 9] {
+        assert_eq!(d.conversation(&packet(status), 25), Some(100));
+        assert_eq!(d.conversation(&packet(status), 0), None);
+    }
+    assert_eq!(d.conversation(&packet(5), 25), None);
     assert_eq!(d.conversation(&packet(1), 0), None);
     assert_eq!(d.conversation(&packet(1)[..9], 25), None);
     d.model = Model::lookup("A2096");

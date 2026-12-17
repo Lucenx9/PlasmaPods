@@ -72,6 +72,17 @@ struct State {
 }
 
 impl State {
+    fn speech(&self, frame: &[u8]) -> Option<audio::Speech> {
+        let level = if self.duck_mode == 2 { 1 } else { self.duck };
+        Some(audio::Speech {
+            mode: self.duck_mode,
+            limit: self.session.device.conversation(frame, level)?,
+            start: frame.last() == Some(&1),
+            // Status 8 or 9 can also follow removal or closing the case.
+            resume: self.duck_resume && !matches!(frame.last(), Some(8 | 9)),
+        })
+    }
+
     async fn refresh_microphone(
         &mut self,
         link: &impl crate::microphone::Transport,
@@ -933,21 +944,10 @@ impl App<'_> {
     }
 
     async fn conversation_event(&mut self, frame: &[u8]) {
-        let mode = self.state.duck_mode;
-        let level = if mode == 2 { 1 } else { self.state.duck };
-        if let Some(limit) = self.state.session.device.conversation(frame, level)
+        if let Some(speech) = self.state.speech(frame)
             && let Some(worker) = &self.conversation
         {
-            let action = self.playback.conversation(
-                self.bus,
-                worker,
-                audio::Speech {
-                    mode,
-                    limit,
-                    start: frame.last() == Some(&1),
-                    resume: self.state.duck_resume,
-                },
-            );
+            let action = self.playback.conversation(self.bus, worker, speech);
             let _ = timeout(Duration::from_secs(2), action).await;
             return;
         }

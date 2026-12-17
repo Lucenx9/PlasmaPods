@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use plasmapods::audio::{Conversation, Sink};
 use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
 use tokio::time::{Duration, sleep, timeout};
@@ -82,6 +82,7 @@ async fn exercise() -> Result<()> {
     check_active_app(pair).await?;
     check_stalled_player(pair).await?;
     let worker = Conversation::new(pair);
+    check_conversation_terminals(&worker).await?;
     check_speech_pause(&worker).await?;
     check_resume_route(pair).await?;
     check_reinsertion(pair, &[2, 1, 2]).await?;
@@ -122,6 +123,28 @@ async fn exercise() -> Result<()> {
         "12500\n",
         "shutdown left volume attenuated"
     );
+    Ok(())
+}
+
+async fn check_conversation_terminals(worker: &Conversation) -> Result<()> {
+    let device = plasmapods::Device {
+        model: plasmapods::Model::lookup("A3048"),
+        ..Default::default()
+    };
+    for terminal in [8, 9] {
+        for status in [1, 2, 3, terminal] {
+            let frame = [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
+            if let Some(limit) = device.conversation(&frame, 25) {
+                worker.relative(limit, status == 1).await;
+            }
+            if status == 2 {
+                wait_for("6000").await?;
+            }
+        }
+        wait_for("40000")
+            .await
+            .with_context(|| format!("volume stayed low after status {terminal}"))?;
+    }
     Ok(())
 }
 
