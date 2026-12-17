@@ -139,6 +139,8 @@ fn disabled_conversation_ignores_late_speech() {
         resume: true,
     };
     assert!(device.receive(&on));
+    assert!(!device.receive(&[4, 0, 4, 0, 9, 0, 0x28, 2, 1, 0, 0]));
+    assert!(!device.conversation_disabled());
     device.mark_sent("conversation", 0);
     for confirmed in [false, true] {
         if confirmed {
@@ -152,6 +154,31 @@ fn disabled_conversation_ignores_late_speech() {
     }
     assert!(device.receive(&on));
     assert_eq!(device.conversation(&conversation_packet(1), 25), Some(25));
+}
+
+#[test]
+fn rapid_conversation_reversal_keeps_off_through_the_first_on_report() {
+    let on = [4, 0, 4, 0, 9, 0, 0x28, 1, 0, 0, 0];
+    let off = [4, 0, 4, 0, 9, 0, 0x28, 2, 0, 0, 0];
+    for final_report in [on, off] {
+        let mut session = Session::new("ready", false);
+        session.device.model = Model::lookup("A3048");
+        session.sent("conversation", 1);
+        session.sent("conversation", 0);
+        session
+            .report(&[4, 0, 4, 0, 9, 0, 0x26, 1, 0, 0, 0])
+            .unwrap();
+        session.report(&on).unwrap();
+        assert_eq!(session.device.settings["conversation"], 1);
+        assert_eq!(session.device.sent["conversation"], 0);
+        assert_eq!(
+            session.device.conversation(&conversation_packet(1), 25),
+            None
+        );
+        session.report(&final_report).unwrap();
+        assert!(session.device.sent.is_empty());
+        assert_eq!(session.device.conversation_disabled(), final_report == off);
+    }
 }
 
 #[test]

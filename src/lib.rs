@@ -39,6 +39,8 @@ pub struct Device {
     pub headphones: bool,
     pub sent: std::collections::BTreeMap<&'static str, u8>,
     pub settings: std::collections::BTreeMap<&'static str, u8>,
+    #[serde(skip)]
+    pub superseded_conversation_on: bool,
     pub stem: bool,
     pub worn: Option<u8>,
     /// AACP reports primary and secondary. Their physical sides can swap.
@@ -116,6 +118,14 @@ const CONTROLS: &[(&str, u8, Format)] = &[
 ];
 
 impl Device {
+    /// An explicit Off takes effect immediately, even before a setting report.
+    pub fn conversation_disabled(&self) -> bool {
+        self.sent
+            .get("conversation")
+            .or_else(|| self.settings.get("conversation"))
+            == Some(&0)
+    }
+
     pub fn conversation(&self, frame: &[u8], limit: u8) -> Option<u8> {
         let policy = audio::ConversationPolicy {
             volume: limit,
@@ -141,7 +151,10 @@ impl Device {
             return;
         }
         if let Some((name, _, _)) = CONTROLS.iter().find(|c| c.0 == key && key != "mode") {
-            self.sent.insert(name, value);
+            let previous = self.sent.insert(name, value);
+            if key == "conversation" {
+                self.superseded_conversation_on = previous == Some(1) && value == 0;
+            }
         }
     }
 
@@ -212,8 +225,14 @@ impl Device {
         let Some(value) = format.decode(bytes) else {
             return false;
         };
-        self.sent.remove(key);
         self.settings.insert(key, value);
+        // After a quick On → Off, the first On can answer the earlier command.
+        // Keep Off pending for readback, but accept the next report either way.
+        let reversed =
+            *key == "conversation" && std::mem::take(&mut self.superseded_conversation_on);
+        if !reversed || value != 1 {
+            self.sent.remove(key);
+        }
         true
     }
 }

@@ -251,7 +251,6 @@ async fn check_no_speech_resume(worker: &Conversation, resume: bool, reports: &[
 
 async fn check_speech_pause(worker: &Conversation) -> Result<()> {
     use plasmapods::audio::{Playback, Speech};
-    use serde_json::json;
     let (mut daemon, _player, bus, mut calls) = mpris::setup(true).await?;
     let mut playback = Playback::default();
     let start = Speech {
@@ -268,29 +267,25 @@ async fn check_speech_pause(worker: &Conversation) -> Result<()> {
         limit: 100,
         ..update
     };
-    let route = |paused| {
-        let input = json!([{"index":7,"sink":42,"corked":paused,"properties":{"pipewire.access.portal.app_id":"com.example.Music"}}]);
-        fs::write("streams", format!("{input}\n"))
-    };
     // A transient stream lookup failure must not consume the next speech start.
     fs::write("streams", "invalid\n")?;
     assert!(playback.conversation(&bus, worker, start).await.is_err());
-    route(false)?;
+    pulse::music_stream(false)?;
     playback.conversation(&bus, worker, update).await?;
     assert!(calls.try_recv().is_err());
     playback.conversation(&bus, worker, start).await?;
     assert_eq!(calls.try_recv().ok(), Some("Pause"), "missed speech pause");
-    route(true)?;
+    pulse::music_stream(true)?;
     playback.conversation(&bus, worker, start).await?;
     playback.conversation(&bus, worker, end).await?;
     assert_eq!(
         timeout(Duration::from_secs(2), calls.recv()).await?,
         Some("Play")
     );
-    route(false)?;
+    pulse::music_stream(false)?;
     playback.conversation(&bus, worker, start).await?;
     assert_eq!(calls.try_recv()?, "Pause");
-    route(true)?;
+    pulse::music_stream(true)?;
     playback.cancel_conversation();
     playback.conversation(&bus, worker, end).await?;
     assert!(
@@ -534,9 +529,7 @@ fn conversation_recovers_from_a_transient_mixer_error() -> Result<()> {
 async fn mixer_error() -> Result<()> {
     fs::write("volume", "40000\n")?;
     for failure in ["fail-write", "fail-read"] {
-        let worker = Conversation::new("00:11:22:33:44:55".parse()?);
-        worker.limit(25, true).await;
-        wait_for("16384").await?;
+        let worker = lower_volume().await?;
         fs::write(failure, "")?;
         worker.limit(100, false).await;
         wait_for("40000")
@@ -547,12 +540,17 @@ async fn mixer_error() -> Result<()> {
         fs::remove_file(failure)?;
     }
     // A failed write during shutdown races with a manual volume change.
-    let worker = Conversation::new("00:11:22:33:44:55".parse()?);
-    worker.limit(25, true).await;
-    wait_for("16384").await?;
+    let worker = lower_volume().await?;
     fs::write("manual", "")?;
     fs::write("fail-write", "")?;
     worker.shutdown().await;
     assert_eq!(fs::read_to_string("volume")?, "12500\n");
     Ok(())
+}
+
+async fn lower_volume() -> Result<Conversation> {
+    let worker = Conversation::new("00:11:22:33:44:55".parse()?);
+    worker.limit(25, true).await;
+    wait_for("16384").await?;
+    Ok(worker)
 }

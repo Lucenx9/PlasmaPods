@@ -71,3 +71,9 @@ pub async fn wait_for(level: &str) -> Result<()> {
     .await?;
     Ok(())
 }
+
+pub fn music_stream(paused: bool) -> std::io::Result<()> {
+    let inputs = serde_json::json!([{"index":7,"sink":42,"corked":paused,
+        "properties":{"pipewire.access.portal.app_id":"com.example.Music"}}]);
+    fs::write("streams", format!("{inputs}\n"))
+}

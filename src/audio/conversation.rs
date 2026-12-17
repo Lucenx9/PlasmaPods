@@ -21,13 +21,7 @@ impl ConversationPolicy {
         if level == 0 || !device.supports("conversation") {
             return None;
         }
-        // A late speech packet must not undo Off while the readback is pending.
-        // A missing report alone leaves speech handling available.
-        let enabled = device
-            .sent
-            .get("conversation")
-            .or_else(|| device.settings.get("conversation"));
-        if enabled == Some(&0) {
+        if device.conversation_disabled() {
             return None;
         }
         let (limit, resume) = match status {

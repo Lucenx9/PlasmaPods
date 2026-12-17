@@ -7,7 +7,7 @@ use tokio::{
 use zbus::{Connection, connection::Builder};
 
 async fn private_bus() -> (tokio::process::Child, Connection) {
-    let mut daemon = Command::new("/usr/bin/dbus-daemon")
+    let mut daemon = Command::new("dbus-daemon")
         .args(["--session", "--nofork", "--print-address=1"])
         .env("XDG_DATA_DIRS", "/nonexistent")
         .env("XDG_DATA_HOME", "/nonexistent")
@@ -632,16 +632,17 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
     Ok(())
 }
 
+mod mpris;
 mod pulse;
 
 #[test]
-fn profile_disabling_conversation_restores_volume() -> Result<()> {
+fn profile_disabling_conversation_restores_volume_and_cancels_resume() -> Result<()> {
     pulse::isolated(profile_during_speech)
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn profile_during_speech() -> Result<()> {
-    let (_daemon, bus) = private_bus().await;
+    let (_daemon, _player, bus, mut calls) = mpris::setup(true).await?;
     let mut app = app(&bus);
     let model = Model::lookup("A3048").unwrap();
     ready_pair(&mut app, model);
@@ -650,18 +651,31 @@ async fn profile_during_speech() -> Result<()> {
     app.state.duck = 25;
     std::fs::write("volume", "40000\n")?;
     app.conversation = Some(audio::Conversation::new("00:11:22:33:44:55".parse()?));
-    app.conversation_event(&[4, 0, 4, 0, 0x4b, 0, 2, 0, 1, 1])
-        .await;
+    let speech = |status| [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
+    app.conversation_event(&speech(1)).await;
     pulse::wait_for("16384").await?;
-    // An invalid flag report must leave the active conversation intact.
-    app.conversation_event(&[4, 0, 4, 0, 9, 0, 0x28, 2, 1, 0, 0])
-        .await;
-    app.conversation_event(&[4, 0, 4, 0, 0x4b, 0, 2, 0, 1, 2])
-        .await;
-    pulse::wait_for("9830").await?;
-    app.apply_preset(preset_for(model, 3)?, None).await?;
+    let off = preset_for(model, 3)?;
+    app.apply_preset(off, None).await?;
     assert_eq!(app.state.session.device.settings["conversation"], 0);
     pulse::wait_for("40000")
         .await
-        .context("profile left volume low")
+        .context("profile left volume low")?;
+
+    app.state.duck_mode = 2;
+    app.state.duck_resume = true;
+    app.control("conversation", 1, None).await?;
+    pulse::music_stream(false)?;
+    app.conversation_event(&speech(1)).await;
+    assert_eq!(calls.try_recv()?, "Pause");
+    pulse::music_stream(true)?;
+    app.apply_preset(off, None).await?;
+    // Re-enabling detection must not resurrect the previous pause ticket.
+    app.control("conversation", 1, None).await?;
+    app.conversation_event(&speech(6)).await;
+    assert!(
+        timeout(Duration::from_millis(150), calls.recv())
+            .await
+            .is_err()
+    );
+    Ok(())
 }
