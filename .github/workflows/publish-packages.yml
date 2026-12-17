@@ -1,0 +1,56 @@
+name: Publish package repositories
+on:
+  push:
+    branches: [main]
+    paths: [packaging/releases.sha256]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-packages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'Lucenx9/PlasmaPods' && github.ref == 'refs/heads/main'
+    environment: package-publishing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils createrepo-c gnupg2 rpm
+      - name: Sign the approved packages and publish to the website
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_SUBKEY: ${{ secrets.PACKAGE_SIGNING_SUBKEY }}
+          SITE_DEPLOY_KEY: ${{ secrets.SITE_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d "$RUNNER_TEMP/keys.XXXXXXXX")
+          trap 'gpgconf --kill gpg-agent || true; rm -rf -- "$GNUPGHOME"' EXIT
+          printf '%s\n' "$SITE_DEPLOY_KEY" > "$GNUPGHOME/site"
+          unset SITE_DEPLOY_KEY
+          printf '%s\n' "$SIGNING_SUBKEY" | gpg --batch --quiet --import
+          unset SIGNING_SUBKEY
+          # Refuse a full private key, even if the environment secret was misconfigured.
+          gpg --batch --with-colons --list-secret-keys | awk -F: '
+            $1 == "sec" { primary++; if ($15 != "#") exit 1 }
+            $1 == "ssb" && $15 == "+" && $12 == "s" { signing++ }
+            END { if (primary != 1 || signing != 1) exit 1 }'
+
+          # Pin GitHub's published Ed25519 host key before granting write access.
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$GNUPGHOME/known_hosts"
+          export GIT_SSH_COMMAND="ssh -F /dev/null -i $GNUPGHOME/site -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$GNUPGHOME/known_hosts"
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          ./scripts/publish-packages --publish

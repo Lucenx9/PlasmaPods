@@ -5,16 +5,20 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export GNUPGHOME=$tmp/gnupg HOME=$tmp/home
-mkdir -m700 "$GNUPGHOME" "$HOME"
+mkdir -m700 "$GNUPGHOME" "$HOME" "$tmp/issuer"
 mkdir "$tmp"/{scripts,packaging,bin,release}
 cp scripts/{install-native,publish-packages} "$tmp/scripts"
 cp packaging/plasmapods.{sources,pref,repo} "$tmp/packaging/"
 cp target/dist/*.{deb,rpm} "$tmp/release"
 tag=v$(./scripts/version check)
 cd "$tmp"
-gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key 'Test only' rsa2048 sign 1d
+# Match Actions. The signing environment never receives the primary private key.
+issuer=(gpg --homedir "$tmp/issuer" --batch --pinentry-mode loopback --passphrase '')
+"${issuer[@]}" --quick-generate-key 'Test only' rsa2048 sign 1d
+fingerprint=$("${issuer[@]}" --with-colons --list-keys | awk -F: '$1=="fpr" {print $10}')
+"${issuer[@]}" --quick-add-key "$fingerprint" rsa2048 sign 1d
+"${issuer[@]}" --armor --export-secret-subkeys "$fingerprint" | gpg --batch --quiet --import
 gpg --armor --export > packaging/repository.asc
-fingerprint=$(gpg --with-colons --list-keys | awk -F: '$1=="fpr" {print $10}')
 mkdir target
 (cd release && sha256sum *.deb *.rpm) > target/native.sha256
 archive=plasmapods-linux-x86_64.tar.gz
@@ -23,12 +27,13 @@ echo "$(sha256sum "release/$archive" | cut -d' ' -f1)  $tag/$archive" > packagin
 cat > bin/gh <<'MOCK'
 #!/bin/bash
 set -eu
+if [[ $1 == api ]]; then cat "$FIXTURE/packaging/releases.sha256"; exit; fi
 while [[ $1 != --dir ]]; do shift; done
 cp release/* "$2/"
 if [[ -f corrupt ]]; then echo broken >> "$2/"*.rpm; fi
 MOCK
 chmod +x bin/gh
-export PATH="$tmp/bin:$PATH"
+export PATH="$tmp/bin:$PATH" FIXTURE="$tmp"
 touch corrupt
 if scripts/publish-packages > log 2>&1; then exit 1; fi
 grep -q 'Unverified package' log || { cat log; exit 1; }
@@ -136,10 +141,26 @@ docker run --rm --network none -v "$tmp/target/packages:/packages:ro" "$image" b
 '
 done
 
+# Only local Git transports are allowed, even if the website URL changes.
+export GIT_ALLOW_PROTOCOL=file GIT_CONFIG_GLOBAL="$tmp/gitconfig"
+git config --global user.name Test
+git config --global user.email test@example.org
+git init -q -b gh-pages site
+mkdir site/docs
+touch site/docs/{.nojekyll,index.html}
+git -C site add docs
+git -C site commit -qm "Initial site"
+git clone -q --bare site site.git
+git config --global "url.file://$tmp/site.git.insteadOf" git@github.com:PlasmaPods/plasmapods.github.io.git
+scripts/publish-packages --publish
+git --git-dir=site.git show gh-pages:docs/packages/version | grep -Fx "$tag"
 : > packaging/releases.sha256
-scripts/publish-packages
-test ! -s target/packages/apt/Packages
-test -s target/packages/apt/InRelease
-test -s target/packages/rpm/repodata/repomd.xml.asc
-test -z "$(find target/packages -name '*.rpm' -o -name '*.deb')"
-grep -Fx paused target/packages/version
+scripts/publish-packages --publish
+git clone -q site.git withdrawn
+test -f withdrawn/docs/index.html
+cd withdrawn/docs/packages
+test ! -s apt/Packages
+test -s apt/InRelease
+test -s rpm/repodata/repomd.xml.asc
+test -z "$(find . -name '*.rpm' -o -name '*.deb')"
+grep -Fx paused version

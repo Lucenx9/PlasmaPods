@@ -73,8 +73,8 @@ if [[ ${1:-} == --publish ]]; then
     cd "$work/site"
     test -f docs/.nojekyll && test -f docs/index.html || exit 1
     test ! -L docs && test ! -L docs/packages || exit 1
-    mkdir -p docs/packages
     git rm -rq --ignore-unmatch -- docs/packages/apt docs/packages/rpm docs/packages/version
+    mkdir -p docs/packages
     mv "$output/apt" "$output/rpm" "$output/version" docs/packages/
     git add -- docs/packages/apt docs/packages/rpm docs/packages/version
     git commit -m "Publish PlasmaPods $tag for APT and DNF" -- docs/packages
