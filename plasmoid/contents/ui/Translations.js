@@ -212,6 +212,7 @@ const italian = {
     "widget default": "predefinito del widget",
     "saved": "salvato",
     "sent": "inviato",
+    "unconfirmed": "senza conferma",
     "Language": "Lingua",
     "System": "Sistema",
     "Noise Cancellation": "Riduzione del rumore",

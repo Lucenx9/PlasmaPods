@@ -6,10 +6,11 @@ ReadbackTimer {
     required property string setting
     property bool available: true
     property bool deviceSetting: false
+    readonly property int sentValue: api.sent[setting] ?? -1
     // A sent hint can be displayed but cannot confirm a device setting.
     property int reported: {
         if (!deviceSetting) return api.state[setting] ? 1 : 0
-        if (api.sent[setting] !== undefined) return -1
+        if (sentValue >= 0) return -1
         return api.state.device?.settings?.[setting] ?? -1
     }
     property int displayValue: deviceSetting ? (api.settings[setting] ?? 0) : reported
@@ -18,12 +19,17 @@ ReadbackTimer {
     readonly property var latest: requests[requests.length - 1]
     readonly property int value: latest?.value ?? displayValue
     readonly property bool sending: requests.some(item => !item.accepted)
-    readonly property bool awaitingReport: latest === lastAccepted || api.sent[setting] !== undefined
+    readonly property bool awaitingReport: latest === lastAccepted || (sentValue >= 0 && (running || sending))
     signal accepted(int value)
 
     // Wait can skip a round trip back to the original value.
     onTriggered: if (latest === lastAccepted) requests = []
-    onPairChanged: requests = []
+    // Restored choices have no local edit to start the readback timer.
+    onSentValueChanged: if (sentValue >= 0 && !latest) restart()
+    onPairChanged: {
+        requests = []
+        if (sentValue >= 0) restart()
+    }
     onReportedChanged: {
         if (!latest || reported < 0) return
         // For on → off → on, the first on report must leave both later clicks pending.

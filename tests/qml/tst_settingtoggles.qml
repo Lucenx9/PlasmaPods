@@ -113,6 +113,48 @@ TestCase {
         compare(commands.length, 2)
     }
 
+    function test_unconfirmed_audio_choices() {
+        const savedControls = {allowOff: 0, one: 0}
+        const model = {number: "A3047", controls: ["allowOff", "one"]}
+        const settings = {one: 0}
+        report({savedControls, device: {model, settings, sent: {allowOff: 0}}})
+        const off = open("Audio", "allowOff")
+        const one = findChild(panel, "one")
+        mouseClick(one)
+        replies[0]({isError: false})
+        mouseClick(one)
+        replies[1]({isError: false})
+        const device = {model, settings, sent: {allowOff: 0, one: 0}}
+        report({savedControls, device})
+        const buttons = [off, one]
+        verify(buttons.every(button => button.text.endsWith(bridge.translate("sent"))))
+        tryVerify(() => buttons.every(button => button.text.endsWith(bridge.translate("unconfirmed"))), 5500)
+        report({savedControls, volume: 70, device})
+        verify(buttons.every(button => button.text.endsWith(bridge.translate("unconfirmed"))))
+        verify(buttons.every(button => !button.enabledValue))
+        compare(commands, [["demo-0", "remember.one", "1"], ["demo-0", "remember.one", "0"]])
+
+        // The fresh report for one matches its old reading. The report for allowOff disagrees.
+        report({savedControls, device: {model, settings: {one: 0, allowOff: 1}}})
+        compare(one.text, bridge.translate("Noise Cancellation with One AirPod"))
+        compare(off.text, bridge.translate("Allow Off Mode"))
+        verify(!one.enabledValue && off.enabledValue)
+        compare(commands.length, 2)
+    }
+
+    function test_restored_choice_deadline() {
+        const device = {settings: {}, sent: {allowOff: 0}}
+        report({device})
+        const off = open("Audio", "allowOff")
+        tryVerify(() => off.text.endsWith(bridge.translate("unconfirmed")), 5500)
+        report({current: "demo-1", device})
+        verify(off.text.endsWith(bridge.translate("sent")))
+        bridge.state = {status: "offline", current: "demo-1"}
+        report({current: "demo-1", savedControls: {allowOff: 0}, device: {settings: {}}})
+        verify(!off.enabledValue && off.text.endsWith(bridge.translate("saved")))
+        compare(commands.length, 0)
+    }
+
     function test_missing_report() {
         report({device: {settings: {}}})
         const button = open("Audio", "one")
