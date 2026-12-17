@@ -15,6 +15,10 @@ The service never selects a default input or resets the output. WirePlumber can 
 
 ## Microphone side
 
+![The Italian demo shows Automatic as the saved side and HD turned off](images/microphone-menu-it.png)
+
+With a screen reader, activate the Microphone button, then activate the side or HD option in the open menu. Changing pairs closes the menu.
+
 [Apple documents Automatic as the default](https://support.apple.com/108764). The widget shows this fallback without writing to the AirPods. Choosing a side explicitly, including Automatic, saves it for the selected pair after the command is sent. PlasmaPods requests it again when it recognizes the pair on a new control connection, unless the device already reported the same value. The side command follows [LibrePods control 0x01](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md#L69-L71).
 
 The microphone label shows **default** for the fallback, **saved** for a stored choice without a reading, and **sent** while waiting for confirmation. A report from the AirPods replaces the displayed value and clears the label suffix. The menu keeps the **saved** marker next to the choice for the next connection even if the AirPods report a different side. Turning HD off keeps the side preference.

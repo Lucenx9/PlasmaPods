@@ -33,8 +33,8 @@ QQC.AbstractButton {
         onAboutToShow: contentItem.enabled = true
         onAboutToHide: contentItem.enabled = false
         objectName: "toggleOptions"
-        QQC.MenuItem { text: root.api.translate("Enable"); onTriggered: root.change(true) }
-        QQC.MenuItem { text: root.api.translate("Disable"); onTriggered: root.change(false) }
+        SettingsMenuItem { text: root.api.translate("Enable"); onTriggered: root.change(true) }
+        SettingsMenuItem { text: root.api.translate("Disable"); onTriggered: root.change(false) }
     }
     background: Rectangle {
         color: Qt.alpha(K.Theme.highlightColor, root.down ? 0.28 : root.hovered ? 0.13 : 0)

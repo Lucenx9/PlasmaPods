@@ -56,7 +56,11 @@ TestCase {
         compare(picker.Accessible.role, Accessible.ButtonMenu)
         picker.Accessible.pressAction()
         tryCompare(findChild(mic, "micOptions"), "opened", true)
-        findChild(mic, "micOptions").close()
+        findChild(mic, "hdMic").Accessible.pressAction()
+        tryCompare(findChild(mic, "micOptions"), "visible", false)
+        verify(findChild(mic, "keepStereo").visible)
+        verify(findChild(mic, "plainHD").visible)
+        compare(bridge.commands, [])
     }
 
     function test_default_side() {
@@ -194,7 +198,11 @@ TestCase {
         bridge.state = Object.assign({}, bridge.state, {hdMic: null})
         verify(mic.visible)
         verify(findChild(mic, "micStatus").visible)
-        verify(!openHD().enabled)
+        const hd = openHD()
+        verify(!hd.enabled)
+        hd.Accessible.pressAction()
+        verify(!mic.choosing)
+        compare(bridge.commands, [])
         findChild(mic, "micOptions").close()
     }
 
