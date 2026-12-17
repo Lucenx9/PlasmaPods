@@ -101,8 +101,8 @@ impl Trigger {
     }
 
     pub fn change(&mut self, current: Option<String>) -> Option<&str> {
-        let manual = std::mem::take(&mut self.manual);
         let app = current?;
+        let manual = std::mem::take(&mut self.manual);
         if self.last.as_ref() == Some(&app) {
             return None;
         }

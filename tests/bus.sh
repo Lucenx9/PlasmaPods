@@ -117,6 +117,8 @@ call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["
 call Set ss profileRule "1:org.example.Music"
 # A manual choice can arrive before the first observation of the playing app.
 call SetFor sss "$first" remember.mode 2
+call Set ss demoApp ""
+call Set ss demoApp ""
 call Set ss demoApp org.example.Music
 call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["device"]["settings"]["mode"] == 2, "first poll undid manual mode"'
 call Set ss demoApp org.example.Other
