@@ -23,7 +23,15 @@ A battery status of 5 preserves the reported charge and marks optimized charging
 
 Adaptive includes ANC, Transparency, Adaptive Audio, Personalized Volume and Conversation Awareness. Max uses a single battery gauge. An unknown device retains available readings and host audio controls. Device settings stay hidden until the service receives a recognized model number. The Bluetooth name never selects a profile. Support requires BlueZ to advertise AACP and the headphones to answer the handshake.
 
-The model list and Adaptive features follow Apple’s [model guide](https://support.apple.com/en-us/109525) and [listening feature guide](https://support.apple.com/en-us/104979). The exact Max controls, single-ear ANC on AirPods 4 ANC and 5, microphone selection and press duration on AirPods 3–5 are inferred. Older firmware may ignore commands. D-Bus rejects unavailable modes even if the last reported mode matches the request.
+The model list and Adaptive features follow Apple’s [model guide](https://support.apple.com/en-us/109525) and [listening feature guide](https://support.apple.com/en-us/104979). The exact Max controls, microphone selection and press duration on AirPods 3–5 are inferred. Older firmware may ignore commands. D-Bus rejects unavailable modes even if the last reported mode matches the request.
+
+### Noise cancellation with one AirPod
+
+[Apple documents this option](https://support.apple.com/guide/airpods/adjust-listening-mode-settings-dev6d977ff21/web) for AirPods 4 (ANC), AirPods 5 and AirPods Pro. Turn on **Noise Cancellation with One AirPod** in **Audio and playback**. The switch leaves the current listening mode unchanged. With one AirPod in your ear, wait for the AirPods to confirm the setting, then select **ANC** under **Noise Control**.
+
+![Audio and playback in the demo with Noise Cancellation with One AirPod enabled](images/off-mode.png)
+
+**Saved**, **sent** and **unconfirmed** describe a choice that the AirPods have yet to confirm in this session. Without a report or a choice, the switch defaults to off in the widget, matching the [demo](../src/session.rs). Apple’s guide does not specify a macOS default. We have tested the [0x1B setting](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md#L111-L113) only with synthetic packets.
 
 ## HD microphone evidence
 

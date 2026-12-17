@@ -28,7 +28,8 @@ ColumnLayout {
             setting: modelData[0]
             visible: view.api.supports(setting)
             text: view.api.label(setting, view.api.translate(modelData[1]), awaitingReport)
-            explanation: setting === "allowOff" ? view.api.offModeWarning : ""
+            explanation: setting === "one" ? view.api.translate("To use it, select ANC under Noise Control.") :
+                         setting === "allowOff" ? view.api.offModeWarning : ""
             known: view.api.settings[setting] !== undefined
             symbol: modelData[2]
             deviceSetting: true

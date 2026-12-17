@@ -160,6 +160,7 @@ TestCase {
         report({device: {settings: {}}})
         const button = open("Audio", "one")
         verify(button.text.endsWith(bridge.translate("widget default")))
+        compare(button.Accessible.description, bridge.translate("To use it, select ANC under Noise Control."))
         mouseClick(button)
         const options = findChild(button, "toggleOptions")
         tryCompare(options, "opened", true)
