@@ -5,14 +5,14 @@ cd "$(dirname "$0")/.."
 bash tests/package.sh
 bash tests/native-packages.sh
 bash tests/install-native.sh
-version=$(./scripts/version check)
-arch_version=${version/-/}
-version=${version/-/.}
 work=$(mktemp -d target/dist.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
-cp target/plasmapods-linux-x86_64.tar.gz "target/plasmapods_${version}-1_amd64.deb" \
-    "target/plasmapods-$version-1.x86_64.rpm" "target/plasmapods-$arch_version-1-x86_64.pkg.tar.zst" \
-    packaging/arch/PKGBUILD "$work"
-(cd "$work"; sha256sum *.tar.gz *.deb *.rpm *.pkg.tar.zst PKGBUILD > SHA256SUMS)
+cp target/plasmapods-linux-x86_64.tar.gz packaging/arch/PKGBUILD "$work"
+while read -r _ file; do
+    cp "target/$file" "$work/"
+done < target/native.sha256
+./scripts/store-widget "$work/plasmapods.plasmoid"
+bash tests/store.sh "$work"
+(cd "$work"; sha256sum *.tar.gz *.deb *.rpm *.pkg.tar.zst *.plasmoid PKGBUILD > SHA256SUMS)
 rm -rf -- target/dist
 mv -T "$work" target/dist

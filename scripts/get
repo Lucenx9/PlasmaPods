@@ -16,6 +16,9 @@ ART
     mode=auto
     if [[ $# == 1 && $1 == --user ]]; then
         mode=user
+    elif [[ $# == 2 && $1 == --store && $2 =~ ^(user|apt|dnf|pacman)$ ]]; then
+        mode=store
+        store=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
     elif (( $# )); then
         echo "Usage: bash -s -- [--user]" >&2
         exit 1
@@ -39,9 +42,11 @@ ART
     widget_version() {
         /usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin)["KPlugin"]["Version"])' < "$1"
     }
-    if [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/plasmapods-update.service ]]; then
+    if [[ $mode != store && -f ${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/plasmapods-update.service ]]; then
         # Beta 2 cannot update without GitHub CLI. Upgrade it through this installer once.
-        metadata="${XDG_DATA_HOME:-$HOME/.local/share}/plasma/plasmoids/io.github.Lucenx9.PlasmaPods/metadata.json"
+        data=${XDG_DATA_HOME:-$HOME/.local/share}
+        metadata="$data/plasma/plasmoids/io.github.Lucenx9.PlasmaPods/metadata.json"
+        if [[ -f $data/plasmapods-service.json ]]; then metadata="$data/plasmapods-service.json"; fi
         if current=$(widget_version "$metadata" 2>/dev/null) && [[ $current != 0.1.0-beta.2 ]]; then
             echo "PlasmaPods is already installed. Checking for updates."
             systemctl --user start --no-block plasmapods-update.service
@@ -83,13 +88,23 @@ ART
             echo "Could not verify the release list. If a release is deploying, retry later." >&2
             exit 1
         fi
+    elif [[ $mode == store ]]; then
+        exit 1
     fi
     tar --no-same-owner -xzf "$file"
     if [[ v$(widget_version plasmapods/plasmoid/metadata.json) != "${path%/*}" ]]; then
         echo "Archive version does not match the verified release." >&2
         exit 1
     fi
-    if [[ -x plasmapods/scripts/install-native ]]; then
+    if [[ $mode == store ]]; then
+        [[ -f plasmapods/packaging/select-manager.sh ]] || exit 1
+        cd plasmapods
+        if [[ $2 == user ]]; then
+            ./scripts/install --prebuilt --service-only
+        else
+            /usr/bin/bash "$store/native" "$2" "${path%/*}"
+        fi
+    elif [[ -x plasmapods/scripts/install-native ]]; then
         ./plasmapods/scripts/install-native "$mode" "${path%/*}"
     else
         # Older verified releases only support the per-user installer.

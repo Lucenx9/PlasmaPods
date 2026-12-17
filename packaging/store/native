@@ -1,0 +1,36 @@
+#!/bin/bash
+# Keep downloads and release verification in the desktop session.
+set -euo pipefail
+store=$(dirname "$0")
+manager=$1
+tag=$2
+version=${tag#v}
+base=https://plasmapods.github.io/packages
+fetch=(curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180)
+[[ $("${fetch[@]}" --max-filesize 128 "$base/version") == "$tag" ]] || exit 1
+case $manager in
+    apt) file="apt/plasmapods-service_${version/-/.}-1_amd64.deb" ;;
+    pacman) file="arch/plasmapods-service-${version/-/}-1-x86_64.pkg.tar.zst" ;;
+    dnf) file= ;;
+    *) exit 1 ;;
+esac
+digest=
+signature=
+payload=/dev/null
+if [[ -n $file ]]; then
+    payload=${file#*/}
+    "${fetch[@]}" --max-filesize 134217728 "$base/$file" > "$payload"
+    checksum=$(sha256sum "$payload")
+    grep -Fxq "$checksum" target/native.sha256
+    digest=${checksum%% *}
+    if [[ $manager == pacman ]]; then
+        "${fetch[@]}" --max-filesize 65536 "$base/$file.sig" > package.sig
+        gpgv --keyring "$PWD/target/repository.gpg" package.sig "$payload"
+        signature=$(base64 -w0 package.sig)
+    fi
+fi
+# Pass a fixed program from the widget, never a path that can change during authorization.
+pkexec --disable-internal-agent /usr/bin/bash -c "$(<"$store/system")" plasmapods-service \
+    "$manager" "$version" "$digest" "$signature" < "$payload"
+systemctl --user daemon-reload
+systemctl --user enable --now plasmapods.service

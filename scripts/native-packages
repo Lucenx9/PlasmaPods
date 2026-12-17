@@ -7,8 +7,8 @@ if [[ $(uname -m) != x86_64 ]]; then
     exit 1
 fi
 umask 022
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
 version=$(./scripts/version check)
 # GitHub rewrites ~ in asset names. Keep it only in the package metadata.
 filename_version=${version/-/.}
@@ -17,47 +17,53 @@ if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(~beta\.[0-9]+)?$ ]]; then
     echo "Unsupported package version $version" >&2
     exit 1
 fi
-root="$work/debian/plasmapods"
-packaging/install-system "$root"
-
-# makepkg refuses root. The Debian CI container runs as root, so isolate its build.
-arch_version=${version/\~/}
-arch_pkg="plasmapods-$arch_version-1-x86_64.pkg.tar.zst"
-mkdir "$work/arch"
-cp -R "$root/usr" "$work/arch/"
-sed "s/^pkgver=.*/pkgver=$arch_version/" packaging/arch/release.PKGBUILD > "$work/arch/PKGBUILD"
-(
-    cd "$work/arch"
-    runner=()
-    if (( EUID == 0 )); then
-        chmod 711 "$work"
-        chown -R nobody:nogroup .
-        runner=(setpriv --reuid=nobody --regid=nogroup --clear-groups)
+build_package() {
+    local name=$1 conflict=$2 work="$tmp/$1"
+    local root="$work/debian/plasmapods"
+    packaging/install-system "$root"
+    if [[ $name == plasmapods-service ]]; then
+        rm -r "$root/usr/share/plasma"
     fi
-    HOME=$PWD PKGEXT=.pkg.tar.zst PACKAGER='PlasmaPods <packages@plasmapods.github.io>' \
-        "${runner[@]}" makepkg --nodeps --nosign --noconfirm
-)
-cp "$work/arch/$arch_pkg" target/
 
-mkdir "$work/home"
-HOME="$work/home" rpmbuild -bb --define "_topdir $work" --define "_tmppath $work" \
-    --define "_dbpath $work/rpmdb" --define "_buildhost localhost" \
-    --define "_sourcedir $PWD/packaging" \
-    --define "plasmapods_version $version" packaging/plasmapods.spec
-cp "$work"/RPMS/x86_64/plasmapods-*.rpm "target/plasmapods-$filename_version-1.x86_64.rpm"
+    # makepkg refuses root. The Debian CI container runs as root, so isolate its build.
+    arch_version=${version/\~/}
+    arch_pkg="$name-$arch_version-1-x86_64.pkg.tar.zst"
+    mkdir -p "$work/arch"
+    cp -R "$root/usr" "$work/arch/"
+    sed -e "s/^pkgname=.*/pkgname=$name/" -e "s/^pkgver=.*/pkgver=$arch_version/" packaging/arch/release.PKGBUILD > "$work/arch/PKGBUILD"
+    (
+        cd "$work/arch"
+        runner=()
+        if (( EUID == 0 )); then
+            chmod 711 "$tmp" "$work"
+            chown -R nobody:nogroup .
+            runner=(setpriv --reuid=nobody --regid=nogroup --clear-groups)
+        fi
+        HOME=$PWD PKGEXT=.pkg.tar.zst PACKAGER='PlasmaPods <packages@plasmapods.github.io>' \
+            "${runner[@]}" makepkg --nodeps --nosign --noconfirm
+    )
+    cp "$work/arch/$arch_pkg" target/
 
-# Use the actual ELF requirements, including the minimum glibc version.
-mkdir "$root/DEBIAN"
-# Keep the scoped key with the source, including when apt remove retains conffiles.
-sources="$root/etc/apt/sources.list.d/plasmapods.sources"
-install -Dm644 packaging/plasmapods.sources "$sources"
-sed -e 's/^$/./' -e 's/^/ /' packaging/repository.asc >> "$sources"
-install -Dm644 packaging/plasmapods.pref "$root/etc/apt/preferences.d/plasmapods.pref"
-printf '%s\n' /etc/apt/{sources.list.d/plasmapods.sources,preferences.d/plasmapods.pref} > "$root/DEBIAN/conffiles"
-touch "$work/debian/control"
-deps=$(cd "$work" && dpkg-shlibdeps -O debian/plasmapods/usr/bin/plasmapods{,-cli})
-cat > "$root/DEBIAN/control" <<CONTROL
-Package: plasmapods
+    mkdir "$work/home"
+    HOME="$work/home" rpmbuild -bb --define "_topdir $work" --define "_tmppath $work" \
+        --define "_dbpath $work/rpmdb" --define "_buildhost localhost" \
+        --define "_sourcedir $PWD/packaging" \
+        --define "plasmapods_name $name" --define "plasmapods_version $version" packaging/plasmapods.spec
+    cp "$work"/RPMS/x86_64/plasmapods-*.rpm "target/$name-$filename_version-1.x86_64.rpm"
+
+    # Use the actual ELF requirements, including the minimum glibc version.
+    mkdir "$root/DEBIAN"
+    # Keep the scoped key with the source, including when apt remove retains conffiles.
+    sources="$root/etc/apt/sources.list.d/plasmapods.sources"
+    install -Dm644 packaging/plasmapods.sources "$sources"
+    sed -e 's/^$/./' -e 's/^/ /' packaging/repository.asc >> "$sources"
+    install -Dm644 packaging/plasmapods.pref "$root/etc/apt/preferences.d/plasmapods.pref"
+    printf '%s\n' /etc/apt/{sources.list.d/plasmapods.sources,preferences.d/plasmapods.pref} > "$root/DEBIAN/conffiles"
+    touch "$work/debian/control"
+    deps=$(cd "$work" && dpkg-shlibdeps -O debian/plasmapods/usr/bin/plasmapods{,-cli})
+    cat > "$root/DEBIAN/control" <<CONTROL
+Package: $name
+Conflicts: $conflict
 Version: $version-1
 Architecture: amd64
 Maintainer: Lucenx9 <Lucenx9@users.noreply.github.com>
@@ -65,10 +71,14 @@ Homepage: https://github.com/Lucenx9/PlasmaPods
 Depends: ${deps#shlibs:Depends=}, plasma-workspace (>= 4:6.3), qml6-module-org-kde-kirigami, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qt6-svg-plugins, bluez, systemd
 Recommends: pulseaudio-utils, libnotify-bin
 Description: AirPods controls for KDE Plasma 6
- Native widget, user service and CLI for battery levels and listening modes.
+ User service and CLI for battery levels and listening modes.
 CONTROL
-install -Dm644 LICENSE "$root/usr/share/doc/plasmapods/copyright"
-dpkg-deb --root-owner-group --build "$root" "target/plasmapods_${filename_version}-1_amd64.deb"
+    install -Dm644 LICENSE "$root/usr/share/doc/$name/copyright"
+    dpkg-deb --root-owner-group --build "$root" "target/${name}_${filename_version}-1_amd64.deb"
+    files+=("${name}_${filename_version}-1_amd64.deb" "$name-$filename_version-1.x86_64.rpm" "$arch_pkg")
+}
 
-# Bind all native downloads to the archive digest reviewed on main.
-(cd target && sha256sum "plasmapods_${filename_version}-1_amd64.deb" "plasmapods-$filename_version-1.x86_64.rpm" "$arch_pkg" > native.sha256)
+files=()
+build_package plasmapods plasmapods-service
+build_package plasmapods-service plasmapods
+(cd target && sha256sum "${files[@]}" > native.sha256)

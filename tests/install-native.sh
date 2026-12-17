@@ -7,8 +7,9 @@ trap 'rm -rf -- "$tmp"' EXIT
 export HOME=$tmp XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data
 mkdir "$tmp"/{scripts,packaging,target,bin}
 cp packaging/plasmapods.repo "$tmp/packaging"
+cp scripts/install-native "$tmp/scripts/"
 sed -e 's@/etc/os-release@./os-release@g' -e 's@/run/ostree-booted@./ostree-booted@g' \
-    scripts/install-native > "$tmp/scripts/install-native"
+    packaging/select-manager.sh > "$tmp/packaging/select-manager.sh"
 cd "$tmp"
 export PATH=$tmp/bin:$PATH
 cat > bin/mock <<'MOCK'

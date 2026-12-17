@@ -11,6 +11,11 @@ license=('AGPL-3.0-only')
 depends=('plasma-workspace>=6.3' 'kirigami' 'qt6-declarative' 'qt6-svg' 'bluez' 'dbus' 'systemd' 'gcc-libs' 'glibc>=2.39')
 optdepends=('libpulse: volume controls' 'libnotify: connection alerts')
 conflicts=('plasmapods-git')
+if [[ $pkgname == plasmapods-service ]]; then
+    conflicts+=('plasmapods')
+else
+    conflicts+=('plasmapods-service')
+fi
 options=('!strip' '!debug')
 
 package() {

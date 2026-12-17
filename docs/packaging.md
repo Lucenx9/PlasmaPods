@@ -4,6 +4,23 @@ Choose one installation method. A copy in your home directory can shadow the sys
 
 [Install or update](../README.md#install-or-update) · [Per-user updates](#per-user-updates) · [System packages](#system-installation) · [Troubleshooting](#troubleshoot-updates) · [Release builds](#build-and-verify-the-release-files) · [Publishing](#publish-the-signed-repositories)
 
+## KDE Store widget
+
+The standalone widget requires Plasma 6.3 or later on Linux x86-64, the Plasma5Support executable engine, a systemd user session, curl, Python 3 and either gpgv or sqv. Setup becomes available after a signed release with service packages has been promoted. Beta 4 predates this flow.
+
+![PlasmaPods setup with APT selected and a per-user alternative](images/store-setup.png)
+
+1. Add **PlasmaPods** to your panel. For a local test, [verify the download](../CONTRIBUTING.md#verify-a-download) and use Plasma’s **Install Widget From Local File** with `plasmapods.plasmoid`.
+2. Open the widget. It checks the distribution, installed tools and service files locally. If the service is already installed, choose **Start service**. A running service needs no setup.
+3. On a compatible system, the widget selects APT, DNF or Pacman by default. Choose **Install with** the suggested manager and authorize the installation in the desktop’s Polkit dialog. The dialog can show `/usr/bin/bash` because the widget passes a setup script to `pkexec`. Only approve the request if you trust the installed widget and just chose a system package. This adds the [signed repository](#verify-the-signing-key). Pacman trusts its key system-wide. Cancelling leaves the choice with you.
+4. To avoid administrator access, choose **Only for me** and **Install for me** instead. This is the only installation offered on Fedora Atomic, on unsupported distributions and without `pkexec`. It enables [daily service updates](#per-user-updates).
+
+The widget starts the service for your account and enables it at login. Debian packages [pkexec](https://packages.debian.org/trixie/pkexec) separately from the desktop agent. Install it and reopen the widget to enable APT. If the desktop has no graphical Polkit agent, choose **Only for me**. A failed package installation never switches methods automatically.
+
+Update the widget through the Store. For the service, use the method you chose during setup. In the [system package commands](#system-installation), substitute `plasmapods-service` for `plasmapods`. The two packages conflict because both supply the same service. For a per-user installation, the updater tracks the service version in `$XDG_DATA_HOME/plasmapods-service.json` and leaves the widget alone.
+
+Removing the widget does not remove a service that other widgets or accounts may use. Follow the [uninstall instructions](../README.md#uninstall) to remove the service separately.
+
 ## User installation
 
 Run the [installer](../README.md#install-or-update) as your desktop user. Choose **n** at `[Y/n]` or pass `--user` to install for your account. This is also the default without a controlling terminal, without `sudo`, on Fedora Atomic and on distributions without a compatible package option.
@@ -55,7 +72,7 @@ The repository tracks one recommended release, including prereleases. A refresh 
 
 The DEB and RPM include the public key and one repository under `https://plasmapods.github.io/packages/`. APT verifies the signed index and package checksums. DNF verifies the metadata and the RPM signature separately.
 
-On Fedora, compare each PlasmaPods key prompt with the fingerprint below. The installer also prints it when `gpg` is available. DNF can ask separately for the temporary repository, the RPM and the permanent repository. Type **y** at each matching key prompt and confirm the transaction. Pressing Enter at a DNF `[y/N]` prompt declines it. The fingerprint identifies the primary key. Its signing subkey is included in the same certificate.
+With the terminal installer on Fedora, compare each PlasmaPods key prompt with the fingerprint below. The installer also prints it when `gpg` is available. DNF can ask separately for the temporary repository, the RPM and the permanent repository. Type **y** at each matching key prompt and confirm the transaction. Pressing Enter at a DNF `[y/N]` prompt declines it. The fingerprint identifies the primary key. Its signing subkey is included in the same certificate.
 
 ```text
 56D5 9FF2 5576 7B8C ADB5  9E69 8663 1200 AADE 5DAA
@@ -118,13 +135,13 @@ Use a clean x86-64 Debian 13 Git checkout with the [build and test dependencies]
 
 The tarball includes both binaries, tracked source, lockfile, build scripts, license and notices. The native packages reuse those binaries and derive their version from Cargo. For DEB and RPM, a beta suffix such as `-beta.1` becomes `~beta.1` so it sorts before the stable release. Their download filenames use `.beta.1` because [GitHub renames special characters](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset). The [Arch binary package](../packaging/arch/release.PKGBUILD) uses `0.1.0beta.1` so `vercmp` orders it before `0.1.0`. Distribute the matching source archive alongside the packages.
 
-Tests extract the tarball into a temporary home and exercise updates, removal and the demo on a private bus. Native tests inspect all three packages and stage the Arch Git recipe in separate temporary directories. The Arch packaging test uses the local binaries. Run `makepkg` on Arch to verify the full source build.
+Tests extract the tarball into a temporary home and exercise updates, removal and the demo on a private bus. Native tests inspect both variants of each package and stage the Arch Git recipe in separate temporary directories. The Arch packaging test uses the local binaries. Run `makepkg` on Arch to verify the full source build.
 
 ## Publish the signed repositories
 
 Merging a change to [the approved release list](../packaging/releases.sha256) on `main` triggers [Publish package repositories](../.github/workflows/publish-packages.yml). The first entry selects one release for APT, DNF and Pacman. Creating a tag alone does not publish packages. Releases through Beta 4 lack the embedded checksums.
 
-The workflow checks the list against `main` before signing and again before pushing. It signs the exact list, including an empty one, and publishes `packages/releases.sha256.sig` with the repositories. It verifies the archive digest, the public key and all three package checksums. The publisher signs the Arch package and both Pacman indexes with detached signatures. Signing changes the repository RPM digest. The GitHub release assets stay unchanged.
+The workflow checks the list against `main` before signing and again before pushing. It signs the exact list, including an empty one, and publishes `packages/releases.sha256.sig` with the repositories. It verifies the archive digest, the public key and all six package checksums. The publisher signs both Arch packages and both Pacman indexes with detached signatures. Signing changes the repository RPM digest. The GitHub release assets stay unchanged.
 
 After the push, the workflow downloads the version, indexes, signatures and packages from Pages and compares them with the files it just published. Allow up to 15 minutes for this step. If it fails, check the website’s Pages deployment and the last path in the log. The push may already be live. To retry, run **Publish package repositories** from the Actions tab on `main`.
 

@@ -6,6 +6,7 @@ import org.kde.kirigami as K
 Flickable {
     id: panel
     required property Bridge api
+    property var store: null
     property bool preferences: false
     readonly property var state: api.state
     readonly property var device: state.device
@@ -243,8 +244,15 @@ Flickable {
                 if (previousEntry) backButton.forceActiveFocus(Qt.TabFocusReason)
             }
         }
+        Loader {
+            id: onboarding
+            active: !!panel.store && !panel.state.status && !panel.preferences
+            visible: active
+            Layout.fillWidth: true
+            sourceComponent: StoreSetup { api: panel.api; controller: panel.store }
+        }
         ColumnLayout {
-            visible: !panel.ready && !panel.preferences
+            visible: !panel.ready && !panel.preferences && !onboarding.active
             enabled: visible
             Layout.fillWidth: true
             Layout.topMargin: 35

@@ -8,7 +8,8 @@ export GNUPGHOME=$tmp/gnupg HOME=$tmp/home
 mkdir -m700 "$GNUPGHOME" "$HOME" "$tmp/issuer"
 mkdir "$tmp"/{scripts,packaging,bin,release}
 cp scripts/{install-native,publish-packages,check-published-packages} "$tmp/scripts"
-cp packaging/plasmapods.{sources,pref,repo} "$tmp/packaging/"
+cp packaging/select-manager.sh packaging/plasmapods.{sources,pref,repo} "$tmp/packaging/"
+cp packaging/store/system "$tmp/system"
 cp target/dist/*.{deb,rpm,pkg.tar.zst} "$tmp/release"
 tag=v$(./scripts/version check)
 cd "$tmp"
@@ -30,7 +31,7 @@ set -eu
 if [[ $1 == api ]]; then cat "$FIXTURE/packaging/releases.sha256"; exit; fi
 while [[ $1 != --dir ]]; do shift; done
 cp release/* "$2/"
-if [[ -f corrupt ]]; then echo broken >> "$2/"*."$(cat corrupt)"; fi
+if [[ -f corrupt ]]; then echo broken >> "$(find "$2" -name "*.$(cat corrupt)" -print -quit)"; fi
 MOCK
 chmod +x bin/gh
 export PATH="$tmp/bin:$PATH" FIXTURE="$tmp"
@@ -53,9 +54,13 @@ verify_arch_indexes() {
     done
 }
 verify_arch_indexes target/packages
+# Substitute the disposable signing key and local mirror in the same Polkit payload.
+sed -e "s|@CERTIFICATE@|$(base64 -w0 packaging/repository.asc)|" -e "s|@FINGERPRINT@|$fingerprint|" \
+    -e "s@https://plasmapods.github.io/packages/@file:///packages/@g" system > target/packages/system
 docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$tag" archlinux:base bash -euc '
     cd /tmp
-    mkdir scripts target
+    mkdir scripts target packaging
+    cp /packages/select-manager.sh packaging/
     sed "s@/dev/tty@/tmp/answer@g; s@>\\&3@>\\&2@g; s@https://plasmapods.github.io/packages@file:///packages@g" \
         /packages/install-native > scripts/install-native
     cp /packages/key.gpg target/repository.gpg
@@ -87,6 +92,11 @@ docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$t
     pacman -R --noconfirm plasmapods
     bash scripts/install-native auto "$TAG"
     test "$(pacman-conf --repo-list)" = plasmapods
+    pacman -R --noconfirm plasmapods
+    file=$(echo /packages/arch/plasmapods-service-*.pkg.tar.zst)
+    bash /packages/system pacman "${TAG#v}" "$(sha256sum "$file" | cut -d" " -f1)" "$(base64 -w0 "$file.sig")" < "$file"
+    pacman -Q plasmapods-service
+    test ! -e /usr/share/plasma/plasmoids/io.github.Lucenx9.PlasmaPods
     cp -R /packages/arch /tmp/
     sed -i "s@file:///packages/arch/@file:///tmp/arch/@" /etc/pacman.conf
     echo invalid > arch/plasmapods.db.sig
@@ -113,6 +123,9 @@ SPEC
 rpmbuild -bb --quiet --define "_topdir $tmp" --define "_dbpath $tmp/db" old.spec
 rpmsign --define "_gpg_name Test only" --addsign RPMS/*/*.rpm
 cp RPMS/*/*.rpm target/packages/
+mkdir target/packages/desktop
+cp RPMS/*/plasmapods-desktop-*.rpm target/packages/desktop/
+createrepo_c target/packages/desktop
 chmod -R a+rX target/packages
 for image in debian:trixie ubuntu:26.04; do
 docker run --rm --network none -v "$tmp/target/packages:/packages:ro" "$image" bash -euc '
@@ -137,6 +150,7 @@ Description: Previous version
     apt-get update --error-on=any
     apt-cache policy | grep -E " -1 file:/packages/apt"
     apt-cache policy plasmapods | grep -E " 500$"
+    apt-cache policy plasmapods-service | grep -E " 500$"
     apt list --upgradable | grep "^plasmapods/"
     cd /tmp
     echo "Package: desktop-fixture
@@ -149,6 +163,11 @@ Provides: libdbus-1-3 (= 1.16), plasma-workspace (= 4:6.8), qml6-module-org-kde-
 " >> /var/lib/dpkg/status
     DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install --only-upgrade plasmapods
     test -x /usr/bin/plasmapods
+    apt-get -y purge plasmapods
+    file=$(echo /packages/apt/plasmapods-service_*.deb)
+    bash /packages/system apt 1.0.0 "$(sha256sum "$file" | cut -d" " -f1)" < "$file"
+    test -x /usr/bin/plasmapods
+    test ! -e /usr/share/plasma/plasmoids/io.github.Lucenx9.PlasmaPods
 '
 done
 # DNF must import the key even when an old repository entry already exists.
@@ -158,6 +177,7 @@ docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$t
     rpmkeys --delete "$KEY"
     cd /tmp
     mkdir scripts packaging target
+    cp /packages/select-manager.sh packaging/
     sed "s@/dev/tty@/tmp/answer@g; s@>\&3@>\&2@g" /packages/install-native > scripts/install-native
     sed "s@https://plasmapods.github.io/packages/@file:///packages/@" /packages/plasmapods.repo > packaging/plasmapods.repo
     cp /packages/repository.asc packaging/
@@ -189,6 +209,21 @@ docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$t
     echo y | dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache
     dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache </dev/null
     test -x /usr/bin/plasmapods
+    command rpm -e plasmapods
+    # The Store must fetch missing dependencies from a separate distribution repository.
+    command rpm -e --justdb plasmapods-desktop
+    printf "[desktop]\nname=Desktop\nbaseurl=file:///packages/desktop/\ngpgcheck=1\n" > /etc/yum.repos.d/desktop.repo
+    dnf() {
+        if [[ $* == *makecache* ]]; then
+            cp /packages/repository.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-plasmapods
+            cp /tmp/packaging/plasmapods.repo /etc/yum.repos.d/plasmapods.repo
+        fi
+        command dnf --setopt=reposdir=/etc/yum.repos.d "$@"
+    }
+    export -f dnf
+    bash /packages/system dnf "${TAG#v}" </dev/null
+    command rpm -q plasmapods-service plasmapods-desktop
+    test ! -e /usr/share/plasma/plasmoids/io.github.Lucenx9.PlasmaPods
 '
 for image in fedora:45 fedora:44; do
 docker run --rm --network none -v "$tmp/target/packages:/packages:ro" "$image" bash -euc '
@@ -230,7 +265,7 @@ scripts/check-published-packages
 rm pages/docs/packages/apt/*.deb
 if scripts/check-published-packages; then exit 1; fi
 git -C pages restore docs
-echo broken >> pages/docs/packages/rpm/*.rpm
+echo broken >> pages/docs/packages/rpm/plasmapods-service-*.rpm
 if scripts/check-published-packages; then exit 1; fi
 git -C pages restore docs
 : > packaging/releases.sha256

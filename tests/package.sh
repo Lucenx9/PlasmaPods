@@ -365,6 +365,27 @@ done
 grep -qx retained "$prefs"
 grep -qx retained "$history"
 
+# The Store owns the applet even after the timer upgrades or removes the service.
+mkdir -p "$widget.Store"
+echo retained > "$widget.Store/metadata.json"
+service="$XDG_DATA_HOME/plasmapods-service.json"
+"$scripts/install" --prebuilt --service-only
+test ! -e "$widget"
+sed -i 's/"Version": "[^"]*"/"Version": "0.0.0-beta.1"/' "$service"
+echo "$digest  $tag/$archive" > "$tmp/releases"
+sign_feed
+rm -f "$tmp/notifications"
+"$updater"
+check_result updated
+grep -F "releases/tag/$tag" "$tmp/notifications"
+if grep -q widget "$tmp/notifications"; then exit 1; fi
+cmp plasmoid/metadata.json "$service"
+test ! -e "$widget"
+if "$scripts/install" --prebuilt; then exit 1; fi
+"$scripts/uninstall"
+test ! -e "$service"
+grep -qx retained "$widget.Store/metadata.json"
+
 # Exercise the exact stdin entry point with the real archive and no network.
 # The build container runs as root. Verify refusal, then use an unprivileged user.
 runner=()
@@ -423,6 +444,21 @@ test ! -e "$GH_LOG"
 "${runner[@]}" mv "$widget" "$HOME/missing-widget"
 "${runner[@]}" bash <"$tmp/get"
 diff -r plasmoid "$widget"
+
+# Run the actual Store entry point in a separate account. Re-running curl must
+# request an update without adding the full widget.
+(
+    export HOME="$HOME/store"
+    export XDG_CONFIG_HOME="$HOME/config" XDG_DATA_HOME="$HOME/data"
+    "${runner[@]}" mkdir -p "$HOME"
+    "${runner[@]}" bash "$tmp/get" --store user
+    cmp plasmoid/metadata.json "$XDG_DATA_HOME/plasmapods-service.json"
+    rm -f "$CURL_LOG" "$SYSTEMCTL_LOG"
+    "${runner[@]}" bash <"$tmp/get"
+    grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
+    test ! -s "$CURL_LOG"
+    test ! -e "$XDG_DATA_HOME/plasma/plasmoids/$id"
+)
 
 # Model the Atomic desktop layout in a private root, when namespaces are available.
 if command -v bwrap >/dev/null && bwrap --ro-bind / / /bin/true 2>/dev/null; then

@@ -1,0 +1,30 @@
+#!/usr/bin/python3 -I
+"""Build a self-contained setup UI without shipping a second copy of the daemon."""
+import base64
+import json
+from pathlib import Path
+import subprocess
+import sys
+import zipfile
+
+widget = Path("plasmoid")
+metadata = json.loads((widget / "metadata.json").read_bytes())
+metadata["KPlugin"]["Id"] += ".Store"
+metadata["KPlugin"]["Website"] = "https://plasmapods.github.io/"
+# The applet must be visible before the service owns its bus name.
+del metadata["X-Plasma-DBusActivationService"]
+key = Path("packaging/repository.asc")
+records = subprocess.check_output(["gpg", "--batch", "--show-keys", "--with-colons", key], text=True)
+fingerprint = next(line.split(":")[9] for line in records.splitlines() if line.startswith("fpr:"))
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as archive:
+    archive.write("LICENSE")
+    archive.write("NOTICE")
+    archive.writestr("metadata.json", json.dumps(metadata, indent=4))
+    files = subprocess.check_output(["git", "ls-files", "-z", "plasmoid/contents"]).decode()
+    for path in filter(None, files.split("\0")):
+        archive.write(path, Path(path).relative_to(widget))
+    for script in ("scripts/get", "packaging/select-manager.sh", "packaging/store/setup",
+                   "packaging/store/native", "packaging/store/system"):
+        content = Path(script).read_text().replace("@FINGERPRINT@", fingerprint)
+        content = content.replace("@CERTIFICATE@", base64.b64encode(key.read_bytes()).decode())
+        archive.writestr("contents/setup/" + Path(script).name, content)
