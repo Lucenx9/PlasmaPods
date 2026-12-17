@@ -26,8 +26,19 @@ ReadbackTimer {
 
     // Wait can skip a round trip back to the original value.
     onTriggered: if (latest === lastAccepted) requests = []
-    // Restored choices have no local edit to start the readback timer.
-    onSentValueChanged: if (deviceSetting && sentValue >= 0 && !latest) restart()
+    onSentValueChanged: {
+        if (!deviceSetting || sentValue < 0) return
+        // Restored choices have no local edit to start the readback timer.
+        if (!latest) restart()
+        // The service filters earlier Allow Off replies. Start matching at the
+        // last accepted click so a skipped update in On → Off → On cannot make
+        // the first On hide a rejection of the last one.
+        else if (setting === "allowOff" && requests.length > 1) {
+            const accepted = requests.indexOf(lastAccepted)
+            const index = requests.findIndex((request, i) => i >= accepted && Number(request.value) === sentValue)
+            if (index > 0) requests = requests.slice(index)
+        }
+    }
     onPairChanged: {
         requests = []
         if (deviceSetting && sentValue >= 0) restart()
