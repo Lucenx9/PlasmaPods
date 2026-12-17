@@ -34,7 +34,7 @@ fn command(args: &[&str]) -> Result<(&'static str, String)> {
             };
             (key, slot(profile)?)
         }
-        ["rule", profile, app] => (
+        ["rule", profile, app] if !app.trim().is_empty() => (
             "profileRule",
             format!("{}:{}", slot(profile)?, if *app == "-" { "" } else { *app }),
         ),

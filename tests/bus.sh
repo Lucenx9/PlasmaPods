@@ -110,6 +110,16 @@ cli=target/debug/plasmapods-cli
 "$cli" mode anc
 "$cli" profile apply music
 if "$cli" mode unknown 2>/dev/null; then exit 1; fi
+"$cli" rule music org.example.Player
+for blank in "" "   "; do
+    if "$cli" rule music "$blank" 2>/dev/null; then
+        echo "Blank application ID accepted" >&2
+        exit 1
+    fi
+done
+call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["profiles"][0]["app"] == "org.example.Player"'
+"$cli" rule music -
+call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["profiles"][0]["app"] is None'
 call Set ss profileSave 1
 call Set ss mode 2
 call Set ss profileApply 1
