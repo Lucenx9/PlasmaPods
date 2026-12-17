@@ -133,5 +133,13 @@ TestCase {
         item("checkUpdates").clicked()
         verify(item("checkUpdates").enabled)
         verify(item("updateStatus").text.includes("Impossibile"))
+
+        const original = bridge.state
+        bridge.resetWatch()
+        reject = false
+        info = {method:"user", version:"1.2.3", update:{status:"updated"}}
+        bridge.state = original
+        verify(item("installedVersion").text.includes("1.2.3"))
+        compare(item("updateStatus").text, bridge.translate("Updated. Log out and back in to reload the widget."))
     }
 }
