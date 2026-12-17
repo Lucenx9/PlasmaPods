@@ -23,6 +23,7 @@ pub struct Transport {
     on_status: fn(),
     calls: mpsc::Sender<&'static str>,
     pub playing: bool,
+    pub track: Option<&'static str>,
     accepts_pause: bool,
 }
 #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
@@ -35,6 +36,16 @@ impl Transport {
         } else {
             "Paused"
         }
+    }
+    #[zbus(property)]
+    fn metadata(&self) -> std::collections::HashMap<&str, zbus::Variant<'_>> {
+        self.track
+            .into_iter()
+            .map(|id| {
+                let path = zbus::ObjectPath::try_from(id).unwrap();
+                ("mpris:trackid", zbus::Variant::ObjectPath(path))
+            })
+            .collect()
     }
     async fn pause(
         &mut self,
@@ -117,6 +128,7 @@ pub async fn setup_with_status(
                 on_status,
                 calls: tx,
                 playing: true,
+                track: None,
                 accepts_pause,
             },
         )

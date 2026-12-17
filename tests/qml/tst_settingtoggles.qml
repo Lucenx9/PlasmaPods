@@ -220,13 +220,15 @@ TestCase {
         return [
             {tag: "auto", key: "resume"},
             {tag: "auto-rejected", key: "resume", reject: true},
+            {tag: "last", key: "pauseLast"},
+            {tag: "last-rejected", key: "pauseLast", reject: true},
             {tag: "speech", key: "duckResume"},
             {tag: "speech-rejected", key: "duckResume", reject: true}
         ]
     }
 
     function test_pending_pause_off(data) {
-        const autoPause = data.key === "resume"
+        const autoPause = data.key !== "duckResume"
         if (autoPause) {
             verify(waitForPolish(panel))
             mouseClick(findChild(panel, "pause"))
@@ -236,14 +238,30 @@ TestCase {
             mode.forceActiveFocus()
             keyClick(Qt.Key_Up)
         }
-        const resume = findChild(panel, data.key)
-        mouseClick(resume)
+        const option = findChild(panel, data.key)
+        mouseClick(option)
         compare(commands, [["demo-0", autoPause ? "pause" : "duckMode", autoPause ? "0" : "1"]])
         replies[0]({isError: !!data.reject, error: {message: "Could not save settings"}})
         report({volume: 60})
-        mouseClick(resume)
-        if (data.reject) compare(commands[1], ["demo-0", data.key, autoPause ? "0" : "1"])
+        mouseClick(option)
+        if (data.reject) compare(commands[1], ["demo-0", data.key, data.key === "resume" ? "0" : "1"])
         else compare(commands.length, 1)
+    }
+
+    function test_pending_pause_pair_change_data() { return test_reset_data() }
+
+    function test_pending_pause_pair_change(data) {
+        verify(waitForPolish(panel))
+        mouseClick(findChild(panel, "pause"))
+        if (data.tag === "reconnect") bridge.state = {status: "offline", current: data.pair}
+        report({current: data.pair, resume: false, pauseLast: true, device: {settings: {}}})
+        const last = open("Audio", "pauseLast")
+        const resume = findChild(panel, "resume")
+        replies[0]({isError: false})
+        verify(last.enabled && last.enabledValue)
+        verify(resume.enabled && !resume.enabledValue)
+        mouseClick(last)
+        compare(commands, [["demo-0", "pause", "0"], [data.pair, "pauseLast", "0"]])
     }
 
     function test_pending_auto_pause_reversal() {

@@ -3,7 +3,7 @@ use anyhow::Result;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use tokio::time::{Duration, Instant};
-use zbus::{Connection, Proxy, fdo::DBusProxy};
+use zbus::{Connection, OwnedVariant, Proxy, Variant, fdo::DBusProxy};
 pub struct Player {
     pub pid: u32,
     pub desktop: String,
@@ -288,14 +288,49 @@ async fn send_skip(bus: &Connection, target: Option<String>, press: crate::Press
     Ok(())
 }
 
-fn interrupted(message: &zbus::Message, awaiting_pause: Option<&mut bool>) -> bool {
-    use zbus::Variant;
+// Next and Previous can change the track while the player stays Paused.
+// Some players omit track IDs. Keep the existing stream checks for those players.
+async fn track_id(player: &Proxy<'_>) -> Option<OwnedVariant> {
+    let mut metadata = player
+        .get_property::<BTreeMap<String, OwnedVariant>>("Metadata")
+        .await
+        .ok()?;
+    metadata
+        .remove("mpris:trackid")
+        .filter(|id| matches!(**id, Variant::ObjectPath(_) | Variant::Str(_)))
+}
+
+fn track_changed(
+    track: Option<&Variant<'_>>,
+    metadata: Option<&Variant<'_>>,
+    invalidated: &[&str],
+) -> bool {
+    if track.is_some() && invalidated.contains(&"Metadata") {
+        return true;
+    }
+    match metadata {
+        None => false,
+        Some(Variant::Dict(values)) => {
+            values.get::<_, &Variant>(&"mpris:trackid").ok() != Some(track)
+        }
+        _ => true,
+    }
+}
+
+fn interrupted(
+    message: &zbus::Message,
+    awaiting_pause: Option<&mut bool>,
+    track: Option<&Variant<'_>>,
+) -> bool {
     let body = message.body();
     let Ok((_, changed, invalidated)) =
         body.deserialize::<(&str, BTreeMap<&str, Variant>, Vec<&str>)>()
     else {
         return true;
     };
+    if track_changed(track, changed.get("Metadata"), &invalidated) {
+        return true;
+    }
     if invalidated.contains(&"PlaybackStatus") {
         // Only the first invalidation can be our own Pause, verified by the later Get.
         return !awaiting_pause.is_some_and(std::mem::take);
@@ -312,10 +347,13 @@ fn interrupted(message: &zbus::Message, awaiting_pause: Option<&mut bool>) -> bo
 
 // A Paused signal queued while checking the output belongs to the user.
 // Another status query here would open the same window for a route change.
-fn changed_before_pause(changes: &mut zbus::proxy::SignalStream<'_>) -> bool {
+fn changed_before_pause(
+    changes: &mut zbus::proxy::SignalStream<'_>,
+    track: Option<&Variant<'_>>,
+) -> bool {
     use futures_util::{FutureExt, StreamExt};
     while let Some(change) = changes.next().now_or_never() {
-        if change.is_none_or(|message| interrupted(&message, None)) {
+        if change.is_none_or(|message| interrupted(&message, None, track)) {
             return true;
         }
     }
@@ -337,6 +375,7 @@ async fn confirm_pause(properties: &Proxy<'_>) -> Result<zbus::message::Sequence
 fn monitor_pause(
     mut changes: zbus::proxy::SignalStream<'static>,
     confirmed: zbus::message::Sequence,
+    track: Option<OwnedVariant>,
 ) -> tokio::task::JoinHandle<()> {
     use futures_util::StreamExt;
     tokio::spawn(async move {
@@ -345,7 +384,7 @@ fn monitor_pause(
         let _ = tokio::time::timeout(Duration::from_secs(30), async {
             while let Some(message) = changes.next().await {
                 awaiting_pause &= message.recv_position() < confirmed;
-                if interrupted(&message, Some(&mut awaiting_pause)) {
+                if interrupted(&message, Some(&mut awaiting_pause), track.as_deref()) {
                     break;
                 }
             }
@@ -357,6 +396,7 @@ fn monitor_pause(
 pub struct Paused {
     monitor: tokio::task::JoinHandle<()>,
     owner: String,
+    track: Option<OwnedVariant>,
     output: String,
     index: u64,
     stream: u64,
@@ -444,7 +484,9 @@ impl Paused {
         let chromium =
             matches!(trigger, ResumeTrigger::Reinsertion) && players.chromium.contains(&self.owner);
         let proxy = transport(bus, &self.owner).await?;
-        if proxy.get_property::<String>("PlaybackStatus").await? != "Paused" {
+        if proxy.get_property::<String>("PlaybackStatus").await? != "Paused"
+            || track_id(&proxy).await != self.track
+        {
             return Ok(());
         }
         // The paused input may move while the MPRIS calls are in flight.
@@ -507,6 +549,7 @@ async fn pause_checked(
         .await?;
     // A manual pause during subscription must not give us permission to resume.
     let player = transport(bus, &owner).await?;
+    let track = track_id(&player).await;
     if player.get_property::<String>("PlaybackStatus").await? != "Playing" {
         return Ok(None);
     }
@@ -515,7 +558,7 @@ async fn pause_checked(
     {
         return Ok(None);
     }
-    if changed_before_pause(&mut changes) {
+    if changed_before_pause(&mut changes, track.as_deref()) {
         return Ok(None);
     }
     let when = Instant::now();
@@ -526,7 +569,8 @@ async fn pause_checked(
         return Ok(None);
     };
     Ok(Some(Paused {
-        monitor: monitor_pause(changes, confirmed?),
+        monitor: monitor_pause(changes, confirmed?, track.clone()),
+        track,
         owner,
         output: sink.name.clone(),
         index: sink.index,
