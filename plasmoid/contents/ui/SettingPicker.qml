@@ -70,7 +70,7 @@ Picker {
         }
         // Wait can deliver an earlier selection after the latest SetFor succeeds.
         if (submission) earlierTargets.push(submission)
-        else initialFallback = confirmedIndex < 0 ? reportedIndex : -1
+        else initialFallback = confirmedIndex < 0 && api.sent[key] === undefined ? reportedIndex : -1
         const reset = resetToggle?.track(false)
         const choice = {index, deviceSetting: api.supports(key)}
         submission = choice

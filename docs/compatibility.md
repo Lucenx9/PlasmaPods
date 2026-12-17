@@ -50,6 +50,16 @@ To report hardware results, include the model number, firmware, distribution, Pi
 
 AirPods 1 and 2 have no stem settings. Profiles for AirPods 3 and newer, Pro and Max include tone volume, press speed and call controls. The listening mode cycle requires noise control. Volume swipe is enabled for Pro 2, Pro 3 and the wireless charging case variant of AirPods 5. Max uses a crown direction setting.
 
+In **AirPods controls**, **sent** changes to **unconfirmed** after four seconds without a report. A new report replaces the requested value, including when the AirPods report their previous setting. The charge limit requires a reading from the current session. A saved preference alone cannot make that switch appear.
+
+Apple documents [Noise Cancellation and Transparency](https://support.apple.com/en-us/108764) as the default cycle for earbuds. [AirPods Max 1](https://support.apple.com/en-euro/guide/airpods/dev3e3e8821d/27/web/27) switches between the same two modes. The guide lists Adaptive Audio for Max 2 without specifying its default cycle, so the widget uses the Max 1 cycle as a **widget default** for Max 2.
+
+By default, [one press mutes and two end the call](https://support.apple.com/guide/airpods/dev57e5b7e58/web). Switching one action also switches the other.
+
+![AirPods Pro 3 demo in Italian with a single press set to end a call and a double press to mute](images/hardware-it.png)
+
+The other **widget defaults** follow the [demo](../src/session.rs) and [LibrePods accessibility controls](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/android/app/src/main/java/me/kavishdevar/librepods/presentation/screens/AccessibilitySettingsScreen.kt#L130-L170). Press speed, hold duration and swipe interval start at Standard, tone volume at 75%, volume swipe on and crown reversal off. These hints never trigger a write.
+
 The [LibrePods feature list](https://github.com/librepods-org/librepods#feature-availability) distinguishes Android support from Linux support. Sleep detection remains experimental until a reliable event and playback response can be verified on Linux. Head gestures need motion events and an action target. Spatial audio needs motion tracking and an audio renderer. Multipoint and transparency tuning may require host identity changes. PlasmaPods does not change the Bluetooth identity, replace the system audio pipeline or offer those experimental features.
 
 ## Nearby auto-connect

@@ -14,14 +14,19 @@ QQC.Slider {
     property var requests: []
     readonly property var latest: requests[requests.length - 1]
     readonly property real targetValue: latest?.amount ?? reportedValue
-    readonly property bool awaitingReport: api.sent[setting] !== undefined || latest === readback.target
+    readonly property int sentValue: api.sent[setting] ?? -1
+    readonly property bool awaitingReport: sentValue >= 0 || latest === readback.target
     readonly property real confirmedValue: {
         if (!api.supports(setting)) return reportedValue // Host volume
         const device = api.state.device
         const amount = device.settings?.[setting]
         // Clearing a sent hint can confirm even an unchanged device value.
-        if (amount === undefined || device.sent?.[setting] !== undefined) return -1
+        if (amount === undefined || sentValue >= 0) return -1
         return inverted ? 100 - amount : amount
+    }
+    // Wait may deliver both the sent value and the report before SetFor returns.
+    onSentValueChanged: {
+        if (latest?.value === sentValue) latest.sent = true
     }
     onConfirmedValueChanged: {
         if (confirmedValue < 0 || !latest) return
@@ -30,7 +35,8 @@ QQC.Slider {
         const index = confirmedValue === latest.amount ? requests.length - 1 :
             requests.findIndex(request => request.amount === confirmedValue)
         if (index >= 0) requests = requests.slice(index + 1)
-        else if (latest === readback.target) requests = []
+        else if (latest.sent || latest === readback.target ||
+                 api.state.savedControls?.[setting] === latest.value) requests = []
         else expire(requests.length - 1)
     }
     // Delayed reports can still match expired steps, but a rejection cannot restore them.
@@ -69,9 +75,9 @@ QQC.Slider {
             restore()
             return
         }
-        const request = {amount}
+        const request = {amount, value: inverted ? 100 - amount : amount}
         requests = requests.concat([request])
-        api.send(setting, inverted ? 100 - amount : amount, accepted => {
+        api.send(setting, request.value, accepted => {
             const index = requests.indexOf(request)
             if (index < 0) return
             if (accepted) {
