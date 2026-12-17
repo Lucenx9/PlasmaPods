@@ -66,6 +66,9 @@ impl Transport {
         self.playback_status_changed(&emitter).await.unwrap();
         self.calls.send("Play").await.unwrap();
     }
+    async fn previous(&self) {
+        self.calls.send("Previous").await.unwrap();
+    }
     async fn next(&self) {
         self.calls.send("Next").await.unwrap();
     }
