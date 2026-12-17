@@ -359,6 +359,88 @@ fn move_stream_on_status() {
     }
 }
 
+#[test]
+fn profile_requires_the_same_playing_app() -> Result<()> {
+    pulse::isolated(profile_changes)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn profile_changes() -> Result<()> {
+    fs::write("volume", "40000\n")?;
+    for change in ["app", "pause"] {
+        check_profile_change(change).await?;
+    }
+    Ok(())
+}
+
+async fn check_profile_change(change: &str) -> Result<()> {
+    static PLAYING: tokio::sync::Notify = tokio::sync::Notify::const_new();
+    let (_daemon, player, bus, _calls) =
+        mpris::setup_with_status(true, || PLAYING.notify_waiters()).await?;
+    fs::write("streams", format!("{}\n", native_streams()))?;
+    let pair = "00:11:22:33:44:55".parse()?;
+    // Hold the lookup at its first Playing reply while the same stream stays uncorked.
+    let mut lookup = std::pin::pin!(plasmapods::audio::active_app(&bus, pair));
+    tokio::select! {
+        biased;
+        _ = PLAYING.notified() => {}
+        _ = &mut lookup => panic!("missing status check"),
+    }
+    let path = "/org/mpris/MediaPlayer2";
+    if change == "pause" {
+        let transport = player
+            .object_server()
+            .interface::<_, mpris::Transport>(path)
+            .await?;
+        let mut player = transport.get_mut().await;
+        player.playing = false;
+        player
+            .playback_status_changed(transport.signal_emitter())
+            .await?;
+    } else {
+        let desktop = player
+            .object_server()
+            .interface::<_, mpris::Desktop>(path)
+            .await?;
+        let mut app = desktop.get_mut().await;
+        app.entry = "com.example.Video";
+        app.desktop_entry_changed(desktop.signal_emitter()).await?;
+        fs::write(
+            "streams",
+            format!("{}\n", native_streams()).replace("Music", "Video"),
+        )?;
+    }
+    let app = lookup.await;
+    assert!(app.is_err(), "stale match after {change}: {app:?}");
+    Ok(())
+}
+
+async fn check_profile_route(
+    bus: &zbus::Connection,
+    pair: bluer::Address,
+    speakers: &serde_json::Value,
+) -> Result<()> {
+    use plasmapods::audio::active_app;
+
+    let mut muted = native_streams();
+    muted[0]["mute"] = true.into();
+    let mut replaced = native_streams();
+    replaced[0]["index"] = 8.into();
+    for changed in [speakers, &muted, &replaced] {
+        fs::write("streams", format!("{}\n", native_streams()))?;
+        fs::write("moved", format!("{changed}\n"))?;
+        let app = active_app(bus, pair).await;
+        assert_eq!(fs::read_to_string("streams")?, format!("{changed}\n"));
+        assert!(app.is_err(), "stale AirPods profile match: {app:?}");
+    }
+    fs::write("streams", format!("{}\n", native_streams()))?;
+    assert_eq!(
+        active_app(bus, pair).await?.as_deref(),
+        Some("com.example.Music")
+    );
+    Ok(())
+}
+
 async fn check_moved_player(pair: bluer::Address) -> Result<()> {
     use plasmapods::Press;
     use plasmapods::audio::{Playback, Wear};
@@ -368,6 +450,7 @@ async fn check_moved_player(pair: bluer::Address) -> Result<()> {
     let mut playback = Playback::default();
     let mut speakers = native_streams();
     speakers[0]["sink"] = 19.into();
+    check_profile_route(&bus, pair, &speakers).await?;
     for (action, press) in [
         ("removal", None),
         ("double press", Some(Press::Double)),

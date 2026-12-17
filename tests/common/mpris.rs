@@ -8,12 +8,14 @@ use tokio::{
 };
 use zbus::connection::Builder;
 
-struct Desktop;
+pub struct Desktop {
+    pub entry: &'static str,
+}
 #[zbus::interface(name = "org.mpris.MediaPlayer2")]
 impl Desktop {
     #[zbus(property)]
     fn desktop_entry(&self) -> &str {
-        "com.example.Music"
+        self.entry
     }
 }
 
@@ -124,7 +126,12 @@ pub async fn setup_with_status(
     let (tx, rx) = mpsc::channel(1);
     let player = Builder::address(address.as_str())
         .name("org.mpris.MediaPlayer2.Example")
-        .serve_at(path, Desktop)
+        .serve_at(
+            path,
+            Desktop {
+                entry: "com.example.Music",
+            },
+        )
         .serve_at(
             path,
             Transport {

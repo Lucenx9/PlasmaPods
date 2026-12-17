@@ -187,21 +187,54 @@ fn single_stream<'a>(sink: &Sink, streams: &'a [Value]) -> Option<(&'a Value, u6
     Some((stream, stream["index"].as_u64()?))
 }
 
-pub(super) async fn playing(
-    bus: &Connection,
-    sink: &Sink,
-    streams: &[Value],
-) -> Result<Option<(String, u64)>> {
-    let Some((stream, index)) = single_stream(sink, streams) else {
-        return Ok(None);
-    };
-    let players = players(bus).await?;
-    let Some(owner) = routed_owner(&players.local, streams, stream) else {
-        return Ok(None);
-    };
-    let proxy = transport(bus, &owner).await?;
-    let status = proxy.get_property::<String>("PlaybackStatus").await?;
-    Ok((status == "Playing").then_some((owner, index)))
+struct Playing {
+    owner: String,
+    stream: u64,
+    properties: Proxy<'static>,
+    changes: zbus::proxy::SignalStream<'static>,
+}
+
+impl Playing {
+    async fn observe(bus: &Connection, sink: &Sink, streams: &[Value]) -> Result<Option<Self>> {
+        let Some((input, stream)) = single_stream(sink, streams) else {
+            return Ok(None);
+        };
+        let players = players(bus).await?;
+        let Some(owner) = routed_owner(&players.local, streams, input) else {
+            return Ok(None);
+        };
+        let properties = Proxy::new_owned(
+            bus.clone(),
+            owner.clone(),
+            MPRIS,
+            "org.freedesktop.DBus.Properties",
+        )
+        .await?;
+        let changes = properties
+            .receive_signal_with_args("PropertiesChanged", &[(0, "org.mpris.MediaPlayer2.Player")])
+            .await?;
+        let proxy = transport(bus, &owner).await?;
+        let status = proxy.get_property::<String>("PlaybackStatus").await?;
+        Ok((status == "Playing").then_some(Self {
+            owner,
+            stream,
+            properties,
+            changes,
+        }))
+    }
+
+    fn matching_stream<'a>(
+        &self,
+        sink: &Sink,
+        players: &Players,
+        inputs: &'a [Value],
+    ) -> Option<&'a Value> {
+        let (input, index) = single_stream(sink, inputs)?;
+        if index != self.stream || routed_owner(&players.local, inputs, input)? != self.owner {
+            return None;
+        }
+        Some(input)
+    }
 }
 
 // MPRIS can take long enough for the player to move to another output.
@@ -345,9 +378,9 @@ fn interrupted(
     }
 }
 
-// A Paused signal queued while checking the output belongs to the user.
+// A status change during the output check invalidates the Playing snapshot.
 // Another status query here would open the same window for a route change.
-fn changed_before_pause(changes: &mut zbus::proxy::SignalStream<'_>) -> bool {
+fn playback_changed(changes: &mut zbus::proxy::SignalStream<'_>) -> bool {
     use futures_util::{FutureExt, StreamExt};
     while let Some(change) = changes.next().now_or_never() {
         if change.is_none_or(|message| interrupted(&message, None, None)) {
@@ -511,18 +544,27 @@ async fn pause_on(bus: &Connection, address: bluer::Address) -> Result<Option<Pa
     pause_checked(bus, &sink, &streams().await?, Some(address)).await
 }
 
-async fn same_playing_stream(
+pub(super) async fn confirmed_profile_app(
     bus: &Connection,
     address: bluer::Address,
     sink: &Sink,
-    target: (&str, u64),
-) -> Result<bool> {
-    let (players, inputs) = current_route(bus, address, sink).await?;
-    let Some((input, index)) = single_stream(sink, &inputs) else {
-        return Ok(false);
+    streams: &[Value],
+) -> Result<Option<String>> {
+    let Some(mut playing) = Playing::observe(bus, sink, streams).await? else {
+        return Ok(None);
     };
-    let (owner, stream) = target;
-    Ok(index == stream && routed_owner(&players.local, &inputs, input).as_deref() == Some(owner))
+    let (players, inputs) = current_route(bus, address, sink).await?;
+    if playback_changed(&mut playing.changes) {
+        return Ok(None);
+    }
+    let Some(input) = playing.matching_stream(sink, &players, &inputs) else {
+        return Ok(None);
+    };
+    let props = &input["properties"];
+    if input["mute"] == true || super::has_process_identity(props) {
+        return Ok(None);
+    }
+    Ok(props["application.icon_name"].as_str().map(str::to_owned))
 }
 
 async fn pause_checked(
@@ -531,30 +573,21 @@ async fn pause_checked(
     streams: &[Value],
     address: Option<bluer::Address>,
 ) -> Result<Option<Paused>> {
-    let Some((owner, stream)) = playing(bus, sink, streams).await? else {
+    let Some(mut playing) = Playing::observe(bus, sink, streams).await? else {
         return Ok(None);
     };
-    let properties = Proxy::new(
-        bus,
-        owner.as_str(),
-        MPRIS,
-        "org.freedesktop.DBus.Properties",
-    )
-    .await?;
-    let mut changes = properties
-        .receive_signal_with_args("PropertiesChanged", &[(0, "org.mpris.MediaPlayer2.Player")])
-        .await?;
-    // A manual pause during subscription must not give us permission to resume.
-    let player = transport(bus, &owner).await?;
+    // A stale first status reply must not give us permission to resume.
+    let player = transport(bus, &playing.owner).await?;
     if player.get_property::<String>("PlaybackStatus").await? != "Playing" {
         return Ok(None);
     }
-    if let Some(address) = address
-        && !same_playing_stream(bus, address, sink, (&owner, stream)).await?
-    {
-        return Ok(None);
+    if let Some(address) = address {
+        let (players, inputs) = current_route(bus, address, sink).await?;
+        if playing.matching_stream(sink, &players, &inputs).is_none() {
+            return Ok(None);
+        }
     }
-    if changed_before_pause(&mut changes) {
+    if playback_changed(&mut playing.changes) {
         return Ok(None);
     }
     let when = Instant::now();
@@ -569,18 +602,21 @@ async fn pause_checked(
     let Ok(track) = track else {
         return Ok(None);
     };
-    let Ok(confirmed) =
-        tokio::time::timeout(Duration::from_millis(500), confirm_pause(&properties)).await
+    let Ok(confirmed) = tokio::time::timeout(
+        Duration::from_millis(500),
+        confirm_pause(&playing.properties),
+    )
+    .await
     else {
         return Ok(None);
     };
     Ok(Some(Paused {
-        monitor: monitor_pause(changes, confirmed?, track.clone()),
+        monitor: monitor_pause(playing.changes, confirmed?, track.clone()),
         track,
-        owner,
+        owner: playing.owner,
         output: sink.name.clone(),
         index: sink.index,
-        stream,
+        stream: playing.stream,
         when,
     }))
 }
