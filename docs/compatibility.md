@@ -47,7 +47,9 @@ If you switch On and immediately back to Off, an On report can belong to the fir
 
 On AirPods Pro 2 and Pro 3, open **Audio and playback** and enable **Allow Off Mode**. Once the AirPods confirm it, choose **Off** under **Noise Control**. [Apple’s macOS 27 guide](https://support.apple.com/guide/airpods/dev9812f5cc3/web) explains that selecting Off disables Hearing Protection where available. To leave Off, select another listening mode.
 
-Without a report or saved choice, the [widget default](../plasmoid/contents/ui/Bridge.qml) shows the switch off, following Apple’s opt-in rule. This sends no command. A saved choice applies only to its pair. After rapid changes, a report can still belong to an earlier command. Until the AirPods confirm permission in this session, Off stays unavailable for selection, profiles and the stem cycle.
+Without a report or saved choice, the [widget default](../plasmoid/contents/ui/Bridge.qml) shows the switch off, following Apple’s opt-in rule. This sends no command. A saved choice applies only to its pair.
+
+Until the AirPods confirm permission in this session, Off stays unavailable for selection, profiles and the stem cycle. After rapid changes, a report can still belong to an earlier command. If the AirPods send fewer reports than commands, you may need to reconnect and wait for a fresh report.
 
 ![Demo with a saved permission and no confirmation after reconnecting](images/off-unconfirmed.png)
 

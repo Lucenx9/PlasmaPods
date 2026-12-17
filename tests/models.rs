@@ -238,21 +238,23 @@ fn an_earlier_enable_report_cannot_unlock_off_after_disabling_it() {
 
 #[test]
 fn off_permission_waits_for_the_latest_change_in_a_burst() {
-    for (first, second, first_report, second_report) in [
-        (1, 0, OFF_ALLOWED, OFF_BLOCKED),
-        (0, 1, OFF_BLOCKED, OFF_ALLOWED),
+    for (first, second, reports, final_report) in [
+        (1, 0, [OFF_ALLOWED, OFF_BLOCKED], OFF_ALLOWED),
+        (0, 1, [OFF_BLOCKED, OFF_ALLOWED], OFF_BLOCKED),
+        // The first disable was rejected. Both earlier writes can report On.
+        (0, 1, [OFF_ALLOWED, OFF_ALLOWED], OFF_BLOCKED),
     ] {
         let mut d = Device::default();
         assert!(d.receive(&info("A3063")));
         for value in [first, second, first] {
             d.mark_sent("allowOff", value);
         }
-        for report in [first_report, second_report] {
+        for report in reports {
             assert!(d.receive(&report));
             assert_eq!(d.sent.get("allowOff"), Some(&first));
             assert_off_available(&d, false);
         }
-        assert!(d.receive(&first_report));
+        assert!(d.receive(&final_report));
         assert!(d.sent.is_empty());
         assert_off_available(&d, first == 1);
     }

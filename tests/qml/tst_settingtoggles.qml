@@ -118,7 +118,9 @@ TestCase {
             {tag: "ordered", clicks: 2},
             {tag: "late-reply", clicks: 2, late: true},
             {tag: "coalesced", clicks: 3},
-            {tag: "coalesced-late", clicks: 3, late: true}
+            {tag: "coalesced-late", clicks: 3, late: true},
+            {tag: "skipped-middle", clicks: 3, firstSent: true},
+            {tag: "skipped-middle-late", clicks: 3, firstSent: true, late: true}
         ]
     }
 
@@ -127,11 +129,15 @@ TestCase {
         for (let i = 0; i < data.clicks; ++i) {
             mouseClick(button)
             compare(commands[i], ["demo-0", "remember.allowOff", i % 2 ? "0" : "1"])
+            if (data.firstSent && i === 0)
+                report({savedControls: {allowOff: 1}, device: {settings: {allowOff: 0}, sent: {allowOff: 1}}})
             if (!data.late || i < data.clicks - 1) replies[i]({isError: false})
         }
         const requested = data.clicks % 2
         const savedControls = {allowOff: requested}
         const settings = {allowOff: 1 - requested, mode: 3}
+        if (data.firstSent)
+            report({savedControls, modes: [3, 2], device: {settings: {allowOff: 1}, sent: {allowOff: 1}}})
         report({savedControls, modes: [3, 2], device: {settings, sent: {allowOff: requested}}})
         compare(button.enabledValue, !!requested)
 
