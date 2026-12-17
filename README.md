@@ -4,7 +4,7 @@
 curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
 ```
 
-Run the [installer](scripts/get) as your desktop user on **Linux x86-64 with KDE Plasma 6.3 or later**. Start without `sudo`. You need `curl`, Python 3 and, for signed releases, `gpgv` or `sqv`.
+Run the [installer](scripts/get) as your desktop user on **Linux x86-64 with KDE Plasma 6.3 or later**. Start without `sudo`. You need `curl`, Python 3 and either `gpgv` or `sqv`. You can also [install from Plasma](#install-from-plasma) without a terminal.
 
 PlasmaPods puts AirPods battery levels, noise control and volume in your Plasma panel. Pair your AirPods in Plasma, close other apps using the AirPods control channel, then add **PlasmaPods** in **System Tray Settings** or **Add Widgets**.
 
@@ -19,7 +19,7 @@ PlasmaPods puts AirPods battery levels, noise control and volume in your Plasma 
 
 ## Install or update
 
-**Beta 4** installs for your account and checks for updates daily. The package prompt and the widget’s update page are available in newer builds.
+**[Beta 5](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.5)** adds signed package repositories and an update page in the widget. Already using Beta 4? [Check the upgrade steps](docs/packaging.md#upgrading-from-an-older-beta) for your installation.
 
 On a fresh install, if the installer asks `[Y/n]`, choose how to receive updates.
 
@@ -32,7 +32,11 @@ The installer offers APT on Debian and Ubuntu, DNF on Fedora and Pacman on [supp
 
 ### Install from Plasma
 
-Newer releases also build a [standalone widget](docs/packaging.md#kde-store-widget) for the KDE Store. If you have that widget, open **PlasmaPods** and choose the suggested package manager or **Only for me**. The widget can install and start the service without a terminal. Beta 4 does not include this option.
+1. Download `plasmapods.plasmoid` from the [Beta 5 release](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.5) and [verify it](CONTRIBUTING.md#verify-a-download).
+2. In Plasma, choose **Install Widget From Local File**, select the file and add **PlasmaPods** to your panel.
+3. Open the [standalone widget](docs/packaging.md#kde-store-widget) and choose the suggested package manager or **Only for me**. The widget installs and starts the service.
+
+The full package and the terminal installer already include a widget. Use only one installation method.
 
 ### Check for updates
 

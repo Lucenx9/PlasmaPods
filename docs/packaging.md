@@ -6,7 +6,7 @@ Choose one installation method. A copy in your home directory can shadow the sys
 
 ## KDE Store widget
 
-The standalone widget requires Plasma 6.3 or later on Linux x86-64, the Plasma5Support executable engine, a systemd user session, curl, Python 3 and either gpgv or sqv. Setup becomes available after a signed release with service packages has been promoted. Beta 4 predates this flow.
+The [Beta 5 release](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.5) includes a standalone widget and separate service packages. Setup requires Plasma 6.3 or later on Linux x86-64, the Plasma5Support executable engine, a systemd user session, curl, Python 3 and either gpgv or sqv.
 
 ![PlasmaPods setup with APT selected and a per-user alternative](images/store-setup.png)
 
@@ -17,7 +17,7 @@ The standalone widget requires Plasma 6.3 or later on Linux x86-64, the Plasma5S
 
 The widget starts the service for your account and enables it at login. Debian packages [pkexec](https://packages.debian.org/trixie/pkexec) separately from the desktop agent. Install it and reopen the widget to enable APT. If the desktop has no graphical Polkit agent, choose **Only for me**. A failed package installation never switches methods automatically. If Fedora installed the RPM but could not refresh the repository, [finish DNF setup](#troubleshoot-updates).
 
-Update the widget through the Store. For the service, use the method you chose during setup. In the [system package commands](#system-installation), substitute `plasmapods-service` for `plasmapods`. The two packages conflict because both supply the same service. For a per-user installation, the updater tracks the service version in `$XDG_DATA_HOME/plasmapods-service.json` and leaves the widget alone.
+For a local installation, update the widget with the new `plasmapods.plasmoid` from [GitHub Releases](https://github.com/Lucenx9/PlasmaPods/releases). For a Store installation, update the widget through the Store. The service updates separately using the method you chose during setup. In the [system package commands](#system-installation), substitute `plasmapods-service` for `plasmapods`. The two packages conflict because both supply the same service. For a per-user installation, the updater tracks the service version in `$XDG_DATA_HOME/plasmapods-service.json` and leaves the widget alone.
 
 Removing the widget does not remove a service that other widgets or accounts may use. Follow the [uninstall instructions](../README.md#uninstall) to remove the service separately.
 
@@ -49,7 +49,7 @@ The [updater](../scripts/update) verifies the approved list on protected `main` 
 
 Beta 4’s installer only supports per-user installs. Its original archive is pinned by SHA-256. Existing updaters through Beta 4 read the protected checksum list during migration. Before the first signed update, make sure `gpgv` or `sqv` is installed. If both are missing, install one and [run a manual check](#per-user-updates). The update installs the certificate for subsequent signature checks. For Beta 2, rerun the installer once. Log out and back in after upgrading to load the new widget.
 
-If you installed a DEB or RPM through Beta 4, wait for the first repository-enabled release before switching. On Debian or Ubuntu, [verify the DEB](../CONTRIBUTING.md#verify-a-download) and run `sudo apt install ./plasmapods_*_amd64.deb` in a directory with only that version. On Fedora, remove the old RPM and run the installer to get the signed RPM. This keeps your preferences. Avoid installing the unsigned RPM from GitHub directly.
+DEBs and RPMs through Beta 4 need a one-time upgrade to enable the signed repository. On Debian or Ubuntu, [verify the Beta 5 DEB](../CONTRIBUTING.md#verify-a-download) and run `sudo apt install ./plasmapods_0.1.0.beta.5-1_amd64.deb` in the download directory. On Fedora, remove the old RPM and run the [installer](../README.md#install-or-update) to get the signed RPM. This keeps your preferences. Avoid installing the unsigned RPM from GitHub directly.
 
 ## System installation
 
