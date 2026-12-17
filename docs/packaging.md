@@ -16,7 +16,7 @@ The installer replaces the whole widget directory, including old files. Keep loc
 
 Use the [installer](../README.md#install-or-update) for a new installation. It detects the installed Plasma version, asks before running the package manager with `sudo` and starts the service for the current desktop user. It never switches a per-user installation to a system package. If Pages is still deploying the selected release, retry later or choose the per-user installation explicitly.
 
-The DEB and RPM include the public key and one repository under `https://plasmapods.github.io/packages/`. APT verifies the signed index and package checksums. DNF verifies the metadata and the RPM signature separately. On Fedora, check the fingerprint when DNF asks to import the key. DNF can ask separately for the temporary repository, the RPM and the permanent repository. Confirm each matching prompt so the next refresh can run unattended.
+The DEB and RPM include the public key and one repository under `https://plasmapods.github.io/packages/`. APT verifies the signed index and package checksums. DNF verifies the metadata and the RPM signature separately. On Fedora, check the fingerprint when DNF asks to import the key. DNF can ask separately for the temporary repository, the RPM and the permanent repository. Confirm each matching prompt so the next refresh can run unattended. The fingerprint below identifies the primary key. Its signing subkey is included in the same certificate.
 
 ```text
 56D5 9FF2 5576 7B8C ADB5  9E69 8663 1200 AADE 5DAA
@@ -61,12 +61,19 @@ Tests extract the tarball into a temporary home and exercise updates, removal an
 
 ## Publish the signed repositories
 
-Use the signing machine with GitHub CLI, SSH write access to the site, GnuPG, `apt-utils`, `createrepo-c` and RPM 4.20 with `rpmsign`. The signing key stays in the maintainer’s GnuPG keyring. Back up the private key and revocation certificate securely offline. Only [the public key](../packaging/repository.asc) belongs in Git.
+Merging a change to [the approved release list](../packaging/releases.sha256) on `main` triggers [Publish package repositories](../.github/workflows/publish-packages.yml). The first entry selects one release for both APT and DNF. Creating a tag alone does not publish packages. Releases through Beta 4 lack the embedded checksums.
 
-After promoting a release on main, run `./scripts/publish-packages` from the updated checkout. It downloads the selected archive, checks the promoted digest, compares the public key and verifies the DEB and RPM against the checksums in the archive. It builds signed indexes in `target/packages`. Signing changes the repository RPM digest. The GitHub release assets stay unchanged. Signed metadata has no expiry. A stale mirror could keep serving a previously signed version. Compare the version offered by APT or DNF with the first entry in the protected release list after publication.
+The workflow checks the list against `main` before signing and again before pushing. It verifies the archive digest, the public key and both package checksums. Signing changes the repository RPM digest. The GitHub release assets stay unchanged.
 
-Run `./scripts/publish-packages --publish` to rebuild and push the signed repositories to `docs/packages` on the website’s `gh-pages` branch. Wait for Pages to deploy before announcing the release. A tag alone does not publish the repositories. Releases through Beta 4 lack the embedded checksums.
+Wait for the website’s Pages deployment and compare `https://plasmapods.github.io/packages/version` with the approved tag. Refresh APT and DNF before announcing the release. Signed indexes have no expiry, so a stale mirror can keep offering an older signed version. To retry, run **Publish package repositories** from the Actions tab on `main`. To withdraw all packages, merge an empty list. The workflow publishes signed empty indexes and sets the version to `paused`. Already installed packages stay in place.
 
-To withdraw all packages, merge an empty `packaging/releases.sha256` on main and run `./scripts/publish-packages --publish` from the updated checkout. This replaces both repositories with signed empty indexes and sets `packages/version` to `paused`. Verify that a refresh offers no package. Existing installations are left intact.
+### Signing and site access
+
+The `package-publishing` GitHub environment allows deployments only from the `main` branch. Keep administrator bypass disabled. Review changes to the publishing workflow and [publisher](../scripts/publish-packages) as carefully as changes to the release list.
+
+- `PACKAGE_SIGNING_SUBKEY` contains an ASCII-armored GnuPG signing subkey. Keep the primary private key and revocation certificate off GitHub. Include the public subkey in [the certificate](../packaging/repository.asc) before tagging a release.
+- `SITE_DEPLOY_KEY` is an SSH deploy key with write access only to `PlasmaPods/plasmapods.github.io`. The publisher updates `docs/packages` on `gh-pages`. The workflow pins [GitHub’s Ed25519 host key](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints).
+
+For a local rehearsal with the matching signing key, GitHub CLI, GnuPG, `apt-utils`, `createrepo-c` and `rpmsign`, run `./scripts/publish-packages`. This writes signed indexes to `target/packages`. The `--publish` option also pushes to the live website and requires SSH write access.
 
 For an offline upgrade test, run `bash tests/repositories.sh` after `./scripts/distribute` with the Debian 13, Ubuntu 26.04 and Fedora 45 and 44 Docker images available. The test uses a temporary key, simulated desktop dependencies and isolated package databases.
