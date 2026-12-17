@@ -20,7 +20,10 @@ case ${0##*/} in
     pacman-conf) echo "${REPOS:-core}" ;;
     gpg) echo 'fpr:::::::::0123456789012345678901234567890123456789:' ;;
     gpgv) [[ ${SIGNATURE:-valid} == valid ]] ;;
-    sudo) echo "sudo $*" >> calls; if [[ $1 == tee ]]; then cat >> calls; fi ;;
+    sudo)
+        echo "sudo $*" >> calls
+        if [[ $1 == tee ]]; then cat >> calls; fi
+        if [[ ${!#} == makecache && ${FAIL_CACHE:-no} == yes ]]; then exit 1; fi ;;
     curl) if [[ ${!#} == */version ]]; then echo "${PUBLISHED:-v1.2.3-beta.4}"; else echo package; fi ;;
     *) echo "${0##*/} $*" >> calls ;;
 esac
@@ -51,6 +54,8 @@ done
 run_install fedora
 grep -F '[Y/n]' transcript
 grep -E '^sudo dnf .*repo_gpgcheck=1 .* install --from-repo=plasmapods-install plasmapods-1.2.3~beta.4-1.x86_64$' calls
+if FAIL_CACHE=yes run_install fedora; then exit 1; fi
+grep -F 'retry sudo dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache' transcript
 for distro in arch cachyos endeavouros garuda manjaro; do
     run_install "$distro"
     grep -F '[Y/n]' transcript

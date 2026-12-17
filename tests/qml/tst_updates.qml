@@ -39,11 +39,11 @@ TestCase {
         bridge.state = {status:"offline", language:2}
         const button = item("offlineUpdates")
         verify(button.visible)
-        button.checked = true
+        button.clicked()
         compare(requests, ["UpdateStatus"])
-        verify(findChild(button.parent, "checkUpdates").visible)
-        bridge.state = {status:"ready", current:"one", device:{}}
-        verify(!button.checked)
+        verify(item("checkUpdates").visible)
+        item("preferences").clicked()
+        verify(button.visible && !panel.preferences)
     }
     function test_manual_check() {
         item("openUpdates").clicked()
@@ -79,7 +79,41 @@ TestCase {
         item("openUpdates").clicked()
         verify(!item("checkUpdates").enabled)
         verify(item("automaticUpdates").text.includes("attivi"))
-        verify(item("updateStatus").text.includes("Rete"))
+        verify(item("updateStatus").text.includes("Riproverò"))
+    }
+    function test_restart_during_check_data() {
+        return [
+            {tag:"settings"},
+            {tag:"disconnected", offline:true},
+            {tag:"reconnect", offline:true, reconnect:true},
+            {tag:"transient", keepService:true}
+        ]
+    }
+    function test_restart_during_check(data) {
+        if (data.offline) {
+            bridge.state = {status:"offline", language:2}
+            item("offlineUpdates").clicked()
+        } else {
+            item("openUpdates").clicked()
+        }
+        const original = bridge.state
+        const button = item("checkUpdates")
+        button.clicked()
+        if (!data.keepService) bridge.resetWatch()
+        verify(button.visible && !button.enabled)
+        reject = true
+        info = undefined
+        wait(2300)
+        verify(button.visible && !button.enabled)
+        reject = false
+        info = {method:"user", version:"1.2.3", update:{status:"updated"}}
+        if (data.reconnect) {
+            bridge.state = {status:"starting"}
+            bridge.state = {status:"ready", current:"one", device:{}}
+        } else bridge.state = original
+        tryCompare(button, "enabled", true, 3500)
+        verify(button.visible)
+        verify(item("installedVersion").text.includes("1.2.3"))
     }
     function test_rejected_check() {
         item("openUpdates").clicked()

@@ -11,7 +11,7 @@ const italian = {
     "Last check": "Ultimo controllo",
     "The last update check failed.": "L’ultimo controllo degli aggiornamenti non è riuscito.",
     "No check recorded in this session.": "Nessun controllo in questa sessione.",
-    "Network unavailable. Will retry automatically.": "Rete non disponibile. Riproverò automaticamente.",
+    "Update check delayed. Will retry automatically.": "Controllo rinviato. Riproverò automaticamente.",
     "PlasmaPods is up to date.": "PlasmaPods è aggiornato.",
     "Updated. Log out and back in to reload the widget.": "Aggiornamento completato. Esci e accedi di nuovo per ricaricare il widget.",
     "Updates are temporarily paused.": "Aggiornamenti temporaneamente sospesi.",

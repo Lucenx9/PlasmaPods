@@ -11,6 +11,9 @@ ColumnLayout {
     property var info: ({})
     property bool starting: false
     property bool failed: false
+    property bool retryingStatus: false
+    readonly property bool serviceAvailable: !!api.state.status
+    onServiceAvailableChanged: if (visible && serviceAvailable) refresh()
     property int requestId: 0
     readonly property var update: info.update
     readonly property bool busy: starting || ["checking", "retry"].includes(update?.status)
@@ -27,7 +30,7 @@ ColumnLayout {
         case "updated": return api.translate("Updated. Log out and back in to reload the widget.")
         case "paused": return api.translate("Updates are temporarily paused.")
         case "failed": return api.translate("The last update check failed.")
-        case "retry": return api.translate("Network unavailable. Will retry automatically.")
+        case "retry": return api.translate("Update check delayed. Will retry automatically.")
         case "checking": return api.translate("Checking for updates…")
         case "idle": return api.translate("No check recorded in this session.")
         }
@@ -38,6 +41,14 @@ ColumnLayout {
         const id = ++requestId
         api.call("UpdateStatus", [], reply => {
             if (id !== requestId) return
+            // The updater may restart the D-Bus service while the page is open.
+            if (reply.isError && busy && !serviceAvailable) return
+            if (reply.isError && busy && !retryingStatus) {
+                retryingStatus = true
+                poll.restart()
+                return
+            }
+            retryingStatus = false
             try {
                 info = JSON.parse(String(reply.value))
             } catch (error) {
@@ -55,6 +66,7 @@ ColumnLayout {
         } else {
             requestId++
             poll.stop()
+            retryingStatus = false
             starting = false
         }
     }

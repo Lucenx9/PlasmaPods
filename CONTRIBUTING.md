@@ -2,6 +2,16 @@
 
 Read the [code of conduct](CODE_OF_CONDUCT.md). Use the [bug or hardware form](https://github.com/Lucenx9/PlasmaPods/issues/new/choose). Keep security problems [private](SECURITY.md).
 
+## Run the widget locally
+
+Install the [build requirements](README.md#requirements) and `plasmawindowed`, then run these commands from a Plasma session. The demo uses a simulated pair on a private D-Bus session and leaves Bluetooth and desktop audio settings alone.
+
+```sh
+git clone --depth 1 https://github.com/Lucenx9/PlasmaPods.git
+cd PlasmaPods
+./scripts/demo
+```
+
 ## Bug fixes
 
 Reproduce the problem with a synthetic packet, private D-Bus service or demo widget. Add a failing test, make one focused change and prove the test now passes. Use a short-lived branch from current main. Automated contributors follow [the agent guide](docs/agents/automation.md). Reviewers should inspect the regression itself and what the CI logs actually ran.
@@ -17,7 +27,7 @@ Reproduce the problem with a synthetic packet, private D-Bus service or demo wid
 1. Set the intended version with `./scripts/version set 0.1.0-beta.4` and review the changes through a PR. After checks pass on main, a maintainer pushes the matching annotated tag. Never move a published tag.
 2. Wait for the release workflow to publish the tested packages and build attestations. Beta tags create prereleases.
 3. From that tagged revision, run `./scripts/release-checksum` with an authenticated GitHub CLI. It verifies the archive and checksum manifest against the release workflow, tag and commit, then prints the archive entry. Stop if verification fails.
-4. Review the printed entry in a separate PR for `packaging/releases.sha256`. Keep one line per supported channel, with the recommended download first. Each line contains a lowercase SHA-256 digest, two spaces and `vVERSION/plasmapods-linux-x86_64.tar.gz`. Keep the last stable entry when adding a newer beta. Remove withdrawn versions. An empty list pauses distribution.
+4. Review the printed entry in a separate PR for `packaging/releases.sha256`. Use one recommended release for the installer, APT, DNF and Pacman. Each line contains a lowercase SHA-256 digest, two spaces and `vVERSION/plasmapods-linux-x86_64.tar.gz`. The per-user updater skips prereleases for users already on a stable version. Before promoting a beta after a stable release, remember that all three package repositories follow the first entry. An empty list [pauses distribution](docs/packaging.md#publish-the-signed-repositories).
 5. After merge, wait for [Publish package repositories](.github/workflows/publish-packages.yml) to [verify the files served by Pages](docs/packaging.md#publish-the-signed-repositories) before announcing the release. The installer and timer verify the approved list on protected main against the signature on Pages, then check the archive digest locally. The original Beta 4 archive is pinned by digest for migration. They do not independently verify the build attestation.
 
 ### Verify a download

@@ -40,13 +40,22 @@ async fn systemctl(args: &[&str]) -> Result<String> {
 }
 
 pub struct Updates {
-    pub demo: bool,
+    method: &'static str,
+}
+
+impl Updates {
+    pub fn new(demo: bool) -> Self {
+        // A package upgrade can replace the running executable before the next login.
+        Self {
+            method: installation(demo),
+        }
+    }
 }
 
 #[zbus::interface(name = "io.github.Lucenx9.PlasmaPods.Updates")]
 impl Updates {
     async fn check_updates(&self) -> zbus::fdo::Result<()> {
-        if installation(self.demo) != "user" {
+        if self.method != "user" {
             return Err(zbus::fdo::Error::NotSupported("No per-user updater".into()));
         }
         systemctl(&["start", "--no-block", SERVICE])
@@ -56,7 +65,7 @@ impl Updates {
     }
 
     async fn update_status(&self) -> String {
-        let method = installation(self.demo);
+        let method = self.method;
         let mut info = json!({"version": env!("CARGO_PKG_VERSION"), "method": method});
         if method == "user" {
             info["update"] = user_status().await.unwrap_or_default();
@@ -73,7 +82,28 @@ async fn user_status() -> Result<serde_json::Value> {
         TIMER,
     ])
     .await?;
-    parse_status(&output)
+    let mut info = parse_status(&output)?;
+    // systemd may unload a completed oneshot while its timer is disabled.
+    if info["status"] == "idle"
+        && let Some(last) = last_check()
+    {
+        info["status"] = last["status"].clone();
+        info["last"] = last["last"].clone();
+    }
+    Ok(info)
+}
+
+fn last_check() -> Option<serde_json::Value> {
+    let dir = env::var_os("XDG_RUNTIME_DIR")?;
+    let path = Path::new(&dir).join("plasmapods-update.json");
+    if !path.is_absolute() {
+        return None;
+    }
+    let last: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    match last["status"].as_str()? {
+        "current" | "updated" | "paused" if last["last"].is_string() => Some(last),
+        _ => None,
+    }
 }
 
 fn parse_status(output: &str) -> Result<serde_json::Value> {

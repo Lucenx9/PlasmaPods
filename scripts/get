@@ -70,13 +70,17 @@ ART
         key_digest=2cabc8b8ec96bb66ff9e23c1bd396e9b8cbca7bcdbab00806285529b52237980
         tar -xOzf "$file" plasmapods/target/repository.gpg > key.gpg
         printf '%s  key.gpg\n' "$key_digest" | sha256sum --check -
-        "${fetch[@]}" --max-filesize 4096 https://plasmapods.github.io/packages/releases.sha256.sig > releases.sig
         if command -v gpgv >/dev/null; then
-            gpgv --keyring "$PWD/key.gpg" releases.sig releases
+            verify=(gpgv --keyring "$PWD/key.gpg" releases.sig releases)
         elif command -v sqv >/dev/null; then
-            sqv --keyring "$PWD/key.gpg" --signature-file releases.sig releases
+            verify=(sqv --keyring "$PWD/key.gpg" --signature-file releases.sig releases)
         else
             echo "Install gpgv or sqv to verify PlasmaPods releases." >&2
+            exit 1
+        fi
+        if ! "${fetch[@]}" --max-filesize 4096 https://plasmapods.github.io/packages/releases.sha256.sig > releases.sig ||
+            ! "${verify[@]}"; then
+            echo "Could not verify the release list. If a release is deploying, retry later." >&2
             exit 1
         fi
     fi

@@ -92,7 +92,7 @@ pub async fn serve(
 ) -> Result<zbus::Connection> {
     let conn = Builder::session()
         .serve_at("/PlasmaPods", Interface { state, actions })
-        .serve_at("/PlasmaPods", crate::updates::Updates { demo })
+        .serve_at("/PlasmaPods", crate::updates::Updates::new(demo))
         .build()
         .await?;
     conn.request_name_with_flags(NAME, fdo::RequestNameFlags::DO_NOT_QUEUE)

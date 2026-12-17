@@ -59,7 +59,8 @@ Flickable {
             contentY = Math.min(contentHeight - height, bottom - height + 4)
     }
     onPreferencesChanged: contentY = 0
-    onReadyChanged: if (!ready) preferences = false
+    // Updates belong to the application and stay open across a service restart.
+    onReadyChanged: if (!ready && settingsView.page !== "Updates") preferences = false
     ColumnLayout {
         id: content
         x: 16; y: 16
@@ -69,7 +70,7 @@ Flickable {
         height: panel.ready && !panel.preferences ? Math.max(implicitHeight, panel.height - 32) : implicitHeight
         spacing: 9
         RowLayout {
-            visible: panel.ready
+            visible: panel.ready || panel.preferences
             enabled: visible
             Layout.minimumHeight: 40
             Layout.fillHeight: false
@@ -120,7 +121,8 @@ Flickable {
                 icon.name: panel.preferences ? "go-previous" : "configure"
                 Accessible.name: panel.preferences ? panel.api.translate("Back") : panel.api.translate("AirPods Settings")
                 onClicked: {
-                    if (settingsView.page) {
+                    if (!panel.ready) panel.preferences = false
+                    else if (settingsView.page) {
                         const entry = settingsView.previousEntry
                         settingsView.page = ""
                         if (visualFocus && entry?.visible) entry.forceActiveFocus(Qt.BacktabFocusReason)
@@ -226,7 +228,7 @@ Flickable {
         }
         Preferences {
             id: settingsView
-            visible: panel.ready && panel.preferences
+            visible: panel.preferences
             enabled: visible
             api: panel.api
             Layout.fillWidth: true
@@ -239,7 +241,7 @@ Flickable {
             }
         }
         ColumnLayout {
-            visible: !panel.ready
+            visible: !panel.ready && !panel.preferences
             enabled: visible
             Layout.fillWidth: true
             Layout.topMargin: 35
@@ -342,21 +344,16 @@ Flickable {
                 }
             }
             QQC.Button {
-                id: offlineUpdates
                 objectName: "offlineUpdates"
                 visible: ["offline","unpaired","radio","unavailable","multiple"].includes(panel.state.status)
                 enabled: visible
-                onVisibleChanged: if (!visible) checked = false
                 Layout.alignment: Qt.AlignHCenter
                 text: panel.api.translate("About and updates")
                 icon.name: "system-software-update"
-                checkable: true
-            }
-            Updates {
-                api: panel.api
-                visible: offlineUpdates.checked
-                enabled: visible
-                Layout.fillWidth: true
+                onClicked: {
+                    settingsView.page = "Updates"
+                    panel.preferences = true
+                }
             }
         }
     }

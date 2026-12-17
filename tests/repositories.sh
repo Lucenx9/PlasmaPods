@@ -162,25 +162,29 @@ docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$t
     sed "s@https://plasmapods.github.io/packages/@file:///packages/@" /packages/plasmapods.repo > packaging/plasmapods.repo
     cp /packages/repository.asc packaging/
     echo fixture > target/native.sha256
-    echo y > answer
+    # Accept the installer default, key imports and transaction, then decline the permanent key.
+    printf "\ny\ny\ny\nn\n" > answer
     printf "[plasmapods]\nname=Existing\nenabled=0\nbaseurl=file:///unused/\n" > /etc/yum.repos.d/previous.repo
     sudo() {
         shift
         if [[ $1 == --repofrompath=* ]]; then
-            dnf -y --repo plasmapods-install "$@" || return 1
+            dnf --repo plasmapods-install "$@" || return 1
             rm /etc/yum.repos.d/previous.repo
             cp packaging/plasmapods.repo /etc/yum.repos.d/plasmapods.repo
             cp packaging/repository.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-plasmapods
         else
-            dnf -y "$@"
+            dnf "$@"
         fi
     }
     rpm() { echo 6.8.4; }
     curl() { cat /packages/version; }
     systemctl() { true; }
     export -f sudo rpm curl systemctl
-    bash scripts/install-native auto "$TAG"
+    if bash scripts/install-native auto "$TAG" > log 2>&1; then cat log; exit 1; fi
+    cat log
+    grep -F "Installed. To enable updates, retry sudo dnf" log
     rpmkeys --list | grep -i "$KEY"
+    echo y | dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache
     dnf --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache </dev/null
     test -x /usr/bin/plasmapods
 '
