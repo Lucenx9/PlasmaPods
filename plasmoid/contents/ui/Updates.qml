@@ -1,0 +1,137 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as QQC
+import org.kde.kirigami as K
+
+ColumnLayout {
+    id: root
+    required property Bridge api
+    spacing: 10
+    readonly property string updateInterface: api.service + ".Updates"
+    property var info: ({})
+    property bool starting: false
+    property bool failed: false
+    property int requestId: 0
+    readonly property var update: info.update
+    readonly property bool busy: starting || ["checking", "retry"].includes(update?.status)
+    readonly property string message: {
+        if (failed) return api.translate("Could not check for updates.")
+        if (starting) return api.translate("Checking for updates…")
+        switch (info.method) {
+        case "system": return api.translate("Updates are managed by your package manager.")
+        case "source": return api.translate("Rebuild from source to update PlasmaPods.")
+        case "demo": return api.translate("Updates are disabled in demo mode.")
+        }
+        switch (update?.status) {
+        case "current": return api.translate("PlasmaPods is up to date.")
+        case "updated": return api.translate("Updated. Log out and back in to reload the widget.")
+        case "paused": return api.translate("Updates are temporarily paused.")
+        case "failed": return api.translate("The last update check failed.")
+        case "retry": return api.translate("Network unavailable. Will retry automatically.")
+        case "checking": return api.translate("Checking for updates…")
+        case "idle": return api.translate("No check recorded in this session.")
+        }
+        return api.translate("Update status unavailable.")
+    }
+
+    function refresh() {
+        const id = ++requestId
+        api.call("UpdateStatus", [], reply => {
+            if (id !== requestId) return
+            try {
+                info = JSON.parse(String(reply.value))
+            } catch (error) {
+                info = {}
+            }
+            starting = false
+            if (busy) poll.restart()
+        }, updateInterface)
+    }
+
+    onVisibleChanged: {
+        if (visible) {
+            failed = false
+            refresh()
+        } else {
+            requestId++
+            poll.stop()
+            starting = false
+        }
+    }
+    Timer {
+        id: poll
+        interval: root.update?.status === "retry" ? 30000 : 2000
+        onTriggered: if (root.visible) root.refresh()
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 12
+        K.Icon {
+            source: Qt.resolvedUrl("../images/coppia.svg")
+            implicitWidth: 42
+            implicitHeight: 42
+            Accessible.ignored: true
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            QQC.Label {
+                text: "PlasmaPods"
+                font.bold: true
+                font.pointSize: K.Theme.defaultFont.pointSize * 1.12
+            }
+            QQC.Label {
+                objectName: "installedVersion"
+                text: root.api.translate("Version") + " " + (root.info.version ?? "—")
+                textFormat: Text.PlainText
+                opacity: 0.8
+            }
+        }
+    }
+    K.Separator { Layout.fillWidth: true }
+    QQC.Label {
+        objectName: "automaticUpdates"
+        Layout.fillWidth: true
+        visible: !!root.update
+        wrapMode: Text.Wrap
+        text: root.api.translate(root.update?.automatic ? "Automatic updates enabled" : "Automatic updates disabled")
+        font.bold: true
+    }
+    QQC.Label {
+        objectName: "updateStatus"
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: root.message
+    }
+    QQC.Label {
+        objectName: "lastCheck"
+        Layout.fillWidth: true
+        visible: !!root.update?.last && !root.busy
+        text: root.api.translate("Last check") + " · " + (root.update?.last ?? "")
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        opacity: 0.8
+    }
+    QQC.Button {
+        objectName: "checkUpdates"
+        Layout.fillWidth: true
+        Layout.minimumHeight: 38
+        icon.name: "view-refresh"
+        visible: root.info.method === "user"
+        enabled: visible && !root.busy
+        text: root.api.translate("Check for updates")
+        onClicked: {
+            root.starting = true
+            root.failed = false
+            const id = ++root.requestId
+            root.api.call("CheckUpdates", [], reply => {
+                if (id !== root.requestId) return
+                if (reply.isError) {
+                    root.failed = true
+                    root.starting = false
+                } else {
+                    poll.restart()
+                }
+            }, root.updateInterface)
+        }
+    }
+}

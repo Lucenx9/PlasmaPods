@@ -4,6 +4,8 @@ Description=Install verified PlasmaPods updates
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/plasmapods-update
-TimeoutStartSec=10min
+# Three network retries wait up to 80 minutes in total.
+TimeoutStartSec=2h
+NotifyAccess=all
 NoNewPrivileges=yes
 UMask=0077

@@ -40,6 +40,8 @@ grep -q 'Unverified package' log || { cat log; exit 1; }
 rm corrupt
 scripts/publish-packages
 cp packaging/* scripts/install-native target/packages/
+gpg --export > target/packages/key.gpg
+gpgv --keyring "$tmp/target/packages/key.gpg" target/packages/releases.sha256.sig packaging/releases.sha256
 # Seed the package databases with an earlier revision to exercise upgrade discovery.
 cat > old.spec <<'SPEC'
 Name: plasmapods
@@ -64,6 +66,11 @@ cp RPMS/*/*.rpm target/packages/
 chmod -R a+rX target/packages
 for image in debian:trixie ubuntu:26.04; do
 docker run --rm --network none -v "$tmp/target/packages:/packages:ro" "$image" bash -euc '
+    if command -v sqv >/dev/null; then
+        sqv --keyring /packages/key.gpg --signature-file /packages/releases.sha256.sig /packages/releases.sha256
+    else
+        gpgv --keyring /packages/key.gpg /packages/releases.sha256.sig /packages/releases.sha256
+    fi
     rm /etc/apt/sources.list.d/*
     # Local file mirrors have an empty hostname in APT.
     sed "s/origin plasmapods.github.io/origin \"\"/" /packages/plasmapods.pref > /etc/apt/preferences.d/fixture.pref
@@ -175,6 +182,7 @@ scripts/publish-packages --publish
 if scripts/check-published-packages; then exit 1; fi
 git -C pages pull -q --ff-only
 scripts/check-published-packages
+gpgv --keyring "$tmp/target/packages/key.gpg" pages/docs/packages/releases.sha256.sig packaging/releases.sha256
 test -f pages/docs/index.html
 cd pages/docs/packages
 test ! -s apt/Packages

@@ -61,8 +61,16 @@ TestCase {
         }, 500, "Large labels must fit without eliding section names")
     }
 
+    function test_demo_version() {
+        findChild(panel, "openUpdates").clicked()
+        tryCompare(findChild(panel, "updateStatus"), "text",
+                   bridge.translate("Updates are disabled in demo mode."))
+        verify(!findChild(panel, "checkUpdates").visible)
+        verify(findChild(panel, "installedVersion").text.includes("."))
+    }
+
     function test_section_targets() {
-        for (const page of ["Audio", "Profiles", "Hardware", "Desktop", "Nearby", "History", "Diagnostics"]) {
+        for (const page of ["Audio", "Profiles", "Hardware", "Desktop", "Nearby", "History", "Diagnostics", "Updates"]) {
             const row = findChild(panel, "open" + page)
             if (!row.visible) continue
             compare(row.Accessible.role, Accessible.Button, row.objectName)

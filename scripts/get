@@ -33,7 +33,7 @@ install_plasmapods() (
         metadata="${XDG_DATA_HOME:-$HOME/.local/share}/plasma/plasmoids/io.github.Lucenx9.PlasmaPods/metadata.json"
         if current=$(widget_version "$metadata" 2>/dev/null) && [[ $current != 0.1.0-beta.2 ]]; then
             echo "PlasmaPods is already installed. Checking for updates."
-            systemctl --user start plasmapods-update.service
+            systemctl --user start --no-block plasmapods-update.service
             exit 0
         fi
     fi
@@ -54,6 +54,21 @@ install_plasmapods() (
     fi
     "${fetch[@]}" --max-filesize 134217728 "https://github.com/$repo/releases/download/$path" > "$file"
     printf '%s  %s\n' "$digest" "$file" | sha256sum --check -
+    # Only the exact, already published Beta 4 archive predates signed release lists.
+    if [[ $digest != e8e406a9afa1b3026fe6cc7d56b5938a3736308f5bc1b98110588a3408c68921 ]]; then
+        key_digest=2cabc8b8ec96bb66ff9e23c1bd396e9b8cbca7bcdbab00806285529b52237980
+        tar -xOzf "$file" plasmapods/target/repository.gpg > key.gpg
+        printf '%s  key.gpg\n' "$key_digest" | sha256sum --check -
+        "${fetch[@]}" --max-filesize 4096 https://plasmapods.github.io/packages/releases.sha256.sig > releases.sig
+        if command -v gpgv >/dev/null; then
+            gpgv --keyring "$PWD/key.gpg" releases.sig releases
+        elif command -v sqv >/dev/null; then
+            sqv --keyring "$PWD/key.gpg" --signature-file releases.sig releases
+        else
+            echo "Install gpgv or sqv to verify PlasmaPods releases." >&2
+            exit 1
+        fi
+    fi
     tar --no-same-owner -xzf "$file"
     if [[ v$(widget_version plasmapods/plasmoid/metadata.json) != "${path%/*}" ]]; then
         echo "Archive version does not match the verified release." >&2
