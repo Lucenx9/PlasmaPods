@@ -51,6 +51,7 @@ ColumnLayout {
             retryingStatus = false
             try {
                 info = JSON.parse(String(reply.value))
+                failed = false
             } catch (error) {
                 info = {}
             }
