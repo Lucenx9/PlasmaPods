@@ -119,29 +119,37 @@ TestCase {
         }
     }
 
-    function test_one_airpod_after_reconnect() {
+    function test_permission_after_reconnect_data() {
+        return [
+            {tag:"off", key:"allowOff", mode:1, message:"AirPods haven’t confirmed that Off mode is available."},
+            {tag:"anc", key:"one", mode:2, message:"AirPods haven’t confirmed noise cancellation with one AirPod."}
+        ]
+    }
+
+    function test_permission_after_reconnect(data) {
         const original = bridge.state
-        const model = {controls:["mode","one"]}
-        const message = "AirPods haven’t confirmed noise cancellation with one AirPod."
+        const {key, mode, message} = data
+        const model = {controls:["mode", key]}
+        const saved = {[key]:1}
         function report(current, settings, modes, savedControls) {
             bridge.state = {status:"ready", current, modes, savedControls, device:{model, worn:1, settings}}
         }
         try {
             showPage(listening)
-            report("first", {one:1, mode:3}, [3,2], {one:1})
-            const one = findChild(playback, "one")
-            const anc = findChild(listening, "mode2")
-            verify(one.enabledValue && anc.enabled && !anc.selected)
+            report("first", {[key]:1, mode:3}, [3,mode], saved)
+            const toggle = findChild(playback, key)
+            const choice = findChild(listening, "mode" + mode)
+            verify(toggle.enabledValue && choice.enabled && !choice.selected)
             bridge.state = {status:"offline", current:"first"}
-            report("first", {mode:3}, [3], {one:1})
-            verify(one.enabledValue && one.text.endsWith(bridge.translate("saved")))
-            verify(!anc.enabled && hasMessage(message))
+            report("first", {mode:3}, [3], saved)
+            verify(toggle.enabledValue && toggle.text.endsWith(bridge.translate("saved")))
+            verify(!choice.enabled && hasMessage(message), "A saved permission is still unconfirmed")
             report("second", {mode:3}, [3], {})
-            verify(!anc.enabled && !hasMessage(message))
-            report("first", {one:0, mode:3}, [3], {one:1})
-            verify(!one.enabledValue && !anc.enabled && !hasMessage(message))
-            report("first", {one:1, mode:3}, [3,2], {one:1})
-            verify(anc.enabled && !anc.selected && !hasMessage(message))
+            verify(!toggle.enabledValue && !choice.enabled && !hasMessage(message))
+            report("first", {[key]:0, mode:3}, [3], saved)
+            verify(!toggle.enabledValue && !choice.enabled && !hasMessage(message))
+            report("first", {[key]:1, mode:3}, [3,mode], saved)
+            verify(toggle.enabledValue && choice.enabled && !choice.selected && !hasMessage(message))
             compare(commands, 0)
         } finally {
             bridge.state = original

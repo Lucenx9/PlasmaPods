@@ -113,6 +113,62 @@ TestCase {
         compare(commands.length, 2)
     }
 
+    function test_fresh_permission_after_reversal_data() {
+        return [
+            {tag: "ordered", clicks: 2},
+            {tag: "late-reply", clicks: 2, late: true},
+            {tag: "coalesced", clicks: 3},
+            {tag: "coalesced-late", clicks: 3, late: true},
+            {tag: "skipped-middle", clicks: 3, firstSent: true},
+            {tag: "skipped-middle-late", clicks: 3, firstSent: true, late: true}
+        ]
+    }
+
+    function test_fresh_permission_after_reversal(data) {
+        const button = open("Audio", "allowOff")
+        for (let i = 0; i < data.clicks; ++i) {
+            mouseClick(button)
+            compare(commands[i], ["demo-0", "remember.allowOff", i % 2 ? "0" : "1"])
+            if (data.firstSent && i === 0)
+                report({savedControls: {allowOff: 1}, device: {settings: {allowOff: 0}, sent: {allowOff: 1}}})
+            if (!data.late || i < data.clicks - 1) replies[i]({isError: false})
+        }
+        const requested = data.clicks % 2
+        const savedControls = {allowOff: requested}
+        const settings = {allowOff: 1 - requested, mode: 3}
+        if (data.firstSent)
+            report({savedControls, modes: [3, 2], device: {settings: {allowOff: 1}, sent: {allowOff: 1}}})
+        report({savedControls, modes: [3, 2], device: {settings, sent: {allowOff: requested}}})
+        compare(button.enabledValue, !!requested)
+
+        // The next report disagrees with the latest click and the service clears sent.
+        const modes = settings.allowOff ? [3, 2, 1] : [3, 2]
+        report({savedControls, modes, device: {settings}})
+        if (data.late) replies[data.clicks - 1]({isError: false})
+        compare(button.enabledValue, !!settings.allowOff)
+        verify(!button.awaitingReport)
+        mouseClick(button)
+        compare(commands[data.clicks], ["demo-0", "remember.allowOff", String(requested)])
+    }
+
+    function test_first_permission_send_is_also_the_last_choice() {
+        const button = open("Audio", "allowOff")
+        mouseClick(button)
+        mouseClick(button)
+        mouseClick(button)
+        compare(commands.map(args => args[2]), ["1", "0", "1"])
+        report({device: {settings: {allowOff: 0}, sent: {allowOff: 1}}})
+        replies[0]({isError: false})
+        report({device: {settings: {allowOff: 1}}})
+        report({device: {settings: {allowOff: 1}, sent: {allowOff: 0}}})
+        replies[1]({isError: false})
+        verify(button.enabledValue, "The third click still wants On")
+        replies[2]({isError: false})
+        report({device: {settings: {allowOff: 0}, sent: {allowOff: 1}}})
+        report({device: {settings: {allowOff: 1}}})
+        verify(button.enabledValue && !button.awaitingReport)
+    }
+
     function test_unconfirmed_audio_choices() {
         const savedControls = {allowOff: 0, one: 0}
         const model = {number: "A3047", controls: ["allowOff", "one"]}

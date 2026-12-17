@@ -43,6 +43,18 @@ If you switch On and immediately back to Off, an On report can belong to the fir
 
 [Apple’s guide](https://support.apple.com/en-us/104979) describes the feature without specifying a macOS default. With no report or saved choice, the switch shows Off as a **widget default** from [Bridge.qml](../plasmoid/contents/ui/Bridge.qml). That hint sends no command. The [setting and speech packets](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/AAP%20Definitions.md#conversational-awareness) have synthetic coverage. The exact speech stages remain unverified on hardware.
 
+### Off listening mode
+
+On AirPods Pro 2 and Pro 3, open **Audio and playback** and enable **Allow Off Mode**. Once the AirPods confirm it, choose **Off** under **Noise Control**. [Apple’s macOS 27 guide](https://support.apple.com/guide/airpods/dev9812f5cc3/web) explains that selecting Off disables Hearing Protection where available. To leave Off, select another listening mode.
+
+Without a report or saved choice, the [widget default](../plasmoid/contents/ui/Bridge.qml) shows the switch off, following Apple’s opt-in rule. This sends no command. A saved choice applies only to its pair.
+
+Until the AirPods confirm permission in this session, Off stays unavailable for selection, profiles and the stem cycle. After rapid changes, a report can still belong to an earlier command. If the AirPods send fewer reports than commands, you may need to reconnect and wait for a fresh report.
+
+![Demo with a saved permission and no confirmation after reconnecting](images/off-unconfirmed.png)
+
+The [0x34 permission and 0x0D mode](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md) have synthetic coverage. [podsd reports](https://github.com/madeitdisfar/podsd/blob/9a33ce47cd304a19cfc049ed5582acd06ed4d070/src/settings.rs#L16-L21) that some AirPods Pro 3 never report the permission. On such firmware, Off may remain unavailable in PlasmaPods. Hardware behavior remains unverified here.
+
 ### Noise cancellation with one AirPod
 
 [Apple documents this option](https://support.apple.com/guide/airpods/adjust-listening-mode-settings-dev6d977ff21/web) for AirPods 4 (ANC), AirPods 5 and AirPods Pro. Turn on **Noise Cancellation with One AirPod** in **Audio and playback**. The switch leaves the current listening mode unchanged. With one AirPod in your ear, wait for the AirPods to confirm the setting, then select **ANC** under **Noise Control**.

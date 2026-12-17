@@ -41,6 +41,9 @@ pub struct Device {
     pub settings: std::collections::BTreeMap<&'static str, u8>,
     #[serde(skip)]
     pub superseded_conversation_on: bool,
+    /// Earlier Allow Off writes that may still have a reply in flight.
+    #[serde(skip)]
+    pub superseded_allow_off: usize,
     pub stem: bool,
     pub worn: Option<u8>,
     /// AACP reports primary and secondary. Their physical sides can swap.
@@ -155,6 +158,9 @@ impl Device {
             if key == "conversation" {
                 self.superseded_conversation_on = previous == Some(1) && value == 0;
             }
+            if key == "allowOff" && previous.is_some() {
+                self.superseded_allow_off += 1;
+            }
         }
     }
 
@@ -226,6 +232,12 @@ impl Device {
             return false;
         };
         self.settings.insert(key, value);
+        // Reports have no request ID and a rejected write can return the
+        // opposite value. Count replies regardless of value before allowing Off.
+        if *key == "allowOff" && self.superseded_allow_off > 0 {
+            self.superseded_allow_off -= 1;
+            return true;
+        }
         // After a quick On → Off, the first On can answer the earlier command.
         // Keep Off pending for readback, but accept the next report either way.
         let reversed =

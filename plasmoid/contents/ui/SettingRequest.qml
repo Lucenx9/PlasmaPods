@@ -7,6 +7,7 @@ ReadbackTimer {
     property bool available: true
     property bool deviceSetting: false
     readonly property int sentValue: api.sent[setting] ?? -1
+    property int sentPermission: -1
     // A sent hint can be displayed but cannot confirm a device setting.
     property int reported: {
         if (!deviceSetting) return api.state[setting] ? 1 : 0
@@ -26,16 +27,27 @@ ReadbackTimer {
 
     // Wait can skip a round trip back to the original value.
     onTriggered: if (latest === lastAccepted) requests = []
-    // Restored choices have no local edit to start the readback timer.
-    onSentValueChanged: if (deviceSetting && sentValue >= 0 && !latest) restart()
+    onSentValueChanged: {
+        if (!deviceSetting || sentValue < 0) return
+        // Restored choices have no local edit to start the readback timer.
+        if (!latest) restart()
+        else if (setting === "allowOff") sentPermission = sentValue
+    }
     onPairChanged: {
         requests = []
+        sentPermission = -1
         if (deviceSetting && sentValue >= 0) restart()
     }
     onReportedChanged: {
-        if (!latest || reported < 0) return
-        // For on → off → on, the first on report must leave both later clicks pending.
-        const index = requests.findIndex(request => Number(request.value) === reported)
+        if (reported < 0) return
+        // The service filters earlier Allow Off replies. Match the sent choice
+        // even on rejection. Wait can skip the middle of On → Off → On.
+        const lastAcceptedIndex = sentPermission < 0 ? -1 : requests.indexOf(lastAccepted)
+        const choice = sentPermission < 0 ? reported : sentPermission
+        sentPermission = -1
+        if (!latest) return
+        const index = requests.findIndex((request, i) =>
+            i >= lastAcceptedIndex && Number(request.value) === choice)
         requests = index < 0 ? [] : requests.slice(index + 1)
     }
 

@@ -188,24 +188,74 @@ fn profiles_select_their_physical_design() {
     }
 }
 
+const OFF_ALLOWED: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0];
+const OFF_BLOCKED: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x34, 2, 0, 0, 0];
+
+#[track_caller]
+fn assert_off_available(device: &Device, enabled: bool) {
+    assert_eq!(device.available_modes().contains(&1), enabled);
+    assert_eq!(device.command("mode", 1).is_some(), enabled);
+    assert_eq!(device.command("cycle", 7).is_some(), enabled);
+}
+
 #[test]
 fn off_requires_confirmation_for_direct_and_stem_selection() {
     for number in ["A3048", "A3063"] {
         let mut d = Device::default();
         assert!(d.receive(&info(number)));
-        let check = |device: &Device, enabled: bool| {
-            assert_eq!(device.available_modes().contains(&1), enabled, "{number}");
-            assert_eq!(device.command("mode", 1).is_some(), enabled, "{number}");
-            assert_eq!(device.command("cycle", 7).is_some(), enabled, "{number}");
-        };
-        check(&d, false);
+        assert_off_available(&d, false);
+        assert_eq!(d.command("allowOff", 1), Some(OFF_ALLOWED));
         d.mark_sent("allowOff", 1);
-        check(&d, false);
-        assert!(d.receive(&[4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0]));
-        check(&d, true);
+        assert_off_available(&d, false);
+        assert!(d.receive(&OFF_ALLOWED));
+        assert_off_available(&d, true);
+        assert_eq!(d.command("allowOff", 0), Some(OFF_BLOCKED));
         d.mark_sent("allowOff", 0);
-        check(&d, false);
-        assert!(d.receive(&[4, 0, 4, 0, 9, 0, 0x34, 2, 0, 0, 0]));
-        check(&d, false);
+        assert_off_available(&d, false);
+        assert!(d.receive(&OFF_BLOCKED));
+        assert_off_available(&d, false);
+    }
+}
+
+#[test]
+fn an_earlier_enable_report_cannot_unlock_off_after_disabling_it() {
+    for (number, readback) in [("A3048", OFF_BLOCKED), ("A3063", OFF_ALLOWED)] {
+        let mut d = Device::default();
+        assert!(d.receive(&info(number)));
+        d.mark_sent("allowOff", 1);
+        d.mark_sent("allowOff", 0);
+        assert!(d.receive(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0]));
+        assert!(!d.receive(&[4, 0, 4, 0, 9, 0, 0x34, 0, 0, 0, 0]));
+        assert!(d.receive(&OFF_ALLOWED));
+        assert_off_available(&d, false);
+        assert_eq!((d.settings["allowOff"], d.sent["allowOff"]), (1, 0));
+
+        assert!(d.receive(&readback));
+        assert!(d.sent.is_empty());
+        assert_off_available(&d, readback == OFF_ALLOWED);
+    }
+}
+
+#[test]
+fn off_permission_waits_for_the_latest_change_in_a_burst() {
+    for (first, second, reports, final_report) in [
+        (1, 0, [OFF_ALLOWED, OFF_BLOCKED], OFF_ALLOWED),
+        (0, 1, [OFF_BLOCKED, OFF_ALLOWED], OFF_BLOCKED),
+        // The first disable was rejected. Both earlier writes can report On.
+        (0, 1, [OFF_ALLOWED, OFF_ALLOWED], OFF_BLOCKED),
+    ] {
+        let mut d = Device::default();
+        assert!(d.receive(&info("A3063")));
+        for value in [first, second, first] {
+            d.mark_sent("allowOff", value);
+        }
+        for report in reports {
+            assert!(d.receive(&report));
+            assert_eq!(d.sent.get("allowOff"), Some(&first));
+            assert_off_available(&d, false);
+        }
+        assert!(d.receive(&final_report));
+        assert!(d.sent.is_empty());
+        assert_off_available(&d, first == 1);
     }
 }
