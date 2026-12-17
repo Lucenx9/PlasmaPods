@@ -66,7 +66,7 @@ TestCase {
         const original = bridge.state
         const device = {
             model: { controls: ["optimized"] }, levels: [80], charging: [false], optimized: [true],
-            firmware: "61.1234567890123456.1234", extra_firmware: ["FW2", "1.0", "9441861"], settings: {}
+            firmware: "61." + "1234567890".repeat(8), extra_firmware: ["FW2", "1.0", "9441861"], settings: {}
         }
         try {
             bridge.state = { status: "ready", device }
@@ -83,10 +83,16 @@ TestCase {
                 verify(toggle.text.endsWith(bridge.translate("sent")))
                 compare(findChild(ring, "optimizedStatus").text, language === 2 ? "Ottimizzata" : "Optimized")
                 compare(ring.level, 80)
+                // Values share one column so the firmware table reads down a single edge.
                 const versions = findChild(details, "versions")
-                verify(versions.text.includes("9441861"))
-                verify(versions.text.includes(device.firmware))
-                verify(!versions.truncated)
+                verify(waitForPolish(versions.Window.window))
+                const values = versions.children.filter(cell => cell.objectName === "value")
+                compare(values.map(cell => cell.text), [device.firmware, ...device.extra_firmware])
+                compare(values[1].Accessible.name, "Firmware 2 FW2")
+                verify(values[0].x > 0)
+                compare(new Set(values.map(cell => cell.x)).size, 1)
+                verify(values[0].lineCount > 1)
+                verify(values.every(cell => cell.contentWidth <= cell.width + 1 && cell.x + cell.width <= versions.width))
             }
         } finally {
             bridge.state = original

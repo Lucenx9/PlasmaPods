@@ -58,17 +58,48 @@ ColumnLayout {
         font.pixelSize: 12
         opacity: 0.85
     }
-    QQC.Label {
+    // One table keeps every value on one edge, whatever the label width.
+    GridLayout {
+        id: versions
         objectName: "versions"
         Layout.fillWidth: true
-        textFormat: Text.PlainText
-        wrapMode: Text.WrapAnywhere
-        text: {
+        columns: 2
+        columnSpacing: 12
+        rowSpacing: 0
+        readonly property var serialRows: details.serials.map((sn, i) => [["AirPods",
+            details.api.translate("Left"), details.api.translate("Right")][i], sn]).filter(row => row[1])
+        readonly property var rows: {
             const device = details.api.state.device
             const values = [device?.firmware || "—", ...(device?.extra_firmware ?? [])]
             const labels = ["Firmware", "Firmware 2", "Software", details.api.translate("Version 3")]
-            return values.map((value, i) => value ? labels[i] + "  " + value : "").filter(Boolean).join("\n")
+            return values.map((value, i) => [labels[i], value]).filter(row => row[1]).concat(serialRows)
         }
+        readonly property var cells: [].concat(...rows)
+        Repeater {
+            model: versions.cells
+            QQC.Label {
+                required property string modelData
+                required property int index
+                readonly property bool value: index % 2 === 1
+                objectName: value ? "value" : ""
+                // Read each row as one node so a value never loses its label.
+                Accessible.ignored: !value
+                Accessible.name: value ? versions.cells[index - 1] + " " + modelData : modelData
+                text: modelData
+                textFormat: Text.PlainText
+                opacity: value ? 1 : 0.8
+                wrapMode: value ? Text.WrapAnywhere : Text.NoWrap
+                Layout.fillWidth: value
+                Layout.alignment: Qt.AlignTop
+            }
+        }
+    }
+    QQC.Label {
+        objectName: "serialUnavailable"
+        Layout.fillWidth: true
+        visible: details.serials.length > 0 && !versions.serialRows.length
+        wrapMode: Text.Wrap
+        text: details.api.translate("Serial number unavailable")
     }
     QQC.Button {
         objectName: "serialToggle"
@@ -85,15 +116,6 @@ ColumnLayout {
                 details.serials = reply.isError ? [null] : JSON.parse(reply.value)
             })
         }
-    }
-    QQC.Label {
-        Layout.fillWidth: true
-        visible: details.serials.length > 0
-        textFormat: Text.PlainText
-        wrapMode: Text.WrapAnywhere
-        text: details.serials.map((sn,i) => sn ? ["AirPods",details.api.translate("Left"),
-              details.api.translate("Right")][i] + "  " + sn : "").filter(Boolean).join("\n")
-              || details.api.translate("Serial number unavailable")
     }
     RowLayout {
         QQC.TextField {

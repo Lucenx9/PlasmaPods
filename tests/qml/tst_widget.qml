@@ -221,6 +221,12 @@ TestCase {
             verify(!bridge.previous.includes("DEMO123"))
             mouseClick(findChild(panel, "serialToggle"))
             tryVerify(() => details.serials[0] === "DEMO123")
+            const versions = findChild(details, "versions")
+            verify(waitForPolish(versions.Window.window))
+            const values = versions.children.filter(cell => cell.objectName === "value")
+            compare(values[values.length - 1].text, "DEMO123")
+            verify(values[0].x > 0)
+            compare(new Set(values.map(cell => cell.x)).size, 1)
             const editor = findChild(panel, "nameEditor")
             editor.text = "Caffè"
             mouseClick(findChild(panel, "rename"))
