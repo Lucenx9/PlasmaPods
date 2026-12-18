@@ -24,7 +24,9 @@ case ${0##*/} in
     sudo)
         echo "sudo $*" >> calls
         if [[ $1 == tee ]]; then cat >> calls; fi
-        if [[ ${!#} == makecache && ${FAIL_CACHE:-no} == yes ]]; then exit 1; fi ;;
+        if [[ ${!#} == makecache && ${FAIL_CACHE:-no} == yes ]]; then exit 1; fi
+        if [[ $1 == pacman-key && $2 == --list-keys ]]; then [[ ${KNOWN_KEY:-no} == yes ]]; exit; fi
+        if [[ $1 == pacman && ${FAIL_PACMAN:-no} == yes ]]; then exit 1; fi ;;
     curl) if [[ ${!#} == */version ]]; then echo "${PUBLISHED:-v1.2.3-beta.4}"; else echo package; fi ;;
     *) echo "${0##*/} $*" >> calls ;;
 esac
@@ -68,6 +70,11 @@ for distro in arch cachyos endeavouros garuda manjaro; do
 done
 run_install arch Y
 grep -Fx "sudo pacman -U ./$pkg" calls
+# A declined package keeps the keyring as it was.
+if FAIL_PACMAN=yes run_install arch; then exit 1; fi
+grep -Fx 'sudo pacman-key --delete 0123456789012345678901234567890123456789' calls
+if FAIL_PACMAN=yes KNOWN_KEY=yes run_install arch; then exit 1; fi
+if grep -F -- --delete calls; then exit 1; fi
 if REPOS=plasmapods run_install arch; then exit 1; fi
 test ! -s calls
 if SIGNATURE=invalid run_install arch; then exit 1; fi

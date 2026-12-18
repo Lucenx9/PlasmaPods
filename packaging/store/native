@@ -30,7 +30,11 @@ if [[ -n $file ]]; then
     fi
 fi
 # Pass a fixed program from the widget, never a path that can change during authorization.
+status=0
 pkexec --disable-internal-agent /usr/bin/bash -c "$(<"$store/system")" plasmapods-service \
-    "$manager" "$version" "$digest" "$signature" < "$payload"
+    "$manager" "$version" "$digest" "$signature" < "$payload" || status=$?
+# 78 means DNF installed the service but could not set up its updates.
+(( status == 0 || status == 78 )) || exit "$status"
 systemctl --user daemon-reload
 systemctl --user enable --now plasmapods.service
+exit "$status"
