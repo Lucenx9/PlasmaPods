@@ -56,7 +56,7 @@ PlasmaCore.Dialog {
                 QQC.Label {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
-                    text: popup.api.state.pairs?.find(p => p.id === popup.pairId)?.name ?? ""
+                    text: popup.api.pairName(popup.api.state.pairs?.findIndex(p => p.id === popup.pairId) ?? -1)
                     textFormat: Text.PlainText
                     font.bold: true
                     font.pixelSize: 17

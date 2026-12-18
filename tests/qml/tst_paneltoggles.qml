@@ -176,6 +176,30 @@ TestCase {
         tryCompare(menu, "visible", false)
     }
 
+    function test_toggle_menu_returns_focus_data() {
+        return [{tag: "keyboard", keyboard: true}, {tag: "pointer", keyboard: false}]
+    }
+
+    function test_toggle_menu_returns_focus(data) {
+        report({device: {settings: {}}})
+        const button = findChild(panel, "conversation")
+        const menu = findChild(button, "toggleOptions")
+        findChild(panel, "pause").forceActiveFocus(Qt.MouseFocusReason)
+        if (data.keyboard) {
+            button.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Space)
+        } else {
+            mouseClick(button)
+        }
+        tryCompare(menu, "opened", true)
+        // The menu opens below the toggle, not at the pointer.
+        compare(menu.y, button.height)
+        keyClick(Qt.Key_Escape)
+        tryVerify(() => !menu.visible && button.activeFocus)
+        compare(button.visualFocus, data.keyboard)
+        compare(commands.length, 0)
+    }
+
     function test_repeated_target() {
         const button = findChild(panel, "pause")
         button.forceActiveFocus(Qt.TabFocusReason)
