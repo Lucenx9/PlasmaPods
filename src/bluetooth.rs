@@ -306,6 +306,10 @@ impl Link {
         }
         bail!("Channel unavailable")
     }
+    pub fn receive_mtu(&self) -> Option<usize> {
+        self.socket.recv_mtu().ok().filter(|&mtu| mtu > 0)
+    }
+
     pub async fn receive(&self, buf: &mut [u8]) -> Result<usize> {
         let n = self.socket.recv(buf).await?;
         ensure!(n != 0, "Channel closed");
