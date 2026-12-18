@@ -113,8 +113,9 @@ QtObject {
         if (sent[key] !== undefined) return title + " · " + translate("unconfirmed")
         if (state.device?.settings?.[key] !== undefined || settings[key] === undefined) return title
         if (state.savedControls?.[key] !== undefined) return title + " · " + translate("saved")
-        const source = key === "cycle" || key === "calls" ? translate("default") : translate("widget default")
-        return title + " · " + source
+        // Apple documents the cycle for earbuds and Max 1, not for Max with Adaptive Audio.
+        const documented = key === "calls" || key === "cycle" && !(headphones && supports("level"))
+        return title + " · " + translate(documented ? "default" : "widget default")
     }
     property string lastError: ""
     readonly property string failure: errorMessage(lastError)
