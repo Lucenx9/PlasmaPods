@@ -14,16 +14,31 @@ ColumnLayout {
     readonly property var activeRule: rules.count ? rules.objectAt(slot - 1) : null
     readonly property var saved: activeRule?.profile?.settings
 
-    function loadRule() {
-        rule.text = activeRule?.requestedApp ?? ""
+    function loadRule(app = activeRule?.requestedApp ?? "") {
+        rule.text = app
+        rule.submission = activeRule?.latest
     }
     function saveApp(remove = false) {
         const app = remove ? "" : rule.text.trim()
+        submitRule("profileRule", slot + ":" + app, {app: remove ? "" : rule.appId})
+    }
+    function submitRule(key, value, submission) {
         const target = activeRule
-        const submission = {app: remove ? "" : rule.appId, text: rule.text}
+        const showingRule = rule.text === target.requestedApp || rule.text === target.bindingId
+        rule.submission = submission
         target.submissions = target.submissions.concat([submission])
-        api.send("profileRule", slot + ":" + app, accepted => {
-            if (!accepted && target) target.submissions = target.submissions.filter(item => item !== submission)
+        api.send(key, value, accepted => {
+            if (!target?.submissions.includes(submission)) return
+            if (!accepted) {
+                target.submissions = target.submissions.filter(item => item !== submission)
+                if (submission.app || (!showingRule && rule.text)) return
+            } else {
+                if (!submission.detect || target.latest !== submission) return
+                // Repeat detection of the same app may never change bindingId.
+                // Keep one detection and any manual changes still waiting for a report.
+                target.submissions = target.submissions.filter(item => !item.detect || item === submission)
+            }
+            if (rule.submission === submission) loadRule()
         })
     }
     onActiveRuleChanged: loadRule()
@@ -44,14 +59,16 @@ ColumnLayout {
             readonly property string requestedApp: latest?.app ?? bindingId
             onPairChanged: {
                 submissions = []
-                if (selected) rule.text = bindingId
+                if (selected) root.loadRule(bindingId)
             }
             onBindingIdChanged: {
-                const match = submissions.findIndex(item => item.app === bindingId)
-                // An intermediate report must leave a newer draft intact.
-                if (selected && (match < 0 || (latest.app === bindingId && rule.text === latest.text)))
-                    rule.text = bindingId
+                const manual = submissions.findIndex(item => item.app === bindingId)
+                const match = manual >= 0 || !bindingId ? manual : submissions.findIndex(item => item.detect)
+                // Detect supersedes an earlier manual save. Its own report may follow a new edit.
+                const currentEdit = rule.submission === latest && (latest?.detect || latest?.app === bindingId)
+                const refresh = match < 0 || (latest.detect && manual >= 0) || currentEdit
                 submissions = match < 0 ? [] : submissions.slice(match + 1)
+                if (selected && refresh) root.loadRule(bindingId)
             }
         }
     }
@@ -116,14 +133,14 @@ ColumnLayout {
         title: root.api.translate("Assign the playing app")
         icon.name: "audio-volume-high"
         enabled: !!root.saved
-        onClicked: {
-            root.activeRule.submissions = []
-            root.api.send("profileDetect", root.slot)
-        }
+        onClicked: root.submitRule("profileDetect", root.slot, {detect: true})
     }
     QQC.TextField {
         id: rule
         objectName: "appRule"
+        // Retyping the original ID after reopening the page is a new draft.
+        property var submission
+        onTextChanged: submission = null
         // Match the service's normalization of application IDs.
         readonly property string appId: text.trim().replace(/(\.desktop)+$/, "")
         Layout.fillWidth: true
