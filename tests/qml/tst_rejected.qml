@@ -171,6 +171,26 @@ TestCase {
         }
     }
 
+    function test_restored_adaptive_level_becomes_unconfirmed() {
+        showPage(listening)
+        const original = bridge.state
+        const slider = findChild(listening, "noiseAllowed")
+        const marked = status => slider.Accessible.name.endsWith(" · " + bridge.translate(status))
+        try {
+            // A reconnect restores the level without a local edit or a device report.
+            bridge.state = Object.assign({}, original, {
+                device: Object.assign({}, original.device, {sent: {level: 55, mode: 4}})
+            })
+            verify(marked("sent") && hasMessage("Adaptive level sent"))
+            tryVerify(() => marked("unconfirmed"), 5500)
+            verify(!hasMessage("Adaptive level sent"))
+            verify(listening.children.some(item => item.visible && item.text === slider.Accessible.name))
+            compare(commands, 0)
+        } finally {
+            bridge.state = original
+        }
+    }
+
     function test_picker_data() {
         return [
             {tag: "languagePicker", page: language},
