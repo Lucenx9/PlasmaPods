@@ -13,6 +13,7 @@ use anyhow::{Context, Result};
 use plasmapods::audio::{self, Sink};
 use plasmapods::{Model, Session};
 use serde::Serialize;
+use std::collections::HashMap;
 use tokio::sync::{mpsc, watch};
 
 #[derive(Default, Serialize)]
@@ -231,7 +232,7 @@ pub async fn run(
         playback: Default::default(),
         history: Default::default(),
         conversation: None,
-        volume_restore: None,
+        volume_restore: HashMap::new(),
     };
     if let Some(model) = demo {
         return app.demo(model).await;
@@ -247,8 +248,9 @@ pub async fn run(
         _ = interrupt.recv() => Ok(()),
     };
     app.stop_conversation();
+    let restores = std::mem::take(&mut app.volume_restore);
     let restore = async {
-        if let Some(restore) = app.volume_restore.take() {
+        for restore in restores.into_values() {
             let _ = restore.await;
         }
     };
@@ -294,7 +296,8 @@ struct App<'a> {
     history: crate::history::History,
     playback: audio::Playback,
     conversation: Option<audio::Conversation>,
-    volume_restore: Option<tokio::task::JoinHandle<()>>,
+    // Each pair keeps its own pending restore until it reconnects.
+    volume_restore: HashMap<bluer::Address, tokio::task::JoinHandle<Option<audio::Fade>>>,
     prefs: Preferences,
     nearby: crate::proximity::Service,
     preferred: Option<String>,

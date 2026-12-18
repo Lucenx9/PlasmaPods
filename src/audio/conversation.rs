@@ -153,10 +153,32 @@ impl Fade {
         sink.set_levels(self.levels(volume)).await?;
         Ok(true)
     }
-    async fn restore(mut self, address: bluer::Address) {
+    // A dropped link removes the output with the volume still lowered.
+    // Keep the fade for the next connection of this pair.
+    async fn restore(mut self, address: bluer::Address) -> Option<Self> {
         self.target(100);
         self.steps = 1;
-        let _ = self.advance(address).await;
+        if self.advance(address).await || Sink::find(address).await.is_ok() {
+            return None;
+        }
+        Some(self)
+    }
+    // The output returns after a reconnect, usually with a new index. Restore
+    // only the level this fade set. Any other level is a newer choice.
+    async fn relink(mut self, address: bluer::Address, give_up: Instant) -> Option<Self> {
+        let Ok(sink) = Sink::find(address).await else {
+            return (Instant::now() < give_up).then_some(self);
+        };
+        self.index = sink.index;
+        // A failed write keeps the fade. The next check reads the mixer again.
+        let previous = (self.expected, self.steps);
+        if let Some(volume) = self.step(&sink)
+            && sink.set_levels(self.levels(volume)).await.is_err()
+        {
+            (self.expected, self.steps) = previous;
+            return (Instant::now() < give_up).then_some(self);
+        }
+        None
     }
 }
 
@@ -166,9 +188,9 @@ enum Update {
 }
 
 pub struct Conversation {
-    pub(super) address: bluer::Address,
+    pub address: bluer::Address,
     updates: mpsc::Sender<Update>,
-    worker: tokio::task::JoinHandle<()>,
+    worker: tokio::task::JoinHandle<Option<Fade>>,
 }
 impl Conversation {
     pub fn new(address: bluer::Address) -> Self {
@@ -176,16 +198,17 @@ impl Conversation {
     }
     pub fn after_restore(
         address: bluer::Address,
-        previous: Option<tokio::task::JoinHandle<()>>,
+        previous: Option<tokio::task::JoinHandle<Option<Fade>>>,
     ) -> Self {
         let (tx, rx) = mpsc::channel(8);
         // A fast reconnect can reuse the same sink. Queue mixer operations
         // behind the old fade without delaying AACP reports or commands.
         let worker = tokio::spawn(async move {
-            if let Some(restore) = previous {
-                let _ = restore.await;
-            }
-            run(address, rx).await;
+            let pending = match previous {
+                Some(restore) => restore.await.ok().flatten(),
+                None => None,
+            };
+            run(address, rx, pending).await
         });
         Self {
             address,
@@ -193,7 +216,7 @@ impl Conversation {
             worker,
         }
     }
-    pub fn finish(self) -> tokio::task::JoinHandle<()> {
+    pub fn finish(self) -> tokio::task::JoinHandle<Option<Fade>> {
         drop(self.updates);
         self.worker
     }
@@ -282,8 +305,17 @@ async fn update(active: &mut Option<Transition>, address: bluer::Address, change
     }
 }
 
-async fn run(address: bluer::Address, mut rx: mpsc::Receiver<Update>) {
+// How long a new connection waits for its output before dropping a carried fade.
+const RELINK: Duration = Duration::from_secs(20);
+
+async fn run(
+    address: bluer::Address,
+    mut rx: mpsc::Receiver<Update>,
+    mut pending: Option<Fade>,
+) -> Option<Fade> {
     let mut active: Option<Transition> = None;
+    let give_up = Instant::now() + RELINK;
+    let mut recheck = Instant::now();
     loop {
         let change = if let Some(current) = &mut active {
             tokio::select! {
@@ -293,13 +325,27 @@ async fn run(address: bluer::Address, mut rx: mpsc::Receiver<Update>) {
                     continue
                 }
             }
+        } else if let Some(fade) = pending.take() {
+            tokio::select! {
+                change=rx.recv()=>{pending = Some(fade); change},
+                _=sleep_until(recheck)=>{
+                    pending = fade.relink(address, give_up).await;
+                    recheck = Instant::now() + Duration::from_millis(500);
+                    continue
+                }
+            }
         } else {
             rx.recv().await
         };
         let Some(change) = change else { break };
+        // Settle a carried fade before a new one reads the current level.
+        if let Some(fade) = pending.take() {
+            pending = fade.relink(address, give_up).await;
+        }
         update(&mut active, address, change).await;
     }
-    if let Some(current) = active {
-        current.fade.restore(address).await
+    match active {
+        Some(current) => current.fade.restore(address).await,
+        None => pending,
     }
 }

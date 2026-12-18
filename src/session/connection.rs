@@ -117,14 +117,14 @@ async fn device_signals(bus: &Connection, path: String) -> zbus::Result<SignalSt
 impl App<'_> {
     pub(super) fn stop_conversation(&mut self) {
         if let Some(worker) = self.conversation.take() {
-            self.volume_restore = Some(worker.finish());
+            self.volume_restore.insert(worker.address, worker.finish());
         }
     }
 
     pub(super) fn start_conversation(&mut self, address: bluer::Address) {
         self.conversation = Some(plasmapods::audio::Conversation::after_restore(
             address,
-            self.volume_restore.take(),
+            self.volume_restore.remove(&address),
         ));
     }
 

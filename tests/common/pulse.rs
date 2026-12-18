@@ -26,8 +26,14 @@ case "$1" in
         : >failed
         exit 1
     fi
+    if test -f gone; then
+        printf '[]\n'
+        exit 0
+    fi
+    index=42
+    if test -f index; then read -r index <index; fi
     read -r right left <volume
-    printf '[{"index":42,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":false}]' "${left:-$right}" "$right";;
+    printf '[{"index":%s,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":false}]' "$index" "${left:-$right}" "$right";;
 get-default-sink)
     read -r name <default
     printf '%s\n' "$name";;
@@ -35,7 +41,9 @@ set-default-sink)
     test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
     printf '%s\n' "$2" >default;;
 set-sink-volume)
-    test "$2" = 42 || test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
+    index=42
+    if test -f index; then read -r index <index; fi
+    test "$2" = "$index" || test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
     if test -f fail-write && ! test -f failed; then
         if test -f manual; then printf '12500\n' >volume; fi
         : >failed

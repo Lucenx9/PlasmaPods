@@ -46,7 +46,7 @@ pub(super) fn app(bus: &Connection) -> App<'_> {
         playback: Default::default(),
         history: Default::default(),
         conversation: None,
-        volume_restore: None,
+        volume_restore: HashMap::new(),
     }
 }
 
@@ -107,6 +107,24 @@ async fn owner_replacement_withdraws_live_readings_and_rearms_restore() -> Resul
     assert_eq!(app.state.session.status, "radio");
     assert_eq!(app.tx.borrow().serials, [None, None, None]);
     assert!(app.restore.claim("demo-0"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn each_pair_keeps_its_own_volume_restore() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let (first, second) = (bluer::Address([1; 6]), bluer::Address([2; 6]));
+    app.start_conversation(first);
+    app.stop_conversation();
+    // Another pair connects before the first one returns.
+    app.start_conversation(second);
+    app.stop_conversation();
+    assert!(app.volume_restore.contains_key(&first));
+    app.start_conversation(first);
+    assert!(!app.volume_restore.contains_key(&first));
+    assert!(app.volume_restore.contains_key(&second));
+    app.stop_conversation();
     Ok(())
 }
 
