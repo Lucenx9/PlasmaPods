@@ -1,0 +1,93 @@
+// PlasmaPods 5a08b41, Fedora 45 x86_64. Solo metadati, nessun payload.
+// Richiede il PID del servizio come primo argomento. Una sola finestra.
+config = {
+    print_maps_on_exit = 0
+}
+
+begin
+{
+    if ($1 <= 0) {
+        printf("INCONCLUDENTE. PID del servizio non valido.\n");
+        exit();
+    }
+}
+
+interval:s:1
+/!@ready/
+{
+    @ready = 1;
+    printf("PRONTO. Apri PlasmaPods HD in Discord. Scadenza 90 s.\n");
+}
+
+// START e STOP sono inferiti dalle dimensioni, senza leggere il contenuto.
+fentry:bluetooth:l2cap_chan_send
+/pid == $1 && $1 > 0 && !@done && args.chan->psm == 0x1001 && args.len == 19/
+{
+    if (@start || args.chan->mode != 0 || (uint64)args.chan->conn == 0 || !args.chan->scid) {
+        @invalid = 1;
+        printf("INCONCLUDENTE. Canale non Basic o avvio multiplo.\n");
+        exit();
+    } else {
+        @connection = (uint64)args.chan->conn;
+        @cid = (uint64)args.chan->scid;
+        @channel = (uint64)args.chan;
+        @mtu = (uint64)args.chan->imtu;
+        @frames = 0;
+        @ge28 = 0;
+        @oversize = 0;
+        @accepted = 0;
+        @rejected = 0;
+        @start = nsecs / (uint64)1000000;
+    }
+}
+
+fexit:bluetooth:l2cap_chan_send
+/pid == $1 && @start && (uint64)args.chan == @channel/
+{
+    if (args.len == 19) {
+        @sent = retval == 19;
+    }
+    if (args.len == 12 && !@invalid && !@done) {
+        @done = 1;
+        if (@sent && retval == 12) {
+            printf("AACP-214 ms=%lld mtu=%llu l2cap=%llu ge28=%llu oltre_mtu=%llu socket_ok=%llu socket_err=%llu\n",
+                   (int64)(nsecs / (uint64)1000000) - (int64)@start, @mtu,
+                   @frames, @ge28, @oversize, @accepted, @rejected);
+        } else {
+            printf("INCONCLUDENTE. Invio incompleto.\n");
+        }
+        exit();
+    }
+}
+
+// L2CAP ha ricomposto il frame. Il controllo della MTU viene dopo.
+fentry:bluetooth:l2cap_data_channel
+/@start && !@done && (uint64)args.conn == @connection && args.cid == @cid/
+{
+    @frames += 1;
+    // 28 byte è il minimo accettato dal parser audio. Anche altri frame lo superano.
+    if (args.skb->len >= 28) {
+        @ge28 += 1;
+    }
+    if (args.skb->len > @mtu) {
+        @oversize += 1;
+    }
+}
+
+// In modalità Basic, il successo indica che il socket ha accettato il frame.
+fexit:bluetooth:l2cap_sock_recv_cb
+/@start && !@done && (uint64)args.chan == @channel/
+{
+    if (retval == 0) {
+        @accepted += 1;
+    } else {
+        @rejected += 1;
+    }
+}
+
+interval:s:90
+/!@done/
+{
+    printf("INCONCLUDENTE. Finestra incompleta.\n");
+    exit();
+}
