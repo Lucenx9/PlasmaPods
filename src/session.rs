@@ -1,4 +1,5 @@
 mod connection;
+use connection::Restore;
 mod controls;
 mod forget;
 mod hd;
@@ -271,21 +272,7 @@ struct Startup {
     deferred: crate::preferences::Controls,
     allow_restore: bool,
     restore_at: Option<Instant>,
-}
-
-// Bluetooth sessions outlive AACP sockets. Only a new connection can apply a preset.
-#[derive(Default)]
-struct Restore(std::collections::HashSet<String>);
-
-impl Restore {
-    fn observe(&mut self, pairs: &[Pair]) {
-        self.0
-            .retain(|id| pairs.iter().any(|pair| pair.connected && pair.id == *id));
-    }
-
-    fn claim(&mut self, id: &str) -> bool {
-        self.0.insert(id.to_owned())
-    }
+    replaying: bool,
 }
 
 struct App<'a> {
@@ -857,11 +844,11 @@ impl App<'_> {
         let waiting_for_model = self.state.session.device.model.is_none();
         self.report(link, data).await;
         if waiting_for_model && self.state.session.device.model.is_some() {
-            self.restore_microphone_side(Some(link)).await;
-            startup.deferred = self.restore_controls(Some(link)).await;
+            self.replay_saved(Some(link), startup).await;
         } else if !startup.deferred.is_empty() {
             self.retry_deferred(startup, Some(link)).await;
         }
+        self.finish_replay(startup);
         self.schedule_restore(startup);
         Ok(())
     }

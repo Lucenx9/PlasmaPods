@@ -18,19 +18,22 @@ impl App<'_> {
         self.commit_preferences(next)
     }
 
-    pub(super) async fn restore_microphone_side(&mut self, link: Option<&Link>) {
+    // Returns false when the saved side could not be sent.
+    pub(super) async fn restore_microphone_side(&mut self, link: Option<&Link>) -> bool {
         // Only replay an explicit choice. Automatic is the fallback when
         // neither the device nor the user has supplied a side.
         let Some(side) = self.state.microphone_side else {
-            return;
+            return true;
         };
         let device = &self.state.session.device;
         if !device.supports("microphone") || device.settings.get("microphone") == Some(&side) {
-            return;
+            return true;
         }
         if self.control("microphone", side, link).await.is_err() {
             self.state.session.error = "Could not send command".into();
+            return false;
         }
+        true
     }
 
     pub(super) async fn restore_hd(&mut self, link: &Link, pending: &mut bool) -> Result<()> {
