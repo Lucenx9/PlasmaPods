@@ -49,6 +49,23 @@ TestCase {
         tryVerify(() => bridge.settings.cycle === 6)
     }
 
+    function test_max_2_cycle_is_labelled_as_a_widget_default() {
+        const original = bridge.state
+        try {
+            // Apple documents the Max 1 cycle but not the Max 2 cycle.
+            for (const [name, source] of [["AirPods Max 1", "default"], ["AirPods Max 2", "widget default"]]) {
+                const model = Object.assign({}, original.device.model, {name})
+                bridge.state = Object.assign({}, original, {
+                    savedControls: {}, device: Object.assign({}, original.device, {model, settings: {}, sent: {}})
+                })
+                waitForRendering(page, 100)
+                verify(findChild(page, "cycleTitle").text.endsWith(" · " + bridge.translate(source)), name)
+            }
+        } finally {
+            bridge.state = original
+        }
+    }
+
     function test_settings_show_defaults_and_unconfirmed_values() {
         const original = bridge.state
         try {
