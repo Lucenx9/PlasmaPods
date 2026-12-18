@@ -6,7 +6,7 @@ use tokio::{
 };
 use zbus::{Connection, connection::Builder};
 
-async fn private_bus() -> (tokio::process::Child, Connection) {
+pub(super) async fn private_bus() -> (tokio::process::Child, Connection) {
     let mut daemon = Command::new("dbus-daemon")
         .args(["--session", "--nofork", "--print-address=1"])
         .env("XDG_DATA_DIRS", "/nonexistent")
@@ -24,7 +24,7 @@ async fn private_bus() -> (tokio::process::Child, Connection) {
     (daemon, bus)
 }
 
-fn app(bus: &Connection) -> App<'_> {
+pub(super) fn app(bus: &Connection) -> App<'_> {
     let (tx, _) = watch::channel(Published::default());
     let (_, rx) = mpsc::channel(1);
     App {
@@ -120,39 +120,6 @@ async fn idle_command_publishes_before_reply() -> Result<()> {
     let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
     assert_eq!(state["language"], 2);
     Ok(())
-}
-
-#[test]
-fn aacp_backoff_follows_one_bluetooth_connection() {
-    let first = bluer::Address([1; 6]);
-    let second = bluer::Address([2; 6]);
-    let mut retry = connection::LinkRetry::default();
-    retry.observe(Some(first));
-    assert!(retry.deadline.is_none());
-    let check_delay = |retry: &mut connection::LinkRetry, ready, millis| {
-        let delay = Duration::from_millis(millis);
-        let earliest = Instant::now() + delay;
-        retry.failed(ready);
-        assert!((earliest..=Instant::now() + delay).contains(&retry.deadline.unwrap()));
-    };
-    for millis in [1500, 3000, 6000, 30000, 30000] {
-        check_delay(&mut retry, false, millis);
-        let deadline = retry.deadline;
-        retry.changed(&[bluetooth::Change::Refresh]);
-        retry.observe(Some(first));
-        retry.changed(&[bluetooth::Change::ServicesResolved(second)]);
-        assert_eq!(retry.deadline, deadline);
-        retry.changed(&[bluetooth::Change::ServicesResolved(first)]);
-        assert!(retry.deadline.is_none());
-    }
-    check_delay(&mut retry, true, 1500);
-    for address in [None, Some(first), Some(second)] {
-        retry.observe(address);
-        assert!(retry.deadline.is_none());
-        if address.is_some() {
-            check_delay(&mut retry, false, 1500);
-        }
-    }
 }
 
 #[tokio::test]

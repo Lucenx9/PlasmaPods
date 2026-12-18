@@ -16,13 +16,7 @@ use futures_util::{
     stream::{BoxStream, SelectAll},
 };
 
-#[derive(Debug, PartialEq)]
-pub enum Change {
-    Refresh,
-    ServicesResolved(bluer::Address),
-}
-
-type Changes = SelectAll<BoxStream<'static, Change>>;
+pub type Changes = SelectAll<BoxStream<'static, ()>>;
 
 #[derive(Clone, serde::Serialize)]
 pub struct Pair {
@@ -107,8 +101,8 @@ impl<'a> Catalog<'a> {
             changes: Changes::new(),
         }
     }
-    pub async fn changed(&mut self) -> Vec<Change> {
-        pending_changes(&mut self.changes).await
+    pub async fn changed(&mut self) {
+        self.changes.next().await;
     }
     // Keep an in-flight scan alive across socket reads. A failed scan is retried
     // even if BlueZ sends no further events.
@@ -132,17 +126,10 @@ impl<'a> Catalog<'a> {
     }
 }
 
-// bluer splits one PropertiesChanged message into individual events. Collect
-// the burst before refreshing replaces the subscriptions, or an alias change
-// can hide ServicesResolved. Bound the work on a busy adapter.
-async fn pending_changes(changes: &mut Changes) -> Vec<Change> {
-    changes.ready_chunks(64).next().await.unwrap_or_default()
-}
-
 // Subscribe before each read so a change during enumeration is queued.
 async fn discover(session: &Session) -> Result<(Option<Vec<Pair>>, Changes)> {
     let mut changes = Changes::new();
-    changes.push(session.events().await?.map(|_| Change::Refresh).boxed());
+    changes.push(session.events().await?.map(|_| ()).boxed());
     let adapter = match session.default_adapter().await {
         Ok(adapter) => adapter,
         Err(e) if e.kind == ErrorKind::NotFound => return Ok((None, changes)),
@@ -156,7 +143,7 @@ async fn discover(session: &Session) -> Result<(Option<Vec<Pair>>, Changes)> {
                 match event {
                     AdapterEvent::PropertyChanged(AdapterProperty::Powered(_))
                     | AdapterEvent::DeviceAdded(_)
-                    | AdapterEvent::DeviceRemoved(_) => Some(Change::Refresh),
+                    | AdapterEvent::DeviceRemoved(_) => Some(()),
                     _ => None,
                 }
             })
@@ -180,31 +167,21 @@ async fn discover(session: &Session) -> Result<(Option<Vec<Pair>>, Changes)> {
 }
 
 async fn observe_pair(device: Device, changes: &mut Changes) -> bluer::Result<Option<Pair>> {
-    let address = device.address();
-    changes.push(
-        device
-            .events()
-            .await?
-            .filter_map(move |event| device_change(address, event))
-            .boxed(),
-    );
+    changes.push(device.events().await?.filter_map(device_change).boxed());
     if !supported(&device).await? {
         return Ok(None);
     }
     Pair::read(device).await.map(Some)
 }
 
-async fn device_change(address: bluer::Address, event: DeviceEvent) -> Option<Change> {
+async fn device_change(event: DeviceEvent) -> Option<()> {
     match event {
-        DeviceEvent::PropertyChanged(DeviceProperty::ServicesResolved(true)) => {
-            Some(Change::ServicesResolved(address))
-        }
         DeviceEvent::PropertyChanged(
             DeviceProperty::Paired(_)
             | DeviceProperty::Connected(_)
             | DeviceProperty::Uuids(_)
             | DeviceProperty::Alias(_),
-        ) => Some(Change::Refresh),
+        ) => Some(()),
         _ => None,
     }
 }
@@ -359,34 +336,6 @@ mod tests {
 
     fn event(property: DeviceProperty) -> impl futures_util::Stream<Item = DeviceEvent> {
         stream::iter([DeviceEvent::PropertyChanged(property)]).chain(stream::pending())
-    }
-
-    #[tokio::test]
-    async fn service_resolution_reaches_a_pending_retry() {
-        let address = bluer::Address::any();
-        let resolved = DeviceEvent::PropertyChanged(DeviceProperty::ServicesResolved(true));
-        assert_eq!(
-            device_change(address, resolved).await,
-            Some(Change::ServicesResolved(address))
-        );
-        let pending = DeviceEvent::PropertyChanged(DeviceProperty::ServicesResolved(false));
-        assert_eq!(device_change(address, pending).await, None);
-    }
-
-    #[tokio::test]
-    async fn alias_in_the_same_signal_cannot_hide_service_resolution() {
-        let address = bluer::Address([1; 6]);
-        let events = stream::iter([
-            DeviceProperty::Alias("AirPods".into()),
-            DeviceProperty::ServicesResolved(true),
-        ])
-        .map(DeviceEvent::PropertyChanged)
-        .filter_map(move |event| device_change(address, event))
-        .chain(stream::pending());
-        let mut changes = Changes::new();
-        changes.push(events.boxed());
-        let burst = pending_changes(&mut changes).await;
-        assert!(burst.contains(&Change::ServicesResolved(address)));
     }
 
     #[tokio::test]

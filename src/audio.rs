@@ -80,15 +80,18 @@ pub struct Sink {
 
 // pactl accepts positional volumes. JSON object order need not match the output.
 // Equal levels (including mono) can still use a single argument without a map.
-fn output_levels(sink: &Value, peak: u64) -> Option<[u32; 2]> {
-    let channels = sink["volume"].as_object()?;
+fn output_levels(
+    channels: &serde_json::Map<String, Value>,
+    channel_map: Option<&str>,
+    peak: u64,
+) -> Option<[u32; 2]> {
     if peak > 65536 {
         return None;
     }
     if channels.values().all(|c| c["value"] == peak) {
         return Some([peak as u32; 2]);
     }
-    let (first, second) = sink["channel_map"].as_str()?.split_once(',')?;
+    let (first, second) = channel_map?.split_once(',')?;
     if channels.len() != 2 || first == second {
         return None;
     }
@@ -125,6 +128,7 @@ impl Sink {
             return None;
         }
         let channels = sink["volume"].as_object()?;
+        let channel_map = sink["channel_map"].as_str();
         let peak = channels
             .values()
             .filter_map(|c| c["value"].as_u64())
@@ -137,8 +141,8 @@ impl Sink {
                     .iter()
                     .filter_map(|key| props[*key].as_str())
                     .any(|profile| matches!(profile, "a2dp-sink" | "a2dp_sink")),
-            raw: output_levels(sink, peak),
-            channel_map: sink["channel_map"].as_str().map(str::to_owned),
+            raw: output_levels(channels, channel_map, peak),
+            channel_map: channel_map.map(str::to_owned),
             index: sink["index"].as_u64()?,
             name: sink["name"].as_str()?.into(),
             volume: volume.min(100) as u8,
@@ -150,6 +154,15 @@ impl Sink {
                 .unwrap_or_default()
                 .to_uppercase(),
         })
+    }
+    async fn set_levels(&self, levels: [u32; 2]) -> Result<()> {
+        if self.raw != Some(levels) {
+            let index = self.index.to_string();
+            let [first, second] = levels.map(|level| level.to_string());
+            let args = ["set-sink-volume", &index, &first, &second];
+            pactl(if first == second { &args[..3] } else { &args }).await?;
+        }
+        Ok(())
     }
     pub async fn set(&self, key: &str, n: u8) -> Result<()> {
         match key {

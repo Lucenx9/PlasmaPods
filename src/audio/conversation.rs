@@ -1,4 +1,4 @@
-use super::{Sink, pactl};
+use super::Sink;
 use anyhow::{Context, Result};
 use tokio::{
     sync::{mpsc, oneshot},
@@ -48,7 +48,11 @@ enum Level {
 }
 
 pub struct Fade {
-    original: Sink,
+    name: String,
+    index: u64,
+    channel_map: Option<String>,
+    stereo_a2dp: bool,
+    original: [u32; 2],
     expected: u32,
     target: u32,
     steps: u32,
@@ -59,10 +63,14 @@ impl Fade {
         Self::begin(sink, Level::Cap(limit))
     }
     fn begin(sink: &Sink, level: Level) -> Option<Self> {
-        let [first, second] = sink.raw?;
-        let expected = first.max(second);
+        let original = sink.raw?;
+        let expected = original[0].max(original[1]);
         let mut fade = Self {
-            original: sink.clone(),
+            name: sink.name.clone(),
+            index: sink.index,
+            channel_map: sink.channel_map.clone(),
+            stereo_a2dp: sink.stereo_a2dp,
+            original,
             expected,
             target: expected,
             steps: 0,
@@ -73,9 +81,11 @@ impl Fade {
     pub fn target(&mut self, limit: u8) {
         self.adjust(Level::Cap(limit))
     }
+    fn peak(&self) -> u32 {
+        self.original[0].max(self.original[1])
+    }
     fn adjust(&mut self, level: Level) {
-        let [first, second] = self.original.raw.unwrap_or_default();
-        let original = first.max(second);
+        let original = self.peak();
         self.target = match level {
             Level::Cap(limit) => original.min(u32::from(limit) * 65536 / 100),
             Level::Relative(percent) => original * u32::from(percent.min(100)) / 100,
@@ -84,14 +94,14 @@ impl Fade {
     }
     // Scale from the initial levels each time so rounding never accumulates.
     fn levels(&self, peak: u32) -> [u32; 2] {
-        let levels = self.original.raw.unwrap_or_default();
-        let original = levels[0].max(levels[1]).max(1);
-        levels.map(|level| (u64::from(level) * u64::from(peak) / u64::from(original)) as u32)
+        let original = self.peak().max(1);
+        self.original
+            .map(|level| (u64::from(level) * u64::from(peak) / u64::from(original)) as u32)
     }
     fn owns(&self, sink: &Sink) -> bool {
-        self.original.name == sink.name
-            && self.original.index == sink.index
-            && self.original.channel_map == sink.channel_map
+        self.name == sink.name
+            && self.index == sink.index
+            && self.channel_map == sink.channel_map
             && sink.raw.is_some_and(|raw| self.matches_volume(raw))
     }
     fn matches_volume(&self, raw: [u32; 2]) -> bool {
@@ -99,13 +109,17 @@ impl Fade {
         if raw == expected {
             return true;
         }
-        if !self.original.stereo_a2dp || self.original.raw == Some(expected) {
+        if !self.stereo_a2dp || self.original == expected {
             return false;
         }
-        // Accept only this write's 7-bit AVRCP level, truncated or rounded on readback.
-        let gains = expected.map(|level| (level * 127 + 32768) / 65536);
-        raw == gains.map(|gain| gain * 65536 / 127)
-            || raw == gains.map(|gain| (gain * 65536 + 63) / 127)
+        // AVRCP has one gain. A rounded value on just one channel may
+        // instead be a manual balance change, so require exact stereo levels.
+        let [first, second] = expected;
+        if first != second {
+            return false;
+        }
+        let gain = (first * 127 + 32768) / 65536;
+        raw == [gain * 65536 / 127; 2] || raw == [(gain * 65536 + 63) / 127; 2]
     }
     pub fn step(&mut self, sink: &Sink) -> Option<u32> {
         if !self.owns(sink) || self.steps == 0 {
@@ -133,13 +147,7 @@ impl Fade {
         let Some(volume) = self.step(&sink) else {
             return Ok(false);
         };
-        let levels = self.levels(volume);
-        if sink.raw != Some(levels) {
-            let index = sink.index.to_string();
-            let [first, second] = levels.map(|level| level.to_string());
-            let args = ["set-sink-volume", &index, &first, &second];
-            pactl(if first == second { &args[..3] } else { &args }).await?;
-        }
+        sink.set_levels(self.levels(volume)).await?;
         Ok(true)
     }
     async fn restore(mut self, address: bluer::Address) {

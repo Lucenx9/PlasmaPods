@@ -598,7 +598,7 @@ impl App<'_> {
                     }
                     // An adapter can disappear before BlueZ releases its name.
                     // Keep listening for a replacement owner during the retry delay.
-                    match self.watch(&session).await {
+                    match self.watch(&session, &system).await {
                         Err(e) => self.retry_bluez(e).await,
                         ok => ok,
                     }
@@ -628,16 +628,17 @@ impl App<'_> {
         }
     }
 
-    async fn watch(&mut self, session: &bluer::Session) -> Result<()> {
+    async fn watch(&mut self, session: &bluer::Session, system: &zbus::Connection) -> Result<()> {
         let mut catalog = Catalog::new(session);
         let mut retry = connection::LinkRetry::default();
         loop {
             let device = self.use_pairs(catalog.refresh().await?);
             retry.observe(device.as_ref().map(bluer::Device::address));
             if let Some(device) = device {
+                retry.listen(system, &device).await;
                 self.manage_link(device, &mut catalog, &mut retry).await?;
             } else {
-                self.wait_for_change(&mut catalog, &mut retry).await?;
+                self.wait_for_change(catalog.changed(), &mut retry).await?;
             }
         }
     }
@@ -742,16 +743,16 @@ impl App<'_> {
         catalog: &mut Catalog<'_>,
         retry: &mut connection::LinkRetry,
     ) -> Result<()> {
-        if retry.deadline.is_some_and(|at| at > Instant::now()) {
+        if retry.waiting() {
             self.reset("unavailable");
-            return self.wait_for_change(catalog, retry).await;
+            return self.wait_for_change(catalog.changed(), retry).await;
         }
         self.reset("sync");
         self.state.name = self.pair(self.state.current.as_deref())?.name.clone();
         self.publish()?;
-        match self.connected(device, catalog).await {
+        match retry.attempt(self.connected(device, catalog)).await {
             Ok(()) => {
-                *retry = Default::default();
+                retry.observe(None);
                 self.reset("starting");
                 self.publish()
             }
@@ -759,7 +760,7 @@ impl App<'_> {
                 eprintln!("AACP session ended: {e}");
                 retry.failed(self.state.session.status == "ready");
                 self.reset("unavailable");
-                self.wait_for_change(catalog, retry).await
+                self.wait_for_change(catalog.changed(), retry).await
             }
         }
     }

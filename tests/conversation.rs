@@ -21,6 +21,15 @@ async fn check_stereo_balance(pair: bluer::Address) -> Result<()> {
     worker.shutdown().await;
     assert_eq!(fs::read_to_string("volume")?, "8192 3500\n");
 
+    // A one-channel edit may land exactly on a 7-bit volume step.
+    fs::write("volume", "33026 16384\n")?;
+    let worker = Conversation::new(pair);
+    worker.relative(50, true).await;
+    wait_for("16513 8192").await?;
+    fs::write("volume", "16513 8257\n")?;
+    worker.shutdown().await;
+    assert_eq!(fs::read_to_string("volume")?, "16513 8257\n");
+
     fs::write("volume", "0 32768\n")?;
     let worker = Conversation::new(pair);
     worker.relative(50, true).await;
