@@ -300,8 +300,10 @@ struct StartupPackets {
     control: AtomicU64,
     unknown: AtomicU64,
     first_non_audio: OnceLock<u16>,
-    running: AtomicU64,
-    stopped: AtomicU64,
+    source_02: AtomicU64,
+    source_22: AtomicU64,
+    session_32: AtomicU64,
+    session_19: AtomicU64,
 }
 
 impl StartupPackets {
@@ -311,12 +313,15 @@ impl StartupPackets {
         };
         let opcode = u16::from_le_bytes([*lo, *hi]);
         self.first_non_audio.get_or_init(|| opcode);
-        // Pods observed these exact marker shapes. They cannot confirm capture on H1.
+        // A 0x0e report ending in 0x02 can also mean media playback.
+        // Keep it separate from 0x55 and ignore the six address bytes.
         let counter = match (opcode, body) {
             (0x58, [0, 0, ..]) => &self.control,
             (0x58, _) => &self.unknown,
-            (0x0e, [_, _, _, _, _, _, 0x22]) | (0x55, [1, 1, 0, 0x32]) => &self.running,
-            (0x0e, [_, _, _, _, _, _, 0x02]) | (0x55, [1, 1, 0, 0x19]) => &self.stopped,
+            (0x0e, [_, _, _, _, _, _, 0x02]) => &self.source_02,
+            (0x0e, [_, _, _, _, _, _, 0x22]) => &self.source_22,
+            (0x55, [1, 1, 0, 0x32]) => &self.session_32,
+            (0x55, [1, 1, 0, 0x19]) => &self.session_19,
             _ => return,
         };
         counter.fetch_add(1, Relaxed);
@@ -335,12 +340,18 @@ impl std::fmt::Display for StartupPackets {
             self.unknown.load(Relaxed)
         )?;
         if let Some(opcode) = self.first_non_audio.get() {
-            write!(
-                out,
-                ", first non-audio opcode=0x{opcode:04x}, running markers={}, stopped markers={}",
-                self.running.load(Relaxed),
-                self.stopped.load(Relaxed)
-            )?;
+            write!(out, ", first non-audio opcode=0x{opcode:04x}")?;
+        }
+        for (marker, counter) in [
+            ("0x0e/0x02", &self.source_02),
+            ("0x0e/0x22", &self.source_22),
+            ("0x55/0x32", &self.session_32),
+            ("0x55/0x19", &self.session_19),
+        ] {
+            let count = counter.load(Relaxed);
+            if count > 0 {
+                write!(out, ", {marker}={count}")?;
+            }
         }
         Ok(())
     }
@@ -436,18 +447,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn startup_distinguishes_one_status_marker_from_an_unrelated_report() {
+    async fn startup_distinguishes_media_reports_from_session_markers() {
         let radio = Radio::default();
         let (mut mic, mut packets) = armed();
-        let report = [4, 0, 4, 0, 6, 0, 0, 2];
-        let running = [4, 0, 4, 0, 0x0e, 0, 2, 0, 0, 0, 0, 1, 0x22];
+        let media = [4, 0, 4, 0, 0x0e, 0, 2, 0, 0, 0, 0, 1, 0x02];
+        let uplink = [4, 0, 4, 0, 0x0e, 0, 2, 0, 0, 0, 0, 1, 0x22];
+        let running = [4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x32];
         let stopped = [4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x19];
+        let report = [4, 0, 4, 0, 6, 0, 0, 2];
         let prefix = "AACP rx=1, 0x58 audio=0, dropped=0, control=0, unknown=0";
-        for (frame, expected) in [
-            (&report[..], "0x0006, running markers=0, stopped markers=0"),
-            (&running[..], "0x000e, running markers=1, stopped markers=0"),
-            (&stopped[..], "0x0055, running markers=0, stopped markers=1"),
-        ] {
+        let cases = [
+            (&media[..], "0x000e, 0x0e/0x02=1"),
+            (&uplink[..], "0x000e, 0x0e/0x22=1"),
+            (&running[..], "0x0055, 0x55/0x32=1"),
+            (&stopped[..], "0x0055, 0x55/0x19=1"),
+            (&report[..], "0x0006"),
+        ];
+        for (frame, expected) in cases {
             mic.advance(Phase::Starting, &radio).await;
             assert!(!mic.input().audio(frame));
             assert_eq!(
@@ -458,7 +474,7 @@ mod tests {
             assert_eq!(mic.phase, Some(Phase::Starting));
             mic.advance(Phase::Ready, &radio).await;
         }
-        assert_eq!(*radio.sent.borrow(), [START, STOP].repeat(3));
+        assert_eq!(*radio.sent.borrow(), [START, STOP].repeat(cases.len()));
     }
 
     #[tokio::test]
@@ -475,12 +491,14 @@ mod tests {
             &[4, 0, 4, 0, 0x55, 0, 1, 0, 0, 0x32],
             &[4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x32],
             &[4, 0, 4, 0, 0x0e, 0, 2, 0, 0, 0, 0, 1, 0x02],
+            &[4, 0, 4, 0, 0x0e, 0, 2, 0, 0, 0, 0, 2, 0x02],
+            &[4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x19],
         ] {
             assert!(!mic.input().audio(frame));
         }
         assert_eq!(
             mic.startup.as_ref().unwrap().to_string(),
-            "AACP rx=8, 0x58 audio=0, dropped=0, control=0, unknown=0, first non-audio opcode=0x0031, running markers=1, stopped markers=1"
+            "AACP rx=10, 0x58 audio=0, dropped=0, control=0, unknown=0, first non-audio opcode=0x0031, 0x0e/0x02=2, 0x55/0x32=1, 0x55/0x19=1"
         );
         mic.advance(Phase::NoAudio, &radio).await;
         assert_eq!(mic.phase, Some(Phase::NoAudio));
@@ -499,7 +517,7 @@ mod tests {
         assert!(mic.input().audio(&framing::AUDIO));
         assert_eq!(
             mic.startup.as_ref().unwrap().to_string(),
-            "AACP rx=5, 0x58 audio=2, dropped=1, control=1, unknown=1, first non-audio opcode=0x0009, running markers=0, stopped markers=0"
+            "AACP rx=5, 0x58 audio=2, dropped=1, control=1, unknown=1, first non-audio opcode=0x0009"
         );
         mic.advance(Phase::Ready, &radio).await;
         assert!(mic.startup.is_none());
