@@ -168,9 +168,10 @@ impl App<'_> {
         if self.restore.controls.contains(id) {
             return;
         }
-        self.restore_microphone_side(link).await;
+        let microphone = self.restore_microphone_side(link).await;
         startup.deferred = self.restore_controls(link).await;
-        startup.replaying = true;
+        // A failed microphone write leaves the next AACP session to replay again.
+        startup.replaying = microphone;
     }
 
     // Claim the replay once every saved control has gone out.
