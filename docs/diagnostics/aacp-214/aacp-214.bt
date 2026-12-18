@@ -1,4 +1,4 @@
-// PlasmaPods 5a08b41, Fedora 45 x86_64. Solo metadati, nessun payload.
+// PlasmaPods 5a08b41, Fedora 45 x86_64. Solo metadati e intestazioni HCI ACL e L2CAP.
 // Richiede il PID del servizio come primo argomento. Una sola finestra.
 config = {
     print_maps_on_exit = 0
@@ -23,15 +23,20 @@ interval:s:1
 fentry:bluetooth:l2cap_chan_send
 /pid == $1 && $1 > 0 && !@done && args.chan->psm == 0x1001 && args.len == 19/
 {
-    if (@start || args.chan->mode != 0 || (uint64)args.chan->conn == 0 || !args.chan->scid) {
+    $ch = args.chan;
+    if (@start || $ch->mode != 0 || !$ch->scid || !$ch->dcid || !(uint64)$ch->conn->hcon->hdev) {
         @invalid = 1;
-        printf("INCONCLUDENTE. Canale non Basic o avvio multiplo.\n");
+        printf("INCONCLUDENTE. Avvio multiplo o canale non valido.\n");
         exit();
     } else {
-        @connection = (uint64)args.chan->conn;
-        @cid = (uint64)args.chan->scid;
-        @channel = (uint64)args.chan;
-        @mtu = (uint64)args.chan->imtu;
+        @connection = (uint64)$ch->conn;
+        @channel = (uint64)$ch;
+        // I CID locale e remoto possono essere diversi.
+        @cid = (uint64)$ch->scid;
+        @remote = (uint64)$ch->dcid;
+        @hdev = (uint64)$ch->conn->hcon->hdev;
+        @handle = (uint64)$ch->conn->hcon->handle;
+        @mtu = (uint64)$ch->imtu;
         @frames = 0;
         @ge28 = 0;
         @oversize = 0;
@@ -50,6 +55,8 @@ fexit:bluetooth:l2cap_chan_send
     if (args.len == 12 && !@invalid && !@done) {
         @done = 1;
         if (@sent && retval == 12) {
+            printf("HCI-214 tx=%lld driver_ok=%lld acl_rx=%lld cont=%lld short=%lld aacp=%lld split=%lld pre=%lld complete=%lld\n",
+                   @tx, @driver, @acl, @cont, @short, @aacp, @split, @before, @complete);
             printf("AACP-214 ms=%lld mtu=%llu l2cap=%llu ge28=%llu oltre_mtu=%llu socket_ok=%llu socket_err=%llu\n",
                    (int64)(nsecs / (uint64)1000000) - (int64)@start, @mtu,
                    @frames, @ge28, @oversize, @accepted, @rejected);
@@ -60,7 +67,78 @@ fexit:bluetooth:l2cap_chan_send
     }
 }
 
-// L2CAP ha ricomposto il frame. Il controllo della MTU viene dopo.
+// HCI ACL (4 byte) + L2CAP (4 byte) + comando candidato (19 byte).
+// cb[0] è pkt_type in struct bt_skb_cb. 0x02 indica un pacchetto ACL.
+fentry:bluetooth:hci_send_frame
+/@start && !@done && (uint64)args.hdev == @hdev && args.skb->cb[0] == 2 &&
+ args.skb->len == 27 && args.skb->data_len <= 19/
+{
+    $p = args.skb->data;
+    $hf = *(uint16 *)$p;
+    if (($hf & 0x0fff) == @handle && ($hf & 0x3000) != 0x1000 &&
+        *(uint16 *)($p + 2) == 23 && *(uint16 *)($p + 4) == 19 &&
+        *(uint16 *)($p + 6) == @remote) {
+        @tx += 1;
+        @pending = (uint64)args.skb;
+    }
+}
+
+// Dopo la chiamata al driver il buffer può essere già stato liberato.
+fexit:bluetooth:hci_send_frame
+/@start && !@done && @pending && (uint64)args.skb == @pending/
+{
+    @pending = 0;
+    if (retval == 0) {
+        @driver += 1;
+    }
+}
+
+// I frammenti di continuazione non hanno il CID. Contali solo per il link.
+fentry:bluetooth:hci_recv_frame
+/@start && !@done && (uint64)args.hdev == @hdev && args.skb->cb[0] == 2/
+{
+    $skb = args.skb;
+    $p = $skb->data;
+    if ($skb->len < $skb->data_len + 4) {
+        @short += 1;
+    } else {
+        $hf = *(uint16 *)$p;
+        if (($hf & 0x0fff) == @handle) {
+            @acl += 1;
+            if (($hf & 0x3000) == 0x1000) {
+                @cont += 1;
+            } else if ($skb->len < $skb->data_len + 8 || *(uint16 *)($p + 2) < 4) {
+                @short += 1;
+            } else if (*(uint16 *)($p + 6) == @cid) {
+                @aacp += 1;
+                if (*(uint16 *)($p + 4) + 4 > *(uint16 *)($p + 2)) {
+                    @split += 1;
+                }
+            }
+        }
+    }
+}
+
+// Ingresso nella ricomposizione. Il kernel ha tolto i 4 byte HCI.
+fentry:bluetooth:l2cap_recv_acldata
+/@start && !@done && (uint64)args.hdev == @hdev && args.handle == @handle &&
+ (args.flags & 3) != 1 && args.skb->len >= args.skb->data_len + 4/
+{
+    if (*(uint16 *)(args.skb->data + 2) == @cid) {
+        @before += 1;
+    }
+}
+
+// Frame ricomposto, prima della validazione e dello smistamento al canale.
+fentry:bluetooth:l2cap_recv_frame
+/@start && !@done && (uint64)args.conn == @connection && args.skb->len >= args.skb->data_len + 4/
+{
+    if (*(uint16 *)(args.skb->data + 2) == @cid) {
+        @complete += 1;
+    }
+}
+
+// Il canale ha ricevuto il frame. Il controllo della MTU viene dopo.
 fentry:bluetooth:l2cap_data_channel
 /@start && !@done && (uint64)args.conn == @connection && args.cid == @cid/
 {
