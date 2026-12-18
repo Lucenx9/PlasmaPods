@@ -294,7 +294,7 @@ struct App<'a> {
     history: crate::history::History,
     playback: audio::Playback,
     conversation: Option<audio::Conversation>,
-    volume_restore: Option<tokio::task::JoinHandle<()>>,
+    volume_restore: Option<tokio::task::JoinHandle<Option<audio::Fade>>>,
     prefs: Preferences,
     nearby: crate::proximity::Service,
     preferred: Option<String>,
