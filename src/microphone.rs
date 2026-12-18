@@ -7,7 +7,7 @@ use crate::bluetooth::Link;
 use anyhow::{Result, ensure};
 use serde::Serialize;
 use std::sync::{
-    Arc,
+    Arc, OnceLock,
     atomic::{AtomicU64, Ordering::Relaxed},
 };
 use tokio::{
@@ -299,16 +299,32 @@ struct StartupPackets {
     dropped: AtomicU64,
     control: AtomicU64,
     unknown: AtomicU64,
+    first_non_audio: OnceLock<u16>,
+    source_02: AtomicU64,
+    source_22: AtomicU64,
+    session_32: AtomicU64,
+    session_19: AtomicU64,
 }
 
 impl StartupPackets {
     fn non_audio(&self, packet: &[u8]) {
-        // A 0x58 control packet does not prove that the AirPods accepted START.
-        match packet.strip_prefix(&framing::AUDIO[..6]) {
-            Some([0, 0, ..]) => self.control.fetch_add(1, Relaxed),
-            Some(_) => self.unknown.fetch_add(1, Relaxed),
-            None => return,
+        let Some([lo, hi, body @ ..]) = packet.strip_prefix(&framing::AUDIO[..4]) else {
+            return;
         };
+        let opcode = u16::from_le_bytes([*lo, *hi]);
+        self.first_non_audio.get_or_init(|| opcode);
+        // A 0x0e report ending in 0x02 can also mean media playback.
+        // Keep it separate from 0x55 and ignore the six address bytes.
+        let counter = match (opcode, body) {
+            (0x58, [0, 0, ..]) => &self.control,
+            (0x58, _) => &self.unknown,
+            (0x0e, [_, _, _, _, _, _, 0x02]) => &self.source_02,
+            (0x0e, [_, _, _, _, _, _, 0x22]) => &self.source_22,
+            (0x55, [1, 1, 0, 0x32]) => &self.session_32,
+            (0x55, [1, 1, 0, 0x19]) => &self.session_19,
+            _ => return,
+        };
+        counter.fetch_add(1, Relaxed);
     }
 }
 
@@ -322,7 +338,22 @@ impl std::fmt::Display for StartupPackets {
             self.dropped.load(Relaxed),
             self.control.load(Relaxed),
             self.unknown.load(Relaxed)
-        )
+        )?;
+        if let Some(opcode) = self.first_non_audio.get() {
+            write!(out, ", first non-audio opcode=0x{opcode:04x}")?;
+        }
+        for (marker, counter) in [
+            ("0x0e/0x02", &self.source_02),
+            ("0x0e/0x22", &self.source_22),
+            ("0x55/0x32", &self.session_32),
+            ("0x55/0x19", &self.session_19),
+        ] {
+            let count = counter.load(Relaxed);
+            if count > 0 {
+                write!(out, ", {marker}={count}")?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -416,6 +447,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn startup_distinguishes_media_reports_from_session_markers() {
+        let radio = Radio::default();
+        let (mut mic, mut packets) = armed();
+        let media = [4, 0, 4, 0, 0x0e, 0, 2, 0, 0, 0, 0, 1, 0x02];
+        let uplink = [4, 0, 4, 0, 0x0e, 0, 2, 0, 0, 0, 0, 1, 0x22];
+        let running = [4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x32];
+        let stopped = [4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x19];
+        let report = [4, 0, 4, 0, 6, 0, 0, 2];
+        let prefix = "AACP rx=1, 0x58 audio=0, dropped=0, control=0, unknown=0";
+        let cases = [
+            (&media[..], "0x000e, 0x0e/0x02=1"),
+            (&uplink[..], "0x000e, 0x0e/0x22=1"),
+            (&running[..], "0x0055, 0x55/0x32=1"),
+            (&stopped[..], "0x0055, 0x55/0x19=1"),
+            (&report[..], "0x0006"),
+        ];
+        for (frame, expected) in cases {
+            mic.advance(Phase::Starting, &radio).await;
+            assert!(!mic.input().audio(frame));
+            assert_eq!(
+                mic.startup.as_ref().unwrap().to_string(),
+                format!("{prefix}, first non-audio opcode={expected}")
+            );
+            assert!(packets.try_recv().is_err());
+            assert_eq!(mic.phase, Some(Phase::Starting));
+            mic.advance(Phase::Ready, &radio).await;
+        }
+        assert_eq!(*radio.sent.borrow(), [START, STOP].repeat(cases.len()));
+    }
+
+    #[tokio::test]
+    async fn startup_counts_only_exact_markers_and_never_logs_the_payload() {
+        let radio = Radio::default();
+        let (mut mic, _packets) = armed();
+        mic.advance(Phase::Starting, &radio).await;
+        for frame in [
+            &[1, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x32][..],
+            &[4, 0, 4, 0, 0x0e],
+            &[4, 0, 4, 0, 0x31, 0, 0xab, 0xcd, 0xef],
+            &[4, 0, 4, 0, 0x0e, 0, 2, 0, 0, 0, 1, 0x22],
+            &[4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x19, 0],
+            &[4, 0, 4, 0, 0x55, 0, 1, 0, 0, 0x32],
+            &[4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x32],
+            &[4, 0, 4, 0, 0x0e, 0, 2, 0, 0, 0, 0, 1, 0x02],
+            &[4, 0, 4, 0, 0x0e, 0, 2, 0, 0, 0, 0, 2, 0x02],
+            &[4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x19],
+        ] {
+            assert!(!mic.input().audio(frame));
+        }
+        assert_eq!(
+            mic.startup.as_ref().unwrap().to_string(),
+            "AACP rx=10, 0x58 audio=0, dropped=0, control=0, unknown=0, first non-audio opcode=0x0031, 0x0e/0x02=2, 0x55/0x32=1, 0x55/0x19=1"
+        );
+        mic.advance(Phase::NoAudio, &radio).await;
+        assert_eq!(mic.phase, Some(Phase::NoAudio));
+        assert_eq!(*radio.sent.borrow(), [START, STOP]);
+    }
+
+    #[tokio::test]
     async fn startup_packets_include_non_audio_replies_and_queue_drops() {
         let radio = Radio::default();
         let (mut mic, _packets) = armed();
@@ -427,7 +517,7 @@ mod tests {
         assert!(mic.input().audio(&framing::AUDIO));
         assert_eq!(
             mic.startup.as_ref().unwrap().to_string(),
-            "AACP rx=5, 0x58 audio=2, dropped=1, control=1, unknown=1"
+            "AACP rx=5, 0x58 audio=2, dropped=1, control=1, unknown=1, first non-audio opcode=0x0009"
         );
         mic.advance(Phase::Ready, &radio).await;
         assert!(mic.startup.is_none());

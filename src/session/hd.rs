@@ -108,10 +108,15 @@ impl super::State {
             Phase::NoAudio if !self.microphone.requested() => {
                 eprintln!("HD microphone startup: START not sent")
             }
-            Phase::NoAudio => eprintln!(
-                "HD microphone A2DP: start={}, timeout={playback}",
-                self.hd_playback
-            ),
+            Phase::NoAudio => {
+                let mtu = link
+                    .receive_mtu()
+                    .map_or_else(|| "unknown".to_owned(), |bytes| bytes.to_string());
+                eprintln!(
+                    "HD microphone A2DP: start={}, timeout={playback}, AACP receive MTU={mtu}",
+                    self.hd_playback
+                );
+            }
             _ => {}
         }
         self.microphone.advance(phase, link).await;
