@@ -149,6 +149,17 @@ TestCase {
         verify(button.enabledValue && conversation.checked)
     }
 
+    function test_quick_action_labels_conversation_like_the_panel() {
+        const button = findChild(panel, "conversation")
+        report({device: {settings: {}}})
+        verify(conversation.text.endsWith(" · " + bridge.translate("widget default")), conversation.text)
+        compare(conversation.text, button.text)
+        conversation.trigger()
+        report({device: {settings: {}, sent: {conversation: 1}}})
+        verify(conversation.text.endsWith(" · " + bridge.translate("sent")), conversation.text)
+        compare(conversation.text, button.text)
+    }
+
     function test_accessible_toggle() {
         const button = findChild(panel, "pause")
         button.Accessible.toggleAction()
