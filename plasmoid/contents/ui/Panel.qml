@@ -182,24 +182,30 @@ Flickable {
                 Layout.fillHeight: false
             }
             K.Separator { Layout.fillWidth: true }
-            Toggle {
-                api: panel.api
-                symbol: Qt.resolvedUrl("../images/talk.svg")
-                objectName: "conversation"
-                visible: panel.api.supports("conversation")
-                text: panel.api.label("conversation", panel.api.translate("Conversation Awareness"),
-                    panel.api.conversation.awaitingReport)
-                known: panel.values.conversation !== undefined
-                enabledValue: panel.api.conversation.value
-                onChange: v => panel.api.conversation.submit(v)
-            }
-            Toggle {
-                api: panel.api
-                objectName: "pause"
-                symbol: Qt.resolvedUrl("../images/ear.svg")
-                text: panel.api.translate("Auto Pause")
-                enabledValue: panel.api.autoPause.value
-                onChange: v => panel.api.autoPause.submit(v)
+            // The switches form one list, so they sit closer than the sections around them.
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: false
+                spacing: 2
+                Toggle {
+                    api: panel.api
+                    symbol: Qt.resolvedUrl("../images/talk.svg")
+                    objectName: "conversation"
+                    visible: panel.api.supports("conversation")
+                    text: panel.api.label("conversation", panel.api.translate("Conversation Awareness"),
+                        panel.api.conversation.awaitingReport)
+                    known: panel.values.conversation !== undefined
+                    enabledValue: panel.api.conversation.value
+                    onChange: v => panel.api.conversation.submit(v)
+                }
+                Toggle {
+                    api: panel.api
+                    objectName: "pause"
+                    symbol: Qt.resolvedUrl("../images/ear.svg")
+                    text: panel.api.translate("Auto Pause")
+                    enabledValue: panel.api.autoPause.value
+                    onChange: v => panel.api.autoPause.submit(v)
+                }
             }
             K.Separator { Layout.fillWidth: true }
             RowLayout {
@@ -227,7 +233,15 @@ Flickable {
                     live: false
                     setting: "volume"
                 }
-                QQC.Label { text: panel.state.volume == null ? panel.api.translate("Output unavailable") : panel.state.volume+"%" }
+                QQC.Label {
+                    id: volumeLabel
+                    objectName: "volumeLabel"
+                    // Reserve the widest reading so the slider keeps its length as the volume changes.
+                    Layout.minimumWidth: Math.ceil(widestVolume.advanceWidth)
+                    horizontalAlignment: Text.AlignRight
+                    text: panel.state.volume == null ? panel.api.translate("Output unavailable") : panel.state.volume+"%"
+                    TextMetrics { id: widestVolume; font: volumeLabel.font; text: "100%" }
+                }
             }
         }
         Preferences {
