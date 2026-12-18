@@ -113,8 +113,8 @@ QtObject {
         if (sent[key] !== undefined) return title + " · " + translate("unconfirmed")
         if (state.device?.settings?.[key] !== undefined || settings[key] === undefined) return title
         if (state.savedControls?.[key] !== undefined) return title + " · " + translate("saved")
-        // Apple documents these defaults, except the Max 2 listening mode cycle.
-        const documented = key === "calls" || key === "cycle" && state.device?.model?.name !== "AirPods Max 2"
+        // Apple documents the cycle for earbuds and Max 1, not for Max with Adaptive Audio.
+        const documented = key === "calls" || key === "cycle" && !(headphones && supports("level"))
         return title + " · " + translate(documented ? "default" : "widget default")
     }
     property string lastError: ""
