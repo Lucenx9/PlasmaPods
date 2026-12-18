@@ -80,6 +80,33 @@ async fn check_restore_after_reconnect(pair: bluer::Address) -> Result<()> {
     Ok(())
 }
 
+// The output can vanish before the link drops. A status update while it is
+// missing must keep the lowered level for its return or the next connection.
+async fn check_output_vanishing_mid_fade(pair: bluer::Address) -> Result<()> {
+    for reconnect in [false, true] {
+        fs::write("volume", "32768\n")?;
+        let mut worker = Conversation::new(pair);
+        worker.limit(25, true).await;
+        wait_for("16384").await?;
+        fs::write("gone", "")?;
+        worker.limit(100, false).await;
+        sleep(Duration::from_millis(200)).await;
+        if reconnect {
+            worker = Conversation::after_restore(pair, Some(worker.finish()));
+            sleep(Duration::from_millis(300)).await;
+            fs::write("index", "43\n")?;
+        }
+        assert_eq!(fs::read_to_string("volume")?, "16384\n");
+        fs::remove_file("gone")?;
+        wait_for("32768")
+            .await
+            .with_context(|| format!("restore after the output returned, reconnect={reconnect}"))?;
+        worker.shutdown().await;
+    }
+    fs::remove_file("index")?;
+    Ok(())
+}
+
 #[test]
 fn conversation_uses_only_the_matching_sink() -> Result<()> {
     pulse::isolated(exercise)
@@ -90,6 +117,7 @@ async fn exercise() -> Result<()> {
     let pair = "00:11:22:33:44:55".parse()?;
     check_stereo_balance(pair).await?;
     check_restore_after_reconnect(pair).await?;
+    check_output_vanishing_mid_fade(pair).await?;
     fs::write("volume", "40000\n")?;
     fs::write("default", "alsa_output.builtin\n")?;
     let sink = Sink::monitored(pair).await?;
