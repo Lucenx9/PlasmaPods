@@ -6,7 +6,7 @@ use tokio::{
 };
 use zbus::{Connection, connection::Builder};
 
-async fn private_bus() -> (tokio::process::Child, Connection) {
+pub(super) async fn private_bus() -> (tokio::process::Child, Connection) {
     let mut daemon = Command::new("dbus-daemon")
         .args(["--session", "--nofork", "--print-address=1"])
         .env("XDG_DATA_DIRS", "/nonexistent")
@@ -24,7 +24,7 @@ async fn private_bus() -> (tokio::process::Child, Connection) {
     (daemon, bus)
 }
 
-fn app(bus: &Connection) -> App<'_> {
+pub(super) fn app(bus: &Connection) -> App<'_> {
     let (tx, _) = watch::channel(Published::default());
     let (_, rx) = mpsc::channel(1);
     App {
@@ -46,6 +46,7 @@ fn app(bus: &Connection) -> App<'_> {
         playback: Default::default(),
         history: Default::default(),
         conversation: None,
+        volume_restore: None,
     }
 }
 
@@ -115,10 +116,24 @@ async fn idle_command_publishes_before_reply() -> Result<()> {
     let mut app = app(&bus);
     app.publish()?;
     let (req, reply) = request("language", 2);
-    app.idle(req).await;
+    assert!(!app.idle(req).await);
     reply.await??;
     let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
     assert_eq!(state["language"], 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_a_valid_retry_request_shortens_the_wait() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let (mut stale, reply) = request("refresh", 1);
+    stale.target = Some("old".into());
+    assert!(!app.idle(stale).await);
+    assert!(reply.await?.is_err());
+    let (refresh, reply) = request("refresh", 1);
+    assert!(app.idle(refresh).await);
+    reply.await??;
     Ok(())
 }
 
@@ -636,6 +651,34 @@ mod mpris;
 mod pulse;
 
 #[test]
+fn reconnect_restores_stereo_before_the_next_conversation() -> Result<()> {
+    pulse::isolated(reconnect_during_speech)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn reconnect_during_speech() -> Result<()> {
+    let (_daemon, _player, bus, _) = mpris::setup(false).await?;
+    let mut app = app(&bus);
+    let pair = "00:11:22:33:44:55".parse()?;
+    std::fs::write("volume", "32768 16384\n")?;
+    app.start_conversation(pair);
+    app.conversation.as_ref().unwrap().limit(25, true).await;
+    pulse::wait_for("16384 8192").await?;
+
+    app.reset("unavailable");
+    app.reset("sync");
+    app.start_conversation(pair);
+    let next = app.conversation.take().unwrap();
+    next.relative(25, true).await;
+    pulse::wait_for("8192 4096")
+        .await
+        .context("new fade used the lowered levels")?;
+    next.shutdown().await;
+    assert_eq!(std::fs::read_to_string("volume")?, "32768 16384\n");
+    Ok(())
+}
+
+#[test]
 fn profile_disabling_conversation_restores_volume_and_cancels_resume() -> Result<()> {
     pulse::isolated(profile_during_speech)
 }
@@ -650,7 +693,7 @@ async fn profile_during_speech() -> Result<()> {
     app.control("conversation", 1, None).await?;
     app.state.duck = 25;
     std::fs::write("volume", "40000\n")?;
-    app.conversation = Some(audio::Conversation::new("00:11:22:33:44:55".parse()?));
+    app.start_conversation("00:11:22:33:44:55".parse()?);
     let speech = |status| [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
     app.conversation_event(&speech(1)).await;
     pulse::wait_for("16384").await?;

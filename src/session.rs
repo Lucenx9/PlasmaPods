@@ -231,6 +231,7 @@ pub async fn run(
         playback: Default::default(),
         history: Default::default(),
         conversation: None,
+        volume_restore: None,
     };
     if let Some(model) = demo {
         return app.demo(model).await;
@@ -245,9 +246,10 @@ pub async fn run(
         _ = term.recv() => Ok(()),
         _ = interrupt.recv() => Ok(()),
     };
+    app.stop_conversation();
     let restore = async {
-        if let Some(worker) = app.conversation.take() {
-            worker.shutdown().await;
+        if let Some(restore) = app.volume_restore.take() {
+            let _ = restore.await;
         }
     };
     tokio::join!(restore, app.state.microphone.shutdown());
@@ -292,6 +294,7 @@ struct App<'a> {
     history: crate::history::History,
     playback: audio::Playback,
     conversation: Option<audio::Conversation>,
+    volume_restore: Option<tokio::task::JoinHandle<()>>,
     prefs: Preferences,
     nearby: crate::proximity::Service,
     preferred: Option<String>,
@@ -332,7 +335,7 @@ impl App<'_> {
             self.trigger = Default::default();
         }
         self.playback = Default::default();
-        self.conversation = None;
+        self.stop_conversation();
         self.state = State {
             demo: self.state.demo,
             pairs: std::mem::take(&mut self.state.pairs),
@@ -598,7 +601,7 @@ impl App<'_> {
                     }
                     // An adapter can disappear before BlueZ releases its name.
                     // Keep listening for a replacement owner during the retry delay.
-                    match self.watch(&session).await {
+                    match self.watch(&session, &system).await {
                         Err(e) => self.retry_bluez(e).await,
                         ok => ok,
                     }
@@ -628,21 +631,17 @@ impl App<'_> {
         }
     }
 
-    async fn watch(&mut self, session: &bluer::Session) -> Result<()> {
+    async fn watch(&mut self, session: &bluer::Session, system: &zbus::Connection) -> Result<()> {
         let mut catalog = Catalog::new(session);
+        let mut retry = connection::LinkRetry::default();
         loop {
-            let pairs = catalog.refresh().await?;
-            if let Some(device) = self.use_pairs(pairs) {
-                self.manage_link(device, &mut catalog).await?;
-                continue;
-            }
-            self.publish()?;
-            loop {
-                tokio::select! {
-                    _=catalog.changed()=>break,
-                    _=self.nearby.changed()=>self.publish()?,
-                    req=self.rx.recv()=>{ self.idle(req.context("Bus closed")?).await; break; },
-                }
+            let device = self.use_pairs(catalog.refresh().await?);
+            retry.observe(device.as_ref().map(bluer::Device::address));
+            if let Some(device) = device {
+                retry.listen(system, &device).await;
+                self.manage_link(device, &mut catalog, &mut retry).await?;
+            } else {
+                self.wait_for_change(catalog.changed(), &mut retry).await?;
             }
         }
     }
@@ -697,12 +696,14 @@ impl App<'_> {
         Ok(())
     }
 
-    async fn idle(&mut self, req: Request) {
+    async fn idle(&mut self, req: Request) -> bool {
         if req.reply.is_closed() {
-            return;
+            return false;
         }
         let result = self.idle_request(&req).await;
+        let retry = result.is_ok() && matches!(req.key.as_str(), "refresh" | "select");
         let _ = req.reply.send(result);
+        retry
     }
 
     async fn idle_request(&mut self, req: &Request) -> Result<()> {
@@ -743,20 +744,26 @@ impl App<'_> {
         &mut self,
         device: bluer::Device,
         catalog: &mut Catalog<'_>,
+        retry: &mut connection::LinkRetry,
     ) -> Result<()> {
+        if retry.waiting() {
+            self.reset("unavailable");
+            return self.wait_for_change(catalog.changed(), retry).await;
+        }
         self.reset("sync");
         self.state.name = self.pair(self.state.current.as_deref())?.name.clone();
         self.publish()?;
-        match self.connected(device, catalog).await {
+        match retry.attempt(self.connected(device, catalog)).await {
             Ok(()) => {
+                retry.observe(None);
                 self.reset("starting");
                 self.publish()
             }
             Err(e) => {
                 eprintln!("AACP session ended: {e}");
+                retry.failed(self.state.session.status == "ready");
                 self.reset("unavailable");
-                self.publish()?;
-                self.retry().await
+                self.wait_for_change(catalog.changed(), retry).await
             }
         }
     }
@@ -773,7 +780,7 @@ impl App<'_> {
         let mut frame = [0; 4096];
         let mut stereo = false;
         let mut restore_hd = true;
-        self.conversation = Some(audio::Conversation::new(link.device.address()));
+        self.start_conversation(link.device.address());
         let mut battery = crate::battery_provider::Provider::new(&link.device);
         let mut sink = audio::monitor(link.device.address());
         let applications = crate::profiles::applications(self.bus, link.device.address());

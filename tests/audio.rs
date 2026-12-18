@@ -77,6 +77,29 @@ fn conversation_restores_only_the_original_unchanged_output() {
 }
 
 #[test]
+fn stereo_fade_requires_a_known_unchanged_channel_order() {
+    use plasmapods::audio::Fade;
+    let sink = |map, right| {
+        let data = json!({
+            "index":42, "name":"bluez_output.00_11_22_33_44_55.1", "mute":false,
+            "channel_map":map, "volume":{"front-left":{"value":16384},"front-right":{"value":right}}
+        });
+        Sink::select(&[data], "00:11:22:33:44:55").unwrap()
+    };
+    let order = Some("front-left,front-right");
+    let original = sink(order, 32768);
+    assert_eq!(original.volume, 50);
+    let mut fade = Fade::start(&original, 25).unwrap();
+    assert_eq!(
+        fade.step(&sink(Some("front-right,front-left"), 32768)),
+        None
+    );
+    assert!(Fade::start(&sink(None, 32768), 25).is_none());
+    assert!(Fade::start(&sink(Some("front-left,front-left"), 32768), 25).is_none());
+    assert!(Fade::start(&sink(order, 65537), 25).is_none());
+}
+
+#[test]
 fn fade_accepts_bluetooth_volume_readback() {
     use plasmapods::audio::Fade;
     let sink = |raw| {

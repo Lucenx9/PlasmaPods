@@ -26,8 +26,8 @@ case "$1" in
         : >failed
         exit 1
     fi
-    read -r level <volume
-    printf '[{"index":42,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"volume":{"left":{"value":%s},"right":{"value":%s}},"mute":false}]' "$level" "$level";;
+    read -r right left <volume
+    printf '[{"index":42,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":false}]' "${left:-$right}" "$right";;
 get-default-sink)
     read -r name <default
     printf '%s\n' "$name";;
@@ -41,7 +41,9 @@ set-sink-volume)
         : >failed
         exit 1
     fi
-    if test -f quantize; then
+    if test "$#" = 4; then
+        printf '%s %s\n' "$3" "$4" >volume
+    elif test -f quantize; then
         printf '%s\n' "$(( (($3 * 127 + 32768) / 65536 * 65536 + 63) / 127 ))" >volume
     else
         printf '%s\n' "$3" >volume

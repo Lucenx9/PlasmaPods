@@ -70,12 +70,35 @@ pub struct Sink {
     name: String,
     index: u64,
     pub volume: u8,
-    raw: Option<u32>,
+    raw: Option<[u32; 2]>,
+    channel_map: Option<String>,
     pub codec: String,
     pub stereo_a2dp: bool,
     pub muted: bool,
     pub default_output: bool,
 }
+
+// pactl accepts positional volumes. JSON object order need not match the output.
+// Equal levels (including mono) can still use a single argument without a map.
+fn output_levels(
+    channels: &serde_json::Map<String, Value>,
+    channel_map: Option<&str>,
+    peak: u64,
+) -> Option<[u32; 2]> {
+    if peak > 65536 {
+        return None;
+    }
+    if channels.values().all(|c| c["value"] == peak) {
+        return Some([peak as u32; 2]);
+    }
+    let (first, second) = channel_map?.split_once(',')?;
+    if channels.len() != 2 || first == second {
+        return None;
+    }
+    let level = |name: &str| channels.get(name)?["value"].as_u64().map(|n| n as u32);
+    Some([level(first)?, level(second)?])
+}
+
 impl Sink {
     pub async fn find(address: bluer::Address) -> Result<Self> {
         let data = pactl(&["--format=json", "list", "sinks"]).await?;
@@ -105,9 +128,12 @@ impl Sink {
             return None;
         }
         let channels = sink["volume"].as_object()?;
-        let raw = channels.values().next()?["value"].as_u64()?;
-        let volume = (raw.min(65536) * 100 + 32768) / 65536;
-        let balanced = channels.values().all(|c| c["value"] == raw);
+        let channel_map = sink["channel_map"].as_str();
+        let peak = channels
+            .values()
+            .filter_map(|c| c["value"].as_u64())
+            .max()?;
+        let volume = (peak.min(65536) * 100 + 32768) / 65536;
         let props = &sink["properties"];
         Some(Self {
             stereo_a2dp: channels.len() == 2
@@ -115,7 +141,8 @@ impl Sink {
                     .iter()
                     .filter_map(|key| props[*key].as_str())
                     .any(|profile| matches!(profile, "a2dp-sink" | "a2dp_sink")),
-            raw: (balanced && raw <= 65536).then_some(raw as u32),
+            raw: output_levels(channels, channel_map, peak),
+            channel_map: channel_map.map(str::to_owned),
             index: sink["index"].as_u64()?,
             name: sink["name"].as_str()?.into(),
             volume: volume.min(100) as u8,
@@ -127,6 +154,15 @@ impl Sink {
                 .unwrap_or_default()
                 .to_uppercase(),
         })
+    }
+    async fn set_levels(&self, levels: [u32; 2]) -> Result<()> {
+        if self.raw != Some(levels) {
+            let index = self.index.to_string();
+            let [first, second] = levels.map(|level| level.to_string());
+            let args = ["set-sink-volume", &index, &first, &second];
+            pactl(if first == second { &args[..3] } else { &args }).await?;
+        }
+        Ok(())
     }
     pub async fn set(&self, key: &str, n: u8) -> Result<()> {
         match key {

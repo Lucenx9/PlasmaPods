@@ -1,4 +1,4 @@
-use super::{Sink, pactl};
+use super::Sink;
 use anyhow::{Context, Result};
 use tokio::{
     sync::{mpsc, oneshot},
@@ -48,7 +48,11 @@ enum Level {
 }
 
 pub struct Fade {
-    original: Sink,
+    name: String,
+    index: u64,
+    channel_map: Option<String>,
+    stereo_a2dp: bool,
+    original: [u32; 2],
     expected: u32,
     target: u32,
     steps: u32,
@@ -59,9 +63,14 @@ impl Fade {
         Self::begin(sink, Level::Cap(limit))
     }
     fn begin(sink: &Sink, level: Level) -> Option<Self> {
-        let expected = sink.raw?;
+        let original = sink.raw?;
+        let expected = original[0].max(original[1]);
         let mut fade = Self {
-            original: sink.clone(),
+            name: sink.name.clone(),
+            index: sink.index,
+            channel_map: sink.channel_map.clone(),
+            stereo_a2dp: sink.stereo_a2dp,
+            original,
             expected,
             target: expected,
             steps: 0,
@@ -72,29 +81,45 @@ impl Fade {
     pub fn target(&mut self, limit: u8) {
         self.adjust(Level::Cap(limit))
     }
+    fn peak(&self) -> u32 {
+        self.original[0].max(self.original[1])
+    }
     fn adjust(&mut self, level: Level) {
-        let original = self.original.raw.unwrap_or_default();
+        let original = self.peak();
         self.target = match level {
             Level::Cap(limit) => original.min(u32::from(limit) * 65536 / 100),
             Level::Relative(percent) => original * u32::from(percent.min(100)) / 100,
         };
         self.steps = 4;
     }
+    // Scale from the initial levels each time so rounding never accumulates.
+    fn levels(&self, peak: u32) -> [u32; 2] {
+        let original = self.peak().max(1);
+        self.original
+            .map(|level| (u64::from(level) * u64::from(peak) / u64::from(original)) as u32)
+    }
     fn owns(&self, sink: &Sink) -> bool {
-        self.original.name == sink.name
-            && self.original.index == sink.index
+        self.name == sink.name
+            && self.index == sink.index
+            && self.channel_map == sink.channel_map
             && sink.raw.is_some_and(|raw| self.matches_volume(raw))
     }
-    fn matches_volume(&self, raw: u32) -> bool {
-        if raw == self.expected {
+    fn matches_volume(&self, raw: [u32; 2]) -> bool {
+        let expected = self.levels(self.expected);
+        if raw == expected {
             return true;
         }
-        if !self.original.stereo_a2dp || self.original.raw == Some(self.expected) {
+        if !self.stereo_a2dp || self.original == expected {
             return false;
         }
-        // Accept only this write's 7-bit AVRCP level, truncated or rounded on readback.
-        let gain = (self.expected * 127 + 32768) / 65536;
-        raw == gain * 65536 / 127 || raw == (gain * 65536 + 63) / 127
+        // AVRCP has one gain. A rounded value on just one channel may
+        // instead be a manual balance change, so require exact stereo levels.
+        let [first, second] = expected;
+        if first != second {
+            return false;
+        }
+        let gain = (first * 127 + 32768) / 65536;
+        raw == [gain * 65536 / 127; 2] || raw == [(gain * 65536 + 63) / 127; 2]
     }
     pub fn step(&mut self, sink: &Sink) -> Option<u32> {
         if !self.owns(sink) || self.steps == 0 {
@@ -122,14 +147,7 @@ impl Fade {
         let Some(volume) = self.step(&sink) else {
             return Ok(false);
         };
-        if sink.raw != Some(volume) {
-            pactl(&[
-                "set-sink-volume",
-                &sink.index.to_string(),
-                &volume.to_string(),
-            ])
-            .await?;
-        }
+        sink.set_levels(self.levels(volume)).await?;
         Ok(true)
     }
     async fn restore(mut self, address: bluer::Address) {
@@ -151,17 +169,33 @@ pub struct Conversation {
 }
 impl Conversation {
     pub fn new(address: bluer::Address) -> Self {
+        Self::after_restore(address, None)
+    }
+    pub fn after_restore(
+        address: bluer::Address,
+        previous: Option<tokio::task::JoinHandle<()>>,
+    ) -> Self {
         let (tx, rx) = mpsc::channel(8);
-        let worker = tokio::spawn(run(address, rx));
+        // A fast reconnect can reuse the same sink. Queue mixer operations
+        // behind the old fade without delaying AACP reports or commands.
+        let worker = tokio::spawn(async move {
+            if let Some(restore) = previous {
+                let _ = restore.await;
+            }
+            run(address, rx).await;
+        });
         Self {
             address,
             updates: tx,
             worker,
         }
     }
-    pub async fn shutdown(self) {
+    pub fn finish(self) -> tokio::task::JoinHandle<()> {
         drop(self.updates);
-        let _ = self.worker.await;
+        self.worker
+    }
+    pub async fn shutdown(self) {
+        let _ = self.finish().await;
     }
     pub async fn limit(&self, limit: u8, start: bool) {
         let _ = self
