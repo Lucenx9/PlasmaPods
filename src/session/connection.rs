@@ -101,6 +101,31 @@ impl LinkRetry {
     }
 }
 
+// Bluetooth sessions outlive AACP sockets. Only a new connection can apply a
+// preset or replay saved controls over changes made since the last replay.
+#[derive(Default)]
+pub(super) struct Restore {
+    pub(super) presets: std::collections::HashSet<String>,
+    pub(super) controls: std::collections::HashSet<String>,
+}
+
+impl Restore {
+    pub(super) fn observe(&mut self, pairs: &[Pair]) {
+        for ids in [&mut self.presets, &mut self.controls] {
+            ids.retain(|id| pairs.iter().any(|pair| pair.connected && pair.id == *id));
+        }
+    }
+
+    pub(super) fn claim(&mut self, id: &str) -> bool {
+        self.presets.insert(id.to_owned())
+    }
+
+    pub(super) fn rearm(&mut self, id: &str) {
+        self.presets.remove(id);
+        self.controls.remove(id);
+    }
+}
+
 // bluer merges MediaControl1.Connected with Device1.Connected and ends its
 // stream when any interface disappears. Follow Device1 on this path only.
 async fn device_signals(
@@ -171,7 +196,7 @@ impl App<'_> {
         if std::mem::take(&mut retry.reconnected)
             && let Some(id) = self.state.current.as_deref()
         {
-            self.restore.0.remove(id);
+            self.restore.rearm(id);
             self.trigger = Default::default();
         }
     }
@@ -299,7 +324,7 @@ impl App<'_> {
             .context("Device unavailable")?;
         Ok(Startup {
             allow_restore: (self.state.restore || self.state.saved_controls.contains_key("mode"))
-                && !self.restore.0.contains(id),
+                && !self.restore.presets.contains(id),
             ..Startup::default()
         })
     }
