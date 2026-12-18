@@ -405,11 +405,19 @@ mod tests {
             // Leave one byte in the pipe across multiple readiness checks.
             assert!(timeout(CADENCE * 3, phases.recv()).await.is_err());
             assert!(!*requested.borrow());
+            stream(sender.clone(), 1).await?; // Left over from the previous call.
             decoder.read_exact(&mut bytes[last..]).await?;
             assert_eq!(bytes, header);
             assert_eq!(phases.recv().await, Some(Phase::Starting));
             assert!(*requested.borrow());
-            drop(sender);
+            stream(sender, 1).await?;
+
+            // Only the new call's first tag should follow the header.
+            let mut expected = Vec::new();
+            framing::frame(&mut expected, 0, &[0; 6])?;
+            let mut received = Vec::new();
+            decoder.read_to_end(&mut received).await?;
+            assert_eq!(received, expected);
             Ok::<_, anyhow::Error>(())
         };
         timeout(Duration::from_secs(1), async {
