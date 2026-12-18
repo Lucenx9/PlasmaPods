@@ -230,6 +230,11 @@ pub async fn finish_after_read_error(
 fn control_socket() -> std::io::Result<Socket<SeqPacket>> {
     let socket = Socket::new_seq_packet()?;
     socket.bind(SocketAddr::any_br_edr())?;
+    // A 0x58 audio packet can exceed Linux's 672-byte default. Request the
+    // receive MTU reported for iOS before the peer chooses its packet size.
+    if socket.set_recv_mtu(2582).is_err() {
+        eprintln!("AACP: could not increase the receive MTU");
+    }
     // Max can withhold the first model and battery reports on a Low channel.
     // Set the minimum before connecting, when the model is still unknown.
     let security = socket.security()?;
@@ -314,7 +319,7 @@ mod tests {
     use futures_util::{FutureExt, stream};
 
     #[tokio::test]
-    async fn aacp_requests_medium_security_before_connecting() -> std::io::Result<()> {
+    async fn aacp_requests_medium_security_and_room_for_hd_audio() -> std::io::Result<()> {
         use rustix::io::Errno;
 
         // A local socket needs no adapter or peer. Some CI kernels omit Bluetooth.
@@ -331,6 +336,10 @@ mod tests {
             result => result?,
         };
         assert!(socket.security()?.level >= SecurityLevel::Medium);
+        // A 0x58 header followed by four timestamps, lengths and full AAC units.
+        let packet_size = 22 + 4 * (4 + 1 + u16::from(u8::MAX));
+        let mtu = socket.recv_mtu()?;
+        assert!(mtu >= packet_size, "MTU {mtu} below {packet_size} bytes");
         Ok(())
     }
 
