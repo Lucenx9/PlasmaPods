@@ -209,8 +209,11 @@ Flickable {
             }
             K.Separator { Layout.fillWidth: true }
             RowLayout {
+                id: output
                 Layout.fillHeight: false
-                enabled: panel.state.volume != null
+                // The output can disappear while the same pair stays connected.
+                readonly property bool available: panel.state.volume != null
+                enabled: available
                 QQC.ToolButton {
                     id: muteButton
                     PairPressGuard { api: panel.api; button: muteButton }
@@ -219,6 +222,7 @@ Flickable {
                         id: mute
                         api: panel.api
                         setting: "mute"
+                        available: output.available
                         reported: panel.state.muted ? 1 : 0
                     }
                     icon.name: mute.value ? "audio-volume-muted" : "audio-volume-high"
@@ -226,12 +230,13 @@ Flickable {
                     onClicked: mute.submit(!mute.value)
                 }
                 PairSlider {
+                    objectName: "volume"
                     Layout.fillWidth: true
                     api: panel.api
                     reportedValue: panel.state.volume ?? 0
                     Accessible.name: panel.api.translate("AirPods volume")
-                    live: false
                     setting: "volume"
+                    available: output.available
                 }
                 QQC.Label {
                     id: volumeLabel
@@ -239,7 +244,7 @@ Flickable {
                     // Reserve the widest reading so the slider keeps its length as the volume changes.
                     Layout.minimumWidth: Math.ceil(widestVolume.advanceWidth)
                     horizontalAlignment: Text.AlignRight
-                    text: panel.state.volume == null ? panel.api.translate("Output unavailable") : panel.state.volume+"%"
+                    text: !output.available ? panel.api.translate("Output unavailable") : panel.state.volume+"%"
                     TextMetrics { id: widestVolume; font: volumeLabel.font; text: "100%" }
                 }
             }
