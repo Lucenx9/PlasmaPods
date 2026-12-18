@@ -241,13 +241,6 @@ async fn transfer(
     let mut ff = decoder().context("FFmpeg unavailable")?;
     let input = ff.stdin.take().context("No decoder input")?;
     let mut pcm = ff.stdout.take().context("No decoder output")?;
-    let start = events.reserve().await?;
-    // Discard encoded frames queued before the previous STOP.
-    while packets.try_recv().is_ok() {}
-    if let Some(demand) = demand {
-        demand.send_replace(true);
-    }
-    start.send(Phase::Starting);
     let pump = async {
         let mut block = Zeroizing::new([0; BLOCK]);
         let mut active = false;
@@ -280,7 +273,7 @@ async fn transfer(
     };
     tokio::select! {
         result = pump => result,
-        result = feed(input, packets) => result,
+        result = feed(input, packets, events, demand) => result,
     }
 }
 
@@ -292,7 +285,7 @@ const STALL: Duration = Duration::from_secs(1);
 
 // Bytes still in the pipe. pw-cat's own read-ahead is not counted.
 fn queued(output: &impl std::os::fd::AsFd) -> Result<u64> {
-    rustix::io::ioctl_fionread(output).context("PipeWire input unavailable")
+    rustix::io::ioctl_fionread(output).context("Audio pipe unavailable")
 }
 
 async fn drain(
@@ -314,9 +307,34 @@ async fn drain(
     Ok(())
 }
 
-async fn feed(mut input: ChildStdin, packets: &mut Packets) -> Result<()> {
+async fn feed(
+    mut input: impl tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin,
+    packets: &mut Packets,
+    events: &Events,
+    demand: Option<&watch::Sender<bool>>,
+) -> Result<()> {
+    // A cold FFmpeg can take longer to start than the playout queue can hold.
+    // Send only the FLV header until FFmpeg reads it. The PCM pump keeps
+    // pw-cat supplied with silence and bounds this wait with its first timeout.
     let mut data = Zeroizing::new(Vec::new());
     framing::header(&mut *data)?;
+    input
+        .write_all(&data)
+        .await
+        .context("Decoder input closed")?;
+    data.clear();
+    while queued(&input)? > 0 {
+        tokio::time::sleep(CADENCE).await;
+    }
+
+    let start = events.reserve().await?;
+    // Discard encoded frames queued before the previous STOP.
+    while packets.try_recv().is_ok() {}
+    if let Some(demand) = demand {
+        demand.send_replace(true);
+    }
+    start.send(Phase::Starting);
+
     let mut index = 0;
     while let Some(packet) = packets.recv().await {
         let units = framing::units(&packet).context("Malformed audio")?;
@@ -368,6 +386,46 @@ mod tests {
     // Bytes requested by pw-cat 1.4.2 for four 512-frame reads at 48 kHz
     // from the 64 kHz mono s16 pipe, including resampler startup.
     const READS_48_KHZ: [usize; 4] = [1444, 1366, 1366, 1364];
+
+    #[tokio::test]
+    async fn capture_waits_for_the_decoder_to_read_the_header() -> Result<()> {
+        let (input, mut decoder) = tokio::net::unix::pipe::pipe()?;
+        let (events, mut phases) = mpsc::channel(1);
+        let (demand, requested) = watch::channel(false);
+        let (sender, mut packets) = mpsc::channel(1);
+        let mut header = Vec::new();
+        framing::header(&mut header)?;
+        let reader = async {
+            let mut bytes = vec![0; header.len()];
+            let last = bytes.len() - 1;
+            tokio::select! {
+                phase = phases.recv() => panic!("early capture request: {phase:?}"),
+                result = decoder.read_exact(&mut bytes[..last]) => result?,
+            };
+            // Leave one byte in the pipe across multiple readiness checks.
+            assert!(timeout(CADENCE * 3, phases.recv()).await.is_err());
+            assert!(!*requested.borrow());
+            stream(sender.clone(), 1).await?; // Left over from the previous call.
+            decoder.read_exact(&mut bytes[last..]).await?;
+            assert_eq!(bytes, header);
+            assert_eq!(phases.recv().await, Some(Phase::Starting));
+            assert!(*requested.borrow());
+            stream(sender, 1).await?;
+
+            // Only the new call's first tag should follow the header.
+            let mut expected = Vec::new();
+            framing::frame(&mut expected, 0, &[0; 6])?;
+            let mut received = Vec::new();
+            decoder.read_to_end(&mut received).await?;
+            assert_eq!(received, expected);
+            Ok::<_, anyhow::Error>(())
+        };
+        timeout(Duration::from_secs(1), async {
+            tokio::try_join!(feed(input, &mut packets, &events, Some(&demand)), reader)
+        })
+        .await??;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn graph_reads_continue_while_the_producer_is_delayed() -> Result<()> {
