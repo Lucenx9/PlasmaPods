@@ -1,5 +1,6 @@
 """Public version command and release safety checks, using a throwaway manifest."""
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -50,3 +51,10 @@ with tempfile.TemporaryDirectory() as tmp:
     report("rust", "0")
     scan(True)
 print("CodeQL completeness and severity guards passed")
+
+# scripts/get and the package repositories read the first line. The updater rejects the whole list
+# over any other line, so the promoted list holds at most one entry.
+releases = Path("packaging/releases.sha256").read_bytes()
+entry = rb"[0-9a-f]{64}  v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?/plasmapods-linux-x86_64\.tar\.gz\n"
+assert releases == b"" or re.fullmatch(entry, releases), "Invalid packaging/releases.sha256"
+print("Promoted release list format passed")

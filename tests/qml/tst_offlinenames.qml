@@ -90,6 +90,20 @@ TestCase {
         tryCompare(dialog, "visible", false)
         compare(calls, [])
     }
+    function test_nearby_readings_distinguish_pairs() {
+        const reading = {seenAt: Date.now(), levels: [50, 60, 70], charging: [false, false, false]}
+        const pairs = [{id:"one", name:"Buds"}, {id:"two", name:"Buds"}]
+        bridge.state = {status:"multiple", language:1, pairs, nearby:{one:reading, two:reading}, nearby_ids:["one", "two"]}
+        waitForRendering(panel, 100)
+        const titles = []
+        const collect = item => {
+            if (item instanceof QQC.Label && item.visible && item.font.bold) titles.push(item.text)
+            for (const child of item.children) collect(child)
+        }
+        collect(panel)
+        compare(titles.filter(text => text.startsWith("Buds")), ["Buds (1)", "Buds (2)"])
+    }
+
     function test_name() {
         const name = "L&X " + "Pods".repeat(48)
         bridge.state = {status:"offline", pairs:[{id:"one", name}], nearby_ids:["one"]}

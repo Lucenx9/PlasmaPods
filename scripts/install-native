@@ -69,9 +69,14 @@ elif [[ $native == pacman ]]; then
     download_package "$base" "$file"
     "${fetch[@]}" --max-filesize 65536 "$base/$file.sig" > "$file.sig"
     gpgv --keyring "$key" "$file.sig" "$file"
-    sudo pacman-key --add "$key" <&3
-    sudo pacman-key --lsign-key "$fingerprint" <&3
-    sudo pacman -U "./$file" <&3
+    existing=false
+    if sudo pacman-key --list-keys "$fingerprint" >/dev/null 2>&1 <&3; then existing=true; fi
+    if ! sudo pacman-key --add "$key" <&3 || ! sudo pacman-key --lsign-key "$fingerprint" <&3 ||
+        ! sudo pacman -U "./$file" <&3; then
+        # A declined or failed install must not leave the key trusted.
+        if ! "$existing"; then sudo pacman-key --delete "$fingerprint" <&3; fi
+        exit 1
+    fi
     if ! grep -Fxq plasmapods <<< "$repos"; then
         printf '\n[plasmapods]\nSigLevel = Required TrustedOnly\nServer = %s/\n' "$base" |
             sudo tee -a /etc/pacman.conf >/dev/null
