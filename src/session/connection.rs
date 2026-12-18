@@ -115,6 +115,19 @@ async fn device_signals(bus: &Connection, path: String) -> zbus::Result<SignalSt
 }
 
 impl App<'_> {
+    pub(super) fn stop_conversation(&mut self) {
+        if let Some(worker) = self.conversation.take() {
+            self.volume_restore = Some(worker.finish());
+        }
+    }
+
+    pub(super) fn start_conversation(&mut self, address: bluer::Address) {
+        self.conversation = Some(plasmapods::audio::Conversation::after_restore(
+            address,
+            self.volume_restore.take(),
+        ));
+    }
+
     pub(super) async fn wait_for_change(
         &mut self,
         catalog_changed: impl Future<Output = ()>,

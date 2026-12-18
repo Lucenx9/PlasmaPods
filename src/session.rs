@@ -231,6 +231,7 @@ pub async fn run(
         playback: Default::default(),
         history: Default::default(),
         conversation: None,
+        volume_restore: None,
     };
     if let Some(model) = demo {
         return app.demo(model).await;
@@ -245,9 +246,10 @@ pub async fn run(
         _ = term.recv() => Ok(()),
         _ = interrupt.recv() => Ok(()),
     };
+    app.stop_conversation();
     let restore = async {
-        if let Some(worker) = app.conversation.take() {
-            worker.shutdown().await;
+        if let Some(restore) = app.volume_restore.take() {
+            let _ = restore.await;
         }
     };
     tokio::join!(restore, app.state.microphone.shutdown());
@@ -292,6 +294,7 @@ struct App<'a> {
     history: crate::history::History,
     playback: audio::Playback,
     conversation: Option<audio::Conversation>,
+    volume_restore: Option<tokio::task::JoinHandle<()>>,
     prefs: Preferences,
     nearby: crate::proximity::Service,
     preferred: Option<String>,
@@ -332,7 +335,7 @@ impl App<'_> {
             self.trigger = Default::default();
         }
         self.playback = Default::default();
-        self.conversation = None;
+        self.stop_conversation();
         self.state = State {
             demo: self.state.demo,
             pairs: std::mem::take(&mut self.state.pairs),
@@ -777,7 +780,7 @@ impl App<'_> {
         let mut frame = [0; 4096];
         let mut stereo = false;
         let mut restore_hd = true;
-        self.conversation = Some(audio::Conversation::new(link.device.address()));
+        self.start_conversation(link.device.address());
         let mut battery = crate::battery_provider::Provider::new(&link.device);
         let mut sink = audio::monitor(link.device.address());
         let applications = crate::profiles::applications(self.bus, link.device.address());

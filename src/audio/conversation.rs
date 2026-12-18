@@ -169,17 +169,33 @@ pub struct Conversation {
 }
 impl Conversation {
     pub fn new(address: bluer::Address) -> Self {
+        Self::after_restore(address, None)
+    }
+    pub fn after_restore(
+        address: bluer::Address,
+        previous: Option<tokio::task::JoinHandle<()>>,
+    ) -> Self {
         let (tx, rx) = mpsc::channel(8);
-        let worker = tokio::spawn(run(address, rx));
+        // A fast reconnect can reuse the same sink. Queue mixer operations
+        // behind the old fade without delaying AACP reports or commands.
+        let worker = tokio::spawn(async move {
+            if let Some(restore) = previous {
+                let _ = restore.await;
+            }
+            run(address, rx).await;
+        });
         Self {
             address,
             updates: tx,
             worker,
         }
     }
-    pub async fn shutdown(self) {
+    pub fn finish(self) -> tokio::task::JoinHandle<()> {
         drop(self.updates);
-        let _ = self.worker.await;
+        self.worker
+    }
+    pub async fn shutdown(self) {
+        let _ = self.finish().await;
     }
     pub async fn limit(&self, limit: u8, start: bool) {
         let _ = self
