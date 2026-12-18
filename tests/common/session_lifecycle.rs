@@ -346,6 +346,45 @@ fn ready_pair(app: &mut App<'_>, model: Model) -> Pair {
 }
 
 #[tokio::test]
+async fn aacp_retry_keeps_changes_made_after_the_replay() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    app.prefs
+        .remember_control(pair.preference_key(), "conversation", 1);
+    app.apply_preferences();
+    let fresh_session = |app: &mut App<'_>| {
+        app.state.session.device = plasmapods::Device {
+            model: Some(model),
+            ..Default::default()
+        };
+    };
+    let replay = async |app: &mut App<'_>| {
+        let mut startup = app.startup().unwrap();
+        app.replay_saved(None, &mut startup).await;
+        app.finish_replay(&mut startup);
+        app.state
+            .session
+            .device
+            .settings
+            .get("conversation")
+            .copied()
+    };
+    assert_eq!(replay(&mut app).await, Some(1));
+    // A profile turns detection off for this session only.
+    app.control("conversation", 0, None).await?;
+    // The control socket fails while Bluetooth stays connected.
+    fresh_session(&mut app);
+    assert_eq!(replay(&mut app).await, None);
+    // A Bluetooth reconnect replays the saved choice again.
+    app.restore.rearm(&pair.id);
+    fresh_session(&mut app);
+    assert_eq!(replay(&mut app).await, Some(1));
+    Ok(())
+}
+
+#[tokio::test]
 async fn rejected_history_opt_in_preserves_saved_readings() -> Result<()> {
     use std::{env, fs};
     const KEY: &str = "00:11:22:33:44:55";
@@ -550,7 +589,7 @@ async fn failed_app_profile_keeps_waiting_reconnect_restore() -> Result<()> {
     app.on_application(Some("music".into()), None, Some(&mut startup))
         .await;
     assert!(startup.allow_restore);
-    assert!(!app.restore.0.contains(&pair.id));
+    assert!(!app.restore.presets.contains(&pair.id));
 
     assert!(
         app.state
@@ -590,7 +629,7 @@ async fn unrelated_requests_keep_pending_listening_restore() -> Result<()> {
         reply.await??;
         assert!(startup.allow_restore, "{key} canceled restore");
         assert_eq!(startup.restore_at, Some(scheduled));
-        assert!(!app.restore.0.contains(&pair.id));
+        assert!(!app.restore.presets.contains(&pair.id));
     }
 
     // Disabling allowOff during settling cancels a pending Off restore immediately.
@@ -636,7 +675,7 @@ async fn listening_and_restore_requests_consume_pending_restore() -> Result<()> 
         reply.await??;
         assert!(!startup.allow_restore, "{key} did not consume restore");
         assert!(startup.restore_at.is_none());
-        assert!(app.restore.0.contains(&pair.id));
+        assert!(app.restore.presets.contains(&pair.id));
     }
     Ok(())
 }

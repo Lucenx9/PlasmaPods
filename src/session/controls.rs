@@ -160,6 +160,30 @@ impl App<'_> {
         Ok(())
     }
 
+    // An AACP retry on the same Bluetooth link keeps profile and device changes.
+    pub(super) async fn replay_saved(&mut self, link: Option<&Link>, startup: &mut Startup) {
+        let Some(id) = self.state.current.as_deref() else {
+            return;
+        };
+        if self.restore.controls.contains(id) {
+            return;
+        }
+        self.restore_microphone_side(link).await;
+        startup.deferred = self.restore_controls(link).await;
+        startup.replaying = true;
+    }
+
+    // Claim the replay once every saved control has gone out.
+    pub(super) fn finish_replay(&mut self, startup: &mut Startup) {
+        if !startup.replaying || !startup.deferred.is_empty() {
+            return;
+        }
+        startup.replaying = false;
+        if let Some(id) = self.state.current.clone() {
+            self.restore.controls.insert(id);
+        }
+    }
+
     pub(super) async fn restore_controls(&mut self, link: Option<&Link>) -> Controls {
         let mut choices = self.state.saved_controls.clone();
         // Mode waits for initial readings and yields to a pinned listening snapshot.
@@ -213,6 +237,8 @@ impl App<'_> {
             }
             if self.control(&key, value, link).await.is_err() {
                 self.state.session.error = "Could not send command".into();
+                // The next report or AACP session retries the write.
+                deferred.insert(key, value);
             }
         }
         deferred
