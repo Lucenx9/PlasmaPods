@@ -87,3 +87,10 @@ bash "$setup/native" apt v1.2.3 || status=$?
 test "$status" = 126
 cmp response authorized
 test ! -e "$HOME/systemctl.calls"
+
+# DNF can install the service and still fail to set up its updates. Start the service anyway.
+printf '#!/bin/bash\ncat > authorized\nexit 78\n' > bin/pkexec
+status=0
+bash "$setup/native" dnf v1.2.3 || status=$?
+test "$status" = 78
+grep -Fx -- '--user enable --now plasmapods.service' "$HOME/systemctl.calls"

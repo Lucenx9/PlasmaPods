@@ -15,8 +15,10 @@ mkdir -p "${unit%/*}"
 lock_installation
 metadata="$dest/metadata.json"
 if [[ ${2:-} == --service-only ]]; then
-    [[ ! -e $dest && ! -e /usr/lib/systemd/user/plasmapods.service ]] || exit 1
-    [[ ! -e $unit || -f $service_metadata ]] || exit 1
+    if [[ -e $dest || -e /usr/lib/systemd/user/plasmapods.service || ( -e $unit && ! -f $service_metadata ) ]]; then
+        echo "Another PlasmaPods installation is present. Store service update cancelled." >&2
+        exit 1
+    fi
     metadata=$service_metadata
 elif [[ -e $service_metadata ]]; then
     echo "Remove the Store service before installing the full widget." >&2
