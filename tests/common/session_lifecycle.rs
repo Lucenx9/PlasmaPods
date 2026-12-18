@@ -392,6 +392,39 @@ async fn aacp_retry_keeps_changes_made_after_the_replay() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_late_mode_report_settles_the_manual_choice() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    let mode = |mode| [4, 0, 4, 0, 9, 0, 0x0d, mode, 0, 0, 0];
+    let report = |app: &mut App<'_>, frame: &[u8]| {
+        let event = app.state.session.report(frame).unwrap();
+        app.confirm_manual_mode(event.mode);
+    };
+    report(&mut app, &mode(1));
+    // The AirPods confirm the choice only after the readback window.
+    for (choice, late, saved) in [(2, 2, Some(&2)), (3, 1, Some(&2))] {
+        app.state.session.sent("mode", choice);
+        app.state.save_pending_mode = Some(choice);
+        app.state.session.expire()?;
+        report(&mut app, &[4, 0, 4, 0, 9, 0, 0x28, 2, 0, 0, 0]);
+        report(&mut app, &mode(late));
+        assert_eq!(app.state.saved_controls.get("mode"), saved, "{choice}");
+    }
+    // A different report settled the last choice. A later match is not a confirmation.
+    report(&mut app, &mode(3));
+    assert_eq!(app.state.saved_controls.get("mode"), Some(&2));
+    // A newer choice of the current mode needs no write but supersedes the pending save.
+    app.state.session.sent("mode", 2);
+    app.state.save_pending_mode = Some(2);
+    app.state.session.expire()?;
+    app.choose_control("mode", 3, None).await?;
+    report(&mut app, &mode(2));
+    assert_eq!(app.state.saved_controls.get("mode"), Some(&3));
+    Ok(())
+}
+
+#[tokio::test]
 async fn rejected_history_opt_in_preserves_saved_readings() -> Result<()> {
     use std::{env, fs};
     const KEY: &str = "00:11:22:33:44:55";

@@ -18,6 +18,7 @@ pub struct Event {
     pub pause: bool,
     pub connected: bool,
     pub low_charge: Option<u8>,
+    pub mode: Option<u8>,
 }
 
 impl Session {
@@ -57,11 +58,12 @@ impl Session {
         }
         let connected = self.status == "sync";
         self.status = "ready";
-        if frame.starts_with(&[4, 0, 4, 0, 9, 0, crate::MODE]) {
+        let mode = frame
+            .starts_with(&[4, 0, 4, 0, 9, 0, crate::MODE])
+            .then(|| self.device.settings["mode"]);
+        if let Some(mode) = mode {
             self.error.clear();
-            if let Some(expected) = self.pending.take()
-                && self.device.settings["mode"] != expected
-            {
+            if self.pending.take().is_some_and(|expected| mode != expected) {
                 self.error = "AirPods selected a different listening mode".into();
             }
         }
@@ -73,6 +75,7 @@ impl Session {
         Some(Event {
             low_charge,
             connected,
+            mode,
             pause: self.pause && before > self.device.worn,
         })
     }
