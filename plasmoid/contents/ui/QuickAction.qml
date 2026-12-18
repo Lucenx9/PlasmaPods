@@ -8,7 +8,9 @@ PlasmaCore.Action {
     required property string title
     readonly property bool conversation: mode === 0
     readonly property bool selected: conversation ? api.conversation.value : api.settings.mode === mode
-    text: api.translate(title)
+    // Label a fallback or sent choice as the panel does.
+    text: conversation ? api.label("conversation", api.translate(title), api.conversation.awaitingReport)
+        : api.translate(title)
     priority: PlasmaCore.Action.LowPriority
     visible: api.ready && api.supports(conversation ? "conversation" : mode === 4 ? "level" : "mode")
     enabled: visible && (conversation || (!api.state.pending && (api.state.modes ?? []).includes(mode)))
