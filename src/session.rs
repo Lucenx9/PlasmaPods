@@ -1129,6 +1129,8 @@ impl App<'_> {
             .context("Command unavailable")?;
         if key == "mode" {
             if !self.state.session.needs_mode(value) {
+                // A newer choice supersedes an unconfirmed one, even without a write.
+                self.state.save_pending_mode = None;
                 self.state.session.error.clear();
                 return Ok(());
             }

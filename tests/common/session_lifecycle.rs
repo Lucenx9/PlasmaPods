@@ -414,6 +414,13 @@ async fn a_late_mode_report_settles_the_manual_choice() -> Result<()> {
     // A different report settled the last choice. A later match is not a confirmation.
     report(&mut app, &mode(3));
     assert_eq!(app.state.saved_controls.get("mode"), Some(&2));
+    // A newer choice of the current mode needs no write but supersedes the pending save.
+    app.state.session.sent("mode", 2);
+    app.state.save_pending_mode = Some(2);
+    app.state.session.expire()?;
+    app.choose_control("mode", 3, None).await?;
+    report(&mut app, &mode(2));
+    assert_eq!(app.state.saved_controls.get("mode"), Some(&3));
     Ok(())
 }
 
