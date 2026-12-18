@@ -7,7 +7,8 @@ QQC.Slider {
     required property string setting
     property bool inverted: false
     property bool known: true
-    readonly property string pair: api.ready ? api.current : ""
+    property bool available: true
+    readonly property string pair: api.ready && available ? api.current : ""
     property bool canceled: false
     property bool modified: false
     // Until Wait catches up, rejecting one SetFor must preserve the preceding edit.

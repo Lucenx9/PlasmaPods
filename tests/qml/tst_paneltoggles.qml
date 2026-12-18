@@ -41,6 +41,40 @@ TestCase {
         bridge.state = {}
     }
 
+    function test_volume_after_output_loss_data() {
+        return [{tag: "late-reply", volume: 20}, {tag: "zero", volume: 0, replyBeforeReturn: true}]
+    }
+
+    function test_volume_after_output_loss(data) {
+        const slider = findChild(panel, "volume")
+        slider.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Right)
+        compare(commands, [["demo-0", "volume", "61"]])
+        report({volume: null})
+        verify(!slider.enabled)
+        if (data.replyBeforeReturn) replies[0]({isError: false})
+        report({volume: data.volume})
+        compare(commands.length, 1)
+        slider.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Right)
+        compare(commands[1], ["demo-0", "volume", String(data.volume + 1)])
+        if (!data.replyBeforeReturn) replies[0]({isError: false})
+        compare(slider.value, data.volume + 1)
+    }
+
+    function test_mute_after_output_loss() {
+        const button = findChild(panel, "mute")
+        mouseClick(button)
+        compare(commands, [["demo-0", "mute", "1"]])
+        replies[0]({isError: false})
+        report({volume: null})
+        verify(!button.enabled)
+        report()
+        compare(commands.length, 1)
+        mouseClick(button)
+        compare(commands[1], ["demo-0", "mute", "1"])
+    }
+
     function test_reverse_data() {
         return [
             {tag: "pause", key: "pause", first: "0", last: "1"},
