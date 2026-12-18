@@ -75,12 +75,16 @@ ColumnLayout {
         RowLayout {
             layoutDirection: root.compact ? Qt.RightToLeft : Qt.LeftToRight
             spacing: 3
+            // Balance the bolt so the reading stays centered under its ring.
+            Item { visible: root.charging && !root.compact; implicitWidth: bolt.implicitWidth }
             QQC.Label {
+                objectName: "reading"
                 text: root.level === null ? "—" : root.level + "%"
                 font.bold: !root.compact
                 font.pixelSize: root.compact ? part.font.pixelSize : 16
             }
             SymbolIcon {
+                id: bolt
                 visible: root.charging
                 symbol: !root.compact ? Qt.resolvedUrl("../images/bolt.svg") :
                     root.level < 20 ? "battery-low-charging-symbolic" : "battery-good-charging-symbolic"

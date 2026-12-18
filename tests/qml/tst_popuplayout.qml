@@ -46,6 +46,26 @@ TestCase {
         }
     }
 
+    function test_charging_reading_centered() {
+        const gauge = findChild(panel, "gauge2")
+        const art = findChild(gauge, "art2")
+        const reading = findChild(gauge, "reading")
+        fuzzyCompare(reading.mapToItem(panel, reading.width / 2, 0).x, art.mapToItem(panel, art.width / 2, 0).x, 1)
+    }
+
+    function test_volume_slider_keeps_length() {
+        const label = findChild(panel, "volumeLabel")
+        const slider = label.parent.children.find(item => item.Accessible.name === bridge.translate("AirPods volume"))
+        bridge.state = Object.assign({}, bridge.state, {volume: 5})
+        verify(waitForPolish(panel.Window.window))
+        compare(label.text, "5%")
+        const length = slider.width
+        bridge.state = Object.assign({}, bridge.state, {volume: 100})
+        verify(waitForPolish(panel.Window.window))
+        compare(label.text, "100%")
+        compare(slider.width, length)
+    }
+
     function test_press_feedback_before_release() {
         const mode = findChild(panel, "mode2")
         mouseMove(mode, 10, 10)
