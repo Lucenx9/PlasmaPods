@@ -64,6 +64,133 @@ TestCase {
         keyClick(Qt.Key_X)
         report("org.example.Playing")
         compare(rule.text, "org.example.Playing")
+        report("org.example.Detected")
+        compare(rule.text, "org.example.Detected")
+    }
+
+    function test_detect_reply_data() {
+        return [
+            {tag:"unchanged", expected:"org.example.Music"},
+            {tag:"rejected", reject:true, expected:"org.example.Draft"},
+            {tag:"edited", edit:true, expected:"org.example.Draftx"},
+            {tag:"late-report", edit:true, reportAfter:true, expected:"org.example.Draftx"},
+            {tag:"early-report", edit:true, reportBefore:true, expected:"org.example.Draftx"},
+            {tag:"switched", switchProfile:true, expected:"org.example.Work"}
+        ]
+    }
+
+    function test_detect_reply(data) {
+        const rule = findChild(page, "appRule")
+        rule.text = "org.example.Draft"
+        findChild(page, "detectApp").clicked()
+        compare(bridge.commands, [["profileDetect", 1]])
+        if (data.switchProfile) {
+            picker.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+        } else if (data.edit) {
+            rule.forceActiveFocus()
+            keyClick(Qt.Key_X)
+        }
+        if (data.reportBefore) report("org.example.Detected")
+        bridge.reply(!data.reject)
+        if (data.reportAfter) report("org.example.Detected")
+        compare(rule.text, data.expected)
+    }
+
+    function test_rejected_detection_keeps_pending_save() {
+        const rule = findChild(page, "appRule")
+        rule.text = "org.example.Other"
+        findChild(page, "saveRule").clicked()
+        bridge.reply(true)
+        findChild(page, "detectApp").clicked()
+        bridge.reply(false)
+        rule.text = "org.example.Draft"
+        report("org.example.Other")
+        compare(rule.text, "org.example.Draft")
+    }
+
+    function test_save_during_detection_data() {
+        return [
+            {tag:"reply-first", early:true},
+            {tag:"report-first"},
+            {tag:"coalesced", coalesced:true},
+            {tag:"after-remove", early:true, prior:null},
+            {tag:"after-save", early:true, prior:"org.example.Earlier"}
+        ]
+    }
+
+    function test_save_during_detection(data) {
+        const rule = findChild(page, "appRule")
+        const save = findChild(page, "saveRule")
+        if (data.prior === null) findChild(page, "removeRule").clicked()
+        else if (data.prior) {
+            rule.text = data.prior
+            save.clicked()
+        }
+        findChild(page, "detectApp").clicked()
+        const detected = bridge.reply
+        if (data.early) detected(true)
+        rule.text = "org.example.Later"
+        save.clicked()
+        verify(!save.enabled)
+        rule.text = "org.example.Draft"
+        if (data.prior !== undefined) report(data.prior)
+        if (!data.coalesced) report("org.example.Detected")
+        compare(rule.text, "org.example.Draft")
+        report("org.example.Later")
+        if (!data.early) detected(true)
+        compare(rule.text, "org.example.Draft")
+        verify(save.enabled)
+    }
+
+    function test_return_during_removal_data() {
+        return [
+            {tag:"rejected", expected:"org.example.Music"},
+            {tag:"reject-both", detect:true, expected:"org.example.Music"},
+            {tag:"reverse-replies", detect:true, reverse:true, expected:"org.example.Music"},
+            {tag:"profile", switchProfile:true, expected:"org.example.Music"},
+            {tag:"edited", draft:"org.example.Draft", expected:"org.example.Draft"},
+            {tag:"retyped", accepted:true, draft:"org.example.Music", expected:"org.example.Music"},
+            {tag:"removed", accepted:true, expected:""}
+        ]
+    }
+
+    function test_return_during_removal(data) {
+        const rule = findChild(page, "appRule")
+        const remove = findChild(page, "removeRule")
+        remove.clicked()
+        const removed = bridge.reply
+        compare(bridge.commands, [["profileRule", "1:"]])
+        if (data.switchProfile) {
+            picker.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Up)
+        } else {
+            page.visible = false
+            page.visible = true
+        }
+        compare(rule.text, "")
+        if (data.draft) rule.text = data.draft
+        if (data.detect) findChild(page, "detectApp").clicked()
+        if (data.reverse) bridge.reply(false)
+        removed(!!data.accepted)
+        if (data.detect && !data.reverse) bridge.reply(false)
+        if (data.accepted) report(null)
+        compare(remove.enabled, !data.accepted)
+        compare(rule.text, data.expected)
+        compare(findChild(page, "saveRule").enabled, !!data.draft)
+    }
+
+    function test_rejected_removal_after_detection() {
+        const rule = findChild(page, "appRule")
+        findChild(page, "detectApp").clicked()
+        const detected = bridge.reply
+        findChild(page, "removeRule").clicked()
+        detected(true)
+        report("org.example.Detected")
+        bridge.reply(false)
+        compare(rule.text, "org.example.Detected")
+        verify(!findChild(page, "saveRule").enabled)
     }
 
     function test_reverse_before_report_data() {
