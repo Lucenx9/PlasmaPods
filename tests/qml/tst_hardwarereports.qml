@@ -134,6 +134,23 @@ TestCase {
         compare(field.Accessible.name, bridge.translate("Press speed"))
     }
 
+    function test_report_confirms_the_shown_default() {
+        const withoutPress = sent => {
+            report(sent)
+            const state = bridge.state
+            delete state.device.settings.press
+            bridge.state = Object.assign({}, state)
+        }
+        withoutPress({})
+        const field = findChild(page, "press")
+        compare(field.currentIndex, 0)
+        field.activated(0)
+        compare(commands, [["demo-0", "remember.press", "0"]])
+        withoutPress({press: 0})
+        report({}, {press: 0}, "demo-0", {press: 0})
+        compare(field.Accessible.name, bridge.translate("Press speed"))
+    }
+
     function test_restored_press_report_before_reply() {
         report({press: 1})
         delay = true

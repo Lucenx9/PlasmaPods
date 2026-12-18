@@ -27,7 +27,8 @@ Picker {
 
     onConfirmedIndexChanged: {
         if (submittedIndex < 0 || confirmedIndex < 0) return
-        const unchanged = confirmedIndex === initialFallback
+        // A report of the shown fallback confirms nothing unless that was the choice.
+        const unchanged = confirmedIndex === initialFallback && confirmedIndex !== submittedIndex
         initialFallback = -1
         if (unchanged) return
         // In 1 → 2 → 1 the first report of 1 can still precede 2.
