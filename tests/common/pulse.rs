@@ -35,7 +35,7 @@ set-default-sink)
     test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
     printf '%s\n' "$2" >default;;
 set-sink-volume)
-    test "$2" = 42 || exit 1
+    test "$2" = 42 || test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
     if test -f fail-write && ! test -f failed; then
         if test -f manual; then printf '12500\n' >volume; fi
         : >failed

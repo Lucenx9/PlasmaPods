@@ -99,6 +99,12 @@ fn output_levels(
     Some([level(first)?, level(second)?])
 }
 
+// Move the louder channel to `peak` and keep the left/right ratio.
+fn scaled(levels: [u32; 2], peak: u32) -> [u32; 2] {
+    let loudest = levels[0].max(levels[1]).max(1);
+    levels.map(|level| (u64::from(level) * u64::from(peak) / u64::from(loudest)) as u32)
+}
+
 impl Sink {
     pub async fn find(address: bluer::Address) -> Result<Self> {
         let data = pactl(&["--format=json", "list", "sinks"]).await?;
@@ -166,9 +172,14 @@ impl Sink {
     }
     pub async fn set(&self, key: &str, n: u8) -> Result<()> {
         match key {
-            "volume" if n <= 100 => {
-                pactl(&["set-sink-volume", &self.name, &format!("{n}%")]).await?
-            }
+            "volume" if n <= 100 => match self.raw {
+                // One percentage would reset a manual balance on both channels.
+                Some([left, right]) if left != right => {
+                    let peak = u32::from(n) * 65536 / 100;
+                    return self.set_levels(scaled([left, right], peak)).await;
+                }
+                _ => pactl(&["set-sink-volume", &self.name, &format!("{n}%")]).await?,
+            },
             "output" if n == 1 => pactl(&["set-default-sink", &self.name]).await?,
             "mute" if n <= 1 => pactl(&["set-sink-mute", &self.name, &n.to_string()]).await?,
             _ => anyhow::bail!("Invalid audio value"),

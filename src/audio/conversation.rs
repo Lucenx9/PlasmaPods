@@ -1,4 +1,4 @@
-use super::Sink;
+use super::{Sink, scaled};
 use anyhow::{Context, Result};
 use tokio::{
     sync::{mpsc, oneshot},
@@ -94,9 +94,7 @@ impl Fade {
     }
     // Scale from the initial levels each time so rounding never accumulates.
     fn levels(&self, peak: u32) -> [u32; 2] {
-        let original = self.peak().max(1);
-        self.original
-            .map(|level| (u64::from(level) * u64::from(peak) / u64::from(original)) as u32)
+        scaled(self.original, peak)
     }
     fn owns(&self, sink: &Sink) -> bool {
         self.name == sink.name
@@ -112,14 +110,19 @@ impl Fade {
         if !self.stereo_a2dp || self.original == expected {
             return false;
         }
-        // AVRCP has one gain. A rounded value on just one channel may
-        // instead be a manual balance change, so require exact stereo levels.
-        let [first, second] = expected;
-        if first != second {
-            return false;
-        }
-        let gain = (first * 127 + 32768) / 65536;
-        raw == [gain * 65536 / 127; 2] || raw == [(gain * 65536 + 63) / 127; 2]
+        // AVRCP carries the louder channel as one 7-bit gain. PipeWire scales
+        // both channels by the reported ratio, so the quieter one may round by
+        // one unit. Any larger difference is a manual balance change.
+        let gain = (self.expected * 127 + 32768) / 65536;
+        [gain * 65536 / 127, (gain * 65536 + 63) / 127]
+            .into_iter()
+            .any(|peak| {
+                raw[0].max(raw[1]) == peak
+                    && raw
+                        .iter()
+                        .zip(self.levels(peak))
+                        .all(|(r, l)| r.abs_diff(l) <= 1)
+            })
     }
     pub fn step(&mut self, sink: &Sink) -> Option<u32> {
         if !self.owns(sink) || self.steps == 0 {
