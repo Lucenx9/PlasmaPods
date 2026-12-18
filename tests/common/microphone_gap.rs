@@ -1,6 +1,80 @@
 use super::*;
 
 #[tokio::test]
+async fn count_only_complete_writes_to_the_decoder() -> Result<()> {
+    let (input, mut packets) = mpsc::channel(2);
+    let mut packet = framing::AUDIO.to_vec();
+    packet.resize(22, 0);
+    for _ in 0..2 {
+        packet.extend([0, 0, 0, 0, 1, 0]);
+    }
+    input.send(Zeroizing::new(packet.clone())).await?;
+    packet.pop();
+    input.send(Zeroizing::new(packet)).await?;
+    drop(input);
+    let mut units_sent = 0;
+    let error = send_frames(tokio::io::sink(), &mut packets, &mut units_sent)
+        .await
+        .unwrap_err();
+    assert_eq!(error.to_string(), "Malformed audio");
+    assert_eq!(units_sent, 2);
+
+    let (input, mut packets) = mpsc::channel(1);
+    stream(input, 1).await?;
+    let (writer, reader) = tokio::io::duplex(1);
+    drop(reader);
+    let mut units_sent = 0;
+    let error = send_frames(writer, &mut packets, &mut units_sent)
+        .await
+        .unwrap_err();
+    assert_eq!(error.to_string(), "Decoder input closed");
+    assert_eq!(units_sent, 0);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+async fn no_audio_at_startup() -> Result<()> {
+    use crate::microphone::{Microphone, START, STOP, Worker, tests::Radio};
+
+    let _bus = lab().await?;
+    let radio = Radio::default();
+    let protect = if let Ok(path) = std::env::var("PLASMAPODS_POLICY_LAB") {
+        assert_eq!(path, std::env::var("PIPEWIRE_RUNTIME_DIR")?);
+        Some("AA:11:22:33:44:55".parse()?)
+    } else {
+        None
+    };
+    let mut mic = Microphone {
+        phase: Some(Phase::Opening),
+        worker: Some(Worker::new(protect, true)),
+        ..Default::default()
+    };
+    let ready = mic.changed().await;
+    assert_eq!(ready, Phase::Ready);
+    mic.advance(ready, &radio).await;
+    let mut reader = consumer(48000).await?;
+    let start = timeout(Duration::from_secs(3), mic.changed()).await?;
+    assert_eq!(start, Phase::Starting);
+    mic.advance(start, &radio).await;
+    let mut pcm = reader.stdout.take().unwrap();
+    let drain =
+        tokio::spawn(async move { tokio::io::copy(&mut pcm, &mut tokio::io::sink()).await });
+    let phase = timeout(Duration::from_secs(4), mic.changed()).await?;
+    mic.advance(phase, &radio).await;
+    reader.kill().await?;
+    drain.await??;
+    assert_eq!(*radio.sent.borrow(), [START, STOP]);
+    assert!(mic.worker.is_none() && mic.can_enable());
+    let state = serde_json::to_value(&mic)?;
+    assert_eq!(state["hdMic"], "failed");
+    assert_eq!(state["hdMicError"], "noAudio");
+    mic.available(&radio, false).await?;
+    assert!(serde_json::to_value(&mic)?.get("hdMicError").is_none());
+    Ok(())
+}
+
+#[tokio::test]
 #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
 async fn same_reader_gets_voice_after_a_radio_gap() -> Result<()> {
     let _bus = lab().await?;

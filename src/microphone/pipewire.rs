@@ -94,14 +94,14 @@ pub async fn run(
     events: Events,
     protect: Option<bluer::Address>,
     demand: Option<watch::Sender<bool>>,
-) -> Result<()> {
+) -> Result<Phase> {
     let sleep = timeout(Duration::from_secs(3), sleep_signals())
         .await
         .context("logind timeout")?
         .context("logind unavailable")?;
     tokio::select! {
         biased;
-        result = wait_for_sleep(sleep) => result,
+        result = wait_for_sleep(sleep) => result.map(|()| Phase::Off),
         result = async {
             let policy = super::autoswitch::acquire(protect).await;
             serve(packets, events, policy.ready, demand).await
@@ -141,7 +141,7 @@ async fn serve(
     events: Events,
     ready: Phase,
     demand: Option<watch::Sender<bool>>,
-) -> Result<()> {
+) -> Result<Phase> {
     let mut pw = source(demand.is_some()).context("pw-cat unavailable")?;
     let mut lines = BufReader::new(pw.stderr.take().context("Missing events")?).lines();
     let mut output = pw.stdin.take().context("Missing source")?;
@@ -156,7 +156,7 @@ async fn serve(
             result = transfer(&mut output, &mut packets, &events, demand.as_ref()) => return result,
         }
         let Some(demand) = &demand else {
-            return Ok(());
+            return Ok(Phase::Off);
         };
         // A short-lived app can leave before the session processes Starting.
         demand.send_replace(false);
@@ -237,13 +237,14 @@ async fn transfer(
     packets: &mut Packets,
     events: &Events,
     demand: Option<&watch::Sender<bool>>,
-) -> Result<()> {
+) -> Result<Phase> {
     let mut ff = decoder().context("FFmpeg unavailable")?;
     let input = ff.stdin.take().context("No decoder input")?;
     let mut pcm = ff.stdout.take().context("No decoder output")?;
+    let mut units_sent = None;
+    let mut decoded = false;
     let pump = async {
         let mut block = Zeroizing::new([0; BLOCK]);
-        let mut active = false;
         let mut playout = Playout::new(Instant::now());
         let mut admitted = Instant::now();
         let mut tick = tokio::time::interval(CADENCE);
@@ -256,6 +257,9 @@ async fn transfer(
                     tokio::select! {
                         biased;
                         result = &mut next => {
+                            if result.is_err() && !decoded {
+                                return Ok(Phase::NoAudio);
+                            }
                             result.context("PCM timeout")?.context("Decoder stopped")?;
                             break;
                         }
@@ -263,18 +267,36 @@ async fn transfer(
                     }
                 }
             }
+            let first = !decoded;
+            decoded = true;
             playout.push(&block, queued(output)?, Instant::now());
             drain(output, &mut playout, &mut admitted).await?;
-            if !active {
+            if first {
                 events.send(Phase::Active).await?;
-                active = true;
             }
         }
     };
-    tokio::select! {
+    let feed = async {
+        let input = prepare(input, packets, events, demand).await?;
+        send_frames(input, packets, units_sent.insert(0)).await
+    };
+    let result = tokio::select! {
         result = pump => result,
-        result = feed(input, packets, events, demand) => result,
+        result = feed => result.map(|()| Phase::Off),
+    };
+    match (&result, units_sent) {
+        (Ok(Phase::NoAudio), None) => {
+            eprintln!("HD microphone failed: Decoder startup timeout (first PCM=no)")
+        }
+        (Ok(Phase::NoAudio), Some(n)) => {
+            eprintln!("HD microphone failed: PCM timeout (AAC units sent={n}, first PCM=no)")
+        }
+        (Err(_), Some(n)) if !decoded => {
+            eprintln!("HD microphone startup: AAC units sent={n}, first PCM=no")
+        }
+        _ => {}
     }
+    result
 }
 
 const BLOCK: usize = 960; // 480 mono samples at 64 kHz
@@ -307,22 +329,21 @@ async fn drain(
     Ok(())
 }
 
-async fn feed(
-    mut input: impl tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin,
+async fn prepare<W: tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin>(
+    mut input: W,
     packets: &mut Packets,
     events: &Events,
     demand: Option<&watch::Sender<bool>>,
-) -> Result<()> {
+) -> Result<W> {
     // A cold FFmpeg can take longer to start than the playout queue can hold.
     // Send only the FLV header until FFmpeg reads it. The PCM pump keeps
     // pw-cat supplied with silence and bounds this wait with its first timeout.
-    let mut data = Zeroizing::new(Vec::new());
-    framing::header(&mut *data)?;
+    let mut header = Vec::new();
+    framing::header(&mut header)?;
     input
-        .write_all(&data)
+        .write_all(&header)
         .await
         .context("Decoder input closed")?;
-    data.clear();
     while queued(&input)? > 0 {
         tokio::time::sleep(CADENCE).await;
     }
@@ -335,6 +356,15 @@ async fn feed(
     }
     start.send(Phase::Starting);
 
+    Ok(input)
+}
+
+async fn send_frames(
+    mut input: impl tokio::io::AsyncWrite + Unpin,
+    packets: &mut Packets,
+    units_sent: &mut u64,
+) -> Result<()> {
+    let mut data = Zeroizing::new(Vec::new());
     let mut index = 0;
     while let Some(packet) = packets.recv().await {
         let units = framing::units(&packet).context("Malformed audio")?;
@@ -346,6 +376,7 @@ async fn feed(
             .write_all(&data)
             .await
             .context("Decoder input closed")?;
+        *units_sent = index;
         data.zeroize();
     }
     Ok(())
@@ -420,8 +451,12 @@ mod tests {
             assert_eq!(received, expected);
             Ok::<_, anyhow::Error>(())
         };
+        let feed = async {
+            let input = prepare(input, &mut packets, &events, Some(&demand)).await?;
+            send_frames(input, &mut packets, &mut 0).await
+        };
         timeout(Duration::from_secs(1), async {
-            tokio::try_join!(feed(input, &mut packets, &events, Some(&demand)), reader)
+            tokio::try_join!(feed, reader)
         })
         .await??;
         Ok(())
@@ -536,14 +571,23 @@ mod tests {
             // Only the private lab reader requests this graph configuration.
             command.env("PIPEWIRE_QUANTUM", "512/48000");
         }
+        // With a policy manager, a manual pw-link can race its own routing.
+        let managed = std::env::var_os("PLASMAPODS_POLICY_LAB").is_some();
+        let target = if managed {
+            "--target=PlasmaPods_HD"
+        } else {
+            "--target=0"
+        };
         let reader = command
-            .args(["-r", "--raw", &format!("--rate={rate}"), "--channels=1", "--format=s16", "--target=0", "-P"])
+            .args(["-r", "--raw", &format!("--rate={rate}"), "--channels=1", "--format=s16", target, "-P"])
             .arg("{ node.name = MicReader adapter.auto-port-config = { mode = dsp monitor = false position = preserve } }")
             .arg("-")
             .stdout(Stdio::piped())
             .kill_on_drop(true)
             .spawn()?;
-        link_consumer().await?;
+        if !managed {
+            link_consumer().await?;
+        }
         Ok(reader)
     }
 

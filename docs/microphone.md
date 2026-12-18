@@ -11,6 +11,8 @@ The standard service offers the HD microphone in the widget. It starts off unles
 5. When PipeWire reports that the source has paused, PlasmaPods requests a stop and keeps the input available for the next call. Apps that keep the input open may continue capturing. Check the indicator after hanging up.
 6. Press the microphone button in the widget header or uncheck **HD microphone (Experimental)** to remove the source and forget the choice. If HD is unavailable, choose **Forget automatic HD for these AirPods**. If the settings cannot be saved, HD stays off until PlasmaPods restarts, and the next successful settings change saves the opt-out. Pair changes, loss of A2DP, suspend and disconnect remove the source without erasing a saved choice. The service tries a saved choice when stereo becomes available on a connection, and again if stereo returns after a loss.
 
+On reconnect, automatic HD waits up to three seconds for the first wear report. If the AirPods report that neither bud is worn, restoration waits until one is worn. Manual enablement remains available. This avoids starting capture during the initial exchange, when [LibrePods reports that START can be ignored](https://github.com/librepods-org/librepods/blob/d12d4111eca85e69c6993d3fc015991f0eefec8b/linux-rust/src/audio/hires_mic.rs#L260-L278).
+
 The service never selects a default input or resets the output. WirePlumber can still choose the source automatically, especially if it is the only input or was previously selected. The stop button is available as soon as the source is armed. If audio is missing or playback changes, turn off the microphone. Keep the system's normal audio configuration. Report the model and firmware without addresses, serials, recordings or packet dumps.
 
 ## Microphone side
@@ -37,7 +39,7 @@ On builds containing [WirePlumber commit 5ee3fdc](https://github.com/PipeWire/wi
 
 The stereo output can appear first after a case reconnect. When global autoswitch is already off, WirePlumber omits the loopback and PlasmaPods can start HD immediately. Otherwise the helper checks for the selected pair’s input every 250 ms for up to five seconds. If it never appears, HD remains available with the system policy unchanged. The helper checks the explicit Bluetooth address first. When absent, it accepts an exact address in the loopback source name used by [WirePlumber 0.5.11](https://github.com/PipeWire/wireplumber/blob/0.5.11/src/scripts/monitors/bluez.lua#L437-L502) and [0.5.13](https://github.com/PipeWire/wireplumber/blob/0.5.13/src/scripts/monitors/bluez.lua#L462-L561). See [compatibility evidence](compatibility.md#hd-microphone-evidence).
 
-Run `python3 tests/autoswitch.py` with WirePlumber 0.5.19 and PipeWire to check policy restoration on a private session bus and a policy-only manager without hardware. The test uses no audio streams.
+Run `python3 tests/autoswitch.py` with WirePlumber 0.5.19 and PipeWire to check policy restoration on a private session bus and a policy-only manager without hardware. Add `--mic` with FFmpeg and PipeWire tools installed to check that the setting is restored after a synthetic HD session times out.
 
 ## Compatibility and transport
 
@@ -51,7 +53,15 @@ With enough decoded voice available, PlasmaPods keeps 45 to 53 ms of the buffere
 
 Voice can resume immediately during a brief gap. After 100 ms of inactivity the buffer can prime again with ten blocks. On resuming, PlasmaPods accepts up to 90 ms of decoded voice from the first burst. Unread silence does not count against this allowance. Once playback resumes, a gap of 7.5 ms between decoded blocks or 30 ms since the first block ends the burst. The queue and unread pipe data together remain limited to 192 ms. This leaves room for six packets and the startup silence. Buffers inside FFmpeg, pw-cat, PipeWire and the app add their own delay.
 
-PlasmaPods waits up to three seconds for each decoded audio block, including the first. During a radio gap the app receives silence once the buffer empties. If audio returns in time, the same input resumes automatically. A blocked PipeWire reader still closes the source after about one second without a successful write.
+PlasmaPods waits up to three seconds for each decoded audio block, including the first. If the first block times out, PlasmaPods closes the input and releases the temporary WirePlumber override. **Retry HD** reopens the choices without starting capture. After enabling HD again, select **PlasmaPods HD** in the app. You can also select the standard Bluetooth microphone there. This may switch playback to hands-free mode. A timeout leaves the pair’s saved choice intact.
+
+If startup fails, the user journal helps locate where audio stopped. Counters reset for each call. Share only the error and counts when reporting a failure.
+
+- `AACP rx` counts all packets read on the control connection during startup. `0x58 audio` counts recognized audio packets, including those dropped before decoding. `dropped` counts packets the decoder queue could not accept. `control` and `unknown` count other 0x58 packets by [subtype](https://github.com/superultrainc/pods/blob/d569ad66d9f4211411f2e10705414deb75a96eca/crates/proto/src/uplink.rs#L42-L77). A control packet alone cannot confirm START.
+- `AAC units sent` counts units in complete writes to FFmpeg. `first PCM=no` means the decoder did not deliver a full block before the failure. A nonzero unit count alone cannot confirm successful decoding.
+- On a first-block timeout, `A2DP` shows the last observed [output state](https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/utils/pactl.c#L546-L551) at START and at timeout. Compare an idle attempt with one while music is already playing through the same AirPods. [Pods #88](https://github.com/superultrainc/pods/issues/88) found partial packet loss with suspended playback on AirPods Pro 3. Whether this affects AirPods 2 is unknown.
+
+During a radio gap the app receives silence once the buffer empties. If audio returns in time, the same input resumes automatically. A blocked PipeWire reader still closes the source after about one second without a successful write.
 
 The buffer targets 75 to 90 ms depending on the spacing of decoded blocks. To compensate for different clock rates, PlasmaPods can stretch a 480-sample block by one sample or shorten it by up to four samples to drain a backlog. A two-millisecond crossfade softens transitions into and out of silence and joins after local queue drops. The buffer uses measured pipe occupancy and decoder arrival times. Device timestamp units remain unverified. Missing Bluetooth packets can still lose speech.
 

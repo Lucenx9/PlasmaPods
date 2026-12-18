@@ -6,6 +6,10 @@ mod pipewire;
 use crate::bluetooth::Link;
 use anyhow::{Result, ensure};
 use serde::Serialize;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering::Relaxed},
+};
 use tokio::{
     sync::{mpsc, watch},
     task::JoinHandle,
@@ -40,6 +44,13 @@ pub enum Phase {
     Starting,
     Active,
     Failed,
+    NoAudio,
+}
+
+impl Phase {
+    fn terminal(self) -> bool {
+        matches!(self, Self::Off | Self::Failed | Self::NoAudio)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, serde::Deserialize)]
@@ -66,18 +77,30 @@ pub enum Request {
     Session(Mode),
 }
 
-#[derive(Default, Serialize)]
+#[derive(Default)]
 pub struct Microphone {
-    #[serde(rename = "hdMic")]
     phase: Option<Phase>,
-    #[serde(skip)]
     worker: Option<Worker>,
-    #[serde(skip)]
+    startup: Option<Arc<StartupPackets>>,
     uncertain_stop: bool,
-    #[serde(skip)]
     stop_sent: bool,
-    #[serde(skip)]
     shutdown_link: Option<Link>,
+}
+
+impl Serialize for Microphone {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+
+        // Keep the generic failure visible to widgets that predate hdMicError.
+        let mut state = serializer.serialize_map(None)?;
+        if self.phase == Some(Phase::NoAudio) {
+            state.serialize_entry("hdMic", &Phase::Failed)?;
+            state.serialize_entry("hdMicError", "noAudio")?;
+        } else {
+            state.serialize_entry("hdMic", &self.phase)?;
+        }
+        state.end()
+    }
 }
 
 struct Worker {
@@ -102,7 +125,7 @@ impl Worker {
         let task = tokio::spawn(async move {
             let result = pipewire::run(packets, tx.clone(), protect, notify).await;
             let phase = match result {
-                Ok(()) => Phase::Off,
+                Ok(phase) => phase,
                 Err(error) => {
                     // Only static stage labels, never child output or device data.
                     eprintln!("HD microphone failed: {error}");
@@ -145,7 +168,7 @@ impl Microphone {
     }
 
     pub fn can_enable(&self) -> bool {
-        matches!(self.phase, Some(Phase::Off | Phase::Failed))
+        self.phase.is_some_and(Phase::terminal)
     }
 
     pub async fn set(&mut self, request: Request, link: Option<&Link>) -> Result<()> {
@@ -175,7 +198,7 @@ impl Microphone {
         Ok(())
     }
 
-    fn requested(&self) -> bool {
+    pub fn requested(&self) -> bool {
         matches!(self.phase, Some(Phase::Starting | Phase::Active))
     }
 
@@ -186,6 +209,7 @@ impl Microphone {
     }
 
     pub async fn stop(&mut self, link: &impl Transport) {
+        self.startup = None;
         if let Some(mut worker) = self.worker.take() {
             worker.task.abort();
             let _ = (&mut worker.task).await;
@@ -215,6 +239,7 @@ impl Microphone {
 
     pub fn input(&self) -> Input {
         Input {
+            startup: self.startup.clone(),
             sender: self
                 .worker
                 .as_ref()
@@ -239,6 +264,7 @@ impl Microphone {
             return;
         }
         self.phase = Some(Phase::Starting);
+        self.startup = Some(Arc::default());
         if !matches!(
             timeout(Duration::from_secs(1), link.transmit(START)).await,
             Ok(Ok(()))
@@ -249,9 +275,14 @@ impl Microphone {
     }
 
     pub async fn advance(&mut self, next: Phase, link: &impl Transport) {
+        if let Some(packets) = self.startup.take()
+            && matches!(next, Phase::Failed | Phase::NoAudio)
+        {
+            eprintln!("HD microphone startup: {packets}");
+        }
         match next {
             Phase::Starting => return self.start(link).await,
-            Phase::Off | Phase::Failed => self.stop(link).await,
+            phase if phase.terminal() => self.stop(link).await,
             Phase::Ready | Phase::Unmanaged if self.requested() => self.send_stop(link).await,
             _ => {}
         }
@@ -259,10 +290,47 @@ impl Microphone {
     }
 }
 
+// Input snapshots are replaced on every select! iteration. Count only the
+// current START window, including packets a full decoder queue cannot accept.
+#[derive(Default)]
+struct StartupPackets {
+    received: AtomicU64,
+    audio: AtomicU64,
+    dropped: AtomicU64,
+    control: AtomicU64,
+    unknown: AtomicU64,
+}
+
+impl StartupPackets {
+    fn non_audio(&self, packet: &[u8]) {
+        // A 0x58 control packet does not prove that the AirPods accepted START.
+        match packet.strip_prefix(&framing::AUDIO[..6]) {
+            Some([0, 0, ..]) => self.control.fetch_add(1, Relaxed),
+            Some(_) => self.unknown.fetch_add(1, Relaxed),
+            None => return,
+        };
+    }
+}
+
+impl std::fmt::Display for StartupPackets {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            out,
+            "AACP rx={}, 0x58 audio={}, dropped={}, control={}, unknown={}",
+            self.received.load(Relaxed),
+            self.audio.load(Relaxed),
+            self.dropped.load(Relaxed),
+            self.control.load(Relaxed),
+            self.unknown.load(Relaxed)
+        )
+    }
+}
+
 // A snapshot for one select! iteration. A phase change or a user action
 // cancels the pending read before this sender can be used again.
 pub struct Input {
     sender: Option<mpsc::Sender<Packet>>,
+    startup: Option<Arc<StartupPackets>>,
     recover: bool,
 }
 
@@ -287,12 +355,23 @@ impl Input {
     }
 
     fn audio(&self, packet: &[u8]) -> bool {
+        if let Some(stats) = &self.startup {
+            stats.received.fetch_add(1, Relaxed);
+        }
         if !packet.starts_with(&framing::AUDIO) {
+            if let Some(stats) = &self.startup {
+                stats.non_audio(packet);
+            }
             return false;
         }
-        if let Some(input) = &self.sender {
-            // Never delay control messages for a stalled decoder.
-            let _ = input.try_send(Zeroizing::new(packet.to_vec()));
+        let Some(input) = &self.sender else {
+            return true;
+        };
+        // Never delay control messages for a stalled decoder.
+        let sent = input.try_send(Zeroizing::new(packet.to_vec()));
+        if let Some(stats) = &self.startup {
+            stats.audio.fetch_add(1, Relaxed);
+            stats.dropped.fetch_add(u64::from(sent.is_err()), Relaxed);
         }
         true
     }
@@ -304,8 +383,8 @@ mod tests {
     use std::cell::RefCell;
 
     #[derive(Default)]
-    struct Radio {
-        sent: RefCell<Vec<Vec<u8>>>,
+    pub(super) struct Radio {
+        pub(super) sent: RefCell<Vec<Vec<u8>>>,
         fail: bool,
     }
 
@@ -337,6 +416,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn startup_packets_include_non_audio_replies_and_queue_drops() {
+        let radio = Radio::default();
+        let (mut mic, _packets) = armed();
+        mic.advance(Phase::Starting, &radio).await;
+        assert!(!mic.input().audio(&[4, 0, 4, 0, 9, 0, 0, 0]));
+        assert!(!mic.input().audio(&[4, 0, 4, 0, 0x58, 0, 0, 0, 0, 0]));
+        assert!(!mic.input().audio(&[4, 0, 4, 0, 0x58, 0, 2, 0]));
+        assert!(mic.input().audio(&framing::AUDIO));
+        assert!(mic.input().audio(&framing::AUDIO));
+        assert_eq!(
+            mic.startup.as_ref().unwrap().to_string(),
+            "AACP rx=5, 0x58 audio=2, dropped=1, control=1, unknown=1"
+        );
+        mic.advance(Phase::Ready, &radio).await;
+        assert!(mic.startup.is_none());
+        mic.advance(Phase::Starting, &radio).await;
+        assert_eq!(
+            mic.startup.as_ref().unwrap().to_string(),
+            "AACP rx=0, 0x58 audio=0, dropped=0, control=0, unknown=0"
+        );
+        mic.advance(Phase::Active, &radio).await;
+        assert!(mic.input().startup.is_none());
+    }
+
+    #[tokio::test]
     async fn one_request_per_consumer_session() {
         let radio = Radio::default();
         let (mut mic, mut packets) = armed();
@@ -359,7 +463,7 @@ mod tests {
 
     #[tokio::test]
     async fn closed_input_preserves_the_workers_final_phase() {
-        for terminal in [Phase::Failed, Phase::Off] {
+        for terminal in [Phase::Failed, Phase::NoAudio, Phase::Off] {
             let radio = Radio::default();
             let (mut mic, packets) = armed();
             let (tx, events) = mpsc::channel(2);

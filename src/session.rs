@@ -31,6 +31,10 @@ struct State {
     save_pending_mode: Option<u8>,
     #[serde(skip)]
     readback_at: Option<Instant>,
+    #[serde(skip)]
+    hd_ear_deadline: Option<Instant>,
+    #[serde(skip)]
+    hd_playback: &'static str,
     demo: bool,
     pairs: Vec<Pair>,
     current: Option<String>,
@@ -769,6 +773,7 @@ impl App<'_> {
         let mut frame = [0; 4096];
         let mut stereo = false;
         let mut restore_hd = true;
+        self.state.wait_for_ear_report();
         self.start_conversation(link.device.address());
         let mut battery = crate::battery_provider::Provider::new(&link.device);
         let mut sink = audio::monitor(link.device.address());
@@ -786,6 +791,7 @@ impl App<'_> {
                     }
                 }
                 _ = wait_until(self.state.readback_at), if self.state.session.pending.is_none() => self.request_missing_reports(link).await,
+                _ = wait_until(self.state.hd_ear_deadline) => self.state.hd_ear_deadline = None,
                 _ = wait_until(startup.restore_at) => {
                     self.consume_restore(&mut startup);
                     self.restore_listening(Some(link)).await;
@@ -796,7 +802,7 @@ impl App<'_> {
                     if self.request(req, Some(link), &mut startup).await? {return Ok(());}
                     self.update_mode_deadline(was_pending, &mut deadline);
                 }
-                change = self.state.microphone.changed() => self.state.microphone.advance(change, link).await,
+                change = self.state.microphone.changed() => self.state.advance_hd(change, link, &sink).await,
                 _ = &mut disconnected => return Ok(()),
                 Some(update) = updates.next() => {
                     if !self.refresh_pairs(update) {
@@ -1166,6 +1172,43 @@ mod tests {
         async fn transmit(&self, _: &[u8]) -> Result<()> {
             panic!("Showing the HD option must not send microphone commands")
         }
+    }
+
+    #[tokio::test]
+    async fn saved_hd_waits_for_a_worn_bud_after_opening_the_case() {
+        use crate::microphone::Mode;
+        let mut state = State {
+            remembered_hd: Some(Mode::Stereo),
+            ..Default::default()
+        };
+        state.wait_for_ear_report();
+        state.session.device.model = Model::lookup("A2031");
+        let mut pending = true;
+        for (primary, expected) in [(2, None), (1, None), (0, Some(Mode::Stereo)), (0, None)] {
+            state.session.report(&[4, 0, 4, 0, 6, 0, primary, 2]);
+            state.refresh_microphone(&SilentLink, true).await.unwrap();
+            assert!(state.microphone.can_enable());
+            assert_eq!(state.due_hd(&mut pending), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_ear_report_delays_only_automatic_hd() {
+        use crate::microphone::Mode;
+        let mut state = State {
+            remembered_hd: Some(Mode::Plain),
+            ..Default::default()
+        };
+        state.session.status = "ready";
+        state.wait_for_ear_report();
+        state.session.device.model = Model::lookup("A2032");
+        state.refresh_microphone(&SilentLink, true).await.unwrap();
+        let mut pending = true;
+        assert_eq!(state.due_hd(&mut pending), None);
+        assert!(state.microphone.can_enable());
+        state.hd_ear_deadline = None;
+        assert_eq!(state.due_hd(&mut pending), Some(Mode::Plain));
+        assert_eq!(state.due_hd(&mut pending), None);
     }
 
     #[tokio::test]

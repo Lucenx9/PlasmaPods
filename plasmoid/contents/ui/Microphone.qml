@@ -9,6 +9,7 @@ ColumnLayout {
     required property Bridge api
     readonly property bool sides: api.supports("microphone")
     readonly property string phase: api.state.hdMic ?? ""
+    readonly property bool noAudio: phase === "failed" && api.state.hdMicError === "noAudio"
     readonly property bool enabledHD: api.micEnabled
     readonly property var choices: ["Automatic", "Right", "Left"].map(label => api.translate(label))
     readonly property var savedSide: api.state.microphoneSide
@@ -210,9 +211,18 @@ ColumnLayout {
             case "ready": return mic.api.translate("Select PlasmaPods HD as the input in your app.")
             case "starting":
             case "active": return mic.api.captureStatus
-            case "failed": return mic.api.translate("HD unavailable. Check PipeWire and FFmpeg or try HD without changes.")
+            case "failed": return mic.noAudio
+                ? mic.api.translate("HD timed out before any audio was decoded. Retry HD or select the standard Bluetooth microphone in your app.")
+                : mic.api.translate("HD unavailable. Check PipeWire and FFmpeg or try HD without changes.")
             default: return ""
             }
         }
+    }
+    SettingsButton {
+        objectName: "retryHD"
+        visible: mic.noAudio && !mic.choosing
+        enabled: visible
+        title: mic.api.translate("Retry HD")
+        onClicked: mic.choosing = true
     }
 }

@@ -76,6 +76,15 @@ esac
         assert value.read_text().strip() == ("true" if after_failure == "false" else after_failure)
 
 
+def startup_timeout():
+    with sp.Popen([os.environ["POLICY_TEST"], "--ignored", "--exact", "--nocapture",
+                   "microphone::pipewire::tests::microphone_gap::no_audio_at_startup"]) as client:
+        expect("false")
+        assert client.wait(timeout=8) == 0
+    expect("true")
+    print("WirePlumber restored after HD startup timeout")
+
+
 def exercise():
     expect("true")
     with sp.Popen(["sh", GUARD], stdin=sp.PIPE, stdout=sp.PIPE) as guard:
@@ -95,6 +104,9 @@ def exercise():
             guard.stdin.close()
             assert guard.wait(timeout=5) == 0
         expect("true")
+
+    if "PLASMAPODS_MIC_LAB" in os.environ:
+        startup_timeout()
 
     # On a case reconnect A2DP can be ready before this pair’s loopback.
     sources = Path.home() / "sources.json"
@@ -190,6 +202,8 @@ cat "$HOME/sources.json"
                    XDG_RUNTIME_DIR=tmp, XDG_CONFIG_HOME=tmp, XDG_STATE_HOME=tmp,
                    PIPEWIRE_RUNTIME_DIR=tmp, PIPEWIRE_REMOTE="pipewire-0", LC_ALL="C", PIPEWIRE_DEBUG="0",
                    PATH=tmp + os.pathsep + os.environ["PATH"])
+        if "--mic" in sys.argv:
+            env["PLASMAPODS_MIC_LAB"] = tmp
         sp.run(["dbus-run-session", "--", sys.executable, "-B", "-c",
                 "from autoswitch import isolated; isolated()"], env=env,
                cwd=Path(__file__).parent, check=True, timeout=25)

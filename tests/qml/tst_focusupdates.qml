@@ -32,6 +32,7 @@ TestCase {
             {tag: "pairPicker", key: Qt.Key_Down, after: {status: "offline"}},
             {tag: "stopMic", before: {hdMic: "active"}, after: {hdMic: "off"}},
             {tag: "forgetHD", page: "Audio", before: {rememberedHD: "plain", hdMic: "off"}, after: {hdMic: "ready"}},
+            {tag: "retryHD", page: "Audio", before: {hdMic: "failed", hdMicError: "noAudio"}, after: {hdMic: "opening"}},
             {tag: "pauseLast", page: "Audio", before: {pause: true}, after: {pause: false}},
             {tag: "duck", page: "Audio", key: Qt.Key_Down, before: {duckMode: 1}, after: {duckMode: 2}},
             {tag: "clearHistory", page: "History", before: {history: {unavailable: true}}, after: {history: {}}},

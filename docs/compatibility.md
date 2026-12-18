@@ -73,6 +73,7 @@ The [HD input](microphone.md) is experimental. Recognizing a model enables the o
 
 | Evidence | What it covers |
 |---|---|
+| AirPods 2 A2031, Fedora 45, Discord | [Issue #214](https://github.com/Lucenx9/PlasmaPods/issues/214) reports repeated timeouts before the first decoded audio block with A2DP/AAC selected. A follow-up test reported zero incoming AACP packets between START and STOP. [Apple lists 6F21](https://support.apple.com/en-us/106340) for AirPods 2. Support for this stream remains unverified. |
 | AirPods Pro 2 A3047, Fedora 45, Discord | One manual session with AAC stereo playback and HD capture after pausing automatic headset switching. Reuse across calls remains unverified. |
 | AirPods Pro 2 A3048, Arch/Omarchy | [LibrePods #926](https://github.com/librepods-org/librepods/pull/926) reports a similar approach with PipeWire 1.6.9 and WirePlumber 0.5.18. This is independent evidence from another implementation. |
 | AirPods 4, Pro 2, Pro 3 and Max | Simulated widget choices with and without a side selector. No audio is exercised by these checks. |

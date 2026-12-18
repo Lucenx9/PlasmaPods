@@ -1,5 +1,5 @@
-use super::{App, Link, Request};
-use crate::microphone::{Mode, Request as HdRequest};
+use super::{App, Duration, Instant, Link, Request, Sink, watch};
+use crate::microphone::{Mode, Phase, Request as HdRequest};
 use anyhow::{Context, Result, ensure};
 
 impl App<'_> {
@@ -90,15 +90,48 @@ impl App<'_> {
 }
 
 impl super::State {
+    pub(super) fn wait_for_ear_report(&mut self) {
+        self.hd_ear_deadline = self
+            .remembered_hd
+            .map(|_| Instant::now() + Duration::from_secs(3));
+    }
+
+    pub(super) async fn advance_hd(
+        &mut self,
+        phase: Phase,
+        link: &Link,
+        sink: &watch::Receiver<Option<Sink>>,
+    ) {
+        let playback = sink.borrow().as_ref().map_or("unknown", |s| s.playback);
+        match phase {
+            Phase::Starting => self.hd_playback = playback,
+            Phase::NoAudio if !self.microphone.requested() => {
+                eprintln!("HD microphone startup: START not sent")
+            }
+            Phase::NoAudio => eprintln!(
+                "HD microphone A2DP: start={}, timeout={playback}",
+                self.hd_playback
+            ),
+            _ => {}
+        }
+        self.microphone.advance(phase, link).await;
+    }
+
     // Losing stereo removes the source without forgetting a saved choice.
     // Try it again whenever stereo returns on the same connection.
-    pub(super) fn due_hd(&self, pending: &mut bool) -> Option<Mode> {
-        if !self.microphone.offered() {
-            *pending = true;
-        }
-        if !(*pending && self.microphone.can_enable()) {
+    pub(super) fn due_hd(&mut self, pending: &mut bool) -> Option<Mode> {
+        if !self.microphone.can_enable() {
+            // A manual start consumes any restore still waiting for an ear report.
+            *pending = !self.microphone.offered();
             return None;
         }
+        // An app can open the restored input before the AACP handshake settles.
+        // A missing report gets a deadline. An explicit zero waits for a bud.
+        let worn = self.session.device.worn;
+        if !*pending || worn == Some(0) || (worn.is_none() && self.hd_ear_deadline.is_some()) {
+            return None;
+        }
+        self.hd_ear_deadline = None;
         *pending = false;
         self.remembered_hd
     }

@@ -63,6 +63,56 @@ TestCase {
         compare(bridge.commands, [])
     }
 
+    function test_startup_timeout_data() {
+        return [{tag: "saved", language: 1, saved: "stereo", message: "decoded", button: "keepStereo"},
+                {tag: "session", language: 2, saved: null, message: "decodificato", button: "plainHD"}]
+    }
+
+    function test_startup_timeout(data) {
+        const state = {status: "ready", current: "first", device: {model: {number: "A2031", controls: ["microphone"]}},
+                       language: data.language, rememberedHD: data.saved, hdMic: "failed"}
+        bridge.state = state
+        const status = findChild(mic, "micStatus")
+        const generic = status.text
+        verify(generic.includes("PipeWire"))
+        bridge.state = Object.assign({}, state, {hdMicError: "noAudio"})
+        verify(status.visible && !bridge.micEnabled && !bridge.capturing)
+        verify(status.text.includes(data.message) && status.text.includes("Bluetooth"), status.text)
+        const retry = findChild(mic, "retryHD")
+        verify(retry.visible && retry.enabled)
+        verify(waitForPolish(mic))
+        mouseClick(retry)
+        verify(!retry.visible && !status.visible)
+        compare(findChild(mic, "rememberHD").enabledValue, !!data.saved)
+        compare(bridge.commands, [])
+        verify(waitForPolish(mic))
+        mouseClick(findChild(mic, data.button))
+        compare(bridge.commands, [data.saved ? ["rememberHD", 2] : ["sessionHD", 1]])
+        bridge.state = Object.assign({}, state, {hdMic: "active"})
+        verify(!retry.visible && bridge.capturing)
+        bridge.state = state
+        compare(status.text, generic)
+        verify(!retry.visible)
+    }
+
+    function test_retry_closes_on_pair_change_and_reconnect() {
+        const failed = Object.assign({}, bridge.state, {hdMic: "failed", hdMicError: "noAudio", rememberedHD: "stereo"})
+        const retry = findChild(mic, "retryHD")
+        const second = Object.assign({}, failed, {current: "second"})
+        for (const change of [second, {current: "first", status: "offline"}]) {
+            bridge.state = failed
+            verify(waitForPolish(mic))
+            mouseClick(retry)
+            verify(mic.choosing)
+            bridge.state = change
+            verify(!mic.choosing)
+            compare(retry.visible, change === second)
+            bridge.state = Object.assign({}, change, {status: "ready", hdMic: "ready", device: failed.device})
+            verify(!retry.visible && !mic.choosing)
+        }
+        compare(bridge.commands, [])
+    }
+
     function test_default_side() {
         bridge.state = {status: "ready", current: "first", language: 2, hdMic: "ready",
                         device: {model: {controls: ["microphone"]}}}
