@@ -250,14 +250,14 @@ async fn transfer(
     start.send(Phase::Starting);
     let pump = async {
         let mut block = Zeroizing::new([0; BLOCK]);
-        let mut limit = Duration::from_secs(3);
+        let mut active = false;
         let mut playout = Playout::new(Instant::now());
         let mut admitted = Instant::now();
         let mut tick = tokio::time::interval(CADENCE);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             {
-                let next = timeout(limit, pcm.read_exact(&mut block[..]));
+                let next = timeout(PCM_TIMEOUT, pcm.read_exact(&mut block[..]));
                 tokio::pin!(next);
                 loop {
                     tokio::select! {
@@ -272,9 +272,9 @@ async fn transfer(
             }
             playout.push(&block, queued(output)?, Instant::now());
             drain(output, &mut playout, &mut admitted).await?;
-            if limit > Duration::from_secs(1) {
+            if !active {
                 events.send(Phase::Active).await?;
-                limit = Duration::from_secs(1);
+                active = true;
             }
         }
     };
@@ -286,6 +286,8 @@ async fn transfer(
 
 const BLOCK: usize = 960; // 480 mono samples at 64 kHz
 const CADENCE: Duration = Duration::from_micros(7500);
+// A radio gap can outlast a second while PipeWire is still consuming silence.
+const PCM_TIMEOUT: Duration = Duration::from_secs(3);
 const STALL: Duration = Duration::from_secs(1);
 
 // Bytes still in the pipe. pw-cat's own read-ahead is not counted.
@@ -339,10 +341,13 @@ mod microphone_idle;
 #[path = "../../tests/common/microphone_sleep.rs"]
 mod microphone_sleep;
 
+#[path = "../../tests/common"]
 #[cfg(test)]
 mod tests {
     use super::*;
     use tokio::time::sleep;
+
+    mod microphone_gap;
 
     #[tokio::test]
     async fn pipewire_faults_are_not_normal_client_exits() {
@@ -566,7 +571,7 @@ mod tests {
         reader.kill().await?;
         assert_eq!(rx.recv().await, Some(Phase::Ready));
         assert!(!*requested.borrow());
-        // The second app leaves during a gap in the audio.
+        // The second app leaves during a gap longer than the old PCM timeout.
         for frames in [400, 40] {
             let mut reader = consumer(64000).await?;
             assert_eq!(rx.recv().await, Some(Phase::Starting));
@@ -575,10 +580,12 @@ mod tests {
             capture(&mut reader).await?;
             if frames == 40 {
                 (&mut feed).await?;
-                sleep(Duration::from_millis(300)).await;
+                sleep(Duration::from_millis(1200)).await;
+                assert!(*requested.borrow());
             }
             reader.kill().await?;
-            assert_eq!(rx.recv().await, Some(Phase::Ready));
+            let idle = timeout(Duration::from_secs(1), rx.recv()).await?;
+            assert_eq!(idle, Some(Phase::Ready));
             assert!(!*requested.borrow());
             feed.abort();
         }
@@ -589,7 +596,7 @@ mod tests {
 
     const PACKETS: u32 = 55;
 
-    async fn send_tone(input: &mpsc::Sender<Packet>) -> Result<()> {
+    async fn send_tone(input: &mpsc::Sender<Packet>, jitter_ms: u64) -> Result<()> {
         let mut due = 0;
         let begin = tokio::time::Instant::now();
         for i in 0..PACKETS {
@@ -606,7 +613,8 @@ mod tests {
                 ]);
             }
             // Delay every tenth packet, then catch up without losing one.
-            due = due.max(u64::from(i) * 30 + if i > 0 && i % 10 == 0 { 42 } else { 0 });
+            let delay = if i > 0 && i % 10 == 0 { jitter_ms } else { 0 };
+            due = due.max(u64::from(i) * 30 + delay);
             tokio::time::sleep_until(begin + Duration::from_millis(due)).await;
             input
                 .try_send(Zeroizing::new(packet))
@@ -670,7 +678,7 @@ mod tests {
             let mut pcm = Vec::new();
             out.read_to_end(&mut pcm).await.map(|_| pcm)
         });
-        send_tone(&input).await?;
+        send_tone(&input, 42).await?;
         assert_eq!(rx.recv().await, Some(Phase::Active));
         sleep(Duration::from_millis(250)).await;
         reader.kill().await?;
