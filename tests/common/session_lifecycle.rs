@@ -115,10 +115,57 @@ async fn idle_command_publishes_before_reply() -> Result<()> {
     let mut app = app(&bus);
     app.publish()?;
     let (req, reply) = request("language", 2);
-    app.idle(req).await;
+    assert!(!app.idle(req).await);
     reply.await??;
     let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
     assert_eq!(state["language"], 2);
+    Ok(())
+}
+
+#[test]
+fn aacp_backoff_follows_one_bluetooth_connection() {
+    let first = bluer::Address([1; 6]);
+    let second = bluer::Address([2; 6]);
+    let mut retry = connection::LinkRetry::default();
+    retry.observe(Some(first));
+    assert!(retry.deadline.is_none());
+    let check_delay = |retry: &mut connection::LinkRetry, ready, millis| {
+        let delay = Duration::from_millis(millis);
+        let earliest = Instant::now() + delay;
+        retry.failed(ready);
+        assert!((earliest..=Instant::now() + delay).contains(&retry.deadline.unwrap()));
+    };
+    for millis in [1500, 3000, 6000, 30000, 30000] {
+        check_delay(&mut retry, false, millis);
+        let deadline = retry.deadline;
+        retry.changed(&[bluetooth::Change::Refresh]);
+        retry.observe(Some(first));
+        retry.changed(&[bluetooth::Change::ServicesResolved(second)]);
+        assert_eq!(retry.deadline, deadline);
+        retry.changed(&[bluetooth::Change::ServicesResolved(first)]);
+        assert!(retry.deadline.is_none());
+    }
+    check_delay(&mut retry, true, 1500);
+    for address in [None, Some(first), Some(second)] {
+        retry.observe(address);
+        assert!(retry.deadline.is_none());
+        if address.is_some() {
+            check_delay(&mut retry, false, 1500);
+        }
+    }
+}
+
+#[tokio::test]
+async fn only_a_valid_retry_request_shortens_the_wait() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let (mut stale, reply) = request("refresh", 1);
+    stale.target = Some("old".into());
+    assert!(!app.idle(stale).await);
+    assert!(reply.await?.is_err());
+    let (refresh, reply) = request("refresh", 1);
+    assert!(app.idle(refresh).await);
+    reply.await??;
     Ok(())
 }
 

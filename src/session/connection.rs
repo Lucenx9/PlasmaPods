@@ -1,8 +1,72 @@
 use super::{App, Catalog, Link, Pair, Request, Startup, bluetooth};
 use anyhow::{Context, Result};
-use tokio::time::{Duration, timeout};
+use tokio::time::{Duration, Instant, timeout};
+
+// Keep one deadline across catalog refreshes. Switching pairs or leaving
+// BlueZ's connected state discards both the timer and the failure count.
+#[derive(Default)]
+pub(super) struct LinkRetry {
+    address: Option<bluer::Address>,
+    failures: usize,
+    pub(super) deadline: Option<Instant>,
+}
+
+impl LinkRetry {
+    pub(super) fn observe(&mut self, address: Option<bluer::Address>) {
+        if self.address != address {
+            *self = Self {
+                address,
+                ..Self::default()
+            };
+        }
+    }
+
+    pub(super) fn failed(&mut self, was_ready: bool) {
+        const FAST_RETRIES_MS: [u64; 3] = [1500, 3000, 6000];
+        if was_ready {
+            self.failures = 0;
+        }
+        let delay = FAST_RETRIES_MS
+            .get(self.failures)
+            .copied()
+            .unwrap_or(30_000);
+        self.failures = self.failures.saturating_add(1);
+        self.deadline = Some(Instant::now() + Duration::from_millis(delay));
+    }
+
+    // AirPods can initiate a connection without any discovery event.
+    // Resolution only shortens an existing wait, never gates the first open.
+    pub(super) fn changed(&mut self, changes: &[bluetooth::Change]) {
+        if let Some(address) = self.address
+            && changes.contains(&bluetooth::Change::ServicesResolved(address))
+        {
+            self.deadline = None;
+        }
+    }
+}
 
 impl App<'_> {
+    pub(super) async fn wait_for_change(
+        &mut self,
+        catalog: &mut Catalog<'_>,
+        retry: &mut LinkRetry,
+    ) -> Result<()> {
+        loop {
+            self.publish()?;
+            tokio::select! {
+                changes = catalog.changed() => retry.changed(&changes),
+                _ = super::wait_until(retry.deadline) => retry.deadline = None,
+                _ = self.nearby.changed() => continue,
+                req = self.rx.recv() => {
+                    if self.idle(req.context("Bus closed")?).await {
+                        retry.deadline = None;
+                    }
+                }
+            }
+            return Ok(());
+        }
+    }
+
     pub(super) async fn connected(
         &mut self,
         device: bluer::Device,

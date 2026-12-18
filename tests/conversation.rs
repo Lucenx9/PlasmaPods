@@ -7,6 +7,29 @@ use tokio::time::{Duration, sleep, timeout};
 mod pulse;
 use pulse::wait_for;
 
+async fn check_stereo_balance(pair: bluer::Address) -> Result<()> {
+    // The mixer takes right, left even though the JSON object lists left first.
+    fs::write("volume", "32768 16384\n")?;
+    let worker = Conversation::new(pair);
+    worker.limit(25, true).await;
+    wait_for("16384 8192").await.context("stereo cap")?;
+    worker.limit(100, false).await;
+    wait_for("32768 16384").await?;
+    worker.relative(25, true).await;
+    wait_for("8192 4096").await?;
+    fs::write("volume", "8192 3500\n")?;
+    worker.shutdown().await;
+    assert_eq!(fs::read_to_string("volume")?, "8192 3500\n");
+
+    fs::write("volume", "0 32768\n")?;
+    let worker = Conversation::new(pair);
+    worker.relative(50, true).await;
+    wait_for("0 16384").await?;
+    worker.shutdown().await;
+    assert_eq!(fs::read_to_string("volume")?, "0 32768\n");
+    Ok(())
+}
+
 #[test]
 fn conversation_uses_only_the_matching_sink() -> Result<()> {
     pulse::isolated(exercise)
@@ -14,8 +37,9 @@ fn conversation_uses_only_the_matching_sink() -> Result<()> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn exercise() -> Result<()> {
-    fs::write("volume", "40000\n")?;
     let pair = "00:11:22:33:44:55".parse()?;
+    check_stereo_balance(pair).await?;
+    fs::write("volume", "40000\n")?;
     fs::write("default", "alsa_output.builtin\n")?;
     let sink = Sink::monitored(pair).await?;
     assert!(!sink.default_output);

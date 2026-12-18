@@ -19,6 +19,8 @@ All profiles are **experimental**. The checks use synthetic packets, including e
 
 PlasmaPods requests at least Medium L2CAP security before opening the AACP channel for every model. The model number arrives over that channel. [LibrePods #617](https://github.com/librepods-org/librepods/pull/617) reports that an A2096 started sending battery and model information after this change. Our test checks the local socket before connecting. Hardware behavior remains unverified here. If the kernel rejects the security request, the control session fails without changing the audio profile.
 
+If audio stays connected while controls are unavailable, PlasmaPods retries AACP after 1.5, 3 and 6 seconds, then every 30 seconds. **Retry** or a new [BlueZ service discovery notification](https://docs.rs/bluer/0.17.4/bluer/enum.DeviceProperty.html#variant.ServicesResolved) for that pair can end the wait early. The first attempt starts without waiting for discovery, since [AirPods can reconnect on their own](https://github.com/Explor3Universe/LinuxPods/releases/tag/v1.0.4).
+
 A battery status of 5 preserves the reported charge and marks optimized charging. Only AirPods Pro 3 expose the charge limit control and only after a valid report for 0x3B. Pro 2 can display the optimized state. See [Apple’s charging guide](https://support.apple.com/en-us/119912) and [protocol references](../NOTICE). This distinction has synthetic coverage only.
 
 Adaptive includes ANC, Transparency, Adaptive Audio, Personalized Volume and Conversation Awareness. Max uses a single battery gauge. An unknown device retains available readings and host audio controls. Device settings stay hidden until the service receives a recognized model number. The Bluetooth name never selects a profile. Support requires BlueZ to advertise AACP and the headphones to answer the handshake.
@@ -36,6 +38,8 @@ With **Auto Pause** on, removing an AirPod pauses one local player using the sel
 ### Conversation Awareness
 
 Turn on **Conversation Awareness** in the main panel. To also lower the volume on Linux, open **Audio and playback** and choose a percentage under **During conversations**. **Volume cap** limits the output to that level. **Relative volume** uses a percentage of the starting volume. **Unchanged** is the default. **Pause playback** has a separate option to resume within 30 seconds.
+
+On stereo outputs, the cap applies to the louder channel. Both channels scale together to preserve the balance. For example, a 25% cap takes 50% and 25% to 25% and 12.5%. If the mixer omits the channel order, PlasmaPods leaves unequal levels alone.
 
 If a profile turns detection off during speech, PlasmaPods cancels automatic resume and restores the original volume only if it still controls the same output at the expected level. A manual volume change takes priority. After a mixer error, PlasmaPods checks the output once more. If a volume write took effect but timed out, recovery can stop at an intermediate level because that change could also be manual.
 

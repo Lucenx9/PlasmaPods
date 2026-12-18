@@ -59,7 +59,8 @@ impl Fade {
         Self::begin(sink, Level::Cap(limit))
     }
     fn begin(sink: &Sink, level: Level) -> Option<Self> {
-        let expected = sink.raw?;
+        let [first, second] = sink.raw?;
+        let expected = first.max(second);
         let mut fade = Self {
             original: sink.clone(),
             expected,
@@ -73,28 +74,38 @@ impl Fade {
         self.adjust(Level::Cap(limit))
     }
     fn adjust(&mut self, level: Level) {
-        let original = self.original.raw.unwrap_or_default();
+        let [first, second] = self.original.raw.unwrap_or_default();
+        let original = first.max(second);
         self.target = match level {
             Level::Cap(limit) => original.min(u32::from(limit) * 65536 / 100),
             Level::Relative(percent) => original * u32::from(percent.min(100)) / 100,
         };
         self.steps = 4;
     }
+    // Scale from the initial levels each time so rounding never accumulates.
+    fn levels(&self, peak: u32) -> [u32; 2] {
+        let levels = self.original.raw.unwrap_or_default();
+        let original = levels[0].max(levels[1]).max(1);
+        levels.map(|level| (u64::from(level) * u64::from(peak) / u64::from(original)) as u32)
+    }
     fn owns(&self, sink: &Sink) -> bool {
         self.original.name == sink.name
             && self.original.index == sink.index
+            && self.original.channel_map == sink.channel_map
             && sink.raw.is_some_and(|raw| self.matches_volume(raw))
     }
-    fn matches_volume(&self, raw: u32) -> bool {
-        if raw == self.expected {
+    fn matches_volume(&self, raw: [u32; 2]) -> bool {
+        let expected = self.levels(self.expected);
+        if raw == expected {
             return true;
         }
-        if !self.original.stereo_a2dp || self.original.raw == Some(self.expected) {
+        if !self.original.stereo_a2dp || self.original.raw == Some(expected) {
             return false;
         }
         // Accept only this write's 7-bit AVRCP level, truncated or rounded on readback.
-        let gain = (self.expected * 127 + 32768) / 65536;
-        raw == gain * 65536 / 127 || raw == (gain * 65536 + 63) / 127
+        let gains = expected.map(|level| (level * 127 + 32768) / 65536);
+        raw == gains.map(|gain| gain * 65536 / 127)
+            || raw == gains.map(|gain| (gain * 65536 + 63) / 127)
     }
     pub fn step(&mut self, sink: &Sink) -> Option<u32> {
         if !self.owns(sink) || self.steps == 0 {
@@ -122,13 +133,12 @@ impl Fade {
         let Some(volume) = self.step(&sink) else {
             return Ok(false);
         };
-        if sink.raw != Some(volume) {
-            pactl(&[
-                "set-sink-volume",
-                &sink.index.to_string(),
-                &volume.to_string(),
-            ])
-            .await?;
+        let levels = self.levels(volume);
+        if sink.raw != Some(levels) {
+            let index = sink.index.to_string();
+            let [first, second] = levels.map(|level| level.to_string());
+            let args = ["set-sink-volume", &index, &first, &second];
+            pactl(if first == second { &args[..3] } else { &args }).await?;
         }
         Ok(true)
     }

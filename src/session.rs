@@ -630,19 +630,14 @@ impl App<'_> {
 
     async fn watch(&mut self, session: &bluer::Session) -> Result<()> {
         let mut catalog = Catalog::new(session);
+        let mut retry = connection::LinkRetry::default();
         loop {
-            let pairs = catalog.refresh().await?;
-            if let Some(device) = self.use_pairs(pairs) {
-                self.manage_link(device, &mut catalog).await?;
-                continue;
-            }
-            self.publish()?;
-            loop {
-                tokio::select! {
-                    _=catalog.changed()=>break,
-                    _=self.nearby.changed()=>self.publish()?,
-                    req=self.rx.recv()=>{ self.idle(req.context("Bus closed")?).await; break; },
-                }
+            let device = self.use_pairs(catalog.refresh().await?);
+            retry.observe(device.as_ref().map(bluer::Device::address));
+            if let Some(device) = device {
+                self.manage_link(device, &mut catalog, &mut retry).await?;
+            } else {
+                self.wait_for_change(&mut catalog, &mut retry).await?;
             }
         }
     }
@@ -697,12 +692,14 @@ impl App<'_> {
         Ok(())
     }
 
-    async fn idle(&mut self, req: Request) {
+    async fn idle(&mut self, req: Request) -> bool {
         if req.reply.is_closed() {
-            return;
+            return false;
         }
         let result = self.idle_request(&req).await;
+        let retry = result.is_ok() && matches!(req.key.as_str(), "refresh" | "select");
         let _ = req.reply.send(result);
+        retry
     }
 
     async fn idle_request(&mut self, req: &Request) -> Result<()> {
@@ -743,20 +740,26 @@ impl App<'_> {
         &mut self,
         device: bluer::Device,
         catalog: &mut Catalog<'_>,
+        retry: &mut connection::LinkRetry,
     ) -> Result<()> {
+        if retry.deadline.is_some_and(|at| at > Instant::now()) {
+            self.reset("unavailable");
+            return self.wait_for_change(catalog, retry).await;
+        }
         self.reset("sync");
         self.state.name = self.pair(self.state.current.as_deref())?.name.clone();
         self.publish()?;
         match self.connected(device, catalog).await {
             Ok(()) => {
+                *retry = Default::default();
                 self.reset("starting");
                 self.publish()
             }
             Err(e) => {
                 eprintln!("AACP session ended: {e}");
+                retry.failed(self.state.session.status == "ready");
                 self.reset("unavailable");
-                self.publish()?;
-                self.retry().await
+                self.wait_for_change(catalog, retry).await
             }
         }
     }
