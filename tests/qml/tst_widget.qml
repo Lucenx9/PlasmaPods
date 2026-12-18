@@ -195,6 +195,7 @@ TestCase {
     readonly property bool italian: Qt.locale().name.startsWith("it")
     function test_listening_profiles() {
         panel.preferences = true
+        waitForRendering(panel, 250)
         try {
             mouseClick(findChild(panel, "openProfiles"))
             const save = findChild(panel, "saveProfile")
@@ -207,6 +208,11 @@ TestCase {
             rule.text = "org.example.Audio"
             mouseClick(findChild(panel, "saveRule"))
             tryVerify(() => bridge.state.profiles[0].app === "org.example.Audio")
+            const app = "org.example.".padEnd(127, "a") + "Z"
+            rule.text = " ".repeat(9) + app
+            mouseClick(findChild(panel, "saveRule"))
+            tryVerify(() => bridge.state.profiles[0].app !== "org.example.Audio")
+            compare(bridge.state.profiles[0].app, app)
             mouseClick(findChild(panel, "deleteProfile"))
             tryVerify(() => !bridge.state.profiles[0].settings && !bridge.state.profiles[0].app)
         } finally { panel.preferences = false }

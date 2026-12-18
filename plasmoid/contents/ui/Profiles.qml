@@ -145,7 +145,6 @@ ColumnLayout {
         readonly property string appId: text.trim().replace(/(\.desktop)+$/, "")
         Layout.fillWidth: true
         enabled: !!root.saved
-        maximumLength: 136
         Accessible.name: root.api.translate("Application ID")
         placeholderText: "com.spotify.Client"
         onAccepted: if (saveRule.enabled) saveRule.clicked()
