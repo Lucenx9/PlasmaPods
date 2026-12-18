@@ -114,9 +114,11 @@ fn unbalanced_fade_accepts_bluetooth_volume_readback() {
     assert_eq!(fade.step(&sink(32768, 16384)), Some(28672));
     // PipeWire sends the louder channel as one 7-bit gain and scales both
     // channels by the reported ratio: 28672 becomes 56/127 and 14336 follows.
-    // A balance edit on one channel still ends the fade.
+    // Float rounding may move the quieter channel by one unit. A larger
+    // edit on one channel is a balance change and ends the fade.
     assert_eq!(fade.step(&sink(28898, 14000)), None);
-    assert_eq!(fade.step(&sink(28898, 14449)), Some(24576));
+    assert_eq!(fade.step(&sink(28898, 14447)), None);
+    assert_eq!(fade.step(&sink(28898, 14448)), Some(24576));
 }
 
 #[test]
