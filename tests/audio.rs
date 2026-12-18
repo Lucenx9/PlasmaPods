@@ -209,7 +209,17 @@ fn microphone_needs_a_stereo_a2dp_output_for_the_selected_pair() {
             .unwrap()
             .stereo_a2dp
     };
-    assert!(enabled(&data));
+    for (state, playback) in [
+        ("SUSPENDED", "suspended"),
+        ("RUNNING", "running"),
+        ("IDLE", "idle"),
+        ("unexpected", "unknown"),
+    ] {
+        data["state"] = state.into();
+        let out = Sink::select(std::slice::from_ref(&data), address).unwrap();
+        assert_eq!(out.playback, playback);
+        assert!(out.stereo_a2dp);
+    }
     data["properties"]["api.bluez5.profile"] = "headset-head-unit".into();
     assert!(!enabled(&data));
     data["properties"] = json!({"bluetooth.protocol":"a2dp_sink"});

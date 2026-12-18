@@ -74,6 +74,7 @@ pub struct Sink {
     channel_map: Option<String>,
     pub codec: String,
     pub stereo_a2dp: bool,
+    pub playback: &'static str,
     pub muted: bool,
     pub default_output: bool,
 }
@@ -142,6 +143,12 @@ impl Sink {
         let volume = (peak.min(65536) * 100 + 32768) / 65536;
         let props = &sink["properties"];
         Some(Self {
+            playback: match sink["state"].as_str() {
+                Some("RUNNING") => "running",
+                Some("IDLE") => "idle",
+                Some("SUSPENDED") => "suspended",
+                _ => "unknown",
+            },
             stereo_a2dp: channels.len() == 2
                 && ["api.bluez5.profile", "bluetooth.protocol"]
                     .iter()
