@@ -62,17 +62,48 @@ TestCase {
         compare(slider.value, data.volume + 1)
     }
 
-    function test_mute_after_output_loss() {
+    function test_volume_drag_data() {
+        return [{tag: "lost", lost: true}, {tag: "continuous", lost: false}]
+    }
+
+    function test_volume_drag(data) {
+        report({volume: 0})
+        const slider = findChild(panel, "volume")
+        const y = slider.height / 2
+        mousePress(slider, slider.width / 2, y)
+        mouseMove(slider, slider.width * 0.75, y)
+        verify(slider.pressed && slider.position > 0.6)
+        compare(commands.length, 0)
+        if (data.lost) {
+            report({volume: null})
+            report({volume: 0})
+        }
+        mouseRelease(slider, slider.width * 0.75, y)
+        if (data.lost) {
+            compare(commands.length, 0)
+            compare(slider.value, 0)
+            compare(slider.position, 0)
+        } else {
+            verify(slider.value > 60)
+            compare(commands, [["demo-0", "volume", String(slider.value)]])
+        }
+    }
+
+    function test_mute_after_output_loss_data() {
+        return [{tag: "mute", muted: false}, {tag: "unmute", muted: true}]
+    }
+
+    function test_mute_after_output_loss(data) {
         const button = findChild(panel, "mute")
         mouseClick(button)
         compare(commands, [["demo-0", "mute", "1"]])
         replies[0]({isError: false})
         report({volume: null})
         verify(!button.enabled)
-        report()
+        report({muted: data.muted})
         compare(commands.length, 1)
         mouseClick(button)
-        compare(commands[1], ["demo-0", "mute", "1"])
+        compare(commands[1], ["demo-0", "mute", data.muted ? "0" : "1"])
     }
 
     function test_reverse_data() {

@@ -235,7 +235,6 @@ Flickable {
                     api: panel.api
                     reportedValue: panel.state.volume ?? 0
                     Accessible.name: panel.api.translate("AirPods volume")
-                    live: false
                     setting: "volume"
                     available: output.available
                 }
@@ -245,7 +244,7 @@ Flickable {
                     // Reserve the widest reading so the slider keeps its length as the volume changes.
                     Layout.minimumWidth: Math.ceil(widestVolume.advanceWidth)
                     horizontalAlignment: Text.AlignRight
-                    text: panel.state.volume == null ? panel.api.translate("Output unavailable") : panel.state.volume+"%"
+                    text: !output.available ? panel.api.translate("Output unavailable") : panel.state.volume+"%"
                     TextMetrics { id: widestVolume; font: volumeLabel.font; text: "100%" }
                 }
             }
