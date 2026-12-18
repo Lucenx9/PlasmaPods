@@ -158,9 +158,18 @@ impl Fade {
     async fn restore(mut self, address: bluer::Address) -> Option<Self> {
         self.target(100);
         self.steps = 1;
-        if self.advance(address).await || Sink::find(address).await.is_ok() {
+        if self.advance(address).await {
             return None;
         }
+        self.park(address).await
+    }
+    // Only a missing output keeps a fade. Any other output is a newer choice.
+    async fn park(mut self, address: bluer::Address) -> Option<Self> {
+        if Sink::find(address).await.is_ok() {
+            return None;
+        }
+        self.target(100);
+        self.steps = 1;
         Some(self)
     }
     // The output returns after a reconnect, usually with a new index. Restore
@@ -305,6 +314,11 @@ async fn update(active: &mut Option<Transition>, address: bluer::Address, change
     }
 }
 
+// A vanished output keeps the lowered level for its return.
+async fn park(ended: Option<Transition>, address: bluer::Address) -> Option<Fade> {
+    ended?.fade.park(address).await
+}
+
 // How long a new connection waits for its output before dropping a carried fade.
 const RELINK: Duration = Duration::from_secs(20);
 
@@ -314,14 +328,17 @@ async fn run(
     mut pending: Option<Fade>,
 ) -> Option<Fade> {
     let mut active: Option<Transition> = None;
-    let give_up = Instant::now() + RELINK;
+    let mut give_up = Instant::now() + RELINK;
     let mut recheck = Instant::now();
     loop {
         let change = if let Some(current) = &mut active {
             tokio::select! {
                 change=rx.recv()=>change,
                 _=sleep_until(current.next)=>{
-                    if !current.advance(address).await {active=None}
+                    if !current.advance(address).await {
+                        pending = park(active.take(), address).await;
+                        give_up = Instant::now() + RELINK;
+                    }
                     continue
                 }
             }
