@@ -61,9 +61,13 @@ QQC.Slider {
     from: 0
     to: 100
     stepSize: 0
+    // Releasing at the original value can otherwise leave the handle at the last touch move.
+    snapMode: QQC.Slider.SnapOnRelease
     property int repeatStep: 0
     Keys.onLeftPressed: event => step(-1, event.isAutoRepeat)
     Keys.onRightPressed: event => step(1, event.isAutoRepeat)
+    // Qt clears pressed on any key release, even while the pointer still owns the drag.
+    Keys.onReleased: event => { if (pressed) event.accepted = true }
     value: targetValue
 
     function step(delta, repeat) {
@@ -76,11 +80,8 @@ QQC.Slider {
         value = Qt.binding(() => targetValue)
     }
     function commit(amount) {
-        modified = false
-        if (canceled || !visible || !enabled || !api.ready || (known && amount === targetValue && !api.isDefault(setting))) {
-            restore()
-            return
-        }
+        if (!visible || !enabled || !api.ready) return
+        if (known && amount === targetValue && !api.isDefault(setting)) return
         const request = {amount, value: inverted ? 100 - amount : amount}
         requests = requests.concat([request])
         api.send(setting, request.value, accepted => {
@@ -109,9 +110,13 @@ QQC.Slider {
     }
     onPressedChanged: {
         if (pressed) {
+            // Detach the binding so a report cannot move the handle under the pointer.
+            value = targetValue
             canceled = false
         } else {
-            if (modified || canceled) commit(Math.round(value))
+            if (modified && !canceled) commit(Math.round(value))
+            modified = false
+            restore()
             canceled = false
         }
     }

@@ -39,6 +39,77 @@ TestCase {
         bridge.state = {}
     }
 
+    function test_report_during_drag_data() { return test_accessible_value_data() }
+
+    function test_report_during_drag(data) {
+        slider.setting = data.tag
+        const x = slider.width * 0.8
+        const y = slider.height / 2
+        mousePress(slider, x, y)
+        const position = slider.position
+        verify(position > 0.7)
+        slider.reportedValue = 15
+        const duringDrag = slider.position
+        mouseRelease(slider, x, y)
+        compare(duringDrag, position)
+        compare(commands.length, 1)
+        const amount = Math.round(position * 100)
+        compare(commands[0].amount, data.tag === "level" ? 100 - amount : amount)
+        commands[0].reply({isError: true, error: {message: "Command failed"}})
+        compare(slider.value, 15)
+        slider.reportedValue = 0
+        compare(slider.value, 0)
+        compare(commands.length, 1)
+    }
+
+    function test_key_release_during_drag_data() {
+        return [
+            {tag: "switch", setting: "volume"},
+            {tag: "reconnect", setting: "level"},
+            {tag: "same-pair", setting: "chime"}
+        ]
+    }
+
+    function test_key_release_during_drag(data) {
+        slider.setting = data.setting
+        slider.forceActiveFocus()
+        const y = slider.height / 2
+        mousePress(slider, slider.width * 0.8, y)
+        keyClick(Qt.Key_Shift)
+        const earlyCommands = commands.length
+        if (data.tag === "switch") bridge.state = {status: "ready", current: "demo-1"}
+        if (data.tag === "reconnect") {
+            bridge.state = {}
+            bridge.state = {status: "ready", current: "demo-0"}
+        }
+        mouseRelease(slider, slider.width * 0.25, y)
+        compare(earlyCommands, 0)
+        if (data.tag === "same-pair") {
+            compare(commands.length, 1)
+            verify(commands[0].amount < 30)
+        } else {
+            compare(commands, [])
+            compare(slider.value, 50)
+        }
+    }
+
+    function test_release_at_initial_value() {
+        slider.setting = "level"
+        const x = slider.width / 2
+        const y = slider.height / 2
+        const touch = touchEvent(slider)
+        touch.press(0, slider, x, y).commit()
+        touch.move(0, slider, slider.width * 0.8, y).commit()
+        tryVerify(() => slider.position > 0.7)
+        slider.reportedValue = 15
+        touch.release(0, slider, x, y).commit()
+        tryVerify(() => !slider.pressed)
+        compare(slider.value, 50)
+        compare(slider.position, 0.5)
+        compare(commands.length, 1)
+        compare(commands[0].amount, 50)
+    }
+
     function test_keyboard_reversal() {
         slider.setting = "volume"
         slider.forceActiveFocus(Qt.TabFocusReason)
