@@ -100,6 +100,28 @@ fn stereo_fade_requires_a_known_unchanged_channel_order() {
 }
 
 #[test]
+fn unbalanced_fade_accepts_bluetooth_volume_readback() {
+    use plasmapods::audio::Fade;
+    let sink = |right, left| {
+        let data = json!({
+            "index":42, "name":"bluez_output.00_11_22_33_44_55.1", "mute":false,
+            "properties":{"bluetooth.protocol":"a2dp_sink"}, "channel_map":"front-right,front-left",
+            "volume":{"front-left":{"value":left},"front-right":{"value":right}}
+        });
+        Sink::select(&[data], "00:11:22:33:44:55").unwrap()
+    };
+    let mut fade = Fade::start(&sink(32768, 16384), 25).unwrap();
+    assert_eq!(fade.step(&sink(32768, 16384)), Some(28672));
+    // PipeWire sends the louder channel as one 7-bit gain and scales both
+    // channels by the reported ratio: 28672 becomes 56/127 and 14336 follows.
+    // Float rounding may move the quieter channel by one unit. A larger
+    // edit on one channel is a balance change and ends the fade.
+    assert_eq!(fade.step(&sink(28898, 14000)), None);
+    assert_eq!(fade.step(&sink(28898, 14447)), None);
+    assert_eq!(fade.step(&sink(28898, 14448)), Some(24576));
+}
+
+#[test]
 fn fade_accepts_bluetooth_volume_readback() {
     use plasmapods::audio::Fade;
     let sink = |raw| {

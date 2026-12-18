@@ -30,6 +30,11 @@ async fn check_stereo_balance(pair: bluer::Address) -> Result<()> {
     worker.shutdown().await;
     assert_eq!(fs::read_to_string("volume")?, "16513 8257\n");
 
+    // The widget slider keeps a manual balance instead of resetting it.
+    fs::write("volume", "32768 16384\n")?;
+    Sink::find(pair).await?.set("volume", 25).await?;
+    assert_eq!(fs::read_to_string("volume")?, "16384 8192\n");
+
     fs::write("volume", "0 32768\n")?;
     let worker = Conversation::new(pair);
     worker.relative(50, true).await;
