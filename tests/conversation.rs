@@ -44,6 +44,42 @@ async fn check_stereo_balance(pair: bluer::Address) -> Result<()> {
     Ok(())
 }
 
+async fn check_restore_after_reconnect(pair: bluer::Address) -> Result<()> {
+    fs::write("volume", "32768\n")?;
+    let worker = Conversation::new(pair);
+    worker.limit(25, true).await;
+    wait_for("16384").await?;
+    // The link drops with the volume lowered, so the output is gone at teardown.
+    fs::write("gone", "")?;
+    let worker = Conversation::after_restore(pair, Some(worker.finish()));
+    sleep(Duration::from_millis(300)).await;
+    assert_eq!(fs::read_to_string("volume")?, "16384\n");
+    // After the reconnect the output returns with a new index and the lowered level.
+    // The first restore write fails, so the next check retries it.
+    fs::write("index", "43\n")?;
+    fs::write("fail-write", "")?;
+    fs::remove_file("gone")?;
+    wait_for("32768").await.context("restore after reconnect")?;
+    worker.shutdown().await;
+    for marker in ["fail-write", "failed"] {
+        fs::remove_file(marker)?;
+    }
+
+    // A different level after the reconnect is a manual choice. Leave it.
+    let worker = Conversation::new(pair);
+    worker.limit(25, true).await;
+    wait_for("16384").await?;
+    fs::write("gone", "")?;
+    let worker = Conversation::after_restore(pair, Some(worker.finish()));
+    fs::write("volume", "20000\n")?;
+    fs::remove_file("gone")?;
+    sleep(Duration::from_millis(1200)).await;
+    worker.shutdown().await;
+    assert_eq!(fs::read_to_string("volume")?, "20000\n");
+    fs::remove_file("index")?;
+    Ok(())
+}
+
 #[test]
 fn conversation_uses_only_the_matching_sink() -> Result<()> {
     pulse::isolated(exercise)
@@ -53,6 +89,7 @@ fn conversation_uses_only_the_matching_sink() -> Result<()> {
 async fn exercise() -> Result<()> {
     let pair = "00:11:22:33:44:55".parse()?;
     check_stereo_balance(pair).await?;
+    check_restore_after_reconnect(pair).await?;
     fs::write("volume", "40000\n")?;
     fs::write("default", "alsa_output.builtin\n")?;
     let sink = Sink::monitored(pair).await?;

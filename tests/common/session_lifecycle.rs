@@ -6,7 +6,7 @@ use tokio::{
 };
 use zbus::{Connection, connection::Builder};
 
-pub(super) async fn private_bus() -> (tokio::process::Child, Connection) {
+pub(super) async fn private_bus_address() -> (tokio::process::Child, String) {
     let mut daemon = Command::new("dbus-daemon")
         .args(["--session", "--nofork", "--print-address=1"])
         .env("XDG_DATA_DIRS", "/nonexistent")
@@ -20,7 +20,12 @@ pub(super) async fn private_bus() -> (tokio::process::Child, Connection) {
         .read_line(&mut line)
         .await
         .unwrap();
-    let bus = Builder::address(line.trim()).build().await.unwrap();
+    (daemon, line.trim().to_owned())
+}
+
+pub(super) async fn private_bus() -> (tokio::process::Child, Connection) {
+    let (daemon, address) = private_bus_address().await;
+    let bus = Builder::address(address.as_str()).build().await.unwrap();
     (daemon, bus)
 }
 
@@ -46,11 +51,11 @@ pub(super) fn app(bus: &Connection) -> App<'_> {
         playback: Default::default(),
         history: Default::default(),
         conversation: None,
-        volume_restore: None,
+        volume_restore: HashMap::new(),
     }
 }
 
-fn request(key: &str, value: u8) -> (Request, oneshot::Receiver<Result<()>>) {
+pub(super) fn request(key: &str, value: u8) -> (Request, oneshot::Receiver<Result<()>>) {
     let (reply, result) = oneshot::channel();
     (
         Request {
@@ -107,6 +112,49 @@ async fn owner_replacement_withdraws_live_readings_and_rearms_restore() -> Resul
     assert_eq!(app.state.session.status, "radio");
     assert_eq!(app.tx.borrow().serials, [None, None, None]);
     assert!(app.restore.claim("demo-0"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn each_pair_keeps_its_own_volume_restore() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let (first, second) = (bluer::Address([1; 6]), bluer::Address([2; 6]));
+    app.start_conversation(first);
+    app.stop_conversation();
+    // Another pair connects before the first one returns.
+    app.start_conversation(second);
+    app.stop_conversation();
+    assert!(app.volume_restore.contains_key(&first));
+    app.start_conversation(first);
+    assert!(!app.volume_restore.contains_key(&first));
+    assert!(app.volume_restore.contains_key(&second));
+    app.stop_conversation();
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_bluez_read_keeps_the_link_preset_and_app_profile() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    app.state.current = Some("demo-0".into());
+    app.restore.claim("demo-0");
+    assert_eq!(app.trigger.change(Some("music".into())), Some("music"));
+    let (tx, rx) = mpsc::channel(1);
+    app.rx = rx;
+    let (refresh, reply) = request("refresh", 1);
+    tx.send(refresh).await?;
+    app.retry_bluez_read(
+        anyhow::anyhow!("synthetic read timeout"),
+        &mut connection::LinkRetry::default(),
+    )
+    .await?;
+    reply.await??;
+    assert!(app.tx.borrow().json.contains(r#""status":"radio""#));
+    // The AirPods stayed connected, so the next read resumes the same link.
+    assert_eq!(app.state.current.as_deref(), Some("demo-0"));
+    assert!(!app.restore.claim("demo-0"));
+    assert_eq!(app.trigger.change(Some("music".into())), None);
     Ok(())
 }
 

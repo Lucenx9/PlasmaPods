@@ -1,6 +1,6 @@
 use super::{App, Catalog, Link, Pair, Request, Startup, bluetooth};
 use anyhow::{Context, Result};
-use futures_util::StreamExt;
+use futures_util::{FutureExt, StreamExt};
 use std::{collections::HashMap, future::pending};
 use tokio::time::{Duration, Instant, timeout};
 use zbus::{Connection, Proxy, Variant, proxy::SignalStream};
@@ -15,7 +15,7 @@ pub(super) struct LinkRetry {
     address: Option<bluer::Address>,
     failures: usize,
     deadline: Option<Instant>,
-    events: Option<SignalStream<'static>>,
+    events: Option<(Proxy<'static>, SignalStream<'static>)>,
     discovered: bool,
     reconnected: bool,
 }
@@ -63,14 +63,8 @@ impl LinkRetry {
         }
     }
 
-    // Drain the subscription through initial sync. A successful session
-    // discards old discovery notifications when it eventually ends.
-    pub(super) async fn attempt(
-        &mut self,
-        session: impl Future<Output = Result<()>>,
-    ) -> Result<()> {
-        self.discovered = false;
-        self.reconnected = false;
+    // Keep draining Device1 signals during BlueZ retries, socket opening and live sessions.
+    async fn attempt<T>(&mut self, session: impl Future<Output = Result<T>>) -> Result<T> {
         tokio::pin!(session);
         loop {
             tokio::select! {
@@ -81,7 +75,7 @@ impl LinkRetry {
     }
 
     async fn device_ready(&mut self) {
-        if let Some(events) = self.events.as_mut() {
+        if let Some((_, events)) = self.events.as_mut() {
             while let Some(message) = events.next().await {
                 let body = message.body();
                 let Ok((_, changed, _)) =
@@ -90,11 +84,13 @@ impl LinkRetry {
                     continue;
                 };
                 if matches!(changed.get("Connected"), Some(Variant::Bool(true))) {
+                    self.deadline = None;
                     self.failures = 0;
                     self.reconnected = true;
                     return;
                 }
                 if matches!(changed.get("ServicesResolved"), Some(Variant::Bool(true))) {
+                    self.deadline = None;
                     self.discovered = true;
                     return;
                 }
@@ -107,25 +103,77 @@ impl LinkRetry {
 
 // bluer merges MediaControl1.Connected with Device1.Connected and ends its
 // stream when any interface disappears. Follow Device1 on this path only.
-async fn device_signals(bus: &Connection, path: String) -> zbus::Result<SignalStream<'static>> {
-    Proxy::new(bus, "org.bluez", path, PROPERTIES)
-        .await?
+async fn device_signals(
+    bus: &Connection,
+    path: String,
+) -> zbus::Result<(Proxy<'static>, SignalStream<'static>)> {
+    let properties = Proxy::new(bus, "org.bluez", path, PROPERTIES).await?;
+    let events = properties
         .receive_signal_with_args("PropertiesChanged", &[(0, DEVICE)])
-        .await
+        .await?;
+    Ok((properties, events))
 }
 
 impl App<'_> {
     pub(super) fn stop_conversation(&mut self) {
         if let Some(worker) = self.conversation.take() {
-            self.volume_restore = Some(worker.finish());
+            self.volume_restore.insert(worker.address, worker.finish());
         }
     }
 
     pub(super) fn start_conversation(&mut self, address: bluer::Address) {
         self.conversation = Some(plasmapods::audio::Conversation::after_restore(
             address,
-            self.volume_restore.take(),
+            self.volume_restore.remove(&address),
         ));
+    }
+
+    // A failed BlueZ read does not end the Bluetooth link. Show the radio state,
+    // but keep the pair, its preset and app profile for the next read to judge.
+    pub(super) async fn retry_bluez_read(
+        &mut self,
+        error: anyhow::Error,
+        retry: &mut LinkRetry,
+    ) -> Result<()> {
+        let restore = std::mem::take(&mut self.restore);
+        let trigger = std::mem::take(&mut self.trigger);
+        let current = self.state.current.take();
+        retry.attempt(self.retry_bluez(error)).await?;
+        (self.restore, self.trigger, self.state.current) = (restore, trigger, current);
+        Ok(())
+    }
+
+    async fn sync_restore(&mut self, retry: &mut LinkRetry) -> Result<()> {
+        if let Some((properties, _)) = &retry.events {
+            // BlueZ flushes pending signals before replying to Properties.Get.
+            // Use the subscription connection so those signals precede startup.
+            let properties = properties.clone();
+            let round_trip = async {
+                let reply = properties
+                    .call_method("Get", &(DEVICE, "Connected"))
+                    .await?;
+                anyhow::ensure!(
+                    matches!(reply.body().deserialize::<Variant>()?, Variant::Bool(true)),
+                    "AirPods disconnected"
+                );
+                Ok(())
+            };
+            timeout(Duration::from_secs(5), retry.attempt(round_trip)).await??;
+            while retry.device_ready().now_or_never().is_some() {}
+        }
+        self.rearm_restore(retry);
+        Ok(())
+    }
+
+    // A reconnect queued during a catalog read or socket opening belongs to
+    // this session. Consume it before startup decides whether to apply a preset.
+    fn rearm_restore(&mut self, retry: &mut LinkRetry) {
+        if std::mem::take(&mut retry.reconnected)
+            && let Some(id) = self.state.current.as_deref()
+        {
+            self.restore.0.remove(id);
+            self.trigger = Default::default();
+        }
     }
 
     pub(super) async fn wait_for_change(
@@ -139,7 +187,7 @@ impl App<'_> {
             let deadline = retry.deadline;
             tokio::select! {
                 _ = &mut catalog_changed => return Ok(()),
-                _ = retry.device_ready() => retry.deadline = None,
+                _ = retry.device_ready() => {},
                 _ = super::wait_until(deadline) => retry.deadline = None,
                 _ = self.nearby.changed() => continue,
                 req = self.rx.recv() => {
@@ -157,7 +205,10 @@ impl App<'_> {
         &mut self,
         device: bluer::Device,
         catalog: &mut Catalog<'_>,
+        retry: &mut LinkRetry,
     ) -> Result<()> {
+        self.rearm_restore(retry);
+        retry.discovered = false;
         let events = device.events().await?;
         let disconnected = bluetooth::disconnected(
             events,
@@ -168,13 +219,16 @@ impl App<'_> {
         if !device.is_connected().await? || !device.is_paired().await? {
             return Ok(());
         }
-        let Some(link) = self
-            .open_link(Link::open(device.clone()), &mut disconnected)
+        let Some(link) = retry
+            .attempt(self.open_link(Link::open(device.clone()), &mut disconnected))
             .await?
         else {
             return Ok(());
         };
-        let result = self.run_link(&link, disconnected, catalog).await;
+        self.sync_restore(retry).await?;
+        let result = retry
+            .attempt(self.run_link(&link, disconnected, catalog))
+            .await;
         self.state.microphone.stop(&link).await;
         result
     }
@@ -262,7 +316,7 @@ impl App<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::lifecycle::{app, private_bus};
+    use super::super::lifecycle::{app, private_bus_address, request};
     use super::*;
 
     #[test]
@@ -297,12 +351,38 @@ mod tests {
     const PATH: &str = "/org/bluez/hci0/dev_01_01_01_01_01_01";
     const WAIT: Duration = Duration::from_millis(500);
 
-    async fn listen(bus: &Connection) -> Result<LinkRetry> {
-        bus.request_name("org.bluez").await?;
-        Ok(LinkRetry {
-            events: Some(device_signals(bus, PATH.into()).await?),
+    enum Device {
+        Connected,
+        PendingReconnect,
+    }
+
+    #[zbus::interface(name = "org.bluez.Device1")]
+    impl Device {
+        #[zbus(property)]
+        async fn connected(&self, #[zbus(connection)] bus: &Connection) -> bool {
+            // BlueZ flushes pending property changes before replying to Get.
+            if matches!(self, Self::PendingReconnect) {
+                reconnect(bus).await.unwrap();
+            }
+            true
+        }
+    }
+
+    async fn listen(device: Device) -> Result<(tokio::process::Child, Connection, LinkRetry)> {
+        let (daemon, address) = private_bus_address().await;
+        let bluez = zbus::connection::Builder::address(address.as_str())
+            .name("org.bluez")
+            .serve_at(PATH, device)
+            .build()
+            .await?;
+        let subscriber = zbus::connection::Builder::address(address.as_str())
+            .build()
+            .await?;
+        let retry = LinkRetry {
+            events: Some(device_signals(&subscriber, PATH.into()).await?),
             ..Default::default()
-        })
+        };
+        Ok((daemon, bluez, retry))
     }
 
     async fn change(bus: &Connection, interface: &str, key: &str, value: bool) -> Result<()> {
@@ -315,8 +395,7 @@ mod tests {
 
     #[tokio::test]
     async fn retry_follows_device_across_rescan_and_interface_removal() -> Result<()> {
-        let (_daemon, bus) = private_bus().await;
-        let mut retry = listen(&bus).await?;
+        let (_daemon, bus, mut retry) = listen(Device::Connected).await?;
         let mut app = app(&bus);
         let (_tx, rx) = tokio::sync::mpsc::channel(1);
         app.rx = rx;
@@ -355,10 +434,95 @@ mod tests {
         Ok(())
     }
 
+    async fn reconnect(bus: &Connection) -> Result<()> {
+        change(bus, DEVICE, "Connected", false).await?;
+        change(bus, DEVICE, "Connected", true).await
+    }
+
+    #[tokio::test]
+    async fn reconnect_during_bluez_retry_rearms_the_pair() -> Result<()> {
+        let (_daemon, bus, mut retry) = listen(Device::Connected).await?;
+        let mut app = app(&bus);
+        app.state.current = Some("demo-0".into());
+        app.restore.claim("demo-0");
+        app.restore.claim("demo-1");
+        app.trigger.change(Some("music".into()));
+        let (tx, rx) = tokio::sync::mpsc::channel(1);
+        app.rx = rx;
+        let mut state = app.tx.subscribe();
+        let during_retry = async {
+            state.changed().await?;
+            assert!(state.borrow().json.contains(r#""status":"radio""#));
+            reconnect(&bus).await?;
+            let (refresh, reply) = request("refresh", 1);
+            tx.send(refresh).await?;
+            reply.await?
+        };
+        let error = anyhow::anyhow!("synthetic read timeout");
+        timeout(WAIT, async {
+            tokio::try_join!(app.retry_bluez_read(error, &mut retry), during_retry)
+        })
+        .await??;
+        app.sync_restore(&mut retry).await?;
+        assert!(app.restore.claim("demo-0"));
+        assert!(!app.restore.claim("demo-1"));
+        assert_eq!(app.trigger.change(Some("music".into())), Some("music"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn discovery_during_read_retry_ends_backoff() -> Result<()> {
+        let (_daemon, bus, mut retry) = listen(Device::Connected).await?;
+        retry.failed(false);
+        change(&bus, DEVICE, "ServicesResolved", true).await?;
+        timeout(WAIT, retry.device_ready()).await?;
+        assert!(!retry.waiting());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn restore_waits_for_the_device_to_flush_its_reconnect() -> Result<()> {
+        let (_daemon, bus, mut retry) = listen(Device::PendingReconnect).await?;
+        let mut app = app(&bus);
+        app.state.current = Some("demo-0".into());
+        app.restore.claim("demo-0");
+        app.sync_restore(&mut retry).await?;
+        assert!(app.restore.claim("demo-0"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn fast_reconnect_rearms_the_pair_preset_once() -> Result<()> {
+        let (_daemon, bus, mut retry) = listen(Device::Connected).await?;
+        let mut app = app(&bus);
+        app.state.current = Some("demo-0".into());
+        app.state.restore = true;
+        app.consume_restore(&mut app.startup()?);
+        // The socket can open before zbus queues the reconnect notification.
+        reconnect(&bus).await?;
+        app.sync_restore(&mut retry).await?;
+        assert!(app.startup()?.allow_restore);
+        app.consume_restore(&mut app.startup()?);
+        retry.attempt(reconnect(&bus)).await?;
+        app.sync_restore(&mut retry).await?;
+        assert!(app.startup()?.allow_restore);
+        app.consume_restore(&mut app.startup()?);
+        // A control-channel failure alone must leave manual changes intact.
+        assert!(
+            retry
+                .attempt::<()>(async { anyhow::bail!("AACP only") })
+                .await
+                .is_err()
+        );
+        retry.failed(true);
+        app.sync_restore(&mut retry).await?;
+        assert!(!app.startup()?.allow_restore);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn reconnect_during_teardown_outlives_the_ready_session() -> Result<()> {
-        let (_daemon, bus) = private_bus().await;
-        let mut retry = listen(&bus).await?;
+        let (_daemon, bus, mut retry) = listen(Device::Connected).await?;
         let cases = [
             (false, false, false),
             (true, false, true),
@@ -374,7 +538,7 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(40)).await;
                 anyhow::bail!("synthetic session failure")
             };
-            assert!(retry.attempt(session).await.is_err());
+            assert!(retry.attempt::<()>(session).await.is_err());
             retry.failed(ready);
             assert_eq!(retry.waiting(), wait, "ready={ready} reconnect={reconnect}");
         }

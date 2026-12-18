@@ -15,7 +15,10 @@ QQC.Slider {
     readonly property var latest: requests[requests.length - 1]
     readonly property real targetValue: latest?.amount ?? reportedValue
     readonly property int sentValue: api.sent[setting] ?? -1
-    readonly property bool awaitingReport: sentValue >= 0 || latest === readback.target
+    // Like other device controls, a sent hint without a local edit counts
+    // as sent only during the readback window, then as unconfirmed.
+    readonly property bool awaitingReport: latest === readback.target ||
+        (sentValue >= 0 && (!!latest || sentReadback.running))
     readonly property real confirmedValue: {
         if (!api.supports(setting)) return reportedValue // Host volume
         const device = api.state.device
@@ -27,7 +30,9 @@ QQC.Slider {
     // Wait may deliver both the sent value and the report before SetFor returns.
     onSentValueChanged: {
         if (latest?.value === sentValue) latest.sent = true
+        if (sentValue >= 0) sentReadback.restart()
     }
+    ReadbackTimer { id: sentReadback }
     onConfirmedValueChanged: {
         if (confirmedValue < 0 || !latest) return
         // After a reversal the same value can also be an earlier step.
@@ -97,6 +102,7 @@ QQC.Slider {
     onPairChanged: {
         repeatStep = 0
         requests = []
+        if (sentValue >= 0) sentReadback.restart()
         if (pressed) canceled = true
         else restore()
     }

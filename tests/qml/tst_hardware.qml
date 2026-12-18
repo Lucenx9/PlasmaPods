@@ -49,6 +49,28 @@ TestCase {
         tryVerify(() => bridge.settings.cycle === 6)
     }
 
+    function test_max_2_cycle_is_labelled_as_a_widget_default() {
+        const original = bridge.state
+        try {
+            // Apple documents the earbud and Max 1 cycles, but not the Max 2 cycle.
+            const cases = [["earbuds", false, true, "default"], ["Max 1", true, false, "default"],
+                           ["Max 2", true, true, "widget default"]]
+            for (const [name, headphones, adaptive, source] of cases) {
+                const controls = original.device.model.controls.filter(key => adaptive || key !== "level")
+                const model = Object.assign({}, original.device.model, {controls})
+                bridge.state = Object.assign({}, original, {
+                    savedControls: {}, device: Object.assign({}, original.device, {
+                        model, headphones, settings: {}, sent: {}
+                    })
+                })
+                waitForRendering(page, 100)
+                verify(findChild(page, "cycleTitle").text.endsWith(" · " + bridge.translate(source)), name)
+            }
+        } finally {
+            bridge.state = original
+        }
+    }
+
     function test_settings_show_defaults_and_unconfirmed_values() {
         const original = bridge.state
         try {

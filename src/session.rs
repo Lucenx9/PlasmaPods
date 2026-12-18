@@ -13,6 +13,7 @@ use anyhow::{Context, Result};
 use plasmapods::audio::{self, Sink};
 use plasmapods::{Model, Session};
 use serde::Serialize;
+use std::collections::HashMap;
 use tokio::sync::{mpsc, watch};
 
 #[derive(Default, Serialize)]
@@ -231,7 +232,7 @@ pub async fn run(
         playback: Default::default(),
         history: Default::default(),
         conversation: None,
-        volume_restore: None,
+        volume_restore: HashMap::new(),
     };
     if let Some(model) = demo {
         return app.demo(model).await;
@@ -247,8 +248,9 @@ pub async fn run(
         _ = interrupt.recv() => Ok(()),
     };
     app.stop_conversation();
+    let restores = std::mem::take(&mut app.volume_restore);
     let restore = async {
-        if let Some(restore) = app.volume_restore.take() {
+        for restore in restores.into_values() {
             let _ = restore.await;
         }
     };
@@ -294,7 +296,8 @@ struct App<'a> {
     history: crate::history::History,
     playback: audio::Playback,
     conversation: Option<audio::Conversation>,
-    volume_restore: Option<tokio::task::JoinHandle<()>>,
+    // Each pair keeps its own pending restore until it reconnects.
+    volume_restore: HashMap<bluer::Address, tokio::task::JoinHandle<Option<audio::Fade>>>,
     prefs: Preferences,
     nearby: crate::proximity::Service,
     preferred: Option<String>,
@@ -599,12 +602,7 @@ impl App<'_> {
                     if !available {
                         return self.without_bluez(&session, activate).await;
                     }
-                    // An adapter can disappear before BlueZ releases its name.
-                    // Keep listening for a replacement owner during the retry delay.
-                    match self.watch(&session, &system).await {
-                        Err(e) => self.retry_bluez(e).await,
-                        ok => ok,
-                    }
+                    self.watch(&session, &system).await
                 } => return result,
             }
         }
@@ -614,7 +612,10 @@ impl App<'_> {
         eprintln!("BlueZ unavailable: {error}");
         self.reset("radio");
         self.publish()?;
-        self.retry().await
+        if let Ok(req) = timeout(Duration::from_secs(5), self.rx.recv()).await {
+            self.idle(req.context("Bus closed")?).await;
+        }
+        Ok(())
     }
 
     async fn without_bluez(&mut self, session: &bluer::Session, mut activate: bool) -> Result<()> {
@@ -635,7 +636,15 @@ impl App<'_> {
         let mut catalog = Catalog::new(session);
         let mut retry = connection::LinkRetry::default();
         loop {
-            let device = self.use_pairs(catalog.refresh().await?);
+            // Keep the Device1 subscription alive while a read is retried.
+            // A BlueZ owner change still cancels this watch and clears the link.
+            let device = match catalog.refresh().await {
+                Ok(pairs) => self.use_pairs(pairs),
+                Err(error) => {
+                    self.retry_bluez_read(error, &mut retry).await?;
+                    continue;
+                }
+            };
             retry.observe(device.as_ref().map(bluer::Device::address));
             if let Some(device) = device {
                 retry.listen(system, &device).await;
@@ -686,13 +695,6 @@ impl App<'_> {
         let pair = self.pair(req.text.as_deref())?;
         pair.connect().await?;
         self.preferred = Some(pair.id.clone());
-        Ok(())
-    }
-
-    async fn retry(&mut self) -> Result<()> {
-        if let Ok(req) = timeout(Duration::from_secs(5), self.rx.recv()).await {
-            self.idle(req.context("Bus closed")?).await;
-        }
         Ok(())
     }
 
@@ -753,9 +755,9 @@ impl App<'_> {
         self.reset("sync");
         self.state.name = self.pair(self.state.current.as_deref())?.name.clone();
         self.publish()?;
-        match retry.attempt(self.connected(device, catalog)).await {
+        match self.connected(device, catalog, retry).await {
             Ok(()) => {
-                retry.observe(None);
+                // The next catalog read decides whether this pair went away.
                 self.reset("starting");
                 self.publish()
             }
