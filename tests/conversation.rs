@@ -55,10 +55,15 @@ async fn check_restore_after_reconnect(pair: bluer::Address) -> Result<()> {
     sleep(Duration::from_millis(300)).await;
     assert_eq!(fs::read_to_string("volume")?, "16384\n");
     // After the reconnect the output returns with a new index and the lowered level.
+    // The first restore write fails, so the next check retries it.
     fs::write("index", "43\n")?;
+    fs::write("fail-write", "")?;
     fs::remove_file("gone")?;
     wait_for("32768").await.context("restore after reconnect")?;
     worker.shutdown().await;
+    for marker in ["fail-write", "failed"] {
+        fs::remove_file(marker)?;
+    }
 
     // A different level after the reconnect is a manual choice. Leave it.
     let worker = Conversation::new(pair);

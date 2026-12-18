@@ -170,8 +170,13 @@ impl Fade {
             return (Instant::now() < give_up).then_some(self);
         };
         self.index = sink.index;
-        if let Some(volume) = self.step(&sink) {
-            let _ = sink.set_levels(self.levels(volume)).await;
+        // A failed write keeps the fade. The next check reads the mixer again.
+        let previous = (self.expected, self.steps);
+        if let Some(volume) = self.step(&sink)
+            && sink.set_levels(self.levels(volume)).await.is_err()
+        {
+            (self.expected, self.steps) = previous;
+            return (Instant::now() < give_up).then_some(self);
         }
         None
     }
@@ -183,7 +188,7 @@ enum Update {
 }
 
 pub struct Conversation {
-    pub(super) address: bluer::Address,
+    pub address: bluer::Address,
     updates: mpsc::Sender<Update>,
     worker: tokio::task::JoinHandle<Option<Fade>>,
 }
