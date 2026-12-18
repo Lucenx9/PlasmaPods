@@ -21,7 +21,7 @@ ColumnLayout {
             QQC.Label {
                 visible: root.api.multiple
                 Layout.fillWidth: true
-                text: modelData.name
+                text: root.api.pairName(root.api.state.pairs.findIndex(pair => pair.id === modelData.id))
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignHCenter
