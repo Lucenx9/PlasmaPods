@@ -28,7 +28,7 @@ struct State {
     #[serde(rename = "savedControls")]
     saved_controls: crate::preferences::Controls,
     #[serde(skip)]
-    save_pending_mode: bool,
+    save_pending_mode: Option<u8>,
     #[serde(skip)]
     readback_at: Option<Instant>,
     demo: bool,
@@ -955,7 +955,6 @@ impl App<'_> {
             .await;
             return;
         }
-        let pending = self.state.session.pending;
         let was_disabled = device.conversation_disabled();
         let Some(event) = self.state.session.report(frame) else {
             self.conversation_event(frame).await;
@@ -964,7 +963,7 @@ impl App<'_> {
         if !was_disabled && self.state.session.device.conversation_disabled() {
             self.restore_volume().await;
         }
-        self.confirm_manual_mode(pending);
+        self.confirm_manual_mode(event.mode);
         self.update_readings(frame);
         if event.connected {
             self.on_ready(link).await;
@@ -1137,7 +1136,7 @@ impl App<'_> {
                 self.state.session.pending.is_none(),
                 "Listening mode change in progress"
             );
-            self.state.save_pending_mode = false;
+            self.state.save_pending_mode = None;
         }
         if let Some(link) = link {
             link.send(&frame).await.context("Could not send command")?;

@@ -45,7 +45,7 @@ impl App<'_> {
     ) -> Result<()> {
         self.control(key, value, link).await?;
         if key == "mode" && self.state.session.pending.is_some() {
-            self.state.save_pending_mode = true;
+            self.state.save_pending_mode = Some(value);
             return Ok(());
         }
         self.remember_control(key, value)
@@ -64,16 +64,15 @@ impl App<'_> {
         self.commit_preferences(next)
     }
 
-    pub(super) fn confirm_manual_mode(&mut self, pending: Option<u8>) {
-        let Some(mode) = pending else { return };
-        if self.state.session.pending.is_some()
-            || !std::mem::take(&mut self.state.save_pending_mode)
-        {
+    // The next mode report settles the choice, even after the readback window.
+    pub(super) fn confirm_manual_mode(&mut self, reported: Option<u8>) {
+        if reported.is_none() {
             return;
         }
-        if self.state.session.device.settings.get("mode") == Some(&mode)
-            && self.remember_control("mode", mode).is_err()
-        {
+        let Some(mode) = self.state.save_pending_mode.take() else {
+            return;
+        };
+        if reported == Some(mode) && self.remember_control("mode", mode).is_err() {
             self.state.session.error = "Could not save settings".into();
         }
     }
