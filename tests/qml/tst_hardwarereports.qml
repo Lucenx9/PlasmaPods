@@ -163,6 +163,43 @@ TestCase {
         compare(field.Accessible.name, bridge.translate("Press speed"))
     }
 
+    function test_repeated_call_report_after_reversal_data() {
+        return [
+            {tag: "accepted"}, {tag: "late-reply", late: true},
+            {tag: "two-reversals", twoReversals: true, late: true},
+            {tag: "report-between-reversals", twoReversals: true, between: true, late: true},
+            {tag: "delayed-intermediate-send", twoReversals: true, intermediate: true, late: true}
+        ]
+    }
+
+    function test_repeated_call_report_after_reversal(data) {
+        const field = findChild(page, "calls")
+        field.forceActiveFocus()
+        if (data.twoReversals) {
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Up)
+            if (data.between) report({}, {calls: 1}, "demo-0", {calls: 1})
+        }
+        keyClick(Qt.Key_Down)
+        delay = !!data.late
+        keyClick(Qt.Key_Up)
+        if (!data.between) report({}, {calls: 1}, "demo-0", {calls: 1})
+        if (data.between || data.intermediate) {
+            report({calls: 1}, {calls: 1})
+            report({}, {calls: 1}, "demo-0", {calls: 1})
+        }
+        compare(field.currentIndex, 0, "The first report must not undo the reversal")
+        report({calls: 0}, {calls: 1})
+        report({}, {calls: 1}, "demo-0", {calls: 0})
+        compare(field.currentIndex, 1)
+        compare(field.Accessible.name, bridge.translate("Single press on a call"))
+        compare(findChild(page, "doublePressAction").text, bridge.translate("Press twice to mute or unmute."))
+        if (data.late) delayedReply({isError: false})
+        compare(field.currentIndex, 1)
+        const reversal = [["demo-0", "remember.calls", "1"], ["demo-0", "remember.calls", "0"]]
+        compare(commands, data.twoReversals ? reversal.concat(reversal) : reversal)
+    }
+
     function test_call_report_before_reply() {
         delay = true
         const field = findChild(page, "calls")
