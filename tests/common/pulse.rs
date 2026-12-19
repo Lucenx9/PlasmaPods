@@ -2,18 +2,7 @@ use anyhow::Result;
 use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
 use tokio::time::{Duration, sleep, timeout};
 
-// Run the async worker with only a fake pactl on its PATH.
-pub fn isolated(exercise: fn() -> Result<()>) -> Result<()> {
-    if env::var_os("PLASMAPODS_FAKE_PULSE").is_some() {
-        assert_eq!(env::var_os("PATH").unwrap(), env::current_dir()?);
-        return exercise();
-    }
-    let temp = tempfile::tempdir()?;
-    let dir = temp.path();
-    let fake = dir.join("pactl");
-    fs::write(
-        &fake,
-        r#"#!/bin/sh
+const PACTL: &str = r#"#!/bin/sh
 set -eu
 case "$1" in
 --format=json)
@@ -27,6 +16,7 @@ case "$1" in
         exit 1
     fi
     if test -f gone; then
+        : >observed-missing
         printf '[]\n'
         exit 0
     fi
@@ -49,6 +39,10 @@ set-sink-volume)
         : >failed
         exit 1
     fi
+    if test -f vanish-on-retry && test -f failed; then
+        : >gone
+        exit 1
+    fi
     if test "$#" = 4; then
         printf '%s %s\n' "$3" "$4" >volume
     elif test -f quantize; then
@@ -58,8 +52,18 @@ set-sink-volume)
     fi;;
 *) exit 1;;
 esac
-"#,
-    )?;
+"#;
+
+// Run the async worker with only a fake pactl on its PATH.
+pub fn isolated(exercise: fn() -> Result<()>) -> Result<()> {
+    if env::var_os("PLASMAPODS_FAKE_PULSE").is_some() {
+        assert_eq!(env::var_os("PATH").unwrap(), env::current_dir()?);
+        return exercise();
+    }
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let fake = dir.join("pactl");
+    fs::write(&fake, PACTL)?;
     fs::set_permissions(&fake, fs::Permissions::from_mode(0o700))?;
     let status = Command::new(env::current_exe()?)
         .arg("--exact")

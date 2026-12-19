@@ -751,3 +751,33 @@ async fn lower_volume() -> Result<Conversation> {
     wait_for("16384").await?;
     Ok(worker)
 }
+
+#[test]
+fn repeated_mixer_failure_before_output_loss_restores_on_return() -> Result<()> {
+    pulse::isolated(repeated_mixer_failure)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn repeated_mixer_failure() -> Result<()> {
+    fs::write("volume", "40000\n")?;
+    let worker = lower_volume().await?;
+    fs::write("fail-write", "")?;
+    fs::write("vanish-on-retry", "")?;
+    worker.limit(100, false).await;
+    // The failed write can still be in flight when the output disappears.
+    timeout(Duration::from_secs(3), async {
+        while !std::path::Path::new("observed-missing").exists() {
+            sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .context("worker did not observe the missing output")?;
+    fs::remove_file("vanish-on-retry")?;
+    fs::write("index", "43\n")?;
+    fs::remove_file("gone")?;
+    wait_for("40000")
+        .await
+        .context("repeated mixer failure left the volume lowered")?;
+    worker.shutdown().await;
+    Ok(())
+}
