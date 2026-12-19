@@ -113,6 +113,17 @@ TestCase {
         compare(bridge.commands, [])
     }
 
+    function test_battery_tooltip_on_service_loss_with_language_override() {
+        const offline = bridge.translate("Open PlasmaPods")
+        const language = bridge.italian ? 1 : 2
+        const device = {model: {controls: ["microphone"]}, levels: [77, 63, 50]}
+        bridge.state = {status: "ready", current: "first", language, hdMic: "ready", device}
+        verify(bridge.batteryTooltip.includes("77%"))
+        failOnWarning(/TypeError/)
+        bridge.resetWatch()
+        compare(bridge.batteryTooltip, offline)
+    }
+
     function test_default_side() {
         bridge.state = {status: "ready", current: "first", language: 2, hdMic: "ready",
                         device: {model: {controls: ["microphone"]}}}
