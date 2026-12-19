@@ -156,7 +156,8 @@ def notify():
     version(tag)
     config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     try:
-        language = json.loads((config / "plasmapods/preferences.json").read_bytes()).get("language")
+        saved = json.loads((config / "plasmapods/preferences.json").read_bytes())
+        language = saved.get("language") if isinstance(saved, dict) else None
     except (OSError, ValueError):
         language = None
     locale = next((os.environ[k] for k in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG")
