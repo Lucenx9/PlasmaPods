@@ -31,11 +31,13 @@ Picker {
         const unchanged = confirmedIndex === initialFallback && confirmedIndex !== submittedIndex
         initialFallback = -1
         if (unchanged) return
-        // In 1 → 2 → 1 the first report of 1 can still precede 2.
-        // Keep the matching step until the next distinct report.
+        // Keep the earlier choice for rollback. A second report of the same
+        // value after the latest send can be the device declining that edit.
         const step = earlierTargets.findIndex(entry => entry.index === confirmedIndex)
-        if (step >= 0) earlierTargets.splice(0, step)
-        else if (sending && confirmedIndex === submittedIndex) earlierTargets = []
+        if (step >= 0 && submission.intermediate !== confirmedIndex) {
+            submission.intermediate = confirmedIndex
+            earlierTargets.splice(0, step)
+        } else if (sending && confirmedIndex === submittedIndex) earlierTargets = []
         else sync()
     }
 
@@ -45,6 +47,9 @@ Picker {
             // A snapshot can predate an accepted desktop preference. Only hardware
             // pickers need to reconcile a sent hint with an unchanged device report.
             if (!picker.submission?.deviceSetting) return
+            // A send for an earlier edit can still be followed by its own report.
+            if (picker.confirmedIndex < 0 && picker.reportedIndex !== picker.submittedIndex)
+                picker.submission.intermediate = -1
             if (!picker.sending && !picker.earlierTargets.length &&
                     picker.reportedIndex !== picker.submittedIndex) picker.sync()
         }
