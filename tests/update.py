@@ -1,8 +1,11 @@
 """Exercise the installed updater's retry budget without network access or real delays."""
 from pathlib import Path
+import json
+import os
 import runpy
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -52,6 +55,37 @@ class UpdateTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 self.run_checks(iter([result]))
             self.sleep.assert_not_called()
+
+    def notify_with(self, preferences):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plasmoid").mkdir()
+            (root / "plasmoid/metadata.json").write_text(json.dumps({
+                "KPlugin": {"Id": "io.github.Lucenx9.PlasmaPods", "Version": "1.2.3"}
+            }))
+            config = root / "config/plasmapods"
+            config.mkdir(parents=True)
+            (config / "preferences.json").write_text(preferences)
+            calls = []
+            old = os.getcwd()
+            os.chdir(root)
+            try:
+                env = {"XDG_CONFIG_HOME": str(root / "config"),
+                       "XDG_DATA_HOME": str(root / "data"), "LANGUAGE": "en"}
+                with patch.dict(os.environ, env), \
+                        patch("shutil.which", return_value="/usr/bin/notify-send"), \
+                        patch("subprocess.run", side_effect=lambda command, **kw: calls.append(command)):
+                    updater["notify"]()
+            finally:
+                os.chdir(old)
+            return calls
+
+    def test_notify_accepts_legacy_preferences(self):
+        calls = self.notify_with("[true,false]")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("PlasmaPods updated to 1.2.3", calls[0])
+        calls = self.notify_with('{"language":2}')
+        self.assertIn("PlasmaPods aggiornato alla versione 1.2.3", calls[0])
 
 
 unittest.main()
