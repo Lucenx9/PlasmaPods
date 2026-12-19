@@ -19,6 +19,7 @@ use tokio::sync::{mpsc, watch};
 
 #[derive(Default, Serialize)]
 struct State {
+    revision: u64,
     #[serde(flatten)]
     microphone: crate::microphone::Microphone,
     #[serde(rename = "rememberedHD")]
@@ -125,19 +126,19 @@ impl State {
     fn publish(&mut self, tx: &watch::Sender<Published>) -> Result<()> {
         self.modes = self.session.device.available_modes();
         self.cycle_mask = self.session.device.cycle_mask();
-        let next = Published {
+        let mut next = Published {
             json: serde_json::to_string(self)?,
             current: self.current.clone(),
             serials: self.session.device.details.serials.clone(),
         };
-        tx.send_if_modified(|old| {
-            if *old == next {
-                false
-            } else {
-                *old = next;
-                true
-            }
-        });
+        // Private serials can change without changing the JSON returned by Wait.
+        if next.json != tx.borrow().json {
+            self.revision += 1;
+            next.json = serde_json::to_string(self)?;
+        }
+        if next != *tx.borrow() {
+            tx.send_replace(next);
+        }
         Ok(())
     }
     fn demo_audio(&mut self, key: &str, value: u8) -> Result<()> {
@@ -336,6 +337,7 @@ impl App<'_> {
         self.playback = Default::default();
         self.stop_conversation();
         self.state = State {
+            revision: self.state.revision,
             demo: self.state.demo,
             pairs: std::mem::take(&mut self.state.pairs),
             current: self.state.current.take(),
@@ -510,8 +512,7 @@ impl App<'_> {
                 continue;
             }
             let result = self.demo_request(&req).await;
-            self.publish()?;
-            let _ = req.reply.send(result);
+            self.finish_request(req, result, false)?;
         }
         Ok(())
     }
@@ -525,10 +526,7 @@ impl App<'_> {
             "select" if self.state.already_selected(req) => Ok(()),
             "select" => self.show_demo(req.text.as_deref()).await,
             "connect" => self.show_demo(req.target.as_deref()).await,
-            "language" | "indicator" => {
-                self.preference(&req.key, req.value)?;
-                self.publish()
-            }
+            "language" | "indicator" => self.preference(&req.key, req.value),
             _ if self.state.session.status != "ready" => anyhow::bail!("AirPods disconnected"),
             "demoApp" => {
                 self.on_application(req.text.clone().filter(|s| !s.is_empty()), None, None)
@@ -701,7 +699,7 @@ impl App<'_> {
         }
         let result = self.idle_request(&req).await;
         let retry = result.is_ok() && matches!(req.key.as_str(), "refresh" | "select");
-        let _ = req.reply.send(result);
+        let _ = req.reply.send(result.map(|()| self.state.revision));
         retry
     }
 
@@ -908,7 +906,7 @@ impl App<'_> {
             self.reset("starting");
         }
         self.publish()?;
-        let _ = req.reply.send(result);
+        let _ = req.reply.send(result.map(|()| self.state.revision));
         Ok(quit)
     }
 

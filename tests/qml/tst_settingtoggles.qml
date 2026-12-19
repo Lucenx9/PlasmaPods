@@ -62,10 +62,10 @@ TestCase {
             {tag: "duckResume", section: "Audio"},
             {tag: "restore", section: "Audio"},
             {tag: "stem", section: "Audio", saved: true},
-            {tag: "personal", section: "Audio", saved: true, on: true},
-            {tag: "one", section: "Audio", saved: true},
+            {tag: "personal", section: "Audio", saved: true, on: true, hardware: true},
+            {tag: "one", section: "Audio", saved: true, hardware: true},
             {tag: "allowOff", section: "Audio", saved: true},
-            {tag: "swipe", section: "Hardware", saved: true, on: true},
+            {tag: "swipe", section: "Hardware", saved: true, on: true, hardware: true},
             {tag: "optimized", section: "Hardware", saved: true}
         ]
     }
@@ -77,10 +77,17 @@ TestCase {
         button.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Space)
         compare(commands[0], ["demo-0", key, data.on ? "0" : "1"])
-        replies[0]({isError: false})
+        replies[0]({isError: false, value: "2"})
         keyClick(Qt.Key_Space)
         compare(commands[1], ["demo-0", key, data.on ? "1" : "0"])
         compare(button.enabledValue, !!data.on)
+        if (data.hardware) {
+            replies[1]({isError: false, value: "3"})
+            report({revision: 2, device: {pendingEdits: {[data.tag]: {value: data.on ? 0 : 1, state: "sent"}}}})
+            compare(button.enabledValue, !!data.on)
+            report({revision: 3})
+            compare(button.enabledValue, !!data.on)
+        }
     }
 
     function test_history_intermediate_report() {
@@ -96,19 +103,21 @@ TestCase {
         compare(commands[2], ["demo-0", "history", "0"])
     }
 
-    function test_device_reports() {
-        const button = open("Audio", "personal")
+    function test_crown_until_reply() {
+        const model = {number: "A2096", controls: ["crown"]}
+        report({revision: 1, device: {model, settings: {crown: 0}, pendingEdits: {}}})
+        const button = open("Hardware", "crown")
         mouseClick(button)
-        mouseClick(button)
-        compare(commands.length, 2)
-        replies[1]({isError: false})
-        report({device: {settings: {}, sent: {personal: 0}}})
-        verify(button.enabledValue && button.text.endsWith(bridge.translate("sent")))
-        report({device: {settings: {personal: 0}}})
         verify(button.enabledValue)
-        report()
-        verify(!button.text.endsWith(bridge.translate("sent")))
-        report({device: {settings: {personal: 0}}})
+        replies[0]({isError: true, error: {message: "Service busy"}})
+        verify(!button.enabledValue)
+        mouseClick(button)
+        replies[1]({isError: false, value: "2"})
+        verify(button.enabledValue && button.text.endsWith(bridge.translate("sent")))
+        const pendingEdits = {crown: {value: 1, state: "unconfirmed"}}
+        report({revision: 3, device: {model, settings: {}, pendingEdits}})
+        verify(button.enabledValue && button.text.endsWith(bridge.translate("unconfirmed")))
+        report({revision: 4, device: {model, settings: {crown: 0}, pendingEdits: {}}})
         verify(!button.enabledValue)
         compare(commands.length, 2)
     }
@@ -169,6 +178,28 @@ TestCase {
         verify(button.enabledValue && !button.awaitingReport)
     }
 
+    function test_reverse_without_pending_edits() {
+        const one = open("Audio", "one")
+        mouseClick(one)
+        replies[0]({isError: false, value: "ok"})
+        function snapshot(value) {
+            report({savedControls: {one: value}, device: {settings: {one: 0}, sent: {one: value}}})
+        }
+        snapshot(1)
+        verify(one.enabledValue && one.text.endsWith(bridge.translate("sent")))
+        tryVerify(() => one.text.endsWith(bridge.translate("unconfirmed")), 5500)
+        snapshot(1)
+        verify(one.enabledValue && one.text.endsWith(bridge.translate("unconfirmed")))
+        mouseClick(one)
+        compare(commands, [["demo-0", "remember.one", "1"], ["demo-0", "remember.one", "0"]])
+        snapshot(0)
+        replies[1]({isError: false, value: "ok"})
+        verify(!one.enabledValue && one.text.endsWith(bridge.translate("sent")))
+        report()
+        compare(one.text, bridge.translate("Noise Cancellation with One AirPod"))
+        compare(commands.length, 2)
+    }
+
     function test_unconfirmed_audio_choices() {
         const savedControls = {allowOff: 0, one: 0}
         const model = {number: "A3047", controls: ["allowOff", "one"]}
@@ -176,16 +207,21 @@ TestCase {
         report({savedControls, device: {model, settings, sent: {allowOff: 0}}})
         const off = open("Audio", "allowOff")
         const one = findChild(panel, "one")
+        const device = {model, settings, sent: {allowOff: 0}}
+        function publish(value, state) {
+            report({savedControls, device: Object.assign({}, device, {pendingEdits: {one: {value, state}}})})
+        }
         mouseClick(one)
+        publish(1, "sent")
         replies[0]({isError: false})
         mouseClick(one)
+        publish(0, "sent")
         replies[1]({isError: false})
-        const device = {model, settings, sent: {allowOff: 0, one: 0}}
-        report({savedControls, device})
         const buttons = [off, one]
         verify(buttons.every(button => button.text.endsWith(bridge.translate("sent"))))
-        tryVerify(() => buttons.every(button => button.text.endsWith(bridge.translate("unconfirmed"))), 5500)
-        report({savedControls, volume: 70, device})
+        publish(0, "unconfirmed")
+        tryVerify(() => off.text.endsWith(bridge.translate("unconfirmed")), 5500)
+        report(Object.assign({}, bridge.state, {volume: 70}))
         verify(buttons.every(button => button.text.endsWith(bridge.translate("unconfirmed"))))
         verify(buttons.every(button => !button.enabledValue))
         compare(commands, [["demo-0", "remember.one", "1"], ["demo-0", "remember.one", "0"]])
@@ -203,8 +239,9 @@ TestCase {
         const settings = {mode: 3, personal: 1, level: 0, conversation: 0}
         report({restore: true, device: {model, settings}})
         bridge.state = {status: "offline", current: "demo-0"}
-        const sent = {personal: 1, level: 0, conversation: 0}
-        report({restore: true, device: {model, settings: {mode: 3}, sent}})
+        const sent = {level: 0, conversation: 0}
+        const pendingEdits = {personal: {value: 1, state: "sent"}}
+        report({restore: true, device: {model, settings: {mode: 3}, sent, pendingEdits}})
         const personal = open("Audio", "personal")
         verify(findChild(panel, "restore").enabledValue)
         verify(personal.enabledValue && personal.text.endsWith(bridge.translate("sent")))
@@ -252,6 +289,7 @@ TestCase {
         mouseClick(options.itemAt(0))
         tryCompare(options, "visible", false)
         compare(commands, [["demo-0", "remember.one", "1"]])
+        report({device: {settings: {}, pendingEdits: {one: {value: 1, state: "sent"}}}})
         replies[0]({isError: false})
         verify(button.enabledValue && button.text.endsWith(bridge.translate("sent")))
         report({device: {settings: {one: 1}}})
@@ -262,8 +300,10 @@ TestCase {
     function test_language_change() {
         report({language: 1})
         mouseClick(open("Audio", "personal"))
+        const device = {pendingEdits: {personal: {value: 0, state: "sent"}}}
+        report({language: 1, device})
         replies[0]({isError: false})
-        report({language: 2})
+        report({language: 2, device})
         const button = findChild(panel, "personal")
         tryVerify(() => button.visible && button.width > 0)
         waitForRendering(button, 150)

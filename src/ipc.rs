@@ -18,7 +18,7 @@ pub struct Request {
     pub text: Option<String>,
     pub key: String,
     pub value: u8,
-    pub reply: oneshot::Sender<Result<()>>,
+    pub reply: oneshot::Sender<Result<u64>>,
 }
 struct Interface {
     state: watch::Receiver<Published>,
@@ -79,10 +79,10 @@ impl Interface {
         let result = timeout(Duration::from_secs(12), rx)
             .await
             .map_err(|_| fdo::Error::TimedOut("No response".into()))?;
-        result
+        let revision = result
             .map_err(|_| fdo::Error::Failed("Session ended".into()))?
             .map_err(|e| fdo::Error::Failed(e.to_string()))?;
-        Ok("ok".into())
+        Ok(revision.to_string())
     }
 }
 pub async fn serve(

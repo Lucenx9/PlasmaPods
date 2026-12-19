@@ -17,24 +17,28 @@ ColumnLayout {
         enabled: view.api.state.volume != null && !view.api.state.default_output
         onClicked: view.api.send("output", 1)
     }
-    Repeater {
-        model: [
-            ["one", "Noise Cancellation with One AirPod", "audio-headphones"],
-            ["allowOff", "Allow Off Mode", "audio-volume-muted"],
-            ["personal", "Personalized Volume", "audio-volume-high"]
-        ]
-        SettingToggle {
-            api: view.api
-            required property var modelData
-            setting: modelData[0]
-            visible: view.api.supports(setting)
-            text: view.api.label(setting, view.api.translate(modelData[1]), awaitingReport)
-            explanation: setting === "one" ? view.api.translate("To use it, select ANC under Noise Control.") :
-                         setting === "allowOff" ? view.api.offModeWarning : ""
-            known: view.api.settings[setting] !== undefined
-            symbol: modelData[2]
-            deviceSetting: true
-        }
+    HardwareToggle {
+        api: view.api
+        setting: "one"
+        title: api.translate("Noise Cancellation with One AirPod")
+        explanation: api.translate("To use it, select ANC under Noise Control.")
+        symbol: "audio-headphones"
+    }
+    SettingToggle {
+        api: view.api
+        setting: "allowOff"
+        visible: api.supports(setting)
+        text: api.label(setting, api.translate("Allow Off Mode"), awaitingReport)
+        explanation: api.offModeWarning
+        known: api.settings[setting] !== undefined
+        symbol: "audio-volume-muted"
+        deviceSetting: true
+    }
+    HardwareToggle {
+        api: view.api
+        setting: "personal"
+        title: api.translate("Personalized Volume")
+        symbol: "audio-volume-high"
     }
     Microphone { id: microphone; objectName: "microphone"; api: view.api }
     K.Separator { Layout.fillWidth: true; visible: microphone.visible }

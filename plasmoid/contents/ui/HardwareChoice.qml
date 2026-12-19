@@ -1,0 +1,52 @@
+import QtQuick
+
+// The same hardware choice can be presented as a list or an on/off switch.
+QtObject {
+    id: choice
+    required property Bridge api
+    required property string setting
+    required property string title
+    readonly property int session: api.pickerSession
+    readonly property double revision: api.revision
+    // Older services leave the choice in sent until a Reading arrives.
+    readonly property int legacyValue: api.state.device?.pendingEdits === undefined ? (api.sent[setting] ?? -1) : -1
+    readonly property Timer legacyTimer: Timer { interval: 4000 }
+    Component.onCompleted: if (legacyValue >= 0) legacyTimer.restart()
+    onLegacyValueChanged: {
+        if (legacyValue >= 0) legacyTimer.restart()
+        else legacyTimer.stop()
+    }
+    readonly property var pending: waiting ?? (legacyValue >= 0
+        ? {value: legacyValue, state: legacyTimer.running ? "sent" : "unconfirmed"}
+        : api.state.device?.pendingEdits?.[setting])
+    readonly property var value: inFlight[inFlight.length - 1]?.value ?? pending?.value ?? api.fallbackSettings[setting]
+    readonly property string label: pending ? title + " · " + api.translate(pending.state)
+                                            : api.fallbackLabel(setting, title)
+    property var inFlight: []
+    // SetFor and Wait are independent calls. Keep the accepted choice until Wait catches up.
+    property var waiting: null
+    onRevisionChanged: if (waiting && revision >= waiting.revision) waiting = null
+    onSessionChanged: {
+        inFlight = []
+        waiting = null
+        if (legacyValue >= 0) legacyTimer.restart()
+    }
+
+    function select(value) {
+        const edit = {value}
+        inFlight = inFlight.concat([edit])
+        const target = choice
+        api.send(setting, value, (accepted, published) => {
+            if (!target) return
+            const index = target.inFlight.indexOf(edit)
+            if (index < 0) return
+            if (!accepted) {
+                target.inFlight = target.inFlight.filter(item => item !== edit)
+                return
+            }
+            if (!published && target.legacyValue === value) target.legacyTimer.restart()
+            target.waiting = published > target.revision ? {value, revision: published, state: "sent"} : null
+            target.inFlight = target.inFlight.slice(index + 1)
+        })
+    }
+}

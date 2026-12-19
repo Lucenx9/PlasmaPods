@@ -157,15 +157,12 @@ ColumnLayout {
             ["swipe", "Swipe for volume", "audio-volume-high"],
             ["crown", "Reverse Digital Crown direction", "object-rotate-right"]
         ]
-        SettingToggle {
+        HardwareToggle {
             required property var modelData
             api: view.api
             setting: modelData[0]
-            visible: api.supports(setting)
-            text: api.label(setting, api.translate(modelData[1]), awaitingReport)
+            title: api.translate(modelData[1])
             symbol: modelData[2]
-            known: api.settings[setting] !== undefined
-            deviceSetting: true
         }
     }
 
@@ -214,32 +211,35 @@ ColumnLayout {
             readonly property int first: modelData[3]
             Layout.fillWidth: true
             visible: view.api.supports(key)
-            ControlTitle {
-                id: title
+            HardwareChoice {
+                id: choice
+                api: view.api
                 setting: row.key
                 title: view.api.translate(row.modelData[1])
-                submitted: picker.submittedIndex >= 0 && !picker.sending
+                onSessionChanged: if (picker.popup?.visible) picker.popup.close()
             }
-            SettingPicker {
+            QQC.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: choice.label
+            }
+            Picker {
                 id: picker
-                api: view.api
                 objectName: row.key
-                Accessible.name: title.text
+                Accessible.name: choice.label
                 Layout.fillWidth: row.columns === 1
                 Layout.preferredWidth: Math.max(150, implicitWidth)
                 implicitContentWidthPolicy: QQC.ComboBox.WidestText
                 model: row.modelData[2].map(label => view.api.translate(label))
-                reportedIndex: (view.api.settings[row.key] ?? row.first - 1) - row.first
-                confirmedIndex: deviceReport?.index ?? -1
-                deviceReport: {
-                    const state = view.api.state
-                    const value = state.device?.settings?.[row.key]
-                    if (value === undefined || state.device.sent?.[row.key] !== undefined) return null
-                    const saved = state.savedControls?.[row.key] ?? row.first - 1
-                    return {index: value - row.first, savedIndex: saved - row.first}
-                }
+                readonly property int selection: (choice.value ?? row.first - 1) - row.first
+                currentIndex: selection
                 displayText: currentIndex < 0 ? "—" : currentText
-                onActivated: i => submit(row.key, i + row.first, i)
+                // Translation resets the model. Return can also activate a fading popup.
+                onModelChanged: currentIndex = Qt.binding(() => selection)
+                onActivated: i => {
+                    currentIndex = Qt.binding(() => selection)
+                    if (!closing) choice.select(i + row.first)
+                }
             }
             QQC.Label {
                 objectName: row.key === "calls" ? "doublePressAction" : ""

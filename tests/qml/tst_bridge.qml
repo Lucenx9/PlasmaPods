@@ -43,6 +43,73 @@ TestCase {
         compare(late.deliveries, 0)
     }
 
+    function test_service_restart_between_waits() {
+        const owner = temporary.createObject(test)
+        owner.serviceWatcher.watchedService = "org.freedesktop.DBus"
+        verify(owner.serviceWatcher.registered)
+        owner.state = {status: "ready", revision: 42}
+        owner.previous = JSON.stringify(owner.state)
+        owner.serviceWatcher.watchedService = ""
+        compare(owner.state.revision, undefined)
+        compare(owner.previous, "")
+        owner.destroy()
+    }
+
+    Component {
+        id: language
+        Pods.LanguagePicker {
+            api: Pods.Bridge {
+                property string payload: '{"status":"offline","language":1,"revision":42}'
+                property var waits: []
+                property var respond
+                function call(method, args, callback) {
+                    if (method !== "Wait") return callback({isError: false, value: "43"})
+                    waits = waits.concat([args[0]])
+                    respond = callback
+                    // Like Wait, return immediately on a mismatch. Bound a broken loop.
+                    if (args[0] !== payload && waits.length < 5) callback({value: payload})
+                }
+            }
+        }
+    }
+
+    function test_wait_reset_data() {
+        return [
+            {tag: "restart", payload: '{"status":"offline","language":2,"revision":1}'},
+            {tag: "downgrade", payload: '{"status":"offline","language":2}'}
+        ]
+    }
+    function test_wait_reset(data) {
+        const page = createTemporaryObject(language, test)
+        const owner = page.api
+        const picker = findChild(page, "languagePicker")
+        const initial = owner.payload
+        tryVerify(() => owner.waits.length === 2)
+        compare(picker.currentIndex, 1)
+        picker.activated(0)
+        compare(picker.currentIndex, 0)
+        owner.payload = data.payload
+        owner.respond({value: owner.payload})
+        tryVerify(() => owner.waits.length >= 3)
+        compare(owner.waits, ["", initial, data.payload])
+        compare(owner.state.revision, JSON.parse(data.payload).revision)
+        compare(picker.currentIndex, 2)
+    }
+
+    function test_wait_from_departed_owner() {
+        const owner = createTemporaryObject(language, test).api
+        tryVerify(() => owner.waits.length === 2)
+        owner.serviceWatcher.watchedService = "org.freedesktop.DBus"
+        owner.serviceWatcher.watchedService = ""
+        const old = owner.payload
+        owner.payload = '{"status":"ready","revision":1}'
+        owner.respond({value: old})
+        compare(owner.previous, "")
+        tryVerify(() => owner.waits.length >= 4)
+        compare(owner.waits[2], "")
+        compare(owner.state.revision, 1)
+    }
+
     function test_recover() {
         tryCompare(test, "calls", 1)
         bridge.retry.interval = 10
@@ -59,7 +126,11 @@ TestCase {
         tryCompare(test, "calls", 4)
         deliver({value: "null"})
         tryCompare(test, "calls", 5)
-        deliver({value: '{"status":"ready"}'})
+        deliver({value: '{"status":"ready","revision":4}'})
+        tryCompare(test, "calls", 6)
+        compare(bridge.state.revision, 4)
         verify(bridge.ready)
+        deliver({value: '{"status":"ready","revision":5}'})
+        compare(bridge.state.revision, 5)
     }
 }

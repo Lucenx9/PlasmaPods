@@ -8,6 +8,16 @@ QtObject {
     property bool storeWidget: false
     property var state: ({})
     readonly property bool ready: state.status === "ready"
+    readonly property string activePair: ready ? current : ""
+    property int pickerSession: 0
+    property double revision: 0
+    onActivePairChanged: pickerSession++
+    onStateChanged: {
+        // An offline picker has no active pair, but its choices still belong to one service.
+        const next = state.revision ?? 0
+        if (!state.status || next < revision) pickerSession++
+        revision = next
+    }
     readonly property bool capturing: ready && ["starting","active"].includes(state.hdMic)
     readonly property bool micEnabled: ready && ["opening", "ready", "unmanaged", "starting", "active"].includes(state.hdMic)
     readonly property string captureStatus: {
@@ -23,14 +33,15 @@ QtObject {
         press: 0, hold: 0, calls: 0, swipeInterval: 1, swipe: 1, crown: 0,
         cycle: 6, chime: 75, level: 50, one: 0, allowOff: 0, personal: 0, conversation: 0
     })
-    readonly property var settings: {
+    readonly property var fallbackSettings: {
         const values = {}
         for (const key of state.device?.model?.controls ?? []) {
             if (defaults[key] !== undefined)
                 values[key] = state.savedControls?.[key] ?? defaults[key]
         }
-        return Object.assign(values, state.device?.settings ?? {}, sent)
+        return Object.assign(values, state.device?.settings ?? {})
     }
+    readonly property var settings: Object.assign({}, fallbackSettings, sent)
     readonly property string systemLanguage: Qt.uiLanguage || Qt.locale().uiLanguages[0] || "en"
     readonly property bool italian: state.language === 2 ||
         (!state.language && /^it($|[-_])/i.test(systemLanguage))
@@ -106,12 +117,16 @@ QtObject {
     }
     function isDefault(key) {
         return defaults[key] !== undefined && supports(key) && state.savedControls?.[key] === undefined &&
-            state.device?.settings?.[key] === undefined && sent[key] === undefined
+            state.device?.settings?.[key] === undefined && sent[key] === undefined &&
+            state.device?.pendingEdits?.[key] === undefined
     }
     function label(key, title, awaitingReport = sent[key] !== undefined) {
         if (awaitingReport) return title + " · " + translate("sent")
         if (sent[key] !== undefined) return title + " · " + translate("unconfirmed")
-        if (state.device?.settings?.[key] !== undefined || settings[key] === undefined) return title
+        return fallbackLabel(key, title)
+    }
+    function fallbackLabel(key, title) {
+        if (state.device?.settings?.[key] !== undefined || fallbackSettings[key] === undefined) return title
         if (state.savedControls?.[key] !== undefined) return title + " · " + translate("saved")
         // Apple documents the cycle for earbuds and Max 1, not for Max with Adaptive Audio.
         const documented = key === "calls" || key === "cycle" && !(headphones && supports("level"))
@@ -123,6 +138,16 @@ QtObject {
     onReadyChanged: { commandId++; lastError = "" }
     onCurrentChanged: { commandId++; lastError = "" }
     property string previous: ""
+    // A restart between Wait calls can reset the revision without a failed reply.
+    readonly property DBus.DBusServiceWatcher serviceWatcher: DBus.DBusServiceWatcher {
+        property int generation: 0
+        watchedService: root.service
+        onRegisteredChanged: if (!registered) {
+            generation++
+            root.previous = ""
+            root.state = {}
+        }
+    }
     readonly property var pending: new Set()
     property Timer retry: Timer {
         interval: 2500
@@ -156,7 +181,11 @@ QtObject {
         const args = [remember ? "remember." + key : key, String(value)]
         if (current) args.unshift(current)
         call(current ? "SetFor" : "Set", args, reply => {
-            if (finished) finished(!reply.isError)
+            if (finished) {
+                // Older services returned "ok" without a revision.
+                const revision = reply.isError ? 0 : Number(String(reply.value ?? "")) || 0
+                finished(!reply.isError, revision)
+            }
             if (id === commandId && reply.isError) lastError = reply.error.message
         })
     }
@@ -166,7 +195,9 @@ QtObject {
         retry.restart()
     }
     function watch() {
+        const generation = serviceWatcher.generation
         call("Wait", [previous], reply => {
+            if (generation !== serviceWatcher.generation) return Qt.callLater(root.watch)
             // Plasma wraps strings in DBus.string, even on an unchanged idle reply.
             const payload = reply.isError ? "" : String(reply.value ?? "")
             if (!payload) return resetWatch()
@@ -178,6 +209,8 @@ QtObject {
                     return resetWatch()
                 }
                 if (typeof next?.status !== "string") return resetWatch()
+                // Only one Wait is in flight. A lower revision starts a new service
+                // sequence. Reusing the old payload would make every Wait return immediately.
                 previous = payload
                 state = next
             }

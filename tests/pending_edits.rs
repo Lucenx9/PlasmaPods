@@ -173,3 +173,34 @@ fn each_setting_waits_for_its_own_reading() {
         json!({"hold": {"value": 1, "state": "sent"}})
     );
 }
+
+#[test]
+fn two_call_reversals_can_receive_the_same_reading_three_times() {
+    let mut session = session();
+    let end_call = [4, 0, 4, 0, 9, 0, 0x24, 0, 2, 0, 0];
+    for choice in [1, 0, 1, 0] {
+        session.sent("calls", choice);
+    }
+    // Each of the first two readings answers one earlier choice of End call.
+    for _ in 0..2 {
+        session.report(&end_call);
+        assert_eq!(
+            published(&session),
+            json!({"calls": {"value": 0, "state": "sent"}})
+        );
+    }
+    session.report(&end_call);
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["calls"], 1);
+}
+
+#[test]
+fn a_repeated_reading_replaces_the_later_choice_even_if_wait_skips_both_writes() {
+    let mut session = session();
+    session.sent("press", 1);
+    session.sent("press", 2);
+    session.report(&press(1));
+    session.report(&press(1));
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["press"], 1);
+}

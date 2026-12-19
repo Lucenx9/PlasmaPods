@@ -77,7 +77,9 @@ TestCase {
             for (const language of [1, 2]) {
                 bridge.state = Object.assign({}, original, {
                     language, savedControls:{}, device: Object.assign({}, original.device, {
-                        settings: {}, sent: {swipe: 1, swipeInterval: 3}
+                        settings: {}, pendingEdits: {
+                            swipe: {value: 1, state: "sent"}, swipeInterval: {value: 3, state: "sent"}
+                        }
                     })
                 })
                 waitForRendering(page, 100)
@@ -111,6 +113,14 @@ TestCase {
         tryVerify(() => bridge.settings.swipeInterval === 1)
         findChild(page, "calls").activated(0)
         tryVerify(() => bridge.settings.calls === 0)
+    }
+
+    function test_picker_reply_revision() {
+        let revision = 0
+        bridge.send("press", bridge.settings.press, (accepted, published) => {
+            if (accepted) revision = published
+        })
+        tryVerify(() => revision > 0 && bridge.state.revision >= revision)
     }
 
     function test_tone_volume_uses_one_commit_per_drag_and_supports_the_keyboard() {
