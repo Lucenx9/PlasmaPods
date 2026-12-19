@@ -16,8 +16,11 @@ ColumnLayout {
     }
 
     function unconfirmedPermission(key) {
-        return api.ready && api.supports(key) && api.settings[key] === 1
-            && (api.sent[key] !== undefined || api.state.device?.settings?.[key] === undefined)
+        const edits = api.state.device?.pendingEdits
+        const pending = key === "allowOff" && api.revision && edits !== undefined
+            ? edits[key]?.value : api.sent[key]
+        return api.ready && api.supports(key) && (pending ?? api.fallbackSettings[key]) === 1
+            && (pending !== undefined || api.state.device?.settings?.[key] === undefined)
     }
 
     QQC.Label {
@@ -135,6 +138,7 @@ ColumnLayout {
         QQC.Label { text: root.api.translate("More noise"); font.pixelSize: 12 }
     }
     QQC.Label {
+        objectName: "listeningFeedback"
         visible: text.length > 0
         Layout.fillWidth: true
         wrapMode: Text.Wrap

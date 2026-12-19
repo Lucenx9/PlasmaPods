@@ -117,6 +117,74 @@ TestCase {
         compare(commands.length, 2)
     }
 
+    function test_charge_limit() {
+        const settings = {optimized: 1, swipe: 1}
+        report({revision: 1, device: {settings, pendingEdits: {}}})
+        const button = open("Hardware", "optimized")
+        verify(button.checked, "Qt reads the native checked property when accessibility starts")
+        mouseClick(button)
+        compare(commands, [["demo-0", "remember.optimized", "0"]])
+        replies[0]({value: "2"})
+        verify(!button.enabledValue && button.text.endsWith(bridge.translate("sent")))
+        const savedControls = {optimized: 0}
+        for (const [revision, state] of [[2, "sent"], [3, "unconfirmed"]]) {
+            const pendingEdits = {optimized: {value: 0, state}}
+            report({revision, savedControls, device: {settings, pendingEdits}})
+            verify(!button.enabledValue && button.text.endsWith(bridge.translate(state)))
+        }
+        report({revision: 4, savedControls, device: {settings, pendingEdits: {}}})
+        verify(button.enabledValue, "A fresh Reading can repeat the previous value")
+        compare(button.text, bridge.translate("Optimized charge limit"))
+        bridge.publish(test, {status: "offline", current: "demo-0", revision: 5})
+        report({revision: 6, savedControls, device: {settings: {swipe: 1}, pendingEdits: {}}})
+        open("Hardware", "swipe")
+        verify(!button.visible)
+        report({revision: 7, savedControls, device: {settings, pendingEdits: {}}})
+        verify(button.visible && button.enabledValue)
+        report({revision: 8, device: {settings: {swipe: 1}, pendingEdits: {}}})
+        verify(!button.visible)
+        compare(commands.length, 1)
+    }
+
+    function test_device_toggle_reset_data() {
+        return [
+            {tag: "allowOff-restart", section: "Audio", key: "allowOff", revision: 1},
+            {tag: "allowOff-downgrade", section: "Audio", key: "allowOff"},
+            {tag: "optimized-restart", section: "Hardware", key: "optimized", revision: 1},
+            {tag: "optimized-downgrade", section: "Hardware", key: "optimized"}
+        ]
+    }
+
+    function test_device_toggle_reset(data) {
+        report({revision: 42, device: {pendingEdits: {}}})
+        const button = open(data.section, data.key)
+        const label = button.text
+        mouseClick(button)
+        replies[0]({value: "43"})
+        verify(button.enabledValue && button.text.endsWith(bridge.translate("sent")))
+        report({revision: data.revision, device: {pendingEdits: data.revision ? {} : undefined}})
+        verify(!button.enabledValue)
+        compare(button.text, label)
+        compare(commands, [["demo-0", "remember." + data.key, "1"]])
+    }
+
+    function test_allow_off_feedback_uses_pending_edits() {
+        const settings = {allowOff: 1, mode: 3}
+        const sent = {allowOff: 1}
+        const pendingEdits = {allowOff: {value: 1, state: "sent"}}
+        report({revision: 2, modes: [3, 2], device: {settings, sent, pendingEdits}})
+        const feedback = findChild(panel, "listeningFeedback")
+        compare(feedback.text, bridge.translate("AirPods haven’t confirmed that Off mode is available."))
+        // A matching Reading ends the edit even if the service still restricts Off.
+        report({revision: 3, modes: [3, 2], device: {settings, sent, pendingEdits: {}}})
+        compare(feedback.text, "")
+        verify(!findChild(panel, "mode1").enabled)
+        const button = open("Audio", "allowOff")
+        verify(button.enabledValue)
+        compare(button.text, bridge.translate("Allow Off Mode"))
+        compare(commands.length, 0)
+    }
+
     function test_allow_off_snapshot_before_reply() {
         report({revision: 1})
         const button = open("Audio", "allowOff")

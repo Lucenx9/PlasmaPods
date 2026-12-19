@@ -71,6 +71,58 @@ fn a_late_reading_for_an_earlier_write_keeps_the_later_one_pending() {
     assert_eq!(published(&session), json!({}));
 }
 
+const OFF_ALLOWED: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0];
+const OFF_BLOCKED: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x34, 2, 0, 0, 0];
+
+#[test]
+fn a_reading_overrides_an_allow_off_retry_after_expiry() {
+    let mut session = session();
+    session.sent("allowOff", 0);
+    session.expire_edits(after(4));
+    session.sent("allowOff", 0);
+    session.report(&OFF_ALLOWED).unwrap();
+    session.expire_edits(after(4));
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["allowOff"], 1);
+}
+
+#[test]
+fn one_reading_confirms_duplicate_allow_off_writes() {
+    let mut session = session();
+    session.sent("allowOff", 0);
+    session.sent("allowOff", 0);
+    session.report(&OFF_BLOCKED).unwrap();
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["allowOff"], 0);
+}
+
+#[test]
+fn the_latest_allow_off_choice_confirms_a_reversal_immediately() {
+    let mut session = session();
+    session.sent("allowOff", 1);
+    session.sent("allowOff", 0);
+    session.report(&OFF_BLOCKED).unwrap();
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["allowOff"], 0);
+}
+
+#[test]
+fn an_enable_after_an_expired_disable_confirms_before_off_is_available() {
+    let mut session = session();
+    session.sent("allowOff", 0);
+    session.expire_edits(after(4));
+    session.sent("allowOff", 1);
+    session.report(&OFF_ALLOWED).unwrap();
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["allowOff"], 1);
+    session.expire_edits(after(4));
+    assert_eq!(published(&session), json!({}));
+    assert!(!session.device.available_modes().contains(&1));
+    assert_eq!(session.device.cycle_mask() & 1, 0);
+    session.report(&OFF_ALLOWED).unwrap();
+    assert!(session.device.available_modes().contains(&1));
+}
+
 #[test]
 fn a_repeated_earlier_reading_after_a_reversal_is_displayed() {
     let mut session = session();

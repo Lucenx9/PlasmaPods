@@ -251,13 +251,15 @@ fn an_earlier_enable_report_cannot_unlock_off_after_disabling_it() {
 
 #[test]
 fn off_permission_waits_for_the_latest_change_in_a_burst() {
-    for (first, second, reports, final_report) in [
-        (1, 0, [OFF_ALLOWED, OFF_BLOCKED], OFF_ALLOWED),
-        // A final rejection after On → Off → On also ends the Pending edit.
-        (1, 0, [OFF_ALLOWED, OFF_BLOCKED], OFF_BLOCKED),
-        (0, 1, [OFF_BLOCKED, OFF_ALLOWED], OFF_BLOCKED),
-        // The first disable was rejected. Both earlier writes can report On.
-        (0, 1, [OFF_ALLOWED, OFF_ALLOWED], OFF_BLOCKED),
+    let confirmed = serde_json::json!({});
+    let pending = serde_json::json!({"allowOff": {"value": 0, "state": "sent"}});
+    for (first, second, reports, expected, final_report) in [
+        // The first Reading matches the latest choice. Access to Off stays gated.
+        (1, 0, [OFF_ALLOWED, OFF_BLOCKED], &confirmed, OFF_ALLOWED),
+        (1, 0, [OFF_ALLOWED, OFF_BLOCKED], &confirmed, OFF_BLOCKED),
+        (0, 1, [OFF_BLOCKED, OFF_ALLOWED], &confirmed, OFF_BLOCKED),
+        // The first disable could have been rejected. Both earlier writes can read On.
+        (0, 1, [OFF_ALLOWED, OFF_ALLOWED], &pending, OFF_BLOCKED),
     ] {
         let mut session = Session::new("ready", false);
         session.report(&info("A3063")).unwrap();
@@ -267,8 +269,8 @@ fn off_permission_waits_for_the_latest_change_in_a_burst() {
         for report in reports {
             session.report(&report).unwrap();
             assert_eq!(
-                serde_json::to_value(&session).unwrap()["device"]["pendingEdits"],
-                serde_json::json!({"allowOff": {"value": first, "state": "sent"}})
+                &serde_json::to_value(&session).unwrap()["device"]["pendingEdits"],
+                expected
             );
             assert_off_available(&session.device, false);
         }

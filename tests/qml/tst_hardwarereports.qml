@@ -24,7 +24,7 @@ TestCase {
     Pods.Hardware { id: page; api: bridge; width: parent.width }
 
     function report(sent = {}, changes = {}, current = "demo-0", savedControls = sent, pendingEdits = {}, revision = 1) {
-        const settings = {cycle: 6, optimized: 1, swipe: 1, chime: 60, press: 0, hold: 0, calls: 0, swipeInterval: 1}
+        const settings = {cycle: 6, swipe: 1, chime: 60, press: 0, hold: 0, calls: 0, swipeInterval: 1}
         const model = {number: "A3063", controls: Object.keys(settings)}
         Object.assign(settings, changes)
         for (const key of Object.keys(settings)) if (settings[key] === undefined) delete settings[key]
@@ -38,32 +38,6 @@ TestCase {
         waitForRendering(page, 150)
     }
     function cleanup() { bridge.state = {} }
-
-    function test_charge_limit() {
-        delay = true
-        const button = findChild(page, "optimized")
-        verify(button.checked, "Qt reads the native checked property when accessibility starts")
-        mouseClick(button)
-        compare(commands, [["demo-0", "remember.optimized", "0"]])
-        delayedReply({value: "2"})
-        verify(!button.enabledValue && button.text.endsWith(bridge.translate("sent")))
-        const saved = {optimized: 0}
-        report({}, {}, "demo-0", saved, {optimized: {value: 0, state: "sent"}}, 2)
-        verify(!button.enabledValue && button.text.endsWith(bridge.translate("sent")))
-        report({}, {}, "demo-0", saved, {optimized: {value: 0, state: "unconfirmed"}}, 3)
-        verify(!button.enabledValue && button.text.endsWith(bridge.translate("unconfirmed")))
-        report({}, {}, "demo-0", saved, {}, 4)
-        verify(button.enabledValue, "A fresh report can repeat the previous value")
-        compare(button.text, bridge.translate("Optimized charge limit"))
-        bridge.state = {status: "offline", current: "demo-0"}
-        report({}, {optimized: undefined}, "demo-0", saved)
-        verify(!button.visible)
-        report({}, {optimized: 1}, "demo-0", saved)
-        verify(button.visible && button.enabledValue)
-        report({}, {optimized: undefined})
-        verify(!button.visible)
-        compare(commands.length, 1)
-    }
 
     function test_picker_skipped_send_data() {
         return [
