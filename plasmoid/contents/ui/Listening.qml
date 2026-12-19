@@ -27,15 +27,20 @@ ColumnLayout {
         }
     }
     RowLayout {
+        id: modes
         Layout.fillWidth: true
         spacing: 3
+        readonly property var choices: [
+            [1, root.api.translate("Off"), "off"],
+            [3, root.api.translate("Transparency"), "trans"],
+            [4, root.api.translate("Adaptive"), "adaptive"],
+            [2, root.api.translate("ANC"), "anc"]
+        ]
+        // Equal buttons read as one control. A narrow popup still keeps each bold caption legible.
+        readonly property real buttonWidth: Math.max(50, ...choices.map(choice => bold.advanceWidth(choice[1]) + 14))
+        FontMetrics { id: bold; font.pixelSize: 12; font.bold: true }
         Repeater {
-            model: [
-                [1, root.api.translate("Off"), "off"],
-                [3, root.api.translate("Transparency"), "trans"],
-                [4, root.api.translate("Adaptive"), "adaptive"],
-                [2, root.api.translate("ANC"), "anc"]
-            ]
+            model: modes.choices
             QQC.AbstractButton {
                 id: choice
                 required property var modelData
@@ -45,16 +50,10 @@ ColumnLayout {
                 objectName: "mode"+mode
                 text: modelData[1]
                 Layout.fillWidth: true
-                Layout.preferredWidth: Math.max(50, caption.advanceWidth + 14)
-                Layout.preferredHeight: 67
                 // Reserve the selected caption's width even before the user switches modes.
-                TextMetrics {
-                    id: caption
-                    text: choice.text
-                    font.family: label.font.family
-                    font.pixelSize: label.font.pixelSize
-                    font.bold: true
-                }
+                Layout.minimumWidth: Math.max(50, bold.advanceWidth(text) + 14)
+                Layout.preferredWidth: modes.buttonWidth
+                Layout.preferredHeight: 67
                 enabled: !root.api.state.pending && (root.api.state.modes ?? []).includes(mode)
                 opacity: enabled ? 1 : 0.65
                 Accessible.name: mode === 2 ? root.api.translate("Noise Cancellation") : text

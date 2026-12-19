@@ -82,6 +82,8 @@ Flickable {
                     api: panel.api
                     visible: panel.api.multiple && !panel.preferences
                     Layout.fillWidth: true
+                    // Start the flat title where the status line and sections start.
+                    Layout.leftMargin: -(contentItem?.leftPadding ?? 0)
                 }
                 QQC.Label {
                     visible: panel.preferences || !panel.api.multiple
@@ -354,12 +356,6 @@ Flickable {
                     onClicked: panel.api.send("forget", modelData.id)
                 }
             }
-            LanguagePicker {
-                api: panel.api
-                visible: ["offline","unpaired","radio","unavailable","multiple"].includes(panel.state.status)
-                enabled: visible
-                Layout.alignment: Qt.AlignHCenter
-            }
             QQC.Button {
                 id: reconnect
                 objectName: "reconnect"
@@ -386,6 +382,13 @@ Flickable {
                     visible: !!pairId && (!panel.api.current || panel.api.current === pairId)
                     enabled: visible
                 }
+            }
+            // Pair actions come first. Language and updates are app settings.
+            LanguagePicker {
+                api: panel.api
+                visible: ["offline","unpaired","radio","unavailable","multiple"].includes(panel.state.status)
+                enabled: visible
+                Layout.alignment: Qt.AlignHCenter
             }
             QQC.Button {
                 id: offlineUpdates

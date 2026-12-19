@@ -85,6 +85,40 @@ TestCase {
         verify(mode.width >= label.paintedWidth + 8, label.text + " " + label.paintedWidth + " in " + mode.width)
     }
 
+    function test_mode_buttons_share_width_data() {
+        return [{tag: "earbuds", modes: [1, 2, 3, 4], controls: ["mode", "level"], count: 4},
+                {tag: "headphones", modes: [1, 2, 3], controls: ["mode"], count: 3}]
+    }
+
+    function test_mode_buttons_share_width(data) {
+        const device = Object.assign({}, bridge.state.device,
+                                     {model: {number: "A3048", name: "AirPods", controls: data.controls}})
+        bridge.state = Object.assign({}, bridge.state, {modes: data.modes, device})
+        // The default popup width. At the minimum width the longest caption keeps its own space.
+        width = panel.implicitWidth
+        try {
+            verify(waitForPolish(panel.Window.window))
+            const widths = [1, 3, 4, 2].map(mode => findChild(panel, "mode" + mode))
+                                       .filter(mode => mode.visible).map(mode => mode.width)
+            compare(widths.length, data.count)
+            verify(Math.max(...widths) - Math.min(...widths) <= 8, widths.join(", "))
+        } finally {
+            width = 335
+        }
+    }
+
+    function test_pair_title_aligns_with_sections() {
+        bridge.state = Object.assign({}, bridge.state, {name: "AirPods Pro 2", current: "a",
+                                                        pairs: [{id: "a", name: "AirPods Pro 2"}, {id: "b", name: "Max"}]})
+        verify(waitForPolish(panel.Window.window))
+        const picker = findChild(panel, "pairPicker")
+        verify(picker.visible)
+        const text = picker.contentItem
+        const titleX = text.mapToItem(panel, text.leftPadding, 0).x
+        const mode = findChild(panel, "mode1")
+        fuzzyCompare(titleX, mode.mapToItem(panel, 0, 0).x, 1)
+    }
+
     function test_dark_icons_data() {
         return [{tag: "ready", pending: 0}, {tag: "waiting", pending: 3}]
     }
