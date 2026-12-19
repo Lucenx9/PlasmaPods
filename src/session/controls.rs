@@ -64,9 +64,9 @@ impl App<'_> {
         self.commit_preferences(next)
     }
 
-    // The next mode report settles the choice, even after the readback window.
+    // A late Reading can answer an earlier edit while the new mode is still sent.
     pub(super) fn confirm_manual_mode(&mut self, reported: Option<u8>) {
-        if reported.is_none() {
+        if reported.is_none() || self.state.session.pending.is_some() {
             return;
         }
         let Some(mode) = self.state.save_pending_mode.take() else {

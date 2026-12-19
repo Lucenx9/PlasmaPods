@@ -35,7 +35,7 @@ fn mode_reports_override_requests_and_other_frames_do_not_confirm_them() {
     assert_eq!(session.pending, None);
     assert!(session.error.is_empty());
     session.sent("mode", 4);
-    session.expire().unwrap();
+    session.expire_edits(session.edit_deadline().unwrap());
     assert!(session.error.contains("did not confirm"));
     assert_eq!(session.pending, None);
     session.report(TRANSPARENT);

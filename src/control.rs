@@ -7,6 +7,7 @@ pub struct Session {
     pub pause: bool,
     pub status: &'static str,
     pub device: Device,
+    // Compatibility for older widgets: only a sent mode blocks another choice.
     pub pending: Option<u8>,
     pub error: String,
     #[serde(skip)]
@@ -42,9 +43,19 @@ impl Session {
             .or_else(|| self.device.settings.get("mode").copied())
             != Some(desired)
     }
+
+    // Choosing the current Reading supersedes an expired edit without a write.
+    pub fn keep_mode(&mut self) {
+        if self.pending.is_none() {
+            self.device.pending_edits.discard("mode");
+        }
+        self.error.clear();
+    }
+
     pub fn sent(&mut self, key: &str, value: u8) {
         if key == "mode" {
             self.error.clear();
+            self.device.pending_edits.write("mode", value);
             self.pending = Some(value);
         } else {
             self.device.mark_sent(key, value);
@@ -61,7 +72,9 @@ impl Session {
         let mode = frame
             .starts_with(&[4, 0, 4, 0, 9, 0, crate::MODE])
             .then(|| self.device.settings["mode"]);
-        if let Some(mode) = mode {
+        if let Some(mode) = mode
+            && !self.device.pending_edits.is_sent("mode")
+        {
             self.error.clear();
             if self.pending.take().is_some_and(|expected| mode != expected) {
                 self.error = "AirPods selected a different listening mode".into();
@@ -86,13 +99,14 @@ impl Session {
 
     pub fn expire_edits(&mut self, now: std::time::Instant) {
         self.device.pending_edits.expire(now);
+        if self.pending.is_some() && !self.device.pending_edits.is_sent("mode") {
+            self.pending = None;
+            self.error = "AirPods did not confirm the listening mode".into();
+        }
     }
 
     pub fn expire(&mut self) -> Result<()> {
         ensure!(self.status != "sync", "No response AACP");
-        if self.pending.take().is_some() {
-            self.error = "AirPods did not confirm the listening mode".into();
-        }
         Ok(())
     }
 }

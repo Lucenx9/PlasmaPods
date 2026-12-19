@@ -156,7 +156,8 @@ TestCase {
         compare(conversation.checked, !wasChecked)
         const original = bridge.state
         try {
-            bridge.state = Object.assign({}, original, {pending:2})
+            const device = Object.assign({}, original.device, {pendingEdits: {mode: {value: 2, state: "sent"}}})
+            bridge.state = Object.assign({}, original, {device})
             verify(!adaptive.enabled)
         } finally {
             bridge.state = original

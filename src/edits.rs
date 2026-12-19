@@ -75,6 +75,22 @@ impl PendingEdits {
         }
     }
 
+    pub(crate) fn is_sent(&self, key: &str) -> bool {
+        self.0
+            .get(key)
+            .is_some_and(|edit| edit.state == State::Sent)
+    }
+
+    pub fn is_unconfirmed(&self, key: &str) -> bool {
+        self.0
+            .get(key)
+            .is_some_and(|edit| edit.state == State::Unconfirmed)
+    }
+
+    pub(crate) fn discard(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+
     /// When the earliest sent edit runs out of time, if any.
     pub(crate) fn deadline(&self) -> Option<Instant> {
         let sent = self.0.values().filter(|edit| edit.state == State::Sent);

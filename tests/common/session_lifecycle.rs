@@ -429,9 +429,14 @@ async fn a_late_mode_report_settles_the_manual_choice() -> Result<()> {
     report(&mut app, &mode(1));
     // The AirPods confirm the choice only after the readback window.
     for (choice, late, saved) in [(2, 2, Some(&2)), (3, 1, Some(&2))] {
+        let before = app.state.saved_controls.get("mode").copied();
         app.state.session.sent("mode", choice);
         app.state.save_pending_mode = Some(choice);
-        app.state.session.expire()?;
+        assert!(app.waiting());
+        let deadline = app.state.session.edit_deadline().unwrap();
+        app.state.session.expire_edits(deadline);
+        assert!(!app.waiting());
+        assert_eq!(app.state.saved_controls.get("mode").copied(), before);
         report(&mut app, &[4, 0, 4, 0, 9, 0, 0x28, 2, 0, 0, 0]);
         report(&mut app, &mode(late));
         assert_eq!(app.state.saved_controls.get("mode"), saved, "{choice}");
@@ -442,10 +447,56 @@ async fn a_late_mode_report_settles_the_manual_choice() -> Result<()> {
     // A newer choice of the current mode needs no write but supersedes the pending save.
     app.state.session.sent("mode", 2);
     app.state.save_pending_mode = Some(2);
-    app.state.session.expire()?;
+    let busy = app.choose_control("mode", 3, None).await.unwrap_err();
+    assert_eq!(busy.to_string(), "Listening mode change in progress");
+    let deadline = app.state.session.edit_deadline().unwrap();
+    app.state.session.expire_edits(deadline);
     app.choose_control("mode", 3, None).await?;
+    let state = serde_json::to_value(&app.state)?;
+    assert!(state["device"]["pendingEdits"].get("mode").is_none());
+    assert_eq!(app.state.saved_controls.get("mode"), Some(&3));
     report(&mut app, &mode(2));
     assert_eq!(app.state.saved_controls.get("mode"), Some(&3));
+
+    // An answer to an expired choice must not consume a newer manual save.
+    app.state.session.sent("mode", 3);
+    let deadline = app.state.session.edit_deadline().unwrap();
+    app.state.session.expire_edits(deadline);
+    app.state.session.sent("mode", 4);
+    app.state.save_pending_mode = Some(4);
+    report(&mut app, &mode(3));
+    assert!(app.waiting());
+    assert!(app.state.session.error.is_empty());
+    report(&mut app, &mode(4));
+    assert_eq!(app.state.saved_controls.get("mode"), Some(&4));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_profile_matching_the_reading_supersedes_an_expired_mode() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    app.prefs.remember_control(pair.preference_key(), "mode", 4);
+    app.apply_preferences();
+    let mode = |value| [4, 0, 4, 0, 9, 0, 0x0d, value, 0, 0, 0];
+    app.state.session.report(&mode(3)).unwrap();
+    app.state.session.sent("mode", 2);
+    app.state.save_pending_mode = Some(2);
+    let deadline = app.state.session.edit_deadline().unwrap();
+    app.state.session.expire_edits(deadline);
+
+    app.apply_preset(preset_for(model, 3)?, None).await?;
+    let state = serde_json::to_value(&app.state)?;
+    assert!(state["device"]["pendingEdits"].get("mode").is_none());
+    assert_eq!(state["device"]["settings"]["mode"], 3);
+    assert_eq!(state["error"], "");
+    assert_eq!(state["savedControls"]["mode"], 4);
+
+    let late = app.state.session.report(&mode(2)).unwrap();
+    app.confirm_manual_mode(late.mode);
+    assert_eq!(app.state.saved_controls.get("mode"), Some(&4));
     Ok(())
 }
 

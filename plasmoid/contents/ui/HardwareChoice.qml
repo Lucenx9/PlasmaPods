@@ -3,13 +3,14 @@ import QtQuick
 // Pickers, switches, sliders and the applied cycle share the same Pending edit handling.
 QtObject {
     id: choice
-    required property Bridge api
+    required property QtObject api
     required property string setting
     required property string title
     readonly property int session: api.pickerSession
     readonly property double revision: api.revision
-    // Older services leave the choice in sent until a Reading arrives.
-    readonly property int legacyValue: api.state.device?.pendingEdits === undefined ? (api.sent[setting] ?? -1) : -1
+    // Older services time out mode themselves. Other choices stay in sent until a Reading.
+    readonly property int legacyValue: setting !== "mode" && api.state.device?.pendingEdits === undefined
+        ? (api.sent[setting] ?? -1) : -1
     readonly property Timer legacyTimer: Timer { interval: 4000 }
     Component.onCompleted: if (legacyValue >= 0) legacyTimer.restart()
     onLegacyValueChanged: {

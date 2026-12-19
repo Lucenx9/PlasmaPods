@@ -1,0 +1,140 @@
+import QtQuick
+import QtTest
+import "../../plasmoid/contents/ui" as Pods
+
+TestCase {
+    id: test
+    name: "ListeningMode"
+    when: windowShown
+    width: 380
+    height: 300
+    visible: true
+    property var commands
+    property var reply
+
+    Pods.Bridge {
+        id: bridge
+        function watch() {}
+        function call(method, args, callback) {
+            test.commands.push(args)
+            test.reply = callback
+        }
+    }
+    Pods.Listening { id: page; api: bridge; width: parent.width }
+    Pods.QuickAction { id: anc; api: bridge; title: "Noise Cancellation"; mode: 2 }
+
+    function snapshot(revision, mode, edit, current = "a") {
+        const model = {controls: ["mode", "level"]}
+        const settings = mode ? {mode} : {}
+        const pendingEdits = edit ? {mode: edit} : {}
+        bridge.state = {status: "ready", current, revision, modes: [1,2,3,4], savedControls: {mode: 4},
+                        device: {model, settings, pendingEdits}}
+    }
+
+    function init() {
+        commands = []
+        snapshot(10, 3)
+        waitForRendering(page, 150)
+    }
+    function cleanup() { bridge.state = {} }
+
+    function checkMode(value, waiting) {
+        for (const mode of [1,2,3,4]) {
+            const button = findChild(page, "mode" + mode)
+            compare(button.Accessible.checked, mode === value, button.objectName)
+            compare(button.enabled, !waiting)
+        }
+        compare(anc.checked, value === 2)
+        compare(anc.enabled, !waiting)
+        compare(page.children.some(item => item.visible && item.text === bridge.translate("Waiting for AirPods…")), waiting)
+    }
+
+    function choose() {
+        mouseClick(findChild(page, "mode2"))
+        compare(commands, [["a", "remember.mode", "2"]])
+        checkMode(2, true)
+    }
+
+    function test_reply_first() {
+        choose()
+        reply({value: "12"})
+        snapshot(11, 3)
+        checkMode(2, true)
+        snapshot(12, 2)
+        checkMode(2, false)
+    }
+
+    function test_snapshot_first() {
+        anc.trigger()
+        snapshot(13, 1)
+        checkMode(2, true)
+        reply({value: "12"})
+        checkMode(1, false)
+    }
+
+    function test_rejected() {
+        choose()
+        reply({isError: true, error: {message: "Command unavailable"}})
+        checkMode(3, false)
+    }
+
+    function test_missing_reading_and_reconnect() {
+        snapshot(11)
+        checkMode(0, false)
+        snapshot(12, undefined, {value: 2, state: "sent"})
+        checkMode(2, true)
+        snapshot(13, undefined, {value: 2, state: "unconfirmed"})
+        checkMode(2, false)
+        bridge.state = {status: "sync", current: "a", revision: 14}
+        snapshot(15, 3)
+        checkMode(3, false)
+        compare(commands.length, 0)
+    }
+
+    function test_reset_data() {
+        return [{tag: "pair"}, {tag: "reconnect"}, {tag: "restart"}, {tag: "downgrade"}]
+    }
+    function test_reset(data) {
+        choose()
+        if (data.tag === "reconnect") bridge.state = {status: "offline", current: "a", revision: 11}
+        const revision = data.tag === "restart" ? 1 : data.tag === "downgrade" ? undefined : 12
+        snapshot(revision, 4, undefined, data.tag === "pair" ? "b" : "a")
+        reply({value: "15"})
+        checkMode(4, false)
+    }
+
+    function test_older_service() {
+        const device = {model: {controls: ["mode", "level"]}, settings: {mode: 3}}
+        bridge.state = {status: "ready", current: "a", modes: [1,2,3,4], savedControls: {}, device}
+        choose()
+        bridge.state = Object.assign({}, bridge.state, {pending: 2})
+        reply({value: "ok"})
+        checkMode(2, true)
+        bridge.state = Object.assign({}, bridge.state, {pending: null})
+        checkMode(3, false)
+    }
+
+    function test_revision_before_mode_edits() {
+        choose()
+        reply({value: "11"})
+        // Services with revisions may still publish mode separately from other edits.
+        bridge.state = Object.assign({}, bridge.state, {revision: 11, pending: 2})
+        checkMode(2, true)
+        snapshot(12, 2)
+        checkMode(2, false)
+    }
+
+    function test_tray_retries_unconfirmed_mode() {
+        snapshot(11, 3, {value: 2, state: "unconfirmed"})
+        bridge.state = Object.assign({}, bridge.state, {pending: 3})
+        checkMode(2, false)
+        anc.trigger()
+        compare(commands, [["a", "remember.mode", "2"]])
+        checkMode(2, true)
+        reply({value: "12"})
+        snapshot(12, 2)
+        anc.trigger()
+        compare(commands.length, 1)
+        checkMode(2, false)
+    }
+}
