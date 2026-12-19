@@ -216,7 +216,7 @@ ColumnLayout {
                 api: view.api
                 setting: row.key
                 title: view.api.translate(row.modelData[1])
-                onPairChanged: if (picker.popup?.visible) picker.popup.close()
+                onSessionChanged: if (picker.popup?.visible) picker.popup.close()
             }
             QQC.Label {
                 Layout.fillWidth: true

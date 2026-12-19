@@ -5,12 +5,12 @@ Picker {
     id: picker
     required property Bridge api
     required property int reportedIndex
-    readonly property string pair: api.ready ? api.current : ""
+    readonly property int session: api.pickerSession
     property var choices: []
     readonly property var latest: choices[choices.length - 1]
     readonly property int submittedIndex: latest?.index ?? -1
     readonly property bool sending: !!latest && !latest.revision && latest !== readback.lastAccepted
-    readonly property double revision: api.state.revision ?? 0
+    readonly property double revision: api.revision
     onRevisionChanged: if (choices[0]?.revision <= revision) choices = choices.slice(1)
     currentIndex: submittedIndex >= 0 ? submittedIndex : reportedIndex
 
@@ -18,7 +18,7 @@ Picker {
         currentIndex = Qt.binding(() => submittedIndex >= 0 ? submittedIndex : reportedIndex)
     }
     onModelChanged: restoreIndex()
-    onPairChanged: {
+    onSessionChanged: {
         if (popup?.visible) popup.close()
         readback.stop()
         choices = []
@@ -32,7 +32,10 @@ Picker {
         // Only older services without revisions need to reconcile by index.
         if (revision || !latest || reportedIndex < 0) return
         const index = choices.findIndex(item => item.index === reportedIndex)
-        if (index >= 0 && index < choices.length - 1 && latest.intermediate !== reportedIndex) {
+        if (index < 0 && sending) {
+            // Wait can predate any outstanding reply. If those calls fail, show this snapshot.
+            choices = choices.slice(choices.indexOf(readback.lastAccepted) + 1)
+        } else if (index >= 0 && index < choices.length - 1 && latest.intermediate !== reportedIndex) {
             latest.intermediate = reportedIndex
             choices = choices.slice(index)
         } else if (sending && reportedIndex === submittedIndex) choices = [latest]

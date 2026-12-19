@@ -639,6 +639,81 @@ TestCase {
         }
     }
 
+    function test_preference_without_revision_data() {
+        return [
+            {tag: "volume", page: playback, field: "duck", key: "duck", start: 0, external: 40, choice: 25},
+            {tag: "mode", page: playback, field: "duckMode", key: "duckMode", start: 2, external: 0, choice: 2},
+            {tag: "language", page: language, field: "languagePicker", key: "language", start: 2, external: 0, choice: 2},
+            {tag: "rejected", page: playback, field: "duck", key: "duck", start: 0, external: 40, reject: true}
+        ]
+    }
+
+    function test_preference_without_revision(data) {
+        const original = bridge.state
+        function snapshot(value) {
+            bridge.state = Object.assign({}, original, {[data.key]: value})
+        }
+        try {
+            deferReply = true
+            snapshot(data.start)
+            showPage(data.page)
+            const field = findChild(data.page, data.field)
+            field.activated(1)
+            pendingReply({isError: false, value: "ok"})
+            field.activated(2)
+            // An older Wait can show a value outside both choices before the second reply.
+            snapshot(data.external)
+            compare(field.currentIndex, 2)
+            verify(field.sending)
+            if (data.reject) {
+                pendingReply({isError: true, error: {message: "Could not save settings"}})
+                compare(field.currentIndex, 3)
+            } else {
+                pendingReply({isError: false, value: "ok"})
+                compare(field.currentIndex, 2)
+                verify(!field.sending)
+                snapshot(data.choice)
+                snapshot(data.external)
+                compare(field.currentIndex, data.key === "duck" ? 3 : 0)
+            }
+            compare(commands, 2)
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = {}
+            bridge.state = original
+        }
+    }
+
+    function test_offline_preference_restart_data() {
+        return [{tag: "owner-loss", reset: true}, {tag: "lower-revision"},
+                {tag: "late-reply", late: true}]
+    }
+
+    function test_offline_preference_restart(data) {
+        const original = bridge.state
+        try {
+            deferReply = true
+            bridge.state = {status: "offline", language: 1, revision: 40}
+            showPage(language)
+            const field = findChild(language, "languagePicker")
+            compare(field.currentIndex, 1)
+            field.activated(0)
+            if (!data.late) pendingReply({isError: false, value: "41"})
+            compare(field.currentIndex, 0)
+            if (data.reset) bridge.state = {}
+            bridge.state = {status: "offline", language: 0, revision: 1}
+            if (data.late) pendingReply({isError: false, value: "41"})
+            bridge.state = {status: "offline", language: 2, revision: 2}
+            compare(field.currentIndex, 2)
+            compare(commands, 1)
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = original
+        }
+    }
+
     function test_picker_language_during_command() {
         const original = bridge.state
         try {

@@ -8,6 +8,16 @@ QtObject {
     property bool storeWidget: false
     property var state: ({})
     readonly property bool ready: state.status === "ready"
+    readonly property string activePair: ready ? current : ""
+    property int pickerSession: 0
+    property double revision: 0
+    onActivePairChanged: pickerSession++
+    onStateChanged: {
+        // An offline picker has no active pair, but its choices still belong to one service.
+        const next = state.revision ?? 0
+        if (!state.status || next < revision) pickerSession++
+        revision = next
+    }
     readonly property bool capturing: ready && ["starting","active"].includes(state.hdMic)
     readonly property bool micEnabled: ready && ["opening", "ready", "unmanaged", "starting", "active"].includes(state.hdMic)
     readonly property string captureStatus: {
@@ -195,7 +205,7 @@ QtObject {
                     return resetWatch()
                 }
                 if (typeof next?.status !== "string") return resetWatch()
-                if ((next.revision ?? 0) >= (state.revision ?? 0)) {
+                if ((next.revision ?? 0) >= revision) {
                     previous = payload
                     state = next
                 }

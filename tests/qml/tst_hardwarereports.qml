@@ -352,6 +352,27 @@ TestCase {
         compare(commands, [["demo-0", "remember.calls", "1"], ["demo-0", "remember.calls", "0"]])
     }
 
+    function test_picker_without_revision_or_pending_edits() {
+        delay = true
+        const field = findChild(page, "press")
+        const model = {controls: ["press"]}
+        function snapshot(settings) {
+            bridge.state = {status: "ready", current: "demo-0", savedControls: {press: 0},
+                            device: {model, settings, sent: {press: 2}}}
+        }
+        snapshot({press: 1})
+        field.activated(2)
+        snapshot({press: 1})
+        compare(field.currentIndex, 2)
+        delayedReply({isError: false, value: "ok"})
+        compare(field.currentIndex, 1)
+        compare(field.Accessible.name, bridge.translate("Press speed"))
+        snapshot({})
+        compare(field.currentIndex, 0)
+        verify(field.Accessible.name.endsWith(bridge.translate("saved")))
+        compare(commands, [["demo-0", "remember.press", "2"]])
+    }
+
     function test_picker_default_and_saved() {
         const field = findChild(page, "press")
         report({}, {press: undefined})
@@ -363,6 +384,21 @@ TestCase {
         verify(field.Accessible.name.endsWith(bridge.translate("saved")))
         report({}, {press: 0}, "demo-0", {press: 0})
         compare(field.Accessible.name, bridge.translate("Press speed"))
+    }
+
+    function test_picker_restart_on_same_pair() {
+        delay = true
+        report({}, {}, "demo-0", {}, {}, 40)
+        const field = findChild(page, "press")
+        field.activated(1)
+        delayedReply({isError: false, value: "41"})
+        field.activated(2)
+        compare(field.currentIndex, 2)
+        report({}, {}, "demo-0", {}, {}, 1)
+        compare(field.currentIndex, 0)
+        delayedReply({isError: false, value: "42"})
+        compare(field.currentIndex, 0)
+        compare(commands.length, 2)
     }
 
     function test_picker_reconnect() {

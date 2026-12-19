@@ -6,8 +6,8 @@ QtObject {
     required property Bridge api
     required property string setting
     required property string title
-    readonly property string pair: api.ready ? api.current : ""
-    readonly property double revision: api.state.revision ?? 0
+    readonly property int session: api.pickerSession
+    readonly property double revision: api.revision
     readonly property var pending: waiting ?? api.state.device?.pendingEdits?.[setting]
     readonly property var value: inFlight[inFlight.length - 1]?.value ?? pending?.value ?? api.fallbackSettings[setting]
     readonly property string label: pending ? title + " · " + api.translate(pending.state)
@@ -16,7 +16,7 @@ QtObject {
     // SetFor and Wait are independent calls. Keep the accepted choice until Wait catches up.
     property var waiting: null
     onRevisionChanged: if (waiting && revision >= waiting.revision) waiting = null
-    onPairChanged: {
+    onSessionChanged: {
         inFlight = []
         waiting = null
     }
