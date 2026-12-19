@@ -1,0 +1,20 @@
+import QtQuick
+
+Toggle {
+    id: control
+    required property string setting
+    required property string title
+    objectName: setting
+    visible: api.supports(setting)
+    text: choice.label
+    known: choice.value !== undefined
+    enabledValue: !!choice.value
+    onChange: value => choice.select(Number(value))
+
+    HardwareChoice {
+        id: choice
+        api: control.api
+        setting: control.setting
+        title: control.title
+    }
+}

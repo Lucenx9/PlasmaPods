@@ -77,7 +77,9 @@ TestCase {
             for (const language of [1, 2]) {
                 bridge.state = Object.assign({}, original, {
                     language, savedControls:{}, device: Object.assign({}, original.device, {
-                        settings: {}, sent: {swipe: 1, swipeInterval: 3}
+                        settings: {}, pendingEdits: {
+                            swipe: {value: 1, state: "sent"}, swipeInterval: {value: 3, state: "sent"}
+                        }
                     })
                 })
                 waitForRendering(page, 100)

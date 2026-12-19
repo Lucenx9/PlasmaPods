@@ -23,14 +23,15 @@ QtObject {
         press: 0, hold: 0, calls: 0, swipeInterval: 1, swipe: 1, crown: 0,
         cycle: 6, chime: 75, level: 50, one: 0, allowOff: 0, personal: 0, conversation: 0
     })
-    readonly property var settings: {
+    readonly property var fallbackSettings: {
         const values = {}
         for (const key of state.device?.model?.controls ?? []) {
             if (defaults[key] !== undefined)
                 values[key] = state.savedControls?.[key] ?? defaults[key]
         }
-        return Object.assign(values, state.device?.settings ?? {}, sent)
+        return Object.assign(values, state.device?.settings ?? {})
     }
+    readonly property var settings: Object.assign({}, fallbackSettings, sent)
     readonly property string systemLanguage: Qt.uiLanguage || Qt.locale().uiLanguages[0] || "en"
     readonly property bool italian: state.language === 2 ||
         (!state.language && /^it($|[-_])/i.test(systemLanguage))
@@ -106,12 +107,16 @@ QtObject {
     }
     function isDefault(key) {
         return defaults[key] !== undefined && supports(key) && state.savedControls?.[key] === undefined &&
-            state.device?.settings?.[key] === undefined && sent[key] === undefined
+            state.device?.settings?.[key] === undefined && sent[key] === undefined &&
+            state.device?.pendingEdits?.[key] === undefined
     }
     function label(key, title, awaitingReport = sent[key] !== undefined) {
         if (awaitingReport) return title + " · " + translate("sent")
         if (sent[key] !== undefined) return title + " · " + translate("unconfirmed")
-        if (state.device?.settings?.[key] !== undefined || settings[key] === undefined) return title
+        return fallbackLabel(key, title)
+    }
+    function fallbackLabel(key, title) {
+        if (state.device?.settings?.[key] !== undefined || fallbackSettings[key] === undefined) return title
         if (state.savedControls?.[key] !== undefined) return title + " · " + translate("saved")
         // Apple documents the cycle for earbuds and Max 1, not for Max with Adaptive Audio.
         const documented = key === "calls" || key === "cycle" && !(headphones && supports("level"))
