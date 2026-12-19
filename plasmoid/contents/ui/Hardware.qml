@@ -40,80 +40,42 @@ ColumnLayout {
         id: cycle
         visible: view.api.supports("cycle")
         Layout.fillWidth: true
-        readonly property string device: view.api.ready ? view.api.current : ""
         readonly property int available: view.api.state.cycle_mask ?? 0
-        readonly property int effectiveCycle: view.api.settings.cycle ?? -1
-        readonly property int sentCycle: view.api.sent.cycle ?? -1
-        readonly property int confirmedCycle: sentCycle >= 0
-            ? -1 : view.api.state.device?.settings?.cycle ?? -1
+        readonly property int applied: appliedCycle.value ?? -1
         property int draft: -1
-        property int revision: 0
-        property var requests: []
-        readonly property var latest: requests[requests.length - 1]
-        // Returning to the reported cycle can undo an Apply that Wait hasn't delivered yet.
-        readonly property bool changed: selection !== effectiveCycle ||
-            (latest ? latest.value !== selection : view.api.isDefault("cycle"))
-        onDraftChanged: revision++
-        function reset() {
-            draft = -1
-            requests = []
-            cycleReadback.stop()
-        }
-        ReadbackTimer {
-            id: cycleReadback
-            onTriggered: {
-                cycle.requests = cycle.requests.slice(cycle.requests.indexOf(lastAccepted) + 1)
-                if (cycle.revision === lastAccepted.revision) cycle.draft = -1
-            }
-        }
-        readonly property int submittedCycle: latest?.value ?? effectiveCycle
-        readonly property int selection: Math.max(0, draft < 0 ? submittedCycle : draft) & available
-        // Leaving the page discards unsaved edits while Apply can still be in flight.
+        property int draftRevision: 0
+        // A matching Reading does not prevent retrying a rejected Apply.
+        property int rejectedRevision: -1
+        readonly property int selection: Math.max(0, draft < 0 ? applied : draft) & available
+        // An explicit choice can match the default, but never resend an outstanding Apply.
+        readonly property bool changed: selection !== applied || draftRevision === rejectedRevision ||
+            (!appliedCycle.inFlight.length && !appliedCycle.pending && view.api.isDefault("cycle"))
+        onDraftChanged: draftRevision++
         onVisibleChanged: if (!visible) draft = -1
-        onDeviceChanged: reset()
-        onAvailableChanged: reset()
-        onSentCycleChanged: if (latest?.value === sentCycle) latest.sent = true
-        // A sent hint can precede a report for an earlier Apply.
-        onConfirmedCycleChanged: {
-            if (confirmedCycle < 0) return
-            let index = requests.findIndex(request => request.value === confirmedCycle)
-            if (index >= 0) {
-                // Consecutive retries can share a report, but 14 → 6 → 14 needs both 14s.
-                while (requests[index]?.value === confirmedCycle) ++index
-                requests = requests.slice(index)
-            } else if (latest) {
-                // Wait can skip the sent hint. The saved target identifies the Apply,
-                // but only the changed device report supplies its actual value.
-                const saved = view.api.state.savedControls?.cycle
-                const applied = latest.sent || saved === latest.value ? latest : cycleReadback.lastAccepted
-                index = requests.indexOf(applied)
-                if (index < 0) return
-                if (revision === applied.revision) draft = -1
-                requests = requests.slice(index + 1)
-            }
-            if (!requests.length && confirmedCycle === draft) draft = -1
-        }
+        onAvailableChanged: draft = -1
 
         function apply() {
-            const request = {value: selection, revision: ++revision}
-            requests = requests.concat([request])
-            view.api.send("cycle", request.value, accepted => {
-                if (!accepted) {
-                    requests = requests.filter(item => item !== request)
-                    return
-                }
-                if (revision === request.revision && requests.length === 1 &&
-                        effectiveCycle === request.value && view.api.isDefault("cycle")) reset()
-                else cycleReadback.startFor(request, requests)
+            const submitted = ++draftRevision
+            appliedCycle.select(selection, accepted => {
+                if (draftRevision !== submitted) return
+                if (accepted) draft = -1
+                else rejectedRevision = submitted
             })
         }
 
-        ControlTitle {
+        HardwareChoice {
+            id: appliedCycle
+            api: view.api
+            setting: "cycle"
+            title: view.api.translate("Listening mode cycle") + (cycle.applied < 0 ? " · —" : "")
+            onSessionChanged: cycle.draft = -1
+        }
+        QQC.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
             font.bold: true
             objectName: "cycleTitle"
-            setting: "cycle"
-            title: view.api.translate("Listening mode cycle") + (cycle.effectiveCycle < 0 ? " · —" : "")
-            submitted: cycle.latest === cycleReadback.lastAccepted
+            text: appliedCycle.label
         }
         GridLayout {
             columns: 2

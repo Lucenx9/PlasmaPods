@@ -1,6 +1,6 @@
 import QtQuick
 
-// The same hardware choice can be presented as a list or an on/off switch.
+// Pickers, switches and the applied cycle share the same Pending edit handling.
 QtObject {
     id: choice
     required property Bridge api
@@ -32,7 +32,7 @@ QtObject {
         if (legacyValue >= 0) legacyTimer.restart()
     }
 
-    function select(value) {
+    function select(value, finished = null) {
         const edit = {value}
         inFlight = inFlight.concat([edit])
         const target = choice
@@ -42,11 +42,12 @@ QtObject {
             if (index < 0) return
             if (!accepted) {
                 target.inFlight = target.inFlight.filter(item => item !== edit)
-                return
+            } else {
+                if (!published && target.legacyValue === value) target.legacyTimer.restart()
+                target.waiting = published > target.revision ? {value, revision: published, state: "sent"} : null
+                target.inFlight = target.inFlight.slice(index + 1)
             }
-            if (!published && target.legacyValue === value) target.legacyTimer.restart()
-            target.waiting = published > target.revision ? {value, revision: published, state: "sent"} : null
-            target.inFlight = target.inFlight.slice(index + 1)
+            if (finished) finished(accepted)
         })
     }
 }
