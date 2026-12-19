@@ -142,6 +142,20 @@ Flickable {
             Layout.fillWidth: true
             visible: text.length > 0
         }
+        K.InlineMessage {
+            objectName: "dnfWarning"
+            Layout.fillWidth: true
+            // Closing the message sets visible to false. Keep listening for a new install.
+            Binding on visible { value: !!panel.store?.updatesIncomplete && !!panel.state.status }
+            type: K.MessageType.Warning
+            showCloseButton: true
+            text: panel.api.translate("The service is installed. Follow the guide to finish setting up DNF updates.")
+            actions: K.Action {
+                text: panel.api.translate("Installation guide")
+                icon.name: "help-contents"
+                onTriggered: Qt.openUrlExternally("https://github.com/Lucenx9/PlasmaPods/blob/main/docs/packaging.md#troubleshoot-updates")
+            }
+        }
         ColumnLayout {
             visible: panel.ready && !panel.preferences
             enabled: visible
