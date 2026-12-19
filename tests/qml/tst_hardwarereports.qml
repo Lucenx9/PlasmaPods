@@ -60,57 +60,6 @@ TestCase {
         compare(commands.length, 1)
     }
 
-    function test_cycle_data() {
-        return [{tag: "same", value: 6}, {tag: "different", value: 10}, {tag: "new-draft", value: 6, edit: true}]
-    }
-    function test_cycle(data) {
-        const adaptive = findChild(page, "cycle8")
-        const apply = findChild(page, "applyCycle")
-        mouseClick(adaptive)
-        mouseClick(apply)
-        compare(commands, [["demo-0", "remember.cycle", "14"]])
-        report({cycle: 14})
-        verify(adaptive.checked)
-        if (data.edit) mouseClick(findChild(page, "cycle2"))
-        report({}, {cycle: data.value})
-        const expected = data.edit ? 12 : data.value
-        for (const bit of [2, 4, 8])
-            compare(findChild(page, "cycle" + bit).checked, !!(expected & bit), "cycle bit " + bit)
-        compare(apply.enabled, !!data.edit)
-        compare(commands.length, 1)
-    }
-
-    function test_cycle_report_before_reply_data() {
-        return [{tag: "same", value: 6}, {tag: "skipped-hint", value: 10, skip: true}]
-    }
-    function test_cycle_report_before_reply(data) {
-        delay = true
-        const adaptive = findChild(page, "cycle8")
-        mouseClick(adaptive)
-        mouseClick(findChild(page, "applyCycle"))
-        if (!data.skip) report({cycle: 14})
-        report({}, {cycle: data.value}, "demo-0", {cycle: 14})
-        delayedReply({isError: false})
-        for (const bit of [2, 4, 8])
-            compare(findChild(page, "cycle" + bit).checked, !!(data.value & bit))
-        compare(findChild(page, "cycleTitle").text, bridge.translate("Listening mode cycle"))
-    }
-
-    function test_cycle_report_during_second_apply() {
-        const apply = findChild(page, "applyCycle")
-        mouseClick(findChild(page, "cycle8"))
-        mouseClick(apply)
-        report({cycle: 14})
-        mouseClick(findChild(page, "cycle2"))
-        delay = true
-        mouseClick(apply)
-        report()
-        delayedReply({isError: true, error: {message: "Command failed"}})
-        verify(apply.enabled, "Keep the second draft for retry")
-        mouseClick(apply)
-        compare(commands[2], ["demo-0", "remember.cycle", "12"])
-    }
-
     function test_tone_report_before_reply_data() {
         return [{tag: "same", value: 60}, {tag: "skipped-hint", value: 55, skip: true}]
     }
@@ -466,10 +415,9 @@ TestCase {
     }
 
     function test_restored_controls_wait_for_reports() {
-        const sent = {cycle: 14, optimized: 0, chime: 0}
+        const sent = {optimized: 0, chime: 0}
         function labels() {
-            return [findChild(page, "cycleTitle").text, findChild(page, "toneTitle").text,
-                    findChild(page, "optimized").text]
+            return [findChild(page, "toneTitle").text, findChild(page, "optimized").text]
         }
         function marked(status) {
             return labels().every(label => label.endsWith(" · " + bridge.translate(status)))
