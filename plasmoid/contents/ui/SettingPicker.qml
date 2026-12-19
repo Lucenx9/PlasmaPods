@@ -5,6 +5,7 @@ Picker {
     required property Bridge api
     required property int reportedIndex
     property int confirmedIndex: reportedIndex
+    property var deviceReport: null
     readonly property string pair: api.ready ? api.current : ""
     property var submission: null
     readonly property int submittedIndex: submission?.index ?? -1
@@ -23,6 +24,18 @@ Picker {
     ReadbackTimer {
         id: readback
         onTriggered: if (picker.submission === lastAccepted) picker.sync()
+    }
+
+    onDeviceReportChanged: {
+        if (!submission) return
+        // Wait can skip the sent hint. A change to either field identifies one new report.
+        const previous = submission.report
+        submission.report = deviceReport
+        if (!deviceReport || (previous?.index === deviceReport.index && previous.saved === deviceReport.saved)) return
+        // In 1 → 0 → 1 the first saved 1 can still belong to the first edit.
+        const earlier = earlierTargets.find(choice => !choice.reported)
+        if (earlier) earlier.reported = earlier.index === deviceReport.saved
+        else if (deviceReport.saved === submittedIndex) sync()
     }
 
     onConfirmedIndexChanged: {
@@ -78,7 +91,7 @@ Picker {
         if (submission) earlierTargets.push(submission)
         else initialFallback = confirmedIndex < 0 && api.sent[key] === undefined ? reportedIndex : -1
         const reset = resetToggle?.track(false)
-        const choice = {index, deviceSetting: api.supports(key)}
+        const choice = {index, deviceSetting: api.supports(key), report: deviceReport}
         submission = choice
         currentIndex = index
         const target = picker

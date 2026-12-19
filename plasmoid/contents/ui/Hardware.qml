@@ -230,8 +230,13 @@ ColumnLayout {
                 implicitContentWidthPolicy: QQC.ComboBox.WidestText
                 model: row.modelData[2].map(label => view.api.translate(label))
                 reportedIndex: (view.api.settings[row.key] ?? row.first - 1) - row.first
-                confirmedIndex: view.api.sent[row.key] !== undefined
-                    ? -1 : (view.api.state.device?.settings?.[row.key] ?? row.first - 1) - row.first
+                confirmedIndex: deviceReport?.index ?? -1
+                deviceReport: {
+                    const state = view.api.state
+                    const value = state.device?.settings?.[row.key]
+                    if (value === undefined || state.device.sent?.[row.key] !== undefined) return null
+                    return {index: value - row.first, saved: (state.savedControls?.[row.key] ?? row.first - 1) - row.first}
+                }
                 displayText: currentIndex < 0 ? "—" : currentText
                 onActivated: i => submit(row.key, i + row.first, i)
             }

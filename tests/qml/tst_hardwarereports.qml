@@ -171,6 +171,73 @@ TestCase {
         compare(field.Accessible.name, bridge.translate("Press speed"))
     }
 
+    function test_picker_skipped_send_data() {
+        return [
+            {tag: "press", reading: 1},
+            {tag: "already-saved", key: "press", reading: 1, saved: true},
+            {tag: "swipeInterval", reading: 2, late: true}
+        ]
+    }
+
+    function test_picker_skipped_send(data) {
+        const key = data.key ?? data.tag
+        if (data.saved) report({}, {press: 0}, "demo-0", {press: 1})
+        const field = findChild(page, key)
+        field.forceActiveFocus()
+        keyClick(Qt.Key_Down)
+        delay = !!data.late
+        keyClick(Qt.Key_Down)
+        const settings = {[key]: data.reading}
+        report({}, settings, "demo-0", settings)
+        compare(field.currentIndex, 2)
+
+        // Wait skips the sent hint. The saved choice changes but the device repeats its reading.
+        report({}, settings, "demo-0", {[key]: data.reading + 1})
+        if (data.late) delayedReply({isError: false})
+        compare(field.currentIndex, 1)
+        compare(commands.length, 2)
+        keyClick(Qt.Key_Down)
+        compare(commands[2], ["demo-0", "remember." + key, String(data.reading + 1)])
+    }
+
+    function test_unchanged_hold_before_reply() {
+        const field = findChild(page, "hold")
+        delay = true
+        field.activated(1)
+        report({}, {hold: 0}, "demo-0", {hold: 1})
+        delayedReply({isError: false})
+        compare(field.currentIndex, 0)
+        compare(field.Accessible.name, bridge.translate("Press and Hold"))
+    }
+
+    function test_first_call_report_after_both_sends() {
+        const field = findChild(page, "calls")
+        field.activated(1)
+        field.activated(0)
+        report({calls: 1})
+        report({calls: 0})
+        report({}, {calls: 1}, "demo-0", {calls: 0})
+        compare(field.currentIndex, 0, "The first report may still belong to the first choice")
+        report({}, {calls: 0}, "demo-0", {calls: 0})
+        compare(field.Accessible.name, bridge.translate("Single press on a call"))
+    }
+
+    function test_repeated_call_choice_with_skipped_sends() {
+        const field = findChild(page, "calls")
+        field.forceActiveFocus()
+        keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Up)
+        keyClick(Qt.Key_Down)
+        compare(commands.map(args => args[2]), ["1", "0", "1"])
+        for (const calls of [1, 0]) {
+            report({}, {calls: 0}, "demo-0", {calls})
+            compare(field.currentIndex, 1, "An earlier reply must not undo the last edit")
+        }
+        report({}, {calls: 0}, "demo-0", {calls: 1})
+        compare(field.currentIndex, 0)
+        compare(field.Accessible.name, bridge.translate("Single press on a call"))
+    }
+
     function test_report_confirms_the_shown_default() {
         const withoutPress = sent => {
             report(sent)
@@ -202,7 +269,7 @@ TestCase {
 
     function test_repeated_call_report_after_reversal_data() {
         return [
-            {tag: "accepted"}, {tag: "late-reply", late: true},
+            {tag: "accepted"}, {tag: "late-reply", late: true}, {tag: "skipped-send", skip: true},
             {tag: "two-reversals", twoReversals: true, late: true},
             {tag: "report-between-reversals", twoReversals: true, between: true, late: true},
             {tag: "delayed-intermediate-send", twoReversals: true, intermediate: true, late: true}
@@ -226,7 +293,7 @@ TestCase {
             report({}, {calls: 1}, "demo-0", {calls: 1})
         }
         compare(field.currentIndex, 0, "The first report must not undo the reversal")
-        report({calls: 0}, {calls: 1})
+        if (!data.skip) report({calls: 0}, {calls: 1})
         report({}, {calls: 1}, "demo-0", {calls: 0})
         compare(field.currentIndex, 1)
         compare(field.Accessible.name, bridge.translate("Single press on a call"))
