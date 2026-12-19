@@ -24,19 +24,14 @@ ColumnLayout {
         function onCurrentChanged() { view.reset() }
     }
 
-    QQC.Button {
+    SettingsButton {
         id: action
         objectName: "forgetPair"
         PairPressGuard { api: view.api; button: action; target: view.pairId }
-        Layout.fillWidth: true
-        Layout.minimumHeight: 36
         enabled: !!view.pairId && view.removal !== "pending"
         icon.name: "edit-delete"
-        readonly property string caption: view.api.translate("Forget pair…") + (view.showName ? " · " + view.pairName : "")
-        text: caption.replace(/&/g, "&&")
-        Accessible.name: caption
-        QQC.ToolTip.text: caption
-        QQC.ToolTip.visible: (hovered || visualFocus) && implicitWidth > width
+        title: view.api.translate("Forget pair…")
+        pairName: view.showName ? view.pairName : ""
         onClicked: {
             confirm.targetPair = view.pairId
             confirm.open()
@@ -72,31 +67,42 @@ ColumnLayout {
         modal: true
         focus: true
         title: view.api.translate("Forget pair?")
-        onOpened: cancel.forceActiveFocus(Qt.TabFocusReason)
+        onOpened: {
+            warning.contentY = 0
+            cancel.forceActiveFocus(Qt.TabFocusReason)
+        }
         contentItem: ColumnLayout {
             spacing: 12
+            Keys.onUpPressed: scrollBar.decrease()
+            Keys.onDownPressed: scrollBar.increase()
             QQC.Label {
                 objectName: "forgetName"
                 Layout.fillWidth: true
                 text: view.pairName
                 textFormat: Text.PlainText
                 font.bold: true
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
                 elide: Text.ElideMiddle
             }
-            QQC.Label {
+            Flickable {
+                id: warning
+                objectName: "forgetWarning"
+                Layout.fillHeight: true
                 Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: view.api.translate("This permanently deletes this pair’s settings, listening profiles, battery history and proximity keys in KWallet.")
+                implicitHeight: contentHeight
+                contentHeight: message.implicitHeight
+                clip: true
+                QQC.ScrollBar.vertical: QQC.ScrollBar { id: scrollBar }
+                QQC.Label {
+                    id: message
+                    width: Math.max(0, warning.width - scrollBar.implicitWidth)
+                    wrapMode: Text.Wrap
+                    text: view.api.translate("This permanently deletes this pair’s settings, listening profiles, battery history and proximity keys in KWallet.") +
+                          "\n\n" + view.api.translate("Bluetooth pairing and other devices are unchanged.")
+                }
             }
-            QQC.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: view.api.translate("Bluetooth pairing and other devices are unchanged.")
-            }
-            RowLayout {
+            GridLayout {
                 Layout.alignment: Qt.AlignRight
+                columns: cancel.implicitWidth + erase.implicitWidth + columnSpacing <= confirm.availableWidth ? 2 : 1
                 QQC.Button {
                     id: cancel
                     objectName: "cancelForget"
@@ -105,6 +111,7 @@ ColumnLayout {
                     onClicked: confirm.reject()
                 }
                 QQC.Button {
+                    id: erase
                     objectName: "eraseData"
                     Layout.minimumHeight: 36
                     icon.name: "edit-delete"

@@ -323,34 +323,14 @@ Flickable {
             Repeater {
                 model: panel.showOfflinePairs ?
                        (panel.state.pairs ?? []).filter(pair => panel.state.nearby_ids?.includes(pair.id)) : []
-                QQC.Button {
-                    id: disable
+                SettingsButton {
                     required property var modelData
-                    Layout.fillWidth: true
                     icon.name: "network-bluetooth"
-                    readonly property string title: panel.api.translate("Disable proximity")
-                    readonly property string pairName: {
+                    title: panel.api.translate("Disable proximity")
+                    pairName: {
                         const index = panel.state.pairs?.findIndex(pair => pair.id === modelData.id) ?? -1
                         return panel.api.pairName(index)
                     }
-                    // KDE paints its own label. Allow the same icon and margins as SettingsButton.
-                    TextMetrics {
-                        id: caption
-                        font: disable.font
-                        text: disable.title + " · " + disable.pairName
-                    }
-                    TextMetrics {
-                        id: aliasLabel
-                        font: disable.font
-                        text: disable.pairName
-                        elide: Text.ElideMiddle
-                        elideWidth: Math.max(0, content.width - 48)
-                    }
-                    readonly property bool wrap: pairName !== modelData.name && caption.advanceWidth > aliasLabel.elideWidth
-                    text: (wrap ? title + "\n" + aliasLabel.elidedText : caption.text).replace(/&/g, "&&")
-                    Accessible.name: caption.text
-                    QQC.ToolTip.text: caption.text
-                    QQC.ToolTip.visible: (hovered || visualFocus) && (wrap || implicitWidth > width)
                     onClicked: panel.api.send("forget", modelData.id)
                 }
             }
@@ -387,13 +367,14 @@ Flickable {
                     enabled: visible
                 }
             }
-            QQC.Button {
+            SettingsButton {
                 id: offlineUpdates
                 objectName: "offlineUpdates"
                 visible: ["offline","unpaired","radio","unavailable","multiple"].includes(panel.state.status)
                 enabled: visible
                 Layout.alignment: Qt.AlignHCenter
-                text: panel.api.translate("About and updates")
+                Layout.maximumWidth: implicitWidth
+                title: panel.api.translate("About and updates")
                 icon.name: "system-software-update"
                 onClicked: {
                     const keyboard = visualFocus
