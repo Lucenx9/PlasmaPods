@@ -75,19 +75,23 @@ TestCase {
 
     function cleanup() { calls = [] }
 
+    function firstForgetAction() {
+        const button = findChild(findChild(panel, "offlinePicker").parent, "forgetPair")
+        return {button, dialog: findChild(button.parent, "confirmForget")}
+    }
+
     function test_forget_long_pair_name() {
         failOnWarning(/Binding loop detected|Detected recursive rearrange/)
         const name = "AirPods Pro ".repeat(8).trim()
-        bridge.state = {status:"multiple", language:2, pairs:[{id:"one", name}, {id:"two", name}]}
-        const button = findChild(findChild(panel, "offlinePicker").parent, "forgetPair")
+        bridge.state = {status:"multiple", pairs:[{id:"one", name}, {id:"two", name}]}
+        const {button, dialog} = firstForgetAction()
         button.font.pixelSize = 32
-        const dialog = findChild(button.parent, "confirmForget")
         dialog.font.pixelSize = 32
         waitForRendering(panel, 100)
         compare(button.Accessible.name, bridge.translate("Forget pair…") + " · " + name + " (1)")
         verify(button.text.endsWith(" (1)"))
         const lines = button.text.split("\n")
-        verify(lines.length >= 3)
+        verify(lines.length >= (bridge.italian ? 3 : 2))
         verify(button.height >= lines.length * button.font.pixelSize)
         mouseClick(button)
         tryCompare(dialog, "opened", true)
@@ -117,10 +121,9 @@ TestCase {
         const second = {id:"two", name:"Buds"}
         bridge.state = {status:"multiple", language:1, pairs:[first, second]}
         waitForRendering(panel, 100)
-        const button = findChild(findChild(panel, "offlinePicker").parent, "forgetPair")
+        const {button, dialog} = firstForgetAction()
         verify(button.visible)
         compare(button.Accessible.name, "Forget pair… · Buds (1)")
-        const dialog = findChild(button.parent, "confirmForget")
         button.clicked()
         tryCompare(dialog, "opened", true)
         bridge.state = {status:"multiple", language:1, pairs:[second, first]}
@@ -130,14 +133,14 @@ TestCase {
     function test_nearby_readings_distinguish_pairs() {
         const reading = {seenAt: Date.now(), levels: [50, 60, 70], charging: [false, false, false]}
         const pairs = [{id:"one", name:"Buds"}, {id:"two", name:"Buds"}]
-        bridge.state = {status:"multiple", language:1, pairs, nearby:{one:reading, two:reading}, nearby_ids:["one", "two"]}
+        bridge.state = {status:"multiple", pairs, nearby:{one:reading, two:reading}, nearby_ids:["one", "two"]}
         waitForRendering(panel, 100)
         const titles = []
         const timestamps = []
         const collect = item => {
             if (item instanceof QQC.Label && item.visible) {
                 if (item.font.bold && item.text.startsWith("Buds")) titles.push(item)
-                if (item.text.startsWith("Last BLE reading")) timestamps.push(item)
+                if (item.text.startsWith(bridge.translate("Last BLE reading"))) timestamps.push(item)
             }
             for (const child of item.children) collect(child)
         }
