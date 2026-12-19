@@ -31,11 +31,14 @@ Picker {
         // Wait can skip the sent hint. A change to either field identifies one new report.
         const previous = submission.report
         submission.report = deviceReport
-        if (!deviceReport || (previous?.index === deviceReport.index && previous.saved === deviceReport.saved)) return
-        // In 1 → 0 → 1 the first saved 1 can still belong to the first edit.
-        const earlier = earlierTargets.find(choice => !choice.reported)
-        if (earlier) earlier.reported = earlier.index === deviceReport.saved
-        else if (deviceReport.saved === submittedIndex) sync()
+        if (!deviceReport) return
+        const {index, savedIndex} = deviceReport
+        if (previous?.index === index && previous.savedIndex === savedIndex) return
+        // In 1 → 0 → 1, seeing the saved 0 accounts for the first 1 even if Wait skipped it.
+        const step = earlierTargets.findIndex(choice => !choice.accountedFor && choice.index === savedIndex)
+        if (step >= 0) {
+            for (let i = 0; i <= step; ++i) earlierTargets[i].accountedFor = true
+        } else if (savedIndex === submittedIndex && earlierTargets.every(choice => choice.accountedFor)) sync()
     }
 
     onConfirmedIndexChanged: {
@@ -46,7 +49,9 @@ Picker {
         if (unchanged) return
         // Keep the earlier choice for rollback. A second report of the same
         // value after the latest send can be the device declining that edit.
-        const step = earlierTargets.findIndex(entry => entry.index === confirmedIndex)
+        let step = earlierTargets.findIndex(entry => entry.index === confirmedIndex)
+        if (step < 0 && deviceReport && deviceReport.savedIndex !== submittedIndex)
+            step = earlierTargets.findIndex(entry => entry.index === deviceReport.savedIndex)
         if (step >= 0 && submission.intermediate !== confirmedIndex) {
             submission.intermediate = confirmedIndex
             earlierTargets.splice(0, step)
@@ -104,9 +109,9 @@ Picker {
                 return
             }
             if (!accepted) {
-                // A rejected reversal leaves the preceding selection in effect.
+                // Only restore an older edit while its device report is still outstanding.
                 const previous = target.earlierTargets.pop()
-                if (!previous || readback.expired(previous)) return target.sync()
+                if (!previous || previous.accountedFor || readback.expired(previous)) return target.sync()
                 target.submission = previous
                 target.currentIndex = target.submittedIndex
                 if (target.sending) return

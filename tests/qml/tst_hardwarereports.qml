@@ -210,6 +210,37 @@ TestCase {
         compare(field.Accessible.name, bridge.translate("Press and Hold"))
     }
 
+    function test_rejected_follow_up_keeps_press_reading() {
+        const field = findChild(page, "press")
+        field.activated(1)
+        delay = true
+        field.activated(2)
+        report({}, {press: 0}, "demo-0", {press: 1})
+        compare(field.currentIndex, 2)
+        delayedReply({isError: true, error: {message: "Command failed"}})
+        compare(field.currentIndex, 0)
+        compare(field.Accessible.name, bridge.translate("Press speed"))
+    }
+
+    function test_press_reversal_after_skipped_first_report_data() {
+        return [
+            {tag: "saved-middle", reading: 0, saved: 2},
+            {tag: "reported-middle", reading: 2, saved: 1}
+        ]
+    }
+
+    function test_press_reversal_after_skipped_first_report(data) {
+        const field = findChild(page, "press")
+        field.activated(1)
+        field.activated(2)
+        field.activated(1)
+        if (data.saved === 2) report({press: 2})
+        report({}, {press: data.reading}, "demo-0", {press: data.saved})
+        compare(field.currentIndex, 1)
+        report({}, {press: 0}, "demo-0", {press: 1})
+        compare(field.currentIndex, 0)
+    }
+
     function test_first_call_report_after_both_sends() {
         const field = findChild(page, "calls")
         field.activated(1)
@@ -222,14 +253,18 @@ TestCase {
         compare(field.Accessible.name, bridge.translate("Single press on a call"))
     }
 
-    function test_repeated_call_choice_with_skipped_sends() {
+    function test_repeated_call_choice_with_skipped_sends_data() {
+        return [{tag: "all-readings", saved: [1, 0]}, {tag: "skipped-first", saved: [0]}]
+    }
+
+    function test_repeated_call_choice_with_skipped_sends(data) {
         const field = findChild(page, "calls")
         field.forceActiveFocus()
         keyClick(Qt.Key_Down)
         keyClick(Qt.Key_Up)
         keyClick(Qt.Key_Down)
         compare(commands.map(args => args[2]), ["1", "0", "1"])
-        for (const calls of [1, 0]) {
+        for (const calls of data.saved) {
             report({}, {calls: 0}, "demo-0", {calls})
             compare(field.currentIndex, 1, "An earlier reply must not undo the last edit")
         }

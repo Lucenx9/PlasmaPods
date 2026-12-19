@@ -235,7 +235,8 @@ ColumnLayout {
                     const state = view.api.state
                     const value = state.device?.settings?.[row.key]
                     if (value === undefined || state.device.sent?.[row.key] !== undefined) return null
-                    return {index: value - row.first, saved: (state.savedControls?.[row.key] ?? row.first - 1) - row.first}
+                    const saved = state.savedControls?.[row.key] ?? row.first - 1
+                    return {index: value - row.first, savedIndex: saved - row.first}
                 }
                 displayText: currentIndex < 0 ? "—" : currentText
                 onActivated: i => submit(row.key, i + row.first, i)
