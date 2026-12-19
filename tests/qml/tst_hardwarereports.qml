@@ -356,9 +356,9 @@ TestCase {
         delay = true
         const field = findChild(page, "press")
         const model = {controls: ["press"]}
-        function snapshot(settings) {
+        function snapshot(settings, sent = {}) {
             bridge.state = {status: "ready", current: "demo-0", savedControls: {press: 0},
-                            device: {model, settings, sent: {press: 2}}}
+                            device: {model, settings, sent}}
         }
         snapshot({press: 1})
         field.activated(2)
@@ -367,10 +367,26 @@ TestCase {
         delayedReply({isError: false, value: "ok"})
         compare(field.currentIndex, 1)
         compare(field.Accessible.name, bridge.translate("Press speed"))
+        snapshot({press: 1}, {press: 2})
+        compare(field.currentIndex, 2)
+        verify(field.Accessible.name.endsWith(bridge.translate("sent")))
+        tryVerify(() => field.Accessible.name.endsWith(bridge.translate("unconfirmed")), 5500)
+        field.forceActiveFocus()
+        keyClick(Qt.Key_Up)
+        compare(commands, [["demo-0", "remember.press", "2"], ["demo-0", "remember.press", "1"]])
+        delayedReply({isError: false, value: "ok"})
         snapshot({})
         compare(field.currentIndex, 0)
         verify(field.Accessible.name.endsWith(bridge.translate("saved")))
-        compare(commands, [["demo-0", "remember.press", "2"]])
+        compare(commands.length, 2)
+    }
+
+    function test_picker_empty_pending_edits_overrides_sent() {
+        report({press: 2}, {press: 1})
+        const field = findChild(page, "press")
+        compare(field.currentIndex, 1)
+        compare(field.Accessible.name, bridge.translate("Press speed"))
+        compare(commands.length, 0)
     }
 
     function test_picker_default_and_saved() {

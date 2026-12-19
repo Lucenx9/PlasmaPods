@@ -177,6 +177,28 @@ TestCase {
         verify(button.enabledValue && !button.awaitingReport)
     }
 
+    function test_reverse_without_pending_edits() {
+        const one = open("Audio", "one")
+        mouseClick(one)
+        replies[0]({isError: false, value: "ok"})
+        function snapshot(value) {
+            report({savedControls: {one: value}, device: {settings: {one: 0}, sent: {one: value}}})
+        }
+        snapshot(1)
+        verify(one.enabledValue && one.text.endsWith(bridge.translate("sent")))
+        tryVerify(() => one.text.endsWith(bridge.translate("unconfirmed")), 5500)
+        snapshot(1)
+        verify(one.enabledValue && one.text.endsWith(bridge.translate("unconfirmed")))
+        mouseClick(one)
+        compare(commands, [["demo-0", "remember.one", "1"], ["demo-0", "remember.one", "0"]])
+        snapshot(0)
+        replies[1]({isError: false, value: "ok"})
+        verify(!one.enabledValue && one.text.endsWith(bridge.translate("sent")))
+        report()
+        compare(one.text, bridge.translate("Noise Cancellation with One AirPod"))
+        compare(commands.length, 2)
+    }
+
     function test_unconfirmed_audio_choices() {
         const savedControls = {allowOff: 0, one: 0}
         const model = {number: "A3047", controls: ["allowOff", "one"]}
