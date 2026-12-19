@@ -466,6 +466,50 @@ async fn rejected_history_opt_in_preserves_saved_readings() -> Result<()> {
     Ok(())
 }
 
+// Run by the parent below with a config root that cannot be created.
+#[tokio::test]
+async fn unwritable_settings_keep_saved_history_on_opt_in() -> Result<()> {
+    use std::{env, fs, path::Path};
+    const KEY: &str = "00:11:22:33:44:55";
+    if let Some(root) = env::var_os("PLASMAPODS_TEST_UNWRITABLE_CONFIG") {
+        assert_eq!(env::var_os("XDG_STATE_HOME").as_ref(), Some(&root));
+        assert_eq!(
+            env::var_os("XDG_CONFIG_HOME").as_deref(),
+            Some(Path::new("/proc/plasmapods-history-unsaved").as_os_str())
+        );
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        app.state.pairs[0].id = KEY.into();
+        app.state.current = Some(KEY.into());
+        app.state.demo = false;
+        app.prefs = Preferences::load();
+        app.apply_preferences();
+        let error = app.history_command(&request("history", 1).0).unwrap_err();
+        assert_eq!(error.to_string(), "Could not save settings");
+        assert!(!app.state.history_enabled);
+        return Ok(());
+    }
+
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().join("plasmapods/history");
+    fs::create_dir_all(&dir)?;
+    let file = dir.join(format!("{KEY}.json"));
+    let readings = r#"[{"at":123,"levels":[70,65,null]}]"#;
+    fs::write(&file, readings)?;
+    let status = Command::new(env::current_exe()?)
+        .arg("--exact")
+        .arg(std::thread::current().name().unwrap())
+        .env("PLASMAPODS_TEST_UNWRITABLE_CONFIG", tmp.path())
+        .env("XDG_CONFIG_HOME", "/proc/plasmapods-history-unsaved")
+        .env("XDG_STATE_HOME", tmp.path())
+        .status()
+        .await?;
+    assert!(status.success());
+    assert_eq!(fs::read_to_string(file)?, readings);
+    Ok(())
+}
+
 #[tokio::test]
 async fn initial_snapshot_does_not_count_as_a_fresh_report() -> Result<()> {
     use std::time::Duration;
