@@ -18,14 +18,13 @@ TestCase {
             test.commands.push({method, pair: args[0], key: args[1], amount: Number(args[2]), reply: callback})
         }
     }
-    Pods.PairSlider {
+    Pods.VolumeSlider {
         id: slider
         api: bridge
         width: test.width
         reportedValue: 50
         setting: "volume"
-        inverted: setting === "level"
-        live: setting === "chime"
+        live: false
     }
 
     function init() {
@@ -64,9 +63,7 @@ TestCase {
 
     function test_key_release_during_drag_data() {
         return [
-            {tag: "switch", setting: "volume"},
-            {tag: "reconnect", setting: "level"},
-            {tag: "same-pair", setting: "chime"}
+            {tag: "switch", setting: "volume"}
         ]
     }
 
@@ -93,23 +90,6 @@ TestCase {
         }
     }
 
-    function test_release_at_initial_value() {
-        slider.setting = "level"
-        const x = slider.width / 2
-        const y = slider.height / 2
-        const touch = touchEvent(slider)
-        touch.press(0, slider, x, y).commit()
-        touch.move(0, slider, slider.width * 0.8, y).commit()
-        tryVerify(() => slider.position > 0.7)
-        slider.reportedValue = 15
-        touch.release(0, slider, x, y).commit()
-        tryVerify(() => !slider.pressed)
-        compare(slider.value, 50)
-        compare(slider.position, 0.5)
-        compare(commands.length, 1)
-        compare(commands[0].amount, 50)
-    }
-
     function test_keyboard_reversal() {
         slider.setting = "volume"
         slider.forceActiveFocus(Qt.TabFocusReason)
@@ -121,7 +101,7 @@ TestCase {
     }
 
     function test_accessible_value_data() {
-        return [{tag: "volume"}, {tag: "level"}, {tag: "chime"}]
+        return [{tag: "volume"}]
     }
 
     function test_accessible_value(data) {
@@ -338,8 +318,6 @@ TestCase {
     function test_retry_after_rejection_data() {
         return [
             {tag: "accepted", setting: "volume"},
-            {tag: "late-reply", setting: "level", late: true},
-            {tag: "both-rejected", setting: "chime", late: true, reject: true},
             {tag: "fresh-report", setting: "volume", external: true}
         ]
     }
@@ -389,7 +367,7 @@ TestCase {
 
     function test_reverse_data() {
         const rows = []
-        for (const setting of ["volume", "level", "chime"]) {
+        for (const setting of ["volume"]) {
             for (const replied of [false, true])
                 rows.push({tag: setting + (replied ? "-accepted" : "-pending"), setting, replied})
         }

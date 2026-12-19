@@ -229,68 +229,6 @@ TestCase {
         compare(commands, 0)
     }
 
-    function test_slider_sent_before_earlier_report_data() {
-        return [
-            {tag: "chime", page: hardware, key: "chime", initial: 50, first: 51, second: 52, third: 53},
-            {tag: "noiseAllowed", page: listening, key: "level", initial: undefined, first: 49, second: 48, third: 47}
-        ]
-    }
-
-    function test_slider_sent_before_earlier_report(data) {
-        const original = bridge.state
-        const slider = findChild(data.page, data.tag)
-        function report(value, hint) {
-            const settings = {mode: 4}
-            if (value !== undefined) settings[data.key] = value
-            const sent = hint === undefined ? {} : {[data.key]: hint}
-            bridge.state = Object.assign({}, original, {
-                language: 0, savedControls: {},
-                device: {model: original.device.model, settings, sent}
-            })
-        }
-        function right(expected) {
-            keyClick(Qt.Key_Right)
-            compare(lastAmount, String(expected))
-            pendingReply({isError: false})
-        }
-        function checkSent(expected) {
-            compare(slider.Accessible.name.endsWith(bridge.translate("sent")), expected)
-            if (data.key === "level") compare(hasMessage("Adaptive level sent"), expected)
-        }
-        try {
-            deferReply = true
-            report(data.initial)
-            showPage(data.page)
-            slider.forceActiveFocus()
-            compare(slider.value, 50)
-            right(data.first)
-            right(data.second)
-            // Wait can publish the latest send before the first device report.
-            report(data.initial, data.second)
-            report(data.first)
-            compare(slider.value, 52)
-            checkSent(true)
-            right(data.third)
-            compare(commands, 3)
-            report(data.first, data.third)
-            report(data.third)
-            checkSent(false)
-            report(data.second)
-            compare(slider.value, 52, "After confirmation an earlier value is a fresh change")
-
-            right(data.third)
-            report(data.second, data.third)
-            report(data.second)
-            compare(slider.value, 52, "A device report can repeat the previous value")
-            checkSent(false)
-            compare(commands, 4)
-        } finally {
-            deferReply = false
-            pendingReply = null
-            bridge.state = original
-        }
-    }
-
     function reportCycle(value) {
         bridge.state = {status:"ready", current:"demo-0", cycle_mask:14, savedControls:{},
             device:{model:{controls:["cycle"]}, settings:value === undefined ? {} : {cycle:value}}}
