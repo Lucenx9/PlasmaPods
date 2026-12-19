@@ -136,19 +136,13 @@ impl Fade {
         // Retry one mixer failure against a fresh output and the last successful
         // level. A different output or a manual volume change ends the fade.
         let previous = (self.expected, self.steps);
-        match self.try_advance(address).await {
-            Ok(owned) => owned,
-            Err(_) => {
-                (self.expected, self.steps) = previous;
-                match self.try_advance(address).await {
-                    Ok(owned) => owned,
-                    Err(_) => {
-                        (self.expected, self.steps) = previous;
-                        false
-                    }
-                }
+        for _ in 0..2 {
+            match self.try_advance(address).await {
+                Ok(owned) => return owned,
+                Err(_) => (self.expected, self.steps) = previous,
             }
         }
+        false
     }
 
     async fn try_advance(&mut self, address: bluer::Address) -> Result<bool> {

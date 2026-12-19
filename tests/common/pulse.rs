@@ -16,6 +16,7 @@ case "$1" in
         exit 1
     fi
     if test -f gone; then
+        : >observed-missing
         printf '[]\n'
         exit 0
     fi
@@ -33,18 +34,13 @@ set-sink-volume)
     index=42
     if test -f index; then read -r index <index; fi
     test "$2" = "$index" || test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
-    if test -f fail-twice; then
-        count=0
-        if test -f write-failures; then read -r count <write-failures; fi
-        if test "$count" -lt 2; then
-            printf '%s\n' $((count + 1)) >write-failures
-            if test "$count" = 1 && test -f vanish-on-second-failure; then : >gone; fi
-            exit 1
-        fi
-    fi
     if test -f fail-write && ! test -f failed; then
         if test -f manual; then printf '12500\n' >volume; fi
         : >failed
+        exit 1
+    fi
+    if test -f vanish-on-retry && test -f failed; then
+        : >gone
         exit 1
     fi
     if test "$#" = 4; then
