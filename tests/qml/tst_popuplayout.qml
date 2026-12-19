@@ -86,22 +86,31 @@ TestCase {
     }
 
     function test_mode_buttons_share_width_data() {
-        return [{tag: "earbuds", modes: [1, 2, 3, 4], controls: ["mode", "level"], count: 4},
-                {tag: "headphones", modes: [1, 2, 3], controls: ["mode"], count: 3}]
+        return [{tag: "earbuds 402", width: 402, modes: [1, 2, 3, 4], controls: ["mode", "level"], count: 4},
+                {tag: "earbuds 335", width: 335, modes: [1, 2, 3, 4], controls: ["mode", "level"], count: 4},
+                {tag: "headphones 335", width: 335, modes: [1, 2, 3], controls: ["mode"], count: 3}]
     }
 
+    // Fonts differ between desktops, so derive the expected widths from the captions.
     function test_mode_buttons_share_width(data) {
         const device = Object.assign({}, bridge.state.device,
                                      {model: {number: "A3048", name: "AirPods", controls: data.controls}})
         bridge.state = Object.assign({}, bridge.state, {modes: data.modes, device})
-        // The default popup width. At the minimum width the longest caption keeps its own space.
-        width = panel.implicitWidth
+        width = data.width
         try {
             verify(waitForPolish(panel.Window.window))
-            const widths = [1, 3, 4, 2].map(mode => findChild(panel, "mode" + mode))
-                                       .filter(mode => mode.visible).map(mode => mode.width)
-            compare(widths.length, data.count)
-            verify(Math.max(...widths) - Math.min(...widths) <= 8, widths.join(", "))
+            const buttons = [1, 3, 4, 2].map(mode => findChild(panel, "mode" + mode)).filter(mode => mode.visible)
+            compare(buttons.length, data.count)
+            const row = buttons[0].parent
+            const label = button => button.contentItem.children.find(item => item.text === button.text)
+            const roomy = buttons.filter(button => row.minimum(button.text) <= row.share)
+            verify(roomy.length > 0)
+            for (const button of buttons) {
+                verify(button.width >= label(button).implicitWidth + 8, button.text + " " + button.width)
+                if (roomy.includes(button)) fuzzyCompare(button.width, roomy[0].width, 1)
+            }
+            const last = buttons[buttons.length - 1]
+            verify(last.mapToItem(row, last.width, 0).x <= row.width + 1, "The row stays inside the popup")
         } finally {
             width = 335
         }

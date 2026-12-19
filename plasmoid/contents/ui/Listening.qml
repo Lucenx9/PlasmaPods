@@ -36,9 +36,24 @@ ColumnLayout {
             [4, root.api.translate("Adaptive"), "adaptive"],
             [2, root.api.translate("ANC"), "anc"]
         ]
-        // Equal buttons read as one control. A narrow popup still keeps each bold caption legible.
-        readonly property real buttonWidth: Math.max(50, ...choices.map(choice => bold.advanceWidth(choice[1]) + 14))
-        FontMetrics { id: bold; font.pixelSize: 12; font.bold: true }
+        function shown(mode) { return mode !== 4 || root.api.supports("level") }
+        function minimum(text) { return Math.ceil(bold.advanceWidth(text)) + 8 }
+        // Equal buttons read as one control. A caption wider than the equal share keeps its own width.
+        readonly property real share: {
+            const minimums = choices.filter(choice => shown(choice[0])).map(choice => minimum(choice[1]))
+                                    .sort((a, b) => b - a)
+            let space = width - spacing * (minimums.length - 1)
+            let count = minimums.length
+            for (const width of minimums) {
+                if (width <= space / count) break
+                space -= width
+                count--
+            }
+            return count ? space / count : 0
+        }
+        // Measure with the resolved caption font, including any Qt Quick Controls font override.
+        QQC.Label { id: captionFont; visible: false; font.pixelSize: 12; font.bold: true }
+        FontMetrics { id: bold; font: captionFont.font }
         Repeater {
             model: modes.choices
             QQC.AbstractButton {
@@ -46,13 +61,13 @@ ColumnLayout {
                 required property var modelData
                 readonly property int mode: modelData[0]
                 readonly property bool selected: root.api.settings.mode === mode
-                visible: mode !== 4 || root.api.supports("level")
+                visible: modes.shown(mode)
                 objectName: "mode"+mode
                 text: modelData[1]
                 Layout.fillWidth: true
                 // Reserve the selected caption's width even before the user switches modes.
-                Layout.minimumWidth: Math.max(50, bold.advanceWidth(text) + 14)
-                Layout.preferredWidth: modes.buttonWidth
+                Layout.minimumWidth: modes.minimum(text)
+                Layout.preferredWidth: Math.max(Layout.minimumWidth, modes.share)
                 Layout.preferredHeight: 67
                 enabled: !root.api.state.pending && (root.api.state.modes ?? []).includes(mode)
                 opacity: enabled ? 1 : 0.65
