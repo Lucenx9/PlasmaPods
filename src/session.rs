@@ -783,7 +783,7 @@ impl App<'_> {
         let mut sink = audio::monitor(link.device.address());
         let applications = crate::profiles::applications(self.bus, link.device.address());
         futures_util::pin_mut!(applications);
-        let mut deadline = Instant::now() + Duration::from_secs(12);
+        let sync_deadline = Instant::now() + Duration::from_secs(12);
         let mut startup = self.startup()?;
         loop {
             tokio::select! {
@@ -800,12 +800,9 @@ impl App<'_> {
                 _ = wait_until(startup.restore_at) => {
                     self.consume_restore(&mut startup);
                     self.restore_listening(Some(link)).await;
-                    deadline = Instant::now() + Duration::from_secs(4);
                 }
                 Some(req) = self.rx.recv() => {
-                    let was_pending = self.state.session.pending.is_some();
                     if self.request(req, Some(link), &mut startup).await? {return Ok(());}
-                    self.update_mode_deadline(was_pending, &mut deadline);
                 }
                 change = self.state.microphone.changed() => self.state.advance_hd(change, link, &sink).await,
                 _ = &mut disconnected => return Ok(()),
@@ -816,7 +813,6 @@ impl App<'_> {
                 }
                 Some(app) = applications.next(), if self.rules_enabled(&startup) => {
                     self.on_application(app, Some(link), Some(&mut startup)).await;
-                    deadline = Instant::now() + Duration::from_secs(4);
                 }
                 _ = self.nearby.changed() => {},
                 _ = self.state.history.expired() => {},
@@ -825,7 +821,7 @@ impl App<'_> {
                     result.context("Audio monitor stopped")?;
                     stereo = self.sync_audio(sink.borrow_and_update().as_ref());
                 }
-                _ = tokio::time::sleep_until(deadline), if self.waiting() => self.state.session.expire()?,
+                _ = tokio::time::sleep_until(sync_deadline), if self.state.session.status == "sync" => self.state.session.expire()?,
             }
             self.state.refresh_microphone(link, stereo).await?;
             self.restore_hd(link, &mut restore_hd).await?;
@@ -872,13 +868,6 @@ impl App<'_> {
 
     fn waiting(&self) -> bool {
         self.state.session.pending.is_some() || self.state.session.status == "sync"
-    }
-
-    // Unrelated requests must not extend an outstanding mode change.
-    fn update_mode_deadline(&self, was_pending: bool, deadline: &mut Instant) {
-        if !was_pending && self.state.session.pending.is_some() {
-            *deadline = Instant::now() + Duration::from_secs(4);
-        }
     }
 
     async fn request(
@@ -1142,7 +1131,7 @@ impl App<'_> {
             if !self.state.session.needs_mode(value) {
                 // A newer choice supersedes an unconfirmed one, even without a write.
                 self.state.save_pending_mode = None;
-                self.state.session.error.clear();
+                self.state.session.keep_mode();
                 return Ok(());
             }
             ensure!(

@@ -27,7 +27,7 @@ ColumnLayout {
         text: {
             const title = root.api.translate("Noise Control")
             const saved = root.api.state.savedControls?.mode
-            if (!saved || root.api.settings.mode !== undefined) return title
+            if (!saved || root.api.listeningMode !== undefined) return title
             const names = ["", "Off", "Noise Cancellation", "Transparency", "Adaptive"]
             return title + " · " + root.api.translate(names[saved]) + " · " + root.api.translate("saved")
         }
@@ -66,7 +66,7 @@ ColumnLayout {
                 id: choice
                 required property var modelData
                 readonly property int mode: modelData[0]
-                readonly property bool selected: root.api.settings.mode === mode
+                readonly property bool selected: root.api.listeningMode === mode
                 visible: modes.shown(mode)
                 objectName: "mode"+mode
                 text: modelData[1]
@@ -75,13 +75,13 @@ ColumnLayout {
                 Layout.minimumWidth: modes.minimum(text)
                 Layout.preferredWidth: Math.max(Layout.minimumWidth, modes.share)
                 Layout.preferredHeight: 67
-                enabled: !root.api.state.pending && (root.api.state.modes ?? []).includes(mode)
+                enabled: !root.api.modePending && (root.api.state.modes ?? []).includes(mode)
                 opacity: enabled ? 1 : 0.65
                 Accessible.name: mode === 2 ? root.api.translate("Noise Cancellation") : text
                 Accessible.description: mode === 1 ? root.api.offModeWarning : ""
                 Accessible.checked: selected
                 PairPressGuard { api: root.api; button: choice }
-                onClicked: root.api.send("mode",mode)
+                onClicked: root.api.modeChoice.select(mode)
                 background: Rectangle {
                     radius: 8
                     color: choice.down ? Qt.alpha(K.Theme.highlightColor, 0.32)
@@ -138,7 +138,7 @@ ColumnLayout {
         visible: text.length > 0
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: root.api.state.pending ? root.api.translate("Waiting for AirPods…") :
+        text: root.api.modePending ? root.api.translate("Waiting for AirPods…") :
               root.api.state.device?.worn === 1 && root.unconfirmedPermission("one") ?
                   root.api.translate("AirPods haven’t confirmed noise cancellation with one AirPod.") :
               root.unconfirmedPermission("allowOff") ?

@@ -222,3 +222,44 @@ fn slider_readings_confirm_level_and_replace_a_rounded_chime() {
     assert_eq!(published(&session), json!({}));
     assert_eq!(session.device.settings["level"], 48);
 }
+
+fn mode(value: u8) -> [u8; 11] {
+    [4, 0, 4, 0, 9, 0, 0x0d, value, 0, 0, 0]
+}
+
+#[test]
+fn listening_mode_readings_settle_the_edit() {
+    for (reading, error) in [(2, ""), (3, "AirPods selected a different listening mode")] {
+        let mut session = session();
+        session.sent("mode", 2);
+        session.report(&press(1));
+        assert_eq!(
+            published(&session),
+            json!({"mode": {"value": 2, "state": "sent"}})
+        );
+        assert_eq!(serde_json::to_value(&session).unwrap()["pending"], 2);
+        session.report(&mode(reading));
+        assert_eq!(published(&session), json!({}));
+        assert_eq!(session.error, error);
+        assert_eq!(session.device.settings["mode"], reading);
+        assert_eq!(session.edit_deadline(), None);
+    }
+}
+
+#[test]
+fn listening_mode_expiry_releases_the_guard_until_a_late_reading() {
+    let mut session = session();
+    session.sent("mode", 3);
+    session.expire_edits(after(3));
+    assert!(session.error.is_empty());
+    session.expire_edits(after(4));
+    assert_eq!(
+        published(&session),
+        json!({"mode": {"value": 3, "state": "unconfirmed"}})
+    );
+    assert_eq!(session.error, "AirPods did not confirm the listening mode");
+    assert!(serde_json::to_value(&session).unwrap()["pending"].is_null());
+    session.report(&mode(2));
+    assert_eq!(published(&session), json!({}));
+    assert!(session.error.is_empty());
+}

@@ -51,6 +51,16 @@ QtObject {
         api: root
         setting: "pause"
     }
+    // The panel and tray share one choice, including the wait for SetFor and Wait.
+    readonly property HardwareChoice modeChoice: HardwareChoice {
+        api: root
+        setting: "mode"
+        title: root.translate("Noise Control")
+    }
+    // Older services clear pending themselves on a Reading or timeout.
+    readonly property var legacyMode: state.device?.pendingEdits === undefined ? state.pending : undefined
+    readonly property var listeningMode: legacyMode || modeChoice.value
+    readonly property bool modePending: !!legacyMode || modeChoice.inFlight.length > 0 || modeChoice.pending?.state === "sent"
     // The panel and the tray action can both change Conversation Awareness.
     readonly property SettingRequest conversation: SettingRequest {
         api: root

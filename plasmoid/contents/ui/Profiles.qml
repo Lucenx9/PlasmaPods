@@ -99,14 +99,14 @@ ColumnLayout {
         QQC.Button {
             objectName: "saveProfile"
             Layout.fillWidth: true
-            enabled: !!root.api.state.device?.settings?.mode && !root.api.state.pending
+            enabled: !!root.api.state.device?.settings?.mode && !root.api.modePending
             text: root.api.translate(root.saved ? "Replace" : "Save")
             onClicked: root.api.send("profileSave", root.slot)
         }
         QQC.Button {
             objectName: "applyProfile"
             Layout.fillWidth: true
-            enabled: !!root.saved && !root.api.state.pending && (root.api.state.modes ?? []).includes(root.saved.mode)
+            enabled: !!root.saved && !root.api.modePending && (root.api.state.modes ?? []).includes(root.saved.mode)
             text: root.api.translate("Apply")
             onClicked: root.api.send("profileApply", root.slot)
         }

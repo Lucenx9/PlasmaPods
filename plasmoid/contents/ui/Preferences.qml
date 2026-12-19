@@ -156,7 +156,7 @@ ColumnLayout {
         }
     }
     QQC.Label {
-        visible: !!settings.api.state.pending && (settings.page === "Audio" || settings.page === "Profiles")
+        visible: settings.api.modePending && (settings.page === "Audio" || settings.page === "Profiles")
         Layout.fillWidth: true
         text: settings.api.translate("Waiting for AirPods…")
         wrapMode: Text.Wrap
