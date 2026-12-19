@@ -75,6 +75,43 @@ TestCase {
 
     function cleanup() { calls = [] }
 
+    function test_forget_long_pair_name() {
+        failOnWarning(/Binding loop detected|Detected recursive rearrange/)
+        const name = "AirPods Pro ".repeat(8).trim()
+        bridge.state = {status:"multiple", language:2, pairs:[{id:"one", name}, {id:"two", name}]}
+        const button = findChild(findChild(panel, "offlinePicker").parent, "forgetPair")
+        button.font.pixelSize = 32
+        const dialog = findChild(button.parent, "confirmForget")
+        dialog.font.pixelSize = 32
+        waitForRendering(panel, 100)
+        compare(button.Accessible.name, bridge.translate("Forget pair…") + " · " + name + " (1)")
+        verify(button.text.endsWith(" (1)"))
+        const lines = button.text.split("\n")
+        verify(lines.length >= 3)
+        verify(button.height >= lines.length * button.font.pixelSize)
+        mouseClick(button)
+        tryCompare(dialog, "opened", true)
+        try {
+            waitForRendering(panel, 100)
+            const label = findChild(dialog, "forgetName")
+            compare(label.text, name + " (1)")
+            verify(label.width <= dialog.availableWidth)
+            compare(label.lineCount, 1)
+            compare(label.elide, Text.ElideMiddle)
+            for (const id of ["cancelForget", "eraseData"]) {
+                const action = findChild(dialog, id)
+                verify(action.mapToItem(panel, action.width, action.height).y <= panel.height)
+            }
+            const warning = findChild(dialog, "forgetWarning")
+            verify(warning.height > 0 && warning.height < warning.contentHeight)
+            keyClick(Qt.Key_Down)
+            tryVerify(() => warning.contentY > 0)
+        } finally {
+            dialog.reject()
+            tryCompare(dialog, "visible", false)
+        }
+    }
+
     function test_forget_distinguishes_offline_pairs_and_cancels_on_reorder() {
         const first = {id:"one", name:"Buds"}
         const second = {id:"two", name:"Buds"}
@@ -96,12 +133,21 @@ TestCase {
         bridge.state = {status:"multiple", language:1, pairs, nearby:{one:reading, two:reading}, nearby_ids:["one", "two"]}
         waitForRendering(panel, 100)
         const titles = []
+        const timestamps = []
         const collect = item => {
-            if (item instanceof QQC.Label && item.visible && item.font.bold) titles.push(item.text)
+            if (item instanceof QQC.Label && item.visible) {
+                if (item.font.bold && item.text.startsWith("Buds")) titles.push(item)
+                if (item.text.startsWith("Last BLE reading")) timestamps.push(item)
+            }
             for (const child of item.children) collect(child)
         }
         collect(panel)
-        compare(titles.filter(text => text.startsWith("Buds")), ["Buds (1)", "Buds (2)"])
+        compare(titles.map(label => label.text), ["Buds (1)", "Buds (2)"])
+        compare(timestamps.length, 2)
+        for (const label of timestamps) label.font.pixelSize = 32
+        waitForRendering(panel, 100)
+        for (const item of [...titles, ...timestamps, action(panel)])
+            verify(item.mapToItem(panel, item.width, 0).x <= panel.width)
     }
 
     function test_name() {

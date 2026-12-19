@@ -13,6 +13,38 @@ TestCase {
     Pods.LidPopup { id: popup; api: bridge }
     Pods.NearbyReadings { id: offline; api: bridge; width: parent.width }
 
+    function test_long_pair_names_data() {
+        return [{tag: "offline"}, {tag: "popup", lid: true}]
+    }
+
+    function test_long_pair_names(data) {
+        tryCompare(bridge, "ready", true)
+        const original = bridge.state
+        const name = "AirPods Pro ".repeat(8).trim()
+        const pairs = [{id: "one", name}, {id: "two", name}]
+        const seen = Date.now() - 60000
+        const reading = {seenAt: seen, openedAt: seen, levels: [50, 60, 70], charging: [false, false, false]}
+        const view = data.lid ? popup.mainItem : offline
+        function render(id) {
+            bridge.state = {status: "multiple", pairs, nearby: {[id]: reading}}
+            if (data.lid) {
+                // Show the cached reading without animating a new lid event.
+                popup.pairId = id
+                popup.visible = true
+            }
+            waitForRendering(view, 100)
+            return grabImage(view)
+        }
+        try {
+            const first = render("one")
+            const second = render("two")
+            verify(!first.equals(second), "The pair number must remain visible on long names")
+        } finally {
+            popup.visible = false
+            bridge.state = original
+        }
+    }
+
     function test_ignore_cached_and_stale_events() {
         tryCompare(bridge, "ready", true)
         const original = bridge.state

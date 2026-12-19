@@ -23,12 +23,14 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: root.api.pairName(root.api.state.pairs.findIndex(pair => pair.id === modelData.id))
                 textFormat: Text.PlainText
-                elide: Text.ElideRight
+                elide: Text.ElideMiddle
                 horizontalAlignment: Text.AlignHCenter
                 font.bold: true
             }
             QQC.Label {
-                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
                 text: root.api.translate("Last BLE reading") + " · " +
                       Qt.formatDateTime(new Date(sample?.seenAt ?? 0), "HH:mm:ss")
             }

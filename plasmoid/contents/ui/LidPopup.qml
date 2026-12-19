@@ -60,7 +60,7 @@ PlasmaCore.Dialog {
                     textFormat: Text.PlainText
                     font.bold: true
                     font.pixelSize: 17
-                    elide: Text.ElideRight
+                    elide: Text.ElideMiddle
                 }
                 QQC.Label {
                     Layout.alignment: Qt.AlignHCenter
