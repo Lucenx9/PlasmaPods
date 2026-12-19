@@ -967,3 +967,30 @@ async fn a_session_reset_withdraws_pending_edits() {
     app.reset("starting");
     assert_eq!(published(&app), serde_json::json!({}));
 }
+
+#[tokio::test]
+async fn a_reading_confirms_level_while_a_preset_covers_it() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.control("mode", 4, None).await?;
+    app.choose_control("level", 50, None).await?;
+    app.preference("restore", 1)?;
+    assert!(app.state.restore);
+    assert!(!app.state.saved_controls.contains_key("level"));
+
+    app.state.session.sent("level", 0);
+    let state = serde_json::to_value(&app.state)?;
+    assert_eq!(
+        state["device"]["pendingEdits"]["level"],
+        serde_json::json!({"value": 0, "state": "sent"})
+    );
+    app.state
+        .session
+        .report(&[4, 0, 4, 0, 9, 0, 0x2e, 0, 0, 0, 0]);
+    let state = serde_json::to_value(&app.state)?;
+    assert_eq!(state["device"]["pendingEdits"], serde_json::json!({}));
+    assert_eq!(state["device"]["settings"]["level"], 0);
+    assert!(state["savedControls"].get("level").is_none());
+    Ok(())
+}

@@ -245,7 +245,7 @@ Flickable {
                     Accessible.name: mute.value ? panel.api.translate("Unmute") : panel.api.translate("Mute")
                     onClicked: mute.submit(!mute.value)
                 }
-                PairSlider {
+                VolumeSlider {
                     objectName: "volume"
                     Layout.fillWidth: true
                     api: panel.api

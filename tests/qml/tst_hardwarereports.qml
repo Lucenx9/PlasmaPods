@@ -60,57 +60,6 @@ TestCase {
         compare(commands.length, 1)
     }
 
-    function test_tone_report_before_reply_data() {
-        return [{tag: "same", value: 60}, {tag: "skipped-hint", value: 55, skip: true}]
-    }
-    function test_tone_report_before_reply(data) {
-        delay = true
-        const tone = findChild(page, "chime")
-        tone.value = 50
-        if (!data.skip) report({chime: 50})
-        report({}, {chime: data.value}, "demo-0", {chime: 50})
-        delayedReply({isError: false})
-        compare(tone.value, data.value)
-        compare(tone.Accessible.name, bridge.translate("Tone volume"))
-    }
-
-    function test_tone_reversal_data() {
-        return [
-            {tag: "accepted", sends: [61], next: "62"}, {tag: "late-reply", late: true, next: "62"},
-            {tag: "skipped-hint", secondSaved: 62, next: "62"},
-            {tag: "external", secondSaved: 61, next: "63"},
-            {tag: "saved-between-reports", firstSaved: 62, secondSaved: 61, next: "62"},
-            {tag: "saved-only", savedOnly: true, secondSaved: 61, next: "62"},
-            {tag: "final-send", sends: [62, 61], next: "63"},
-            {tag: "different-report", repeated: true, secondSaved: 61, next: "63"},
-            {tag: "rejected", reject: true, next: "63"}
-        ]
-    }
-
-    function test_tone_reversal(data) {
-        const tone = findChild(page, "chime")
-        tone.forceActiveFocus()
-        keyClick(Qt.Key_Right)
-        keyClick(Qt.Key_Right)
-        delay = !!(data.late || data.reject)
-        keyClick(Qt.Key_Left)
-        for (const chime of data.sends ?? []) report({chime})
-        report({}, {chime: 61}, "demo-0", {chime: data.firstSaved ?? 61})
-        if (data.reject) {
-            delayedReply({isError: true, error: {message: "Command failed"}})
-        } else if (data.secondSaved !== undefined) {
-            if (data.firstSaved === undefined) compare(tone.Accessible.name, bridge.translate("Tone volume"))
-            if (data.savedOnly) report({}, {chime: 61}, "demo-0", {chime: 62})
-            if (data.repeated) report({chime: 61}, {chime: 61})
-            report({}, {chime: 62}, "demo-0", {chime: data.secondSaved})
-        } else {
-            report({chime: 62}, {chime: 61})
-            if (data.late) delayedReply({isError: false})
-        }
-        keyClick(Qt.Key_Right)
-        compare(commands.map(args => args[2]), ["61", "62", "61", data.next])
-    }
-
     function test_picker_skipped_send_data() {
         return [
             {tag: "press", reading: 1},
@@ -415,9 +364,9 @@ TestCase {
     }
 
     function test_restored_controls_wait_for_reports() {
-        const sent = {optimized: 0, chime: 0}
+        const sent = {optimized: 0}
         function labels() {
-            return [findChild(page, "toneTitle").text, findChild(page, "optimized").text]
+            return [findChild(page, "optimized").text]
         }
         function marked(status) {
             return labels().every(label => label.endsWith(" · " + bridge.translate(status)))

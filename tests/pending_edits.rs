@@ -204,3 +204,21 @@ fn a_repeated_reading_replaces_the_later_choice_even_if_wait_skips_both_writes()
     assert_eq!(published(&session), json!({}));
     assert_eq!(session.device.settings["press"], 1);
 }
+
+#[test]
+fn slider_readings_confirm_level_and_replace_a_rounded_chime() {
+    let mut session = session();
+    session.sent("level", 49);
+    session.sent("level", 48);
+    session.sent("chime", 61);
+    session.report(&[4, 0, 4, 0, 9, 0, 0x2e, 49, 0, 0, 0]);
+    session.report(&[4, 0, 4, 0, 9, 0, 0x1f, 60, 0x50, 0, 0]);
+    assert_eq!(session.device.settings["chime"], 60);
+    assert_eq!(
+        published(&session),
+        json!({"level": {"value": 48, "state": "sent"}})
+    );
+    session.report(&[4, 0, 4, 0, 9, 0, 0x2e, 48, 0, 0, 0]);
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["level"], 48);
+}

@@ -9,21 +9,6 @@ ColumnLayout {
     required property Bridge api
     spacing: 8
 
-    component ControlTitle: QQC.Label {
-        required property string setting
-        required property string title
-        required property bool submitted
-        // A reconnect can send a saved choice without a local edit.
-        readonly property int sent: view.api.sent[setting] ?? -1
-        readonly property string pair: view.api.ready ? view.api.current : ""
-        onSentChanged: if (sent >= 0) readback.restart()
-        onPairChanged: if (sent >= 0) readback.restart()
-        ReadbackTimer { id: readback }
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        text: view.api.label(setting, title, submitted || (sent >= 0 && readback.running))
-    }
-
     SettingToggle {
         setting: "optimized"
         api: view.api
@@ -132,29 +117,36 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: view.api.supports("chime")
         RowLayout {
-            ControlTitle {
-                id: toneTitle
+            QQC.Label {
                 objectName: "toneTitle"
-                setting: "chime"
-                title: view.api.translate("Tone volume")
-                submitted: !!tone.latest && tone.awaitingReport
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: chime.label
             }
             QQC.Label {
                 objectName: "chimePercent"
                 text: tone.known || tone.modified ? Math.round(tone.value) + "%" : "—"
             }
         }
+        HardwareChoice {
+            id: chime
+            api: view.api
+            setting: "chime"
+            title: view.api.translate("Tone volume")
+        }
         PairSlider {
             id: tone
             objectName: "chime"
             Layout.fillWidth: true
-            Accessible.name: toneTitle.text
+            Accessible.name: chime.label
             Accessible.description: known ? "" : view.api.translate("Status unavailable")
             api: view.api
-            setting: "chime"
-            known: view.api.settings.chime !== undefined
+            setting: chime.setting
+            inputSession: chime.session
+            known: chime.value !== undefined
             opacity: known || modified ? 1 : 0.6
-            reportedValue: view.api.settings.chime ?? 0
+            targetValue: chime.value ?? 0
+            onSelected: amount => chime.select(amount)
         }
     }
 

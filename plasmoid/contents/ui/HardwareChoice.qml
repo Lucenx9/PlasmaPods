@@ -1,6 +1,6 @@
 import QtQuick
 
-// Pickers, switches and the applied cycle share the same Pending edit handling.
+// Pickers, switches, sliders and the applied cycle share the same Pending edit handling.
 QtObject {
     id: choice
     required property Bridge api

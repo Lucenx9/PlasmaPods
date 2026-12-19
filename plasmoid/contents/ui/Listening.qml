@@ -7,7 +7,13 @@ ColumnLayout {
     id: root
     required property Bridge api
     spacing: 7
-    readonly property string adaptiveLabel: api.label("level", api.translate("Ambient noise allowed"), level.awaitingReport)
+
+    HardwareChoice {
+        id: adaptive
+        api: root.api
+        setting: "level"
+        title: root.api.translate("Ambient noise allowed")
+    }
 
     function unconfirmedPermission(key) {
         return api.ready && api.supports(key) && api.settings[key] === 1
@@ -113,18 +119,18 @@ ColumnLayout {
     }
     RowLayout {
         objectName: "adaptiveLevel"
-        visible: root.api.supports("level") && root.api.settings.mode === 4 && root.api.settings.level !== undefined
+        visible: root.api.supports("level") && root.api.settings.mode === 4 && adaptive.value !== undefined
         QQC.Label { text: root.api.translate("Less noise"); font.pixelSize: 12 }
         PairSlider {
-            id: level
             objectName: "noiseAllowed"
             Layout.fillWidth: true
             api: root.api
-            Accessible.name: root.adaptiveLabel
-            reportedValue: 100 - (root.api.settings.level ?? 0)
+            Accessible.name: adaptive.label
+            targetValue: 100 - (adaptive.value ?? 0)
             live: false
-            setting: "level"
-            inverted: true
+            setting: adaptive.setting
+            inputSession: adaptive.session
+            onSelected: amount => adaptive.select(100 - amount)
         }
         QQC.Label { text: root.api.translate("More noise"); font.pixelSize: 12 }
     }
@@ -139,8 +145,8 @@ ColumnLayout {
                   root.api.translate("AirPods haven’t confirmed that Off mode is available.") :
               root.api.ready && root.api.supports("one") && !(root.api.state.modes ?? []).includes(2) ?
                   root.api.translate("Wear both AirPods or turn on Noise Cancellation with One AirPod in Audio and playback.") :
-              root.api.settings.mode === 4 && level.awaitingReport ? root.api.translate("Adaptive level sent") :
+              root.api.settings.mode === 4 && adaptive.pending?.state === "sent" ? root.api.translate("Adaptive level sent") :
               root.api.settings.mode === 4 && (root.api.state.device?.settings?.level === undefined ||
-                                                root.api.sent.level !== undefined) ? root.adaptiveLabel : ""
+                                                adaptive.pending) ? adaptive.label : ""
     }
 }
