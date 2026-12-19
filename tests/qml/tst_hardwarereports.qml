@@ -305,11 +305,18 @@ TestCase {
         const firstReply = delayedReply
         field.activated(2)
         // The second reply can arrive while the first call is still in flight.
-        report({}, {press: 0}, "demo-0", {press: 2})
-        delayedReply({isError: !data.accepted, error: {message: "Command failed"}})
-        compare(field.currentIndex, data.accepted ? 0 : 1)
-        firstReply({isError: false})
+        delayedReply(data.accepted ? {isError: false, value: "3"}
+                                   : {isError: true, error: {message: "Command failed"}})
+        const chosen = data.accepted ? 2 : 1
+        compare(field.currentIndex, chosen)
+        firstReply({isError: false, value: "2"})
+        compare(field.currentIndex, chosen)
+        verify(field.Accessible.name.endsWith(bridge.translate("sent")))
+        report({}, {}, "demo-0", {press: 1}, {press: {value: 1, state: "sent"}}, 2)
+        compare(field.currentIndex, chosen)
+        report({}, {press: 0}, "demo-0", {press: chosen}, {}, data.accepted ? 4 : 3)
         compare(field.currentIndex, 0)
+        compare(field.Accessible.name, bridge.translate("Press speed"))
     }
 
     function test_picker_error_data() {
@@ -338,15 +345,17 @@ TestCase {
         keyClick(Qt.Key_Down)
         verify(hint.visible)
         compare(hint.text, bridge.translate("Press twice to mute or unmute."))
-        report({}, {}, "demo-0", {}, {calls: {value: 1, state: "sent"}})
-        delayedReply({isError: false})
+        delayedReply({isError: false, value: "2"})
+        compare(field.currentIndex, 1)
         verify(field.Accessible.name.endsWith(bridge.translate("sent")))
         keyClick(Qt.Key_Up)
-        report({}, {calls: 1}, "demo-0", {calls: 0}, {calls: {value: 0, state: "sent"}})
-        delayedReply({isError: false})
+        delayedReply({isError: false, value: "3"})
+        report({}, {}, "demo-0", {calls: 1}, {calls: {value: 1, state: "sent"}}, 2)
+        compare(field.currentIndex, 0)
+        report({}, {}, "demo-0", {calls: 0}, {calls: {value: 0, state: "sent"}}, 3)
         compare(field.currentIndex, 0)
         compare(hint.text, bridge.translate("Press twice to end the call."))
-        report({calls: 0}, {calls: 1}, "demo-0", {calls: 0})
+        report({calls: 0}, {calls: 1}, "demo-0", {calls: 0}, {}, 4)
         compare(field.currentIndex, 1)
         compare(field.Accessible.name, bridge.translate("Single press on a call"))
         compare(commands, [["demo-0", "remember.calls", "1"], ["demo-0", "remember.calls", "0"]])
@@ -381,6 +390,20 @@ TestCase {
         compare(commands.length, 2)
     }
 
+    Component { id: lazyPage; Pods.Hardware {} }
+
+    function test_picker_opened_after_legacy_write() {
+        bridge.state = {status: "ready", current: "demo-0", device: {
+            model: {controls: ["press"]}, settings: {press: 1}, sent: {press: 2}}}
+        const popup = createTemporaryObject(lazyPage, test, {api: bridge})
+        const field = findChild(popup, "press")
+        compare(field.currentIndex, 2)
+        verify(field.Accessible.name.endsWith(bridge.translate("sent")))
+        tryVerify(() => field.Accessible.name.endsWith(bridge.translate("unconfirmed")), 5500)
+        compare(field.currentIndex, 2)
+        compare(commands.length, 0)
+    }
+
     function test_picker_empty_pending_edits_overrides_sent() {
         report({press: 2}, {press: 1})
         const field = findChild(page, "press")
@@ -390,15 +413,18 @@ TestCase {
     }
 
     function test_picker_default_and_saved() {
+        delay = true
         const field = findChild(page, "press")
         report({}, {press: undefined})
         compare(field.currentIndex, 0)
         verify(field.Accessible.name.endsWith(bridge.translate("widget default")))
         field.activated(0)
         compare(commands, [["demo-0", "remember.press", "0"]])
-        report({}, {press: undefined}, "demo-0", {press: 0})
+        delayedReply({isError: false, value: "2"})
+        verify(field.Accessible.name.endsWith(bridge.translate("sent")))
+        report({}, {press: undefined}, "demo-0", {press: 0}, {}, 2)
         verify(field.Accessible.name.endsWith(bridge.translate("saved")))
-        report({}, {press: 0}, "demo-0", {press: 0})
+        report({}, {press: 0}, "demo-0", {press: 0}, {}, 3)
         compare(field.Accessible.name, bridge.translate("Press speed"))
     }
 
@@ -422,18 +448,18 @@ TestCase {
         const field = findChild(page, "hold")
         field.activated(2)
         const oldReply = delayedReply
-        report({}, {hold: 1}, "demo-1")
+        report({}, {hold: 1}, "demo-1", {}, {}, 2)
         compare(field.currentIndex, 1)
         field.activated(0)
         oldReply({isError: true, error: {message: "Device changed"}})
         compare(field.currentIndex, 0)
-        bridge.state = {status: "offline", current: "demo-1"}
+        bridge.state = {status: "offline", current: "demo-1", revision: 4}
         const missing = {hold: undefined}
-        report({}, missing, "demo-1", {hold: 2}, {hold: {value: 2, state: "sent"}})
-        delayedReply({isError: false})
+        report({}, missing, "demo-1", {hold: 2}, {hold: {value: 2, state: "sent"}}, 5)
+        delayedReply({isError: false, value: "3"})
         compare(field.currentIndex, 2)
         verify(field.Accessible.name.endsWith(bridge.translate("sent")))
-        report({}, missing, "demo-1", {hold: 2}, {hold: {value: 2, state: "unconfirmed"}})
+        report({}, missing, "demo-1", {hold: 2}, {hold: {value: 2, state: "unconfirmed"}}, 6)
         compare(field.currentIndex, 2)
         verify(field.Accessible.name.endsWith(bridge.translate("unconfirmed")))
         compare(commands.length, 2)

@@ -105,18 +105,19 @@ TestCase {
 
     function test_crown_until_reply() {
         const model = {number: "A2096", controls: ["crown"]}
-        report({device: {model, settings: {crown: 0}}})
+        report({revision: 1, device: {model, settings: {crown: 0}, pendingEdits: {}}})
         const button = open("Hardware", "crown")
         mouseClick(button)
         verify(button.enabledValue)
         replies[0]({isError: true, error: {message: "Service busy"}})
         verify(!button.enabledValue)
         mouseClick(button)
+        replies[1]({isError: false, value: "2"})
+        verify(button.enabledValue && button.text.endsWith(bridge.translate("sent")))
         const pendingEdits = {crown: {value: 1, state: "unconfirmed"}}
-        report({device: {model, settings: {}, pendingEdits}})
-        replies[1]({isError: false})
+        report({revision: 3, device: {model, settings: {}, pendingEdits}})
         verify(button.enabledValue && button.text.endsWith(bridge.translate("unconfirmed")))
-        report({device: {model, settings: {crown: 0}}})
+        report({revision: 4, device: {model, settings: {crown: 0}, pendingEdits: {}}})
         verify(!button.enabledValue)
         compare(commands.length, 2)
     }

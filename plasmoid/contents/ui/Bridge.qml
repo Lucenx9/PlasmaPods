@@ -140,8 +140,10 @@ QtObject {
     property string previous: ""
     // A restart between Wait calls can reset the revision without a failed reply.
     readonly property DBus.DBusServiceWatcher serviceWatcher: DBus.DBusServiceWatcher {
+        property int generation: 0
         watchedService: root.service
         onRegisteredChanged: if (!registered) {
+            generation++
             root.previous = ""
             root.state = {}
         }
@@ -193,7 +195,9 @@ QtObject {
         retry.restart()
     }
     function watch() {
+        const generation = serviceWatcher.generation
         call("Wait", [previous], reply => {
+            if (generation !== serviceWatcher.generation) return Qt.callLater(root.watch)
             // Plasma wraps strings in DBus.string, even on an unchanged idle reply.
             const payload = reply.isError ? "" : String(reply.value ?? "")
             if (!payload) return resetWatch()
@@ -205,10 +209,10 @@ QtObject {
                     return resetWatch()
                 }
                 if (typeof next?.status !== "string") return resetWatch()
-                if ((next.revision ?? 0) >= revision) {
-                    previous = payload
-                    state = next
-                }
+                // Only one Wait is in flight. A lower revision starts a new service
+                // sequence. Reusing the old payload would make every Wait return immediately.
+                previous = payload
+                state = next
             }
             Qt.callLater(root.watch)
         })

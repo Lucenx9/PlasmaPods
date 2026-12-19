@@ -10,7 +10,8 @@ QtObject {
     readonly property double revision: api.revision
     // Older services leave the choice in sent until a Reading arrives.
     readonly property int legacyValue: api.state.device?.pendingEdits === undefined ? (api.sent[setting] ?? -1) : -1
-    readonly property ReadbackTimer legacyTimer: ReadbackTimer {}
+    readonly property Timer legacyTimer: Timer { interval: 4000 }
+    Component.onCompleted: if (legacyValue >= 0) legacyTimer.restart()
     onLegacyValueChanged: {
         if (legacyValue >= 0) legacyTimer.restart()
         else legacyTimer.stop()
