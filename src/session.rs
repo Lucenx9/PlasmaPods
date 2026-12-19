@@ -416,13 +416,13 @@ impl App<'_> {
             }
             ("history", 1, "ready") if self.state.history_enabled => Ok(()),
             ("history", 1, "ready") => {
-                // Fallback preferences can hide an existing opt-in and its saved readings.
-                self.prefs
-                    .ensure_loaded()
-                    .context("Could not save settings")?;
-                // Save the opt-in before deleting readings, so a failed save keeps them.
+                // A failed save must leave existing readings intact.
                 self.preference("history", 1)?;
-                self.history.clear(&key, self.state.demo)?;
+                if let Err(error) = self.history.clear(&key, self.state.demo) {
+                    // Otherwise a restart could show readings from before this opt-in.
+                    self.preference("history", 0)?;
+                    return Err(error);
+                }
                 // Cached levels can populate the chart but aren't a new report.
                 self.history
                     .snapshot(&key, self.state.session.device.levels, self.state.demo)
