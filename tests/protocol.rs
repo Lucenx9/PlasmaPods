@@ -170,13 +170,19 @@ fn rapid_conversation_reversal_keeps_off_through_the_first_on_report() {
             .unwrap();
         session.report(&on).unwrap();
         assert_eq!(session.device.settings["conversation"], 1);
-        assert_eq!(session.device.sent["conversation"], 0);
+        assert_eq!(
+            serde_json::to_value(&session).unwrap()["device"]["pendingEdits"],
+            serde_json::json!({"conversation": {"value": 0, "state": "sent"}})
+        );
         assert_eq!(
             session.device.conversation(&conversation_packet(1), 25),
             None
         );
         session.report(&final_report).unwrap();
-        assert!(session.device.sent.is_empty());
+        assert_eq!(
+            serde_json::to_value(&session).unwrap()["device"]["pendingEdits"],
+            serde_json::json!({})
+        );
         assert_eq!(session.device.conversation_disabled(), final_report == off);
     }
 }

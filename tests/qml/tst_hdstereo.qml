@@ -3,18 +3,17 @@ import QtTest
 import "../../plasmoid/contents/ui" as Pods
 
 TestCase {
+    id: test
     name: "HdStereo"
     when: windowShown
     visible: true
     width: 335
     height: 500
 
-    Pods.Bridge {
+    ToggleBridge {
         id: bridge
-        property var commands: []
         property var forgetReply
         property var sideReplies: []
-        function watch() {}
         function send(key, value, finished) {
             commands.push([key, value])
             if (key === "microphone") sideReplies.push(finished ?? (() => {}))
@@ -172,24 +171,27 @@ TestCase {
 
     function test_reverse_side(data) {
         const model = {controls:["microphone"]}
-        function report(side) {
+        function reading(side, revision) {
             const settings = side === undefined ? {} : {microphone:side}
-            bridge.state = {status:"ready", current:"first", hdMic:"off", microphoneSide:side ?? 0,
-                            device:{model, settings}}
+            bridge.publish(test, {status:"ready", current:"first", hdMic:"off", revision,
+                                 microphoneSide:side ?? 0, device:{model, settings, pendingEdits:{}}})
         }
-        report(data.missing ? undefined : 0)
+        reading(data.missing ? undefined : 0, 1)
         const picker = findChild(mic, "micPicker")
         selectSide(1)
-        if (data.tag !== "pending") bridge.sideReplies[0](true)
+        if (data.tag !== "pending") bridge.sideReplies[0](true, 2)
         selectSide(0)
         compare(bridge.commands, [["microphone", 1], ["microphone", 0]])
         const rejected = data.tag === "rejected"
-        bridge.sideReplies[1](!rejected)
-        report(1)
-        if (data.tag === "pending") bridge.sideReplies[0](true)
+        bridge.sideReplies[1](!rejected, rejected ? 0 : 4)
+        reading(1, 3)
+        if (data.tag === "pending") bridge.sideReplies[0](true, 2)
         compare(picker.text, bridge.translate(rejected ? "Right" : "Automatic"))
-        if (rejected) selectSide(0)
-        report(0)
+        if (rejected) {
+            selectSide(0)
+            bridge.sideReplies[2](true, 4)
+        }
+        reading(0, 5)
         compare(picker.text, bridge.translate("Automatic"))
         selectSide(0)
         compare(bridge.commands.length, rejected ? 3 : 2)
@@ -203,10 +205,10 @@ TestCase {
         const model = {controls:["microphone"]}
         const state = {status:"ready", current:"first", hdMic:"off", microphoneSide:0,
                        device:{model, settings:{microphone:0}}}
-        bridge.state = state
+        bridge.publish(test, state)
         selectSide(2)
-        if (data.tag === "reconnect") bridge.state = {status:"offline", current:"first"}
-        bridge.state = Object.assign({}, state, {current:data.tag === "switch" ? "second" : "first"})
+        if (data.tag === "reconnect") bridge.publish(test, {status:"offline", current:"first"})
+        bridge.publish(test, Object.assign({}, state, {current:data.tag === "switch" ? "second" : "first"}))
         compare(findChild(mic, "micPicker").text, bridge.translate("Automatic"))
         selectSide(1)
         bridge.sideReplies[0](false)
@@ -214,17 +216,21 @@ TestCase {
         compare(bridge.commands, [["microphone", 2], ["microphone", 1]])
     }
 
-    function test_missing_side_report() {
+    function test_missing_side_reading() {
         const model = {controls:["microphone"]}
-        bridge.state = {status:"ready", current:"first", hdMic:"off", device:{model}}
+        const state = {status:"ready", current:"first", hdMic:"off", revision:1, device:{model, pendingEdits:{}}}
+        bridge.publish(test, state)
         const label = findChild(mic, "micLabel")
         const picker = findChild(mic, "micPicker")
         selectSide(2)
-        bridge.sideReplies[0](true)
+        bridge.sideReplies[0](true, 2)
         verify(label.text.endsWith(bridge.translate("sent")))
         compare(picker.text, bridge.translate("Left"))
-        tryCompare(picker, "text", bridge.translate("Automatic"), 5500)
-        verify(label.text.endsWith(bridge.translate("default")))
+        const pendingEdits = {microphone: {value: 2, state: "unconfirmed"}}
+        bridge.publish(test, Object.assign({}, state, {revision: 3, microphoneSide: 2, device: {model, pendingEdits}}))
+        compare(picker.text, bridge.translate("Left"))
+        verify(label.text.endsWith(bridge.translate("unconfirmed")))
+        selectSide(2)
         compare(bridge.commands, [["microphone", 2]])
     }
 

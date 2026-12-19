@@ -65,6 +65,12 @@ impl PendingEdits {
             self.0.remove(key);
             return;
         }
+        // Allow Off gates access to Off mode. A rejected earlier write can return
+        // the latest value, so count one Reading per write before confirming it.
+        if key == "allowOff" && edit.writes.len() > 1 {
+            edit.writes.remove(0);
+            return;
+        }
         match edit.writes.iter().position(|&write| write == value) {
             Some(answered) if value != edit.value => {
                 edit.writes.drain(..=answered);

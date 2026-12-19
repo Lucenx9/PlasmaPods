@@ -220,19 +220,32 @@ fn off_requires_confirmation_for_direct_and_stem_selection() {
 #[test]
 fn an_earlier_enable_report_cannot_unlock_off_after_disabling_it() {
     for (number, readback) in [("A3048", OFF_BLOCKED), ("A3063", OFF_ALLOWED)] {
-        let mut d = Device::default();
-        assert!(d.receive(&info(number)));
-        d.mark_sent("allowOff", 1);
-        d.mark_sent("allowOff", 0);
-        assert!(d.receive(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0]));
-        assert!(!d.receive(&[4, 0, 4, 0, 9, 0, 0x34, 0, 0, 0, 0]));
-        assert!(d.receive(&OFF_ALLOWED));
-        assert_off_available(&d, false);
-        assert_eq!((d.settings["allowOff"], d.sent["allowOff"]), (1, 0));
+        let mut session = Session::new("ready", false);
+        session.report(&info(number)).unwrap();
+        session.sent("allowOff", 1);
+        session.sent("allowOff", 0);
+        session
+            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
+            .unwrap();
+        assert!(
+            session
+                .report(&[4, 0, 4, 0, 9, 0, 0x34, 0, 0, 0, 0])
+                .is_none()
+        );
+        session.report(&OFF_ALLOWED).unwrap();
+        assert_off_available(&session.device, false);
+        assert_eq!(session.device.settings["allowOff"], 1);
+        assert_eq!(
+            serde_json::to_value(&session).unwrap()["device"]["pendingEdits"],
+            serde_json::json!({"allowOff": {"value": 0, "state": "sent"}})
+        );
 
-        assert!(d.receive(&readback));
-        assert!(d.sent.is_empty());
-        assert_off_available(&d, readback == OFF_ALLOWED);
+        session.report(&readback).unwrap();
+        assert_eq!(
+            serde_json::to_value(&session).unwrap()["device"]["pendingEdits"],
+            serde_json::json!({})
+        );
+        assert_off_available(&session.device, readback == OFF_ALLOWED);
     }
 }
 
@@ -240,22 +253,30 @@ fn an_earlier_enable_report_cannot_unlock_off_after_disabling_it() {
 fn off_permission_waits_for_the_latest_change_in_a_burst() {
     for (first, second, reports, final_report) in [
         (1, 0, [OFF_ALLOWED, OFF_BLOCKED], OFF_ALLOWED),
+        // A final rejection after On → Off → On also ends the Pending edit.
+        (1, 0, [OFF_ALLOWED, OFF_BLOCKED], OFF_BLOCKED),
         (0, 1, [OFF_BLOCKED, OFF_ALLOWED], OFF_BLOCKED),
         // The first disable was rejected. Both earlier writes can report On.
         (0, 1, [OFF_ALLOWED, OFF_ALLOWED], OFF_BLOCKED),
     ] {
-        let mut d = Device::default();
-        assert!(d.receive(&info("A3063")));
+        let mut session = Session::new("ready", false);
+        session.report(&info("A3063")).unwrap();
         for value in [first, second, first] {
-            d.mark_sent("allowOff", value);
+            session.sent("allowOff", value);
         }
         for report in reports {
-            assert!(d.receive(&report));
-            assert_eq!(d.sent.get("allowOff"), Some(&first));
-            assert_off_available(&d, false);
+            session.report(&report).unwrap();
+            assert_eq!(
+                serde_json::to_value(&session).unwrap()["device"]["pendingEdits"],
+                serde_json::json!({"allowOff": {"value": first, "state": "sent"}})
+            );
+            assert_off_available(&session.device, false);
         }
-        assert!(d.receive(&final_report));
-        assert!(d.sent.is_empty());
-        assert_off_available(&d, first == 1);
+        session.report(&final_report).unwrap();
+        assert_eq!(
+            serde_json::to_value(&session).unwrap()["device"]["pendingEdits"],
+            serde_json::json!({})
+        );
+        assert_off_available(&session.device, final_report == OFF_ALLOWED);
     }
 }

@@ -62,10 +62,10 @@ QtObject {
     readonly property var listeningMode: legacyMode || modeChoice.value
     readonly property bool modePending: !!legacyMode || modeChoice.inFlight.length > 0 || modeChoice.pending?.state === "sent"
     // The panel and the tray action can both change Conversation Awareness.
-    readonly property SettingRequest conversation: SettingRequest {
+    readonly property HardwareChoice conversation: HardwareChoice {
         api: root
         setting: "conversation"
-        deviceSetting: true
+        title: root.translate("Conversation Awareness")
     }
     readonly property bool multiple: (state.pairs?.length ?? 0) > 1
     readonly property int panelLevel: {

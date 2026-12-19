@@ -75,11 +75,11 @@ TestCase {
             verify(!toggle.visible)
             for (const language of [1, 2]) {
                 bridge.state = { status: "ready", language, device: Object.assign({}, device, {
-                    settings: { optimized: 1 }, sent: { optimized: 0 }
+                    settings: { optimized: 1 }, pendingEdits: { optimized: { value: 0, state: "sent" } }
                 }) }
                 waitForRendering(ring, 100)
                 verify(toggle.visible)
-                verify(toggle.enabledValue)
+                verify(!toggle.enabledValue)
                 verify(toggle.text.endsWith(bridge.translate("sent")))
                 compare(findChild(ring, "optimizedStatus").text, language === 2 ? "Ottimizzata" : "Optimized")
                 compare(ring.level, 80)

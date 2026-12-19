@@ -32,6 +32,21 @@ fn a_write_is_published_as_sent() {
 }
 
 #[test]
+fn the_microphone_side_waits_for_its_reading() {
+    let mut session = session();
+    let left = [4, 0, 4, 0, 9, 0, 0x01, 2, 0, 0, 0];
+    assert_eq!(session.device.command("microphone", 2), Some(left));
+    session.sent("microphone", 2);
+    assert_eq!(
+        published(&session),
+        json!({"microphone": {"value": 2, "state": "sent"}})
+    );
+    session.report(&left).unwrap();
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["microphone"], 2);
+}
+
+#[test]
 fn a_matching_reading_confirms_the_edit() {
     let mut session = session();
     session.sent("press", 2);
