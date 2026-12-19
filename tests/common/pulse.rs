@@ -2,18 +2,7 @@ use anyhow::Result;
 use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
 use tokio::time::{Duration, sleep, timeout};
 
-// Run the async worker with only a fake pactl on its PATH.
-pub fn isolated(exercise: fn() -> Result<()>) -> Result<()> {
-    if env::var_os("PLASMAPODS_FAKE_PULSE").is_some() {
-        assert_eq!(env::var_os("PATH").unwrap(), env::current_dir()?);
-        return exercise();
-    }
-    let temp = tempfile::tempdir()?;
-    let dir = temp.path();
-    let fake = dir.join("pactl");
-    fs::write(
-        &fake,
-        r#"#!/bin/sh
+const PACTL: &str = r#"#!/bin/sh
 set -eu
 case "$1" in
 --format=json)
@@ -44,6 +33,15 @@ set-sink-volume)
     index=42
     if test -f index; then read -r index <index; fi
     test "$2" = "$index" || test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
+    if test -f fail-twice; then
+        count=0
+        if test -f write-failures; then read -r count <write-failures; fi
+        if test "$count" -lt 2; then
+            printf '%s\n' $((count + 1)) >write-failures
+            if test "$count" = 1 && test -f vanish-on-second-failure; then : >gone; fi
+            exit 1
+        fi
+    fi
     if test -f fail-write && ! test -f failed; then
         if test -f manual; then printf '12500\n' >volume; fi
         : >failed
@@ -58,8 +56,18 @@ set-sink-volume)
     fi;;
 *) exit 1;;
 esac
-"#,
-    )?;
+"#;
+
+// Run the async worker with only a fake pactl on its PATH.
+pub fn isolated(exercise: fn() -> Result<()>) -> Result<()> {
+    if env::var_os("PLASMAPODS_FAKE_PULSE").is_some() {
+        assert_eq!(env::var_os("PATH").unwrap(), env::current_dir()?);
+        return exercise();
+    }
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let fake = dir.join("pactl");
+    fs::write(&fake, PACTL)?;
     fs::set_permissions(&fake, fs::Permissions::from_mode(0o700))?;
     let status = Command::new(env::current_exe()?)
         .arg("--exact")

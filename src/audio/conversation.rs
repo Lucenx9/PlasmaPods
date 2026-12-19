@@ -140,7 +140,13 @@ impl Fade {
             Ok(owned) => owned,
             Err(_) => {
                 (self.expected, self.steps) = previous;
-                self.try_advance(address).await.unwrap_or(false)
+                match self.try_advance(address).await {
+                    Ok(owned) => owned,
+                    Err(_) => {
+                        (self.expected, self.steps) = previous;
+                        false
+                    }
+                }
             }
         }
     }
