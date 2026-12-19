@@ -55,7 +55,7 @@ pub(super) fn app(bus: &Connection) -> App<'_> {
     }
 }
 
-pub(super) fn request(key: &str, value: u8) -> (Request, oneshot::Receiver<Result<()>>) {
+pub(super) fn request(key: &str, value: u8) -> (Request, oneshot::Receiver<Result<u64>>) {
     let (reply, result) = oneshot::channel();
     (
         Request {
@@ -159,15 +159,39 @@ async fn failed_bluez_read_keeps_the_link_preset_and_app_profile() -> Result<()>
 }
 
 #[tokio::test]
+async fn revision_tracks_changes_across_session_resets() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let revision = |app: &App<'_>| -> Result<u64> {
+        let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
+        state["revision"].as_u64().context("missing revision")
+    };
+    app.publish()?;
+    let initial = revision(&app)?;
+    app.publish()?;
+    assert_eq!(revision(&app)?, initial);
+    app.state.language = 2;
+    app.publish()?;
+    assert_eq!(revision(&app)?, initial + 1);
+    app.reset("offline");
+    app.publish()?;
+    assert_eq!(revision(&app)?, initial + 2);
+    Ok(())
+}
+
+#[tokio::test]
 async fn idle_command_publishes_before_reply() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     app.publish()?;
     let (req, reply) = request("language", 2);
     assert!(!app.idle(req).await);
-    reply.await??;
     let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
     assert_eq!(state["language"], 2);
+    // A later publish must not change the revision carried by this reply.
+    app.state.language = 1;
+    app.publish()?;
+    assert_eq!(state["revision"], reply.await??);
     Ok(())
 }
 
@@ -193,7 +217,8 @@ async fn successful_disconnect_withdraws_serials_before_reply() -> Result<()> {
     app.publish()?;
     let (req, reply) = request("disconnect", 1);
     app.finish_request(req, Ok(()), true)?;
-    reply.await??;
+    let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
+    assert_eq!(state["revision"], reply.await??);
     assert_eq!(app.tx.borrow().serials, [None, None, None]);
     Ok(())
 }
@@ -208,7 +233,7 @@ async fn stalled_open_does_not_block_requests() -> Result<()> {
     tx.send(req).await.unwrap();
     let opening = app.open_link(std::future::pending(), std::future::pending());
     tokio::select! {
-        result = reply => result??,
+        result = reply => { result??; },
         _ = opening => panic!("interrupted pending connection"),
         _ = tokio::time::sleep(Duration::from_millis(250)) => panic!("request blocked during open"),
     }

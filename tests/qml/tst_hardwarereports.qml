@@ -23,12 +23,12 @@ TestCase {
     }
     Pods.Hardware { id: page; api: bridge; width: parent.width }
 
-    function report(sent = {}, changes = {}, current = "demo-0", savedControls = sent, pendingEdits = {}) {
+    function report(sent = {}, changes = {}, current = "demo-0", savedControls = sent, pendingEdits = {}, revision = 1) {
         const settings = {cycle: 6, optimized: 1, swipe: 1, chime: 60, press: 0, hold: 0, calls: 0, swipeInterval: 1}
         const model = {number: "A3063", controls: Object.keys(settings)}
         Object.assign(settings, changes)
         for (const key of Object.keys(settings)) if (settings[key] === undefined) delete settings[key]
-        bridge.state = {status: "ready", current, cycle_mask: 14, savedControls,
+        bridge.state = {status: "ready", current, revision, cycle_mask: 14, savedControls,
                         device: {model, sent, pendingEdits, settings}}
     }
     function init() {
@@ -162,6 +162,119 @@ TestCase {
         compare(commands.map(args => args[2]), ["61", "62", "61", data.next])
     }
 
+    function test_picker_skipped_send_data() {
+        return [
+            {tag: "press", reading: 1},
+            {tag: "already-saved", key: "press", reading: 1, saved: true},
+            {tag: "swipeInterval", reading: 2}
+        ]
+    }
+
+    function test_picker_skipped_send(data) {
+        const key = data.key ?? data.tag
+        if (data.saved) report({}, {press: 0}, "demo-0", {press: 1})
+        const field = findChild(page, key)
+        field.forceActiveFocus()
+        delay = true
+        keyClick(Qt.Key_Down)
+        delayedReply({isError: false, value: "2"})
+        keyClick(Qt.Key_Down)
+        delayedReply({isError: false, value: "3"})
+        const settings = {[key]: data.reading}
+        report({}, settings, "demo-0", settings, {}, 2)
+        compare(field.currentIndex, 2)
+        // Wait skips the second Pending edit and delivers the repeated Reading.
+        report({}, settings, "demo-0", {[key]: data.reading + 1}, {}, 4)
+        compare(field.currentIndex, 1)
+        keyClick(Qt.Key_Down)
+        compare(commands[2], ["demo-0", "remember." + key, String(data.reading + 1)])
+    }
+
+    function test_repeated_call_choice_with_skipped_sends_data() {
+        return [{tag: "all-readings", revisions: [2, 3]}, {tag: "skipped-first", revisions: [3]}]
+    }
+
+    function test_repeated_call_choice_with_skipped_sends(data) {
+        const field = findChild(page, "calls")
+        field.forceActiveFocus()
+        delay = true
+        for (const key of [Qt.Key_Down, Qt.Key_Up, Qt.Key_Down]) {
+            keyClick(key)
+            delayedReply({isError: false, value: String(commands.length + 1)})
+        }
+        compare(commands.map(args => args[2]), ["1", "0", "1"])
+        for (const revision of data.revisions) {
+            report({}, {calls: 0}, "demo-0", {calls: revision === 2 ? 1 : 0}, {}, revision)
+            compare(field.currentIndex, 1)
+        }
+        report({}, {calls: 0}, "demo-0", {calls: 1}, {}, 4)
+        compare(field.currentIndex, 0)
+        compare(field.Accessible.name, bridge.translate("Single press on a call"))
+    }
+
+    function test_call_action_before_state_update() {
+        delay = true
+        const field = findChild(page, "calls")
+        field.forceActiveFocus()
+        keyClick(Qt.Key_Down)
+        delayedReply({isError: false, value: "2"})
+        compare(commands, [["demo-0", "remember.calls", "1"]])
+        compare(field.currentIndex, 1)
+        const hint = findChild(page, "doublePressAction")
+        verify(hint.visible)
+        compare(hint.text, bridge.translate("Press twice to mute or unmute."))
+        verify(field.Accessible.name.endsWith(bridge.translate("sent")))
+        report({}, {}, "demo-0", {calls: 1}, {calls: {value: 1, state: "sent"}}, 2)
+        compare(field.currentIndex, 1)
+        report({}, {}, "demo-0", {calls: 1}, {}, 3)
+        compare(field.currentIndex, 0)
+        compare(hint.text, bridge.translate("Press twice to end the call."))
+        compare(field.Accessible.name, bridge.translate("Single press on a call"))
+    }
+
+    function test_picker_intermediate_reading_and_rejected_follow_up() {
+        delay = true
+        const field = findChild(page, "press")
+        field.forceActiveFocus()
+        keyClick(Qt.Key_Down)
+        delayedReply({isError: false, value: "3"})
+        report({}, {press: 0}, "demo-0", {}, {}, 2)
+        keyClick(Qt.Key_Down)
+        compare(commands.map(args => args[2]), ["1", "2"])
+        delayedReply({isError: true, error: {message: "Service busy"}})
+        compare(field.currentIndex, 1)
+        report({}, {press: 0}, "demo-0", {press: 1}, {}, 3)
+        compare(field.currentIndex, 0)
+    }
+
+    function test_picker_switch_with_identical_readings() {
+        delay = true
+        const field = findChild(page, "press")
+        field.activated(1)
+        delayedReply({isError: false, value: "2"})
+        compare(field.currentIndex, 1)
+        report({}, {press: 0}, "demo-1", {}, {}, 3)
+        compare(field.currentIndex, 0)
+    }
+
+    function test_picker_retry_after_expiry() {
+        delay = true
+        const field = findChild(page, "press")
+        const expired = {press: {value: 1, state: "unconfirmed"}}
+        report({}, {}, "demo-0", {press: 1}, expired, 2)
+        field.activated(field.currentIndex)
+        delayedReply({isError: false, value: "3"})
+        verify(field.Accessible.name.endsWith(bridge.translate("sent")))
+        report({}, {}, "demo-0", {press: 1}, {press: {value: 1, state: "sent"}}, 3)
+        field.activated(2)
+        report({}, {}, "demo-0", {press: 1}, expired, 4)
+        compare(field.currentIndex, 2)
+        delayedReply({isError: true, error: {message: "Could not send command"}})
+        compare(field.currentIndex, 1)
+        verify(field.Accessible.name.endsWith(bridge.translate("unconfirmed")))
+        compare(commands.map(args => args[2]), ["1", "2"])
+    }
+
     function test_picker_until_reply() {
         delay = true
         const field = findChild(page, "swipeInterval")
@@ -172,10 +285,10 @@ TestCase {
         compare(field.currentIndex, 2)
         compare(commands.map(args => args[2]), ["2", "3"])
         // Wait can skip both writes and deliver a repeated Reading before either reply.
-        report({}, {swipeInterval: 2}, "demo-0", {swipeInterval: 3})
-        firstReply({isError: false})
+        report({}, {swipeInterval: 2}, "demo-0", {swipeInterval: 3}, {}, 4)
+        firstReply({isError: false, value: "2"})
         compare(field.currentIndex, 2)
-        delayedReply({isError: false})
+        delayedReply({isError: false, value: "3"})
         compare(field.currentIndex, 1)
         compare(field.Accessible.name, bridge.translate("Swipe interval"))
         keyClick(Qt.Key_Down)

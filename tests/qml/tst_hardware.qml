@@ -115,6 +115,14 @@ TestCase {
         tryVerify(() => bridge.settings.calls === 0)
     }
 
+    function test_picker_reply_revision() {
+        let revision = 0
+        bridge.send("press", bridge.settings.press, (accepted, published) => {
+            if (accepted) revision = published
+        })
+        tryVerify(() => revision > 0 && bridge.state.revision >= revision)
+    }
+
     function test_tone_volume_uses_one_commit_per_drag_and_supports_the_keyboard() {
         bridge.send("chime", 50)
         tryVerify(() => bridge.settings.chime === 50)

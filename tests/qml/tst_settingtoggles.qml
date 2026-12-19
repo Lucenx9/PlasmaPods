@@ -77,12 +77,17 @@ TestCase {
         button.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Space)
         compare(commands[0], ["demo-0", key, data.on ? "0" : "1"])
-        if (data.hardware)
-            report({device: {pendingEdits: {[data.tag]: {value: data.on ? 0 : 1, state: "sent"}}}})
-        replies[0]({isError: false})
+        replies[0]({isError: false, value: "2"})
         keyClick(Qt.Key_Space)
         compare(commands[1], ["demo-0", key, data.on ? "1" : "0"])
         compare(button.enabledValue, !!data.on)
+        if (data.hardware) {
+            replies[1]({isError: false, value: "3"})
+            report({revision: 2, device: {pendingEdits: {[data.tag]: {value: data.on ? 0 : 1, state: "sent"}}}})
+            compare(button.enabledValue, !!data.on)
+            report({revision: 3})
+            compare(button.enabledValue, !!data.on)
+        }
     }
 
     function test_history_intermediate_report() {

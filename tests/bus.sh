@@ -17,13 +17,13 @@ s=json.load(sys.stdin)
 assert s["pause"] and s["resume"] and not s["pauseLast"] and not s["duckResume"], (s["pause"], s["resume"], s["pauseLast"], s["duckResume"])'
 test "$(call SerialNumbers | python3 -c 'import sys,json;print(json.load(sys.stdin)[0])')" = DEMO123
 [[ $before != *DEMO123* ]]
-call Set ss rename "Caffè"
-call Wait s "" | python3 -c 'import sys,json;assert json.load(sys.stdin)["name"]=="Caffè"'
+revision=$(call Set ss rename "Caffè")
+call Wait s "" | python3 -c 'import sys,json;s=json.load(sys.stdin); assert s["name"]=="Caffè" and s["revision"]==int(sys.argv[1])' "$revision"
 if busctl --user call "$name" /PlasmaPods "$name" Set ss rename "   " 2>/dev/null; then exit 1; fi
 echo "$before" | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["demo"] and s["device"]["levels"]==[86,92,64]'
 call Set ss microphone 2
-call SetFor sss demo-0 hdMic 1
-call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["hdMic"]=="active" and s["device"]["settings"]["microphone"]==2'
+revision=$(call SetFor sss demo-0 hdMic 1)
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["hdMic"]=="active" and s["device"]["settings"]["microphone"]==2 and s["revision"]==int(sys.argv[1])' "$revision"
 if busctl --user call "$name" /PlasmaPods "$name" Set ss hdMic 2 2>/dev/null; then exit 1; fi
 call Set ss hdMic 0
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["hdMic"]=="off" and s["device"]["settings"]["microphone"]==2'

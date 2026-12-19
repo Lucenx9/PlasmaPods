@@ -9,7 +9,9 @@ Picker {
     property var choices: []
     readonly property var latest: choices[choices.length - 1]
     readonly property int submittedIndex: latest?.index ?? -1
-    readonly property bool sending: !!latest && latest !== readback.lastAccepted
+    readonly property bool sending: !!latest && !latest.revision && latest !== readback.lastAccepted
+    readonly property double revision: api.state.revision ?? 0
+    onRevisionChanged: if (choices[0]?.revision <= revision) choices = choices.slice(1)
     currentIndex: submittedIndex >= 0 ? submittedIndex : reportedIndex
 
     function restoreIndex() {
@@ -27,7 +29,8 @@ Picker {
         onTriggered: if (picker.latest === lastAccepted) picker.choices = []
     }
     onReportedIndexChanged: {
-        if (!latest || reportedIndex < 0) return
+        // Only older services without revisions need to reconcile by index.
+        if (revision || !latest || reportedIndex < 0) return
         const index = choices.findIndex(item => item.index === reportedIndex)
         if (index >= 0 && index < choices.length - 1 && latest.intermediate !== reportedIndex) {
             latest.intermediate = reportedIndex
@@ -43,12 +46,20 @@ Picker {
         const choice = {index}
         choices = choices.concat([choice])
         const target = picker
-        api.send(key, amount, accepted => {
+        api.send(key, amount, (accepted, published) => {
             if (reset) reset(accepted)
-            if (!target || !target.choices.includes(choice)) return
+            if (!target) return
+            const position = target.choices.indexOf(choice)
+            if (position < 0) return
+            if (accepted && published) {
+                const newer = target.choices.slice(position + 1)
+                if (published > target.revision) newer.unshift({index, revision: published})
+                target.choices = newer
+                return
+            }
             if (accepted) readback.startFor(choice, target.choices)
             else target.choices = target.choices.filter(item => item !== choice)
-            if (target.sending) return
+            if (target.revision || target.sending) return
             if (readback.expired(target.latest) ||
                     (target.choices.length === 1 && target.reportedIndex === target.submittedIndex))
                 target.choices = []

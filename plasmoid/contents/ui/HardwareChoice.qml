@@ -7,24 +7,34 @@ QtObject {
     required property string setting
     required property string title
     readonly property string pair: api.ready ? api.current : ""
-    readonly property var pending: api.state.device?.pendingEdits?.[setting]
+    readonly property double revision: api.state.revision ?? 0
+    readonly property var pending: waiting ?? api.state.device?.pendingEdits?.[setting]
     readonly property var value: inFlight[inFlight.length - 1]?.value ?? pending?.value ?? api.fallbackSettings[setting]
     readonly property string label: pending ? title + " · " + api.translate(pending.state)
                                             : api.fallbackLabel(setting, title)
     property var inFlight: []
-    onPairChanged: inFlight = []
+    // SetFor and Wait are independent calls. Keep the accepted choice until Wait catches up.
+    property var waiting: null
+    onRevisionChanged: if (waiting && revision >= waiting.revision) waiting = null
+    onPairChanged: {
+        inFlight = []
+        waiting = null
+    }
 
     function select(value) {
         const edit = {value}
         inFlight = inFlight.concat([edit])
         const target = choice
-        api.send(setting, value, accepted => {
+        api.send(setting, value, (accepted, published) => {
             if (!target) return
             const index = target.inFlight.indexOf(edit)
             if (index < 0) return
-            // A successful reply supersedes older calls. A failure drops only this choice.
-            target.inFlight = accepted ? target.inFlight.slice(index + 1)
-                                       : target.inFlight.filter(item => item !== edit)
+            if (!accepted) {
+                target.inFlight = target.inFlight.filter(item => item !== edit)
+                return
+            }
+            target.waiting = published > target.revision ? {value, revision: published, state: "sent"} : null
+            target.inFlight = target.inFlight.slice(index + 1)
         })
     }
 }

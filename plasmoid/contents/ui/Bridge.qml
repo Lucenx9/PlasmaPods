@@ -128,6 +128,14 @@ QtObject {
     onReadyChanged: { commandId++; lastError = "" }
     onCurrentChanged: { commandId++; lastError = "" }
     property string previous: ""
+    // A restart between Wait calls can reset the revision without a failed reply.
+    readonly property DBus.DBusServiceWatcher serviceWatcher: DBus.DBusServiceWatcher {
+        watchedService: root.service
+        onRegisteredChanged: if (!registered) {
+            root.previous = ""
+            root.state = {}
+        }
+    }
     readonly property var pending: new Set()
     property Timer retry: Timer {
         interval: 2500
@@ -161,7 +169,11 @@ QtObject {
         const args = [remember ? "remember." + key : key, String(value)]
         if (current) args.unshift(current)
         call(current ? "SetFor" : "Set", args, reply => {
-            if (finished) finished(!reply.isError)
+            if (finished) {
+                // Older services returned "ok" without a revision.
+                const revision = reply.isError ? 0 : Number(String(reply.value ?? "")) || 0
+                finished(!reply.isError, revision)
+            }
             if (id === commandId && reply.isError) lastError = reply.error.message
         })
     }
@@ -183,8 +195,10 @@ QtObject {
                     return resetWatch()
                 }
                 if (typeof next?.status !== "string") return resetWatch()
-                previous = payload
-                state = next
+                if ((next.revision ?? 0) >= (state.revision ?? 0)) {
+                    previous = payload
+                    state = next
+                }
             }
             Qt.callLater(root.watch)
         })

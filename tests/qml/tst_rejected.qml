@@ -603,6 +603,42 @@ TestCase {
         }
     }
 
+    function test_preference_snapshot_before_newer_reply_data() {
+        return [{tag: "duck", page: playback, first: 15, external: 40},
+                {tag: "languagePicker", page: language, first: 1, external: 0}]
+    }
+
+    function test_preference_snapshot_before_newer_reply(data) {
+        const original = bridge.state
+        const key = data.tag === "duck" ? "duck" : "language"
+        function snapshot(revision, value) {
+            bridge.state = Object.assign({}, original, {revision, [key]: value})
+        }
+        try {
+            deferReply = true
+            snapshot(1, data.first)
+            showPage(data.page)
+            const field = findChild(data.page, data.tag)
+            field.activated(1)
+            pendingReply({isError: false, value: "2"})
+            field.activated(2)
+            snapshot(3, data.external)
+            compare(field.currentIndex, 2)
+            pendingReply({isError: false, value: "5"})
+            snapshot(4, data.first)
+            compare(field.currentIndex, 2)
+            verify(!field.sending)
+            // A newer external change supersedes the successful preference edit.
+            snapshot(6, data.external)
+            compare(field.currentIndex, data.tag === "duck" ? 3 : 0)
+            compare(commands, 2)
+        } finally {
+            deferReply = false
+            pendingReply = null
+            bridge.state = original
+        }
+    }
+
     function test_picker_language_during_command() {
         const original = bridge.state
         try {
