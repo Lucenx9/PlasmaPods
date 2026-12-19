@@ -23,10 +23,8 @@ Item {
 
     function run(action) {
         if (running || !["probe", "start", "apt", "dnf", "pacman", "user"].includes(action)) return
-        if (action !== "probe") {
-            failure = 0
-            updatesIncomplete = false
-        }
+        if (action !== "probe") failure = 0
+        if (action !== "probe" && action !== "start") updatesIncomplete = false
         running = action
         // Only a fixed action crosses the shell boundary. Quote the local URL as one argument.
         const url = Qt.resolvedUrl("../setup/setup").toString()
@@ -37,7 +35,11 @@ Item {
         }
         const path = decodeURIComponent(url.slice(7))
         command = "/usr/bin/bash '" + path.replace(/'/g, "'\\''") + "' " + action + " " + Date.now()
-        if (action === "probe") timeout.restart()
+        execute()
+    }
+
+    function execute() {
+        if (running === "probe") timeout.restart()
         engine.connectSource(command)
     }
 
@@ -52,10 +54,11 @@ Item {
             method = next
             return
         }
-        if (code === 78) updatesIncomplete = true
+        const partial = action === "dnf" && data["exit status"] === 0 && code === 78
+        if (partial) updatesIncomplete = true
         if (!connected) {
             if (!ok) {
-                failure = code || 1
+                failure = code === 78 && !partial ? 1 : code || 1
                 method = ""
                 run("probe")
                 return

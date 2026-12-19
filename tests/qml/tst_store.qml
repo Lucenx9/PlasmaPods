@@ -13,13 +13,16 @@ TestCase {
         property int watches: 0
         function watch() { watches++ }
     }
-    Pods.StoreProcess { id: controller; api: bridge }
+    Pods.StoreProcess {
+        id: controller
+        api: bridge
+        function execute() {} // Supply process results without running the installer.
+    }
     QtObject {
         id: mock
         property string method
         property string running
         property int failure: 0
-        property bool updatesIncomplete: false
         function run(action) { running = action }
     }
     Pods.Panel { id: panel; api: bridge; store: mock; anchors.fill: parent }
@@ -29,6 +32,11 @@ TestCase {
         mock.method = "apt"
         mock.failure = 0
         mock.running = ""
+    }
+    function cleanup() {
+        panel.store = mock
+        controller.running = ""
+        controller.updatesIncomplete = false
     }
     function test_process_results() {
         for (const data of [{"exit status": 1, "exit code": 0, stdout: "apt"},
@@ -58,22 +66,44 @@ TestCase {
         compare(controller.failure, 0)
         compare(controller.running, "")
     }
-    // The installer starts the service before it reports 78, so Wait can connect first.
-    function test_incomplete_dnf_setup_survives_connection() {
-        bridge.state = {}
-        controller.running = "dnf"
-        bridge.state = {status:"offline"}
-        controller.finish({"exit status": 0, "exit code": 78})
-        verify(controller.updatesIncomplete)
+    function test_incomplete_dnf_setup_survives_connection_data() {
+        return [{tag:"connected first", connected:true}, {tag:"start service", connected:false}]
+    }
+    function test_incomplete_dnf_setup_survives_connection(data) {
+        controller.run("dnf")
+        if (data.connected) bridge.state = {status:"offline"}
+        controller.finish({"exit status":0, "exit code":78})
+        if (!data.connected) {
+            compare(controller.running, "probe")
+            controller.finish({"exit status":0, "exit code":0, stdout:"start"})
+            controller.run("start")
+            bridge.state = {status:"offline"}
+            controller.finish({"exit status":0, "exit code":0})
+        }
+        panel.store = controller
         const warning = item("dnfWarning")
-        verify(!warning.visible)
-        mock.updatesIncomplete = true
-        bridge.state = {status:"offline", language:2}
         verify(warning.visible)
         verify(warning.text.includes("DNF"))
         bridge.state = {status:"ready", language:2}
         verify(warning.visible)
-        mock.updatesIncomplete = false
+    }
+    function test_warning_after_dismissal() {
+        bridge.state = {status:"offline"}
+        panel.store = controller
+        for (let i = 0; i < 2; ++i) {
+            controller.run("dnf")
+            controller.finish({"exit status":0, "exit code":78})
+            const warning = item("dnfWarning")
+            verify(warning.visible, "attempt " + i)
+            warning.visible = false // Kirigami closes the message this way.
+            verify(!warning.visible)
+        }
+    }
+    function test_unrelated_exit_code_is_not_a_dnf_warning() {
+        controller.run("user")
+        controller.finish({"exit status":0, "exit code":78})
+        verify(!controller.updatesIncomplete)
+        compare(controller.failure, 1)
     }
     function test_default_data() {
         return ["apt","dnf","pacman","user","start"].map(method => ({tag:method, method}))

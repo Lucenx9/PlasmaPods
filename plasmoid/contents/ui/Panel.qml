@@ -145,7 +145,8 @@ Flickable {
         K.InlineMessage {
             objectName: "dnfWarning"
             Layout.fillWidth: true
-            visible: !!panel.store?.updatesIncomplete && !!panel.state.status
+            // Closing the message sets visible to false. Keep listening for a new install.
+            Binding on visible { value: !!panel.store?.updatesIncomplete && !!panel.state.status }
             type: K.MessageType.Warning
             showCloseButton: true
             text: panel.api.translate("The service is installed. Follow the guide to finish setting up DNF updates.")
