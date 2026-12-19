@@ -902,3 +902,38 @@ async fn wear_reports() -> Result<()> {
     );
     Ok(())
 }
+
+// A hung media player must not stall profile rule polling for the connection.
+#[test]
+fn unresponsive_player_does_not_stall_later_profile_polls() -> Result<()> {
+    pulse::isolated(stalled_profile_poll)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn stalled_profile_poll() -> Result<()> {
+    use futures_util::StreamExt;
+    std::fs::write("volume", "40000\n")?;
+    let stream = serde_json::json!([{"index":7,"sink":42,"corked":false,"properties":{
+        "application.icon_name":"com.example.Music",
+        "application.name":"Music", "node.name":"Music"
+    }}]);
+    std::fs::write("streams", format!("{stream}\n"))?;
+    let (_daemon, player, bus, _calls) = mpris::setup(true).await?;
+    let transport = player
+        .object_server()
+        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+        .await?;
+    let hold = transport.get_mut().await;
+    let pair = "00:11:22:33:44:55".parse()?;
+    let mut polls = Box::pin(crate::profiles::applications(&bus, pair));
+    let first = timeout(Duration::from_secs(8), polls.next())
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("profile poll ended"))?;
+    assert_eq!(first, None, "the stalled lookup should become silence");
+    drop(hold);
+    let second = timeout(Duration::from_secs(8), polls.next())
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("profile poll ended"))?;
+    assert_eq!(second.as_deref(), Some("com.example.Music"));
+    Ok(())
+}

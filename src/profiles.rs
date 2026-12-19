@@ -74,12 +74,19 @@ pub fn applications(
     bus: &zbus::Connection,
     address: bluer::Address,
 ) -> impl futures_util::Stream<Item = Option<String>> {
-    use futures_util::StreamExt;
     futures_util::stream::unfold(address, move |address| async move {
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        Some((plasmapods::audio::active_app(bus, address).await, address))
+        // A hung media player must not stall later polls on this connection.
+        let app = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            plasmapods::audio::active_app(bus, address),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+        Some((app, address))
     })
-    .filter_map(|result| std::future::ready(result.ok()))
 }
 
 #[derive(Default)]
