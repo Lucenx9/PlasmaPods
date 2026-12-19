@@ -43,7 +43,7 @@ ColumnLayout {
         setting: "pauseLast"
         visible: !view.api.headphones && !!view.api.state.pause
         enabled: visible && view.canEditPause
-        symbol: "media-playback-pause"
+        symbol: Qt.resolvedUrl("../images/pause.svg")
         text: view.api.translate("Pause only when the last AirPod is removed")
     }
     SettingToggle {
@@ -51,14 +51,14 @@ ColumnLayout {
         setting: "resume"
         visible: view.api.state.pause ?? false
         enabled: visible && view.canEditPause
-        symbol: "media-playback-start"
+        symbol: Qt.resolvedUrl("../images/play.svg")
         text: view.api.translate("Resume when worn again")
     }
     SettingToggle {
         api: view.api
         setting: "stem"
         visible: view.api.supports("stem")
-        symbol: "media-skip-forward"
+        symbol: Qt.resolvedUrl("../images/next.svg")
         text: view.api.translate("Double press for next, triple for previous")
         reported: view.api.state.device?.stem ? 1 : 0
     }
@@ -93,7 +93,7 @@ ColumnLayout {
         available: view.duckMode === 2 || speechMode.submittedIndex === 2
         visible: view.api.supports("conversation") && view.duckMode === 2
         enabled: visible && speechMode.currentIndex === 2 && !speechMode.sending
-        symbol: "media-playback-start"
+        symbol: Qt.resolvedUrl("../images/play.svg")
         text: view.api.translate("Resume if speech ends within 30 s")
     }
     GridLayout {
@@ -126,7 +126,7 @@ ColumnLayout {
         setting: "restore"
         visible: view.api.supports("mode")
         enabled: !!view.api.state.restore || (!!view.api.state.device?.settings?.mode && !view.api.state.pending)
-        symbol: "document-revert"
+        symbol: Qt.resolvedUrl("../images/restore.svg")
         text: view.api.translate("Restore these settings on reconnect")
     }
     QQC.Label {

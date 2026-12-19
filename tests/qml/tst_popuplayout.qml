@@ -85,6 +85,49 @@ TestCase {
         verify(mode.width >= label.paintedWidth + 8, label.text + " " + label.paintedWidth + " in " + mode.width)
     }
 
+    function test_mode_buttons_share_width_data() {
+        return [{tag: "earbuds 402", width: 402, modes: [1, 2, 3, 4], controls: ["mode", "level"], count: 4},
+                {tag: "earbuds 335", width: 335, modes: [1, 2, 3, 4], controls: ["mode", "level"], count: 4},
+                {tag: "headphones 335", width: 335, modes: [1, 2, 3], controls: ["mode"], count: 3}]
+    }
+
+    // Fonts differ between desktops, so derive the expected widths from the captions.
+    function test_mode_buttons_share_width(data) {
+        const device = Object.assign({}, bridge.state.device,
+                                     {model: {number: "A3048", name: "AirPods", controls: data.controls}})
+        bridge.state = Object.assign({}, bridge.state, {modes: data.modes, device})
+        width = data.width
+        try {
+            verify(waitForPolish(panel.Window.window))
+            const buttons = [1, 3, 4, 2].map(mode => findChild(panel, "mode" + mode)).filter(mode => mode.visible)
+            compare(buttons.length, data.count)
+            const row = buttons[0].parent
+            const label = button => button.contentItem.children.find(item => item.text === button.text)
+            const roomy = buttons.filter(button => row.minimum(button.text) <= row.share)
+            verify(roomy.length > 0)
+            for (const button of buttons) {
+                verify(button.width >= label(button).implicitWidth + 8, button.text + " " + button.width)
+                if (roomy.includes(button)) fuzzyCompare(button.width, roomy[0].width, 1)
+            }
+            const last = buttons[buttons.length - 1]
+            verify(last.mapToItem(row, last.width, 0).x <= row.width + 1, "The row stays inside the popup")
+        } finally {
+            width = 335
+        }
+    }
+
+    function test_pair_title_aligns_with_sections() {
+        bridge.state = Object.assign({}, bridge.state, {name: "AirPods Pro 2", current: "a",
+                                                        pairs: [{id: "a", name: "AirPods Pro 2"}, {id: "b", name: "Max"}]})
+        verify(waitForPolish(panel.Window.window))
+        const picker = findChild(panel, "pairPicker")
+        verify(picker.visible)
+        const text = picker.contentItem
+        const titleX = text.mapToItem(panel, text.leftPadding, 0).x
+        const mode = findChild(panel, "mode1")
+        fuzzyCompare(titleX, mode.mapToItem(panel, 0, 0).x, 1)
+    }
+
     function test_dark_icons_data() {
         return [{tag: "ready", pending: 0}, {tag: "waiting", pending: 3}]
     }

@@ -27,34 +27,48 @@ ColumnLayout {
         }
     }
     RowLayout {
+        id: modes
         Layout.fillWidth: true
         spacing: 3
+        readonly property var choices: [
+            [1, root.api.translate("Off"), "off"],
+            [3, root.api.translate("Transparency"), "trans"],
+            [4, root.api.translate("Adaptive"), "adaptive"],
+            [2, root.api.translate("ANC"), "anc"]
+        ]
+        function shown(mode) { return mode !== 4 || root.api.supports("level") }
+        function minimum(text) { return Math.ceil(bold.advanceWidth(text)) + 8 }
+        // Equal buttons read as one control. A caption wider than the equal share keeps its own width.
+        readonly property real share: {
+            const minimums = choices.filter(choice => shown(choice[0])).map(choice => minimum(choice[1]))
+                                    .sort((a, b) => b - a)
+            let space = width - spacing * (minimums.length - 1)
+            let count = minimums.length
+            for (const width of minimums) {
+                if (width <= space / count) break
+                space -= width
+                count--
+            }
+            return count ? space / count : 0
+        }
+        // Measure with the resolved caption font, including any Qt Quick Controls font override.
+        QQC.Label { id: captionFont; visible: false; font.pixelSize: 12; font.bold: true }
+        FontMetrics { id: bold; font: captionFont.font }
         Repeater {
-            model: [
-                [1, root.api.translate("Off"), "off"],
-                [3, root.api.translate("Transparency"), "trans"],
-                [4, root.api.translate("Adaptive"), "adaptive"],
-                [2, root.api.translate("ANC"), "anc"]
-            ]
+            model: modes.choices
             QQC.AbstractButton {
                 id: choice
                 required property var modelData
                 readonly property int mode: modelData[0]
                 readonly property bool selected: root.api.settings.mode === mode
-                visible: mode !== 4 || root.api.supports("level")
+                visible: modes.shown(mode)
                 objectName: "mode"+mode
                 text: modelData[1]
                 Layout.fillWidth: true
-                Layout.preferredWidth: Math.max(50, caption.advanceWidth + 14)
-                Layout.preferredHeight: 67
                 // Reserve the selected caption's width even before the user switches modes.
-                TextMetrics {
-                    id: caption
-                    text: choice.text
-                    font.family: label.font.family
-                    font.pixelSize: label.font.pixelSize
-                    font.bold: true
-                }
+                Layout.minimumWidth: modes.minimum(text)
+                Layout.preferredWidth: Math.max(Layout.minimumWidth, modes.share)
+                Layout.preferredHeight: 67
                 enabled: !root.api.state.pending && (root.api.state.modes ?? []).includes(mode)
                 opacity: enabled ? 1 : 0.65
                 Accessible.name: mode === 2 ? root.api.translate("Noise Cancellation") : text
