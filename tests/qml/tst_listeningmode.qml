@@ -110,8 +110,31 @@ TestCase {
         bridge.state = Object.assign({}, bridge.state, {pending: 2})
         reply({value: "ok"})
         checkMode(2, true)
-        snapshot(1, 2)
+        bridge.state = Object.assign({}, bridge.state, {pending: null})
+        checkMode(3, false)
+    }
+
+    function test_revision_before_mode_edits() {
+        choose()
+        reply({value: "11"})
+        // Services with revisions may still publish mode separately from other edits.
+        bridge.state = Object.assign({}, bridge.state, {revision: 11, pending: 2})
+        checkMode(2, true)
+        snapshot(12, 2)
+        checkMode(2, false)
+    }
+
+    function test_tray_retries_unconfirmed_mode() {
+        snapshot(11, 3, {value: 2, state: "unconfirmed"})
         bridge.state = Object.assign({}, bridge.state, {pending: 3})
+        checkMode(2, false)
+        anc.trigger()
+        compare(commands, [["a", "remember.mode", "2"]])
+        checkMode(2, true)
+        reply({value: "12"})
+        snapshot(12, 2)
+        anc.trigger()
+        compare(commands.length, 1)
         checkMode(2, false)
     }
 }

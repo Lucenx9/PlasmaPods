@@ -81,6 +81,12 @@ impl PendingEdits {
             .is_some_and(|edit| edit.state == State::Sent)
     }
 
+    pub fn is_unconfirmed(&self, key: &str) -> bool {
+        self.0
+            .get(key)
+            .is_some_and(|edit| edit.state == State::Unconfirmed)
+    }
+
     pub(crate) fn discard(&mut self, key: &str) {
         self.0.remove(key);
     }

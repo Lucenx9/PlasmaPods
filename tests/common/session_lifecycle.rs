@@ -473,6 +473,34 @@ async fn a_late_mode_report_settles_the_manual_choice() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_profile_matching_the_reading_supersedes_an_expired_mode() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    app.prefs.remember_control(pair.preference_key(), "mode", 4);
+    app.apply_preferences();
+    let mode = |value| [4, 0, 4, 0, 9, 0, 0x0d, value, 0, 0, 0];
+    app.state.session.report(&mode(3)).unwrap();
+    app.state.session.sent("mode", 2);
+    app.state.save_pending_mode = Some(2);
+    let deadline = app.state.session.edit_deadline().unwrap();
+    app.state.session.expire_edits(deadline);
+
+    app.apply_preset(preset_for(model, 3)?, None).await?;
+    let state = serde_json::to_value(&app.state)?;
+    assert!(state["device"]["pendingEdits"].get("mode").is_none());
+    assert_eq!(state["device"]["settings"]["mode"], 3);
+    assert_eq!(state["error"], "");
+    assert_eq!(state["savedControls"]["mode"], 4);
+
+    let late = app.state.session.report(&mode(2)).unwrap();
+    app.confirm_manual_mode(late.mode);
+    assert_eq!(app.state.saved_controls.get("mode"), Some(&4));
+    Ok(())
+}
+
+#[tokio::test]
 async fn rejected_history_opt_in_preserves_saved_readings() -> Result<()> {
     use std::{env, fs, path::Path};
     const UNWRITABLE: &str = "/proc/plasmapods-history-unsaved";

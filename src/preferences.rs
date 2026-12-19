@@ -109,6 +109,9 @@ impl Preset {
                 let value = desired?;
                 let sent = device.sent.get(key);
                 let needed = match device.settings.get(key) {
+                    // Even a matching mode must reach control() to supersede an expired
+                    // choice and its pending save. It needs no device write.
+                    Some(_) if key == "mode" && device.pending_edits.is_unconfirmed(key) => true,
                     Some(actual) => *actual != value || sent.is_some_and(|sent| *sent != value),
                     None => key != "mode" && sent != Some(&value),
                 };

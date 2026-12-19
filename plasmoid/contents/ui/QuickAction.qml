@@ -19,7 +19,7 @@ PlasmaCore.Action {
     onTriggered: {
         if (!enabled) return
         if (conversation) api.conversation.submit(!selected)
-        else if (!selected) api.modeChoice.select(mode)
-        checked = Qt.binding(() => action.selected)
+        else if (!selected || api.modeChoice.pending?.state === "unconfirmed") api.modeChoice.select(mode)
+        action.checked = Qt.binding(() => action.selected)
     }
 }

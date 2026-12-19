@@ -57,8 +57,8 @@ QtObject {
         setting: "mode"
         title: root.translate("Noise Control")
     }
-    // Older services clear pending themselves on a Reading or timeout.
-    readonly property var legacyMode: state.device?.pendingEdits === undefined ? state.pending : undefined
+    // Some services publish Pending edits for other settings before supporting mode.
+    readonly property var legacyMode: state.device?.pendingEdits?.mode === undefined ? state.pending : undefined
     readonly property var listeningMode: legacyMode || modeChoice.value
     readonly property bool modePending: !!legacyMode || modeChoice.inFlight.length > 0 || modeChoice.pending?.state === "sent"
     // The panel and the tray action can both change Conversation Awareness.
