@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 exec dbus-run-session -- bash -euo pipefail -s <<'TEST'
-target/debug/plasmapods --demo A3048 A2096 &
+target/debug/plasmapods --demo A3048 A2096 A3454 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 # Qt Quick Test grabs logical-sized crops of the device-pixel buffer.

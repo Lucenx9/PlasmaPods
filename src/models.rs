@@ -18,6 +18,8 @@ pub struct Model {
     pub controls: &'static [&'static str],
     pub headphones: bool,
     pub design: Design,
+    /// Whether to offer the HD microphone. docs/microphone.md lists the evidence.
+    pub recording: bool,
 }
 
 const BASIC: &[&str] = &["microphone"];
@@ -61,6 +63,7 @@ struct Family {
     numbers: &'static [&'static str],
     controls: &'static [&'static str],
     design: Design,
+    recording: bool,
 }
 
 const FAMILIES: &[Family] = &[
@@ -69,72 +72,84 @@ const FAMILIES: &[Family] = &[
         numbers: &["A1523", "A1722"],
         controls: BASIC,
         design: Design::Classic,
+        recording: false,
     },
     Family {
         name: "AirPods 2",
         numbers: &["A2032", "A2031"],
         controls: BASIC,
         design: Design::Classic,
+        recording: false,
     },
     Family {
         name: "AirPods 3",
         numbers: &["A2565", "A2564"],
         controls: STEM,
         design: Design::Third,
+        recording: false,
     },
     Family {
         name: "AirPods 4",
         numbers: &["A3053", "A3050", "A3054"],
         controls: STEM,
         design: Design::Open,
+        recording: true,
     },
     Family {
         name: "AirPods 4 (ANC)",
         numbers: &["A3056", "A3055", "A3057"],
         controls: ADAPTIVE,
         design: Design::Open,
+        recording: true,
     },
     Family {
         name: "AirPods 5",
         numbers: &["A3531", "A3532", "A3533"],
         controls: ADAPTIVE,
         design: Design::Open,
+        recording: true,
     },
     Family {
         name: "AirPods 5 with Wireless Charging Case",
         numbers: &["A3439", "A3440", "A3441"],
         controls: ADAPTIVE_SWIPE,
         design: Design::Open,
+        recording: true,
     },
     Family {
         name: "AirPods Pro 1",
         numbers: &["A2084", "A2083"],
         controls: PRO,
         design: Design::Pro,
+        recording: false,
     },
     Family {
         name: "AirPods Pro 2",
         numbers: &["A2931", "A2699", "A2698", "A3047", "A3048", "A3049"],
         controls: PRO_ADAPTIVE,
         design: Design::Pro,
+        recording: true,
     },
     Family {
         name: "AirPods Pro 3",
         numbers: &["A3063", "A3064", "A3065"],
         controls: PRO_3,
         design: Design::Pro3,
+        recording: true,
     },
     Family {
         name: "AirPods Max 1",
         numbers: &["A2096", "A3184"],
         controls: MAX,
         design: Design::Max,
+        recording: false,
     },
     Family {
         name: "AirPods Max 2",
         numbers: &["A3454"],
         controls: MAX_ADAPTIVE,
         design: Design::Max,
+        recording: true,
     },
 ];
 
@@ -148,6 +163,7 @@ impl Model {
                 controls: family.controls,
                 headphones: family.design == Design::Max,
                 design: family.design,
+                recording: family.recording,
             })
         })
     }

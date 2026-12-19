@@ -8,6 +8,9 @@ ColumnLayout {
     id: mic
     required property Bridge api
     readonly property bool sides: api.supports("microphone")
+    // Older services omit the flag and decide through hdMic alone.
+    // A pair is not identified until its model arrives.
+    readonly property bool recording: !!api.state.device?.model && api.state.device.model.recording !== false
     readonly property string phase: api.state.hdMic ?? ""
     readonly property bool noAudio: phase === "failed" && api.state.hdMicError === "noAudio"
     readonly property bool enabledHD: api.micEnabled
@@ -33,7 +36,8 @@ ColumnLayout {
     property int forgetId: 0
     readonly property var rememberedHD: api.state.rememberedHD
     onRememberedHDChanged: if (!rememberedHD) forgetting = false
-    visible: sides || phase !== "" || (api.ready && api.state.hdMic === null && !!api.state.device?.model)
+    visible: sides || phase !== "" || !!rememberedHD
+        || (recording && api.ready && api.state.hdMic === null)
     onPhaseChanged: choosing = false
     Layout.fillWidth: true
     spacing: K.Units.smallSpacing
@@ -60,6 +64,7 @@ ColumnLayout {
         QQC.Button {
             id: picker
             objectName: "micPicker"
+            visible: mic.sides || mic.recording
             Layout.minimumHeight: 40
             Layout.preferredWidth: Math.max(150, implicitWidth)
             // The desktop style draws its own menu arrow for this role.
@@ -110,12 +115,14 @@ ColumnLayout {
                     }
                 }
                 QQC.MenuSeparator {
-                    visible: mic.sides
+                    visible: mic.sides && mic.recording
                     height: visible ? implicitHeight : 0
                 }
                 SettingsMenuItem {
                     id: hdOption
                     objectName: "hdMic"
+                    visible: mic.recording
+                    height: visible ? implicitHeight : 0
                     text: mic.api.translate("HD microphone (Experimental)")
                     enabled: mic.phase !== ""
                     checkable: true
@@ -205,7 +212,7 @@ ColumnLayout {
         color: mic.phase === "failed" ? K.Theme.negativeTextColor : K.Theme.textColor
         text: {
             switch (mic.phase) {
-            case "": return mic.api.translate("HD needs stereo (A2DP). Close apps using the Bluetooth microphone, then try again.")
+            case "": return mic.recording ? mic.api.translate("HD needs stereo (A2DP). Close apps using the Bluetooth microphone, then try again.") : ""
             case "opening": return mic.api.translate("Preparing the microphone…")
             case "unmanaged": return mic.api.translate("Select PlasmaPods HD in your app. Automatic headset switching is managed by the system.")
             case "ready": return mic.api.translate("Select PlasmaPods HD as the input in your app.")

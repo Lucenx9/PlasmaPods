@@ -69,7 +69,12 @@ assert "name" not in report and "device" not in report' "$model"
     if [[ $model != A3454 ]]; then
         if busctl --user call "$name" /PlasmaPods "$name" Set ss conversation 1 2>/dev/null; then exit 1; fi
     fi
-    call Set ss hdMic 1
+    # Max 1 firmware has no HD recording.
+    if [[ $model == A2096 ]]; then
+        if busctl --user call "$name" /PlasmaPods "$name" Set ss hdMic 1 2>/dev/null; then exit 1; fi
+    else
+        call Set ss hdMic 1
+    fi
     call Set ss disconnect 1
     call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["device"]["model"] is None and s["hdMic"] is None'
     call Set ss connect 1

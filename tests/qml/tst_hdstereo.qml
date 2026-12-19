@@ -217,11 +217,38 @@ TestCase {
         compare(bridge.commands, [["microphone", 2]])
     }
 
+    // AirPods 2 and other models without studio recording never offer HD.
+    function test_model_without_recording_data() {
+        return [{tag: "sides", sides: true, saved: null, visible: true},
+                {tag: "no sides", sides: false, saved: null, visible: false},
+                {tag: "saved HD", sides: false, saved: "plain", visible: true},
+                {tag: "unidentified", sides: false, saved: "plain", visible: true, model: null}]
+    }
+
+    function test_model_without_recording(data) {
+        const model = data.model !== undefined ? data.model
+            : {recording: false, controls: data.sides ? ["microphone"] : []}
+        bridge.state = {status: "ready", current: "first", hdMic: null, rememberedHD: data.saved,
+                        device: {model: model, settings: {microphone: 0}}}
+        compare(mic.visible, data.visible)
+        if (!data.visible) return
+        compare(findChild(mic, "micStatus").visible, false)
+        compare(findChild(mic, "forgetHD").visible, !!data.saved)
+        compare(findChild(mic, "micPicker").visible, data.sides)
+        if (!data.sides) return
+        const menu = findChild(mic, "micOptions")
+        verify(waitForPolish(mic))
+        mouseClick(findChild(mic, "micPicker"))
+        tryCompare(menu, "opened", true)
+        verify(!findChild(menu, "hdMic").visible)
+        menu.close()
+    }
+
     function test_profiles_data() {
         return [{tag: "AirPods 4", number: "A3053", sides: true},
                 {tag: "AirPods Pro 2", number: "A3047", sides: true},
                 {tag: "AirPods Pro 3", number: "A3063", sides: true},
-                {tag: "AirPods Max", number: "A2096", sides: false}]
+                {tag: "AirPods Max 2", number: "A3454", sides: false}]
     }
 
     function test_profiles(data) {
