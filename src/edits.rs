@@ -6,8 +6,8 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-/// How long a write waits for its reading before the widget calls it unconfirmed.
-const READBACK: Duration = Duration::from_secs(4);
+/// How long a write waits for its reading before the session marks it unconfirmed.
+const READING_WAIT: Duration = Duration::from_secs(4);
 
 #[derive(Default, Debug, Serialize, PartialEq)]
 pub struct PendingEdits(BTreeMap<&'static str, PendingEdit>);
@@ -24,7 +24,8 @@ struct PendingEdit {
     deadline: Instant,
 }
 
-// Equal edits wait for the same readings. Devices built a moment apart still compare equal.
+// Equal edits wait for the same readings. Ignoring the deadline lets protocol tests
+// compare devices built a moment apart.
 impl PartialEq for PendingEdit {
     fn eq(&self, other: &Self) -> bool {
         (self.value, &self.state, &self.writes) == (other.value, &other.state, &other.writes)
@@ -40,7 +41,7 @@ enum State {
 
 impl PendingEdits {
     pub(crate) fn write(&mut self, key: &'static str, value: u8) {
-        let deadline = Instant::now() + READBACK;
+        let deadline = Instant::now() + READING_WAIT;
         let edit = self.0.entry(key).or_insert(PendingEdit {
             value,
             state: State::Sent,
@@ -86,7 +87,7 @@ impl PendingEdits {
         for edit in self.0.values_mut() {
             if edit.state == State::Sent && edit.deadline <= now {
                 edit.state = State::Unconfirmed;
-                edit.writes.drain(..edit.writes.len() - 1);
+                edit.writes = vec![edit.value];
             }
         }
     }

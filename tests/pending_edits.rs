@@ -57,6 +57,19 @@ fn a_late_reading_for_an_earlier_write_keeps_the_later_one_pending() {
 }
 
 #[test]
+fn a_repeated_earlier_reading_after_a_reversal_is_displayed() {
+    let mut session = session();
+    session.report(&press(0));
+    session.sent("press", 2);
+    session.sent("press", 0);
+    session.report(&press(2));
+    // The AirPods report 2 again after the reversal was answered: they use 2.
+    session.report(&press(2));
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["press"], 2);
+}
+
+#[test]
 fn readings_answer_writes_in_order() {
     let mut session = session();
     session.sent("press", 1);
