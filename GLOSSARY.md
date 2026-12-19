@@ -8,3 +8,5 @@
 - **AACP** — The protocol that carries AirPods notifications and settings over L2CAP.
 - **Listening mode** — Off, Noise Cancellation, Transparency or Adaptive.
 - **Output** — The audio sink that PulseAudio or PipeWire Pulse associates with the AirPods.
+- **Reading** — The latest value the AirPods or the **Output** report for a setting. A reading does not say which command it answers. _Avoid_: report, readback, device report.
+- **Pending edit** — An explicit choice sent for a setting that no matching **Reading** has confirmed yet. It ends when a reading confirms it, the command is rejected, or the wait for a reading runs out. _Avoid_: submission, sent hint, draft, request.

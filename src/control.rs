@@ -80,6 +80,14 @@ impl Session {
         })
     }
 
+    pub fn edit_deadline(&self) -> Option<std::time::Instant> {
+        self.device.pending_edits.deadline()
+    }
+
+    pub fn expire_edits(&mut self, now: std::time::Instant) {
+        self.device.pending_edits.expire(now);
+    }
+
     pub fn expire(&mut self) -> Result<()> {
         ensure!(self.status != "sync", "No response AACP");
         if self.pending.take().is_some() {

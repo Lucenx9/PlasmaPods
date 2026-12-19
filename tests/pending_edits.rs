@@ -1,0 +1,175 @@
+//! Pending edits through the session interface: writes, AACP readings and expiry in,
+//! the published state out. See ADR-0002.
+use plasmapods::{Device, Model, Session};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+fn session() -> Session {
+    let mut session = Session::new("ready", false);
+    session.device = Device {
+        model: Model::lookup("A3048"),
+        ..Default::default()
+    };
+    session
+}
+
+fn press(value: u8) -> [u8; 11] {
+    [4, 0, 4, 0, 9, 0, 0x17, value, 0, 0, 0]
+}
+
+fn published(session: &Session) -> Value {
+    serde_json::to_value(session).unwrap()["device"]["pendingEdits"].clone()
+}
+
+#[test]
+fn a_write_is_published_as_sent() {
+    let mut session = session();
+    session.sent("press", 2);
+    assert_eq!(
+        published(&session),
+        json!({"press": {"value": 2, "state": "sent"}})
+    );
+}
+
+#[test]
+fn a_matching_reading_confirms_the_edit() {
+    let mut session = session();
+    session.sent("press", 2);
+    session.report(&press(2));
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["press"], 2);
+}
+
+#[test]
+fn a_late_reading_for_an_earlier_write_keeps_the_later_one_pending() {
+    let mut session = session();
+    session.report(&press(0));
+    // A quick reversal 0 → 2 → 0: the AirPods answer 2 late, then 0.
+    session.sent("press", 2);
+    session.sent("press", 0);
+    session.report(&press(2));
+    assert_eq!(
+        published(&session),
+        json!({"press": {"value": 0, "state": "sent"}})
+    );
+    session.report(&press(0));
+    assert_eq!(published(&session), json!({}));
+}
+
+#[test]
+fn a_repeated_earlier_reading_after_a_reversal_is_displayed() {
+    let mut session = session();
+    session.report(&press(0));
+    session.sent("press", 2);
+    session.sent("press", 0);
+    session.report(&press(2));
+    // The AirPods report 2 again after the reversal was answered: they use 2.
+    session.report(&press(2));
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["press"], 2);
+}
+
+#[test]
+fn readings_answer_writes_in_order() {
+    let mut session = session();
+    session.sent("press", 1);
+    session.sent("press", 2);
+    session.sent("press", 0);
+    // The second reading answers the second write and everything before it.
+    session.report(&press(2));
+    assert_eq!(
+        published(&session),
+        json!({"press": {"value": 0, "state": "sent"}})
+    );
+    // A late reading for the first write no longer matches an unanswered one.
+    session.report(&press(1));
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["press"], 1);
+}
+
+#[test]
+fn a_reading_matching_no_write_answers_them_all() {
+    let mut session = session();
+    session.sent("press", 1);
+    session.sent("press", 2);
+    // A rejection or a rounded value: the AirPods use something else.
+    session.report(&press(0));
+    assert_eq!(published(&session), json!({}));
+    assert_eq!(session.device.settings["press"], 0);
+}
+
+#[test]
+fn the_latest_write_confirms_earlier_duplicates() {
+    let mut session = session();
+    session.sent("press", 2);
+    session.sent("press", 1);
+    session.sent("press", 2);
+    session.report(&press(2));
+    assert_eq!(published(&session), json!({}));
+}
+
+#[test]
+fn a_repeated_reading_confirms_a_write_of_the_current_value() {
+    let mut session = session();
+    session.report(&press(0));
+    session.sent("press", 0);
+    session.report(&press(0));
+    assert_eq!(published(&session), json!({}));
+}
+
+fn after(seconds: u64) -> Instant {
+    Instant::now() + Duration::from_secs(seconds)
+}
+
+#[test]
+fn an_edit_without_a_reading_becomes_unconfirmed_after_four_seconds() {
+    let mut session = session();
+    session.report(&press(0));
+    session.sent("press", 2);
+    session.expire_edits(after(3));
+    assert_eq!(
+        published(&session),
+        json!({"press": {"value": 2, "state": "sent"}})
+    );
+    assert!(session.edit_deadline().is_some_and(|at| at <= after(4)));
+    session.expire_edits(after(4));
+    // The explicit choice stays displayed: a missing reading is not a rejection.
+    assert_eq!(
+        published(&session),
+        json!({"press": {"value": 2, "state": "unconfirmed"}})
+    );
+    assert_eq!(session.edit_deadline(), None);
+    // Any later reading replaces it.
+    session.report(&press(0));
+    assert_eq!(published(&session), json!({}));
+}
+
+#[test]
+fn a_newer_write_restarts_the_wait() {
+    let mut session = session();
+    session.sent("press", 2);
+    session.expire_edits(after(4));
+    session.sent("press", 1);
+    assert_eq!(
+        published(&session),
+        json!({"press": {"value": 1, "state": "sent"}})
+    );
+    // A late reading for the unconfirmed write keeps the newer one pending.
+    session.report(&press(2));
+    assert_eq!(
+        published(&session),
+        json!({"press": {"value": 1, "state": "sent"}})
+    );
+}
+
+#[test]
+fn each_setting_waits_for_its_own_reading() {
+    let mut session = session();
+    session.sent("press", 2);
+    session.sent("hold", 1);
+    session.report(&press(2));
+    assert_eq!(
+        published(&session),
+        json!({"hold": {"value": 1, "state": "sent"}})
+    );
+}

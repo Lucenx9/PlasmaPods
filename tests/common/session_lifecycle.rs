@@ -925,3 +925,20 @@ async fn wear_reports() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_session_reset_withdraws_pending_edits() {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    let published =
+        |app: &App<'_>| serde_json::to_value(&app.state).unwrap()["device"]["pendingEdits"].clone();
+    app.state.session.sent("press", 2);
+    assert_eq!(
+        published(&app),
+        serde_json::json!({"press": {"value": 2, "state": "sent"}})
+    );
+    // A pair switch or a lost link resets the session before replaying saved choices.
+    app.reset("starting");
+    assert_eq!(published(&app), serde_json::json!({}));
+}

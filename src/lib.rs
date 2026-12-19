@@ -2,9 +2,11 @@
 pub mod audio;
 mod battery;
 mod control;
+mod edits;
 mod models;
 pub use battery::Discharge;
 pub use control::Session;
+pub use edits::PendingEdits;
 pub use models::{Design, Model};
 use serde::Serialize;
 
@@ -38,6 +40,8 @@ pub struct Device {
     pub details: models::Details,
     pub headphones: bool,
     pub sent: std::collections::BTreeMap<&'static str, u8>,
+    #[serde(rename = "pendingEdits")]
+    pub pending_edits: PendingEdits,
     pub settings: std::collections::BTreeMap<&'static str, u8>,
     #[serde(skip)]
     pub superseded_conversation_on: bool,
@@ -155,6 +159,7 @@ impl Device {
         }
         if let Some((name, _, _)) = CONTROLS.iter().find(|c| c.0 == key && key != "mode") {
             let previous = self.sent.insert(name, value);
+            self.pending_edits.write(name, value);
             if key == "conversation" {
                 self.superseded_conversation_on = previous == Some(1) && value == 0;
             }
@@ -232,6 +237,7 @@ impl Device {
             return false;
         };
         self.settings.insert(key, value);
+        self.pending_edits.reading(key, value);
         // Reports have no request ID and a rejected write can return the
         // opposite value. Count replies regardless of value before allowing Off.
         if *key == "allowOff" && self.superseded_allow_off > 0 {

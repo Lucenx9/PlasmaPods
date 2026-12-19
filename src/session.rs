@@ -798,6 +798,7 @@ impl App<'_> {
                 }
                 _ = wait_until(self.state.readback_at), if self.state.session.pending.is_none() => self.request_missing_reports(link).await,
                 _ = wait_until(self.state.hd_ear_deadline) => self.state.hd_ear_deadline = None,
+                _ = wait_until(self.edit_deadline()) => self.expire_edits(),
                 _ = wait_until(startup.restore_at) => {
                     self.consume_restore(&mut startup);
                     self.restore_listening(Some(link)).await;
@@ -824,9 +825,7 @@ impl App<'_> {
                 unavailable = battery.unavailable() => self.state.battery_unavailable = unavailable,
                 result = sink.changed() => {
                     result.context("Audio monitor stopped")?;
-                    let current = sink.borrow_and_update();
-                    stereo = current.as_ref().is_some_and(|s| s.stereo_a2dp);
-                    self.sync_audio(current.as_ref());
+                    stereo = self.sync_audio(sink.borrow_and_update().as_ref());
                 }
                 _ = tokio::time::sleep_until(deadline), if self.waiting() => self.state.session.expire()?,
             }
@@ -1034,11 +1033,13 @@ impl App<'_> {
         tokio::spawn(audio::notify(self.state.language, None));
     }
 
-    fn sync_audio(&mut self, sink: Option<&Sink>) {
+    /// Returns whether the output plays stereo A2DP.
+    fn sync_audio(&mut self, sink: Option<&Sink>) -> bool {
         self.state.default_output = sink.is_some_and(|s| s.default_output);
         self.state.volume = sink.map(|s| s.volume);
         self.state.muted = sink.is_some_and(|s| s.muted);
         self.state.codec = sink.map(|s| s.codec.clone()).unwrap_or_default();
+        sink.is_some_and(|s| s.stereo_a2dp)
     }
 
     async fn change_audio(&mut self, req: &Request, link: &Link) -> Result<()> {
