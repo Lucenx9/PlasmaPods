@@ -16,9 +16,10 @@ QQC.Slider {
     readonly property var latest: requests[requests.length - 1]
     readonly property real targetValue: latest?.amount ?? reportedValue
     readonly property int sentValue: api.sent[setting] ?? -1
+    readonly property var savedValue: api.state.savedControls?.[setting]
     // Like other device controls, a sent hint without a local edit counts
     // as sent only during the readback window, then as unconfirmed.
-    readonly property bool awaitingReport: latest === readback.target ||
+    readonly property bool awaitingReport: (latest === readback.target && latest !== readback.matched) ||
         (sentValue >= 0 && (!!latest || sentReadback.running))
     readonly property real confirmedValue: {
         if (!api.supports(setting)) return reportedValue // Host volume
@@ -30,19 +31,35 @@ QQC.Slider {
     }
     // Wait may deliver both the sent value and the report before SetFor returns.
     onSentValueChanged: {
-        if (latest?.value === sentValue) latest.sent = true
-        if (sentValue >= 0) sentReadback.restart()
+        if (sentValue < 0) return
+        sentReadback.restart()
+        // Wait can skip sends. A hint for 62 followed by 61 identifies the
+        // last 61 in 61 → 62 → 61, but a lone 61 can still be the first.
+        const index = requests.findIndex(request => !request.sent && request.value === sentValue)
+        for (let i = 0; i <= index; ++i) requests[i].sent = true
+        if (latest?.value !== sentValue) readback.matched = null
     }
     ReadbackTimer { id: sentReadback }
+    // A saved choice can advance while the device repeats its previous reading.
+    onSavedValueChanged: if (readback.matched?.value !== savedValue) readback.matched = null
     onConfirmedValueChanged: {
         if (confirmedValue < 0 || !latest) return
-        // After a reversal the same value can also be an earlier step.
-        // Prefer the latest target because Wait can skip intermediate states.
-        const index = confirmedValue === latest.amount ? requests.length - 1 :
+        // Read the same snapshot even if the savedValue binding updates later.
+        const saved = api.state.savedControls?.[setting]
+        // A stable choice makes this reading fresh. Retire the previous match
+        // and its skipped steps, keeping any edits made since that report.
+        const previous = readback.matched
+        if (previous && (saved === undefined || saved === previous.value)) {
+            requests = requests.slice(requests.indexOf(previous) + 1)
+            if (!latest) return
+        }
+        // An early match can still precede a rejection or an earlier step's send.
+        const matches = confirmedValue === latest.amount && (saved === undefined || saved === latest.value)
+        const index = matches && latest.sent ? requests.length - 1 :
             requests.findIndex(request => request.amount === confirmedValue)
+        readback.matched = matches && index < requests.length - 1 ? latest : null
         if (index >= 0) requests = requests.slice(index + 1)
-        else if (latest.sent || latest === readback.target ||
-                 api.state.savedControls?.[setting] === latest.value) requests = []
+        else if (latest.sent || latest === readback.target || saved === latest.value) requests = []
         else expire(requests.length - 1)
     }
     // Delayed reports can still match expired steps, but a rejection cannot restore them.
@@ -56,6 +73,7 @@ QQC.Slider {
         id: readback
         interval: 4000
         property var target: null
+        property var matched: null
         onTriggered: expire(requests.indexOf(target) + 1)
     }
     from: 0

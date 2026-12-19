@@ -230,7 +230,8 @@ TestCase {
     function test_coalesced_reports_data() {
         return [
             {tag: "skip", key: Qt.Key_Right, report: 52, target: 53, external: 51},
-            {tag: "reverse", key: Qt.Key_Left, report: 51, target: 51, external: 52}
+            {tag: "reverse", key: Qt.Key_Left, report: 51, target: 51, external: 52},
+            {tag: "reverse-then-reject", key: Qt.Key_Left, report: 51, target: 51, external: 52, reject: true}
         ]
     }
 
@@ -244,9 +245,40 @@ TestCase {
         // Wait can skip earlier steps. A return to a skipped value is fresh.
         slider.reportedValue = data.report
         compare(slider.value, data.target)
+        if (data.reject) keyClick(Qt.Key_Left)
         slider.reportedValue = data.external
+        if (data.reject) {
+            compare(commands[3].amount, 50)
+            commands[3].reply({isError: true, error: {message: "Command failed"}})
+        }
         keyClick(Qt.Key_Right)
-        compare(commands[3].amount, data.external + 1)
+        compare(commands.length, data.reject ? 5 : 4)
+        compare(commands[commands.length - 1].amount, data.external + 1)
+    }
+
+    function test_volume_report_before_reversal_reply_data() {
+        return [{tag: "rejected", reject: true}, {tag: "accepted"}, {tag: "late-reply", late: true}]
+    }
+
+    function test_volume_report_before_reversal_reply(data) {
+        slider.setting = "volume"
+        slider.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Right)
+        keyClick(Qt.Key_Right)
+        keyClick(Qt.Key_Left)
+        commands[0].reply({isError: false})
+        commands[1].reply({isError: false})
+        slider.reportedValue = 51
+        if (!data.late) commands[2].reply({isError: !!data.reject, error: {message: "Command failed"}})
+        if (!data.reject) {
+            compare(slider.value, 51)
+            // A fresh mixer change can reach Wait before or after the reply.
+            slider.reportedValue = 52
+            if (data.late) commands[2].reply({isError: false})
+        }
+        compare(slider.value, 52)
+        keyClick(Qt.Key_Right)
+        compare(commands[3].amount, 53)
     }
 
     function test_new_session_data() {
