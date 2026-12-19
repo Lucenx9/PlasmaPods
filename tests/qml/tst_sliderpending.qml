@@ -249,6 +249,31 @@ TestCase {
         compare(commands[3].amount, data.external + 1)
     }
 
+    function test_volume_report_before_reversal_reply_data() {
+        return [{tag: "rejected", reject: true}, {tag: "accepted"}, {tag: "late-reply", late: true}]
+    }
+
+    function test_volume_report_before_reversal_reply(data) {
+        slider.setting = "volume"
+        slider.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Right)
+        keyClick(Qt.Key_Right)
+        keyClick(Qt.Key_Left)
+        commands[0].reply({isError: false})
+        commands[1].reply({isError: false})
+        slider.reportedValue = 51
+        if (!data.late) commands[2].reply({isError: !!data.reject, error: {message: "Command failed"}})
+        if (!data.reject) {
+            compare(slider.value, 51)
+            // A fresh mixer change can reach Wait before or after the reply.
+            slider.reportedValue = 52
+            if (data.late) commands[2].reply({isError: false})
+        }
+        compare(slider.value, 52)
+        keyClick(Qt.Key_Right)
+        compare(commands[3].amount, 53)
+    }
+
     function test_new_session_data() {
         return [{tag: "switch"}, {tag: "reconnect"}]
     }
