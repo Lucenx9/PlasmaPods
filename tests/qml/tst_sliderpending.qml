@@ -230,7 +230,8 @@ TestCase {
     function test_coalesced_reports_data() {
         return [
             {tag: "skip", key: Qt.Key_Right, report: 52, target: 53, external: 51},
-            {tag: "reverse", key: Qt.Key_Left, report: 51, target: 51, external: 52}
+            {tag: "reverse", key: Qt.Key_Left, report: 51, target: 51, external: 52},
+            {tag: "reverse-then-reject", key: Qt.Key_Left, report: 51, target: 51, external: 52, reject: true}
         ]
     }
 
@@ -244,9 +245,15 @@ TestCase {
         // Wait can skip earlier steps. A return to a skipped value is fresh.
         slider.reportedValue = data.report
         compare(slider.value, data.target)
+        if (data.reject) keyClick(Qt.Key_Left)
         slider.reportedValue = data.external
+        if (data.reject) {
+            compare(commands[3].amount, 50)
+            commands[3].reply({isError: true, error: {message: "Command failed"}})
+        }
         keyClick(Qt.Key_Right)
-        compare(commands[3].amount, data.external + 1)
+        compare(commands.length, data.reject ? 5 : 4)
+        compare(commands[commands.length - 1].amount, data.external + 1)
     }
 
     function test_volume_report_before_reversal_reply_data() {

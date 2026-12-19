@@ -44,18 +44,22 @@ QQC.Slider {
     onSavedValueChanged: if (readback.matched?.value !== savedValue) readback.matched = null
     onConfirmedValueChanged: {
         if (confirmedValue < 0 || !latest) return
-        const sameChoice = savedValue === undefined || savedValue === latest.value
-        const matches = confirmedValue === latest.amount
-        // A matching report can precede a rejection or an earlier step's send.
-        // Keep that step for rollback. If the choice stays put, the next reading is fresh.
-        if (sameChoice && (readback.matched === latest || (latest.sent && matches))) {
-            requests = []
-            return
+        // Read the same snapshot even if the savedValue binding updates later.
+        const saved = api.state.savedControls?.[setting]
+        // A stable choice makes this reading fresh. Retire the previous match
+        // and its skipped steps, keeping any edits made since that report.
+        const previous = readback.matched
+        if (previous && (saved === undefined || saved === previous.value)) {
+            requests = requests.slice(requests.indexOf(previous) + 1)
+            if (!latest) return
         }
-        readback.matched = sameChoice && matches ? latest : null
-        const index = requests.findIndex(request => request.amount === confirmedValue)
+        // An early match can still precede a rejection or an earlier step's send.
+        const matches = confirmedValue === latest.amount && (saved === undefined || saved === latest.value)
+        const index = matches && latest.sent ? requests.length - 1 :
+            requests.findIndex(request => request.amount === confirmedValue)
+        readback.matched = matches && index < requests.length - 1 ? latest : null
         if (index >= 0) requests = requests.slice(index + 1)
-        else if (latest.sent || latest === readback.target || savedValue === latest.value) requests = []
+        else if (latest.sent || latest === readback.target || saved === latest.value) requests = []
         else expire(requests.length - 1)
     }
     // Delayed reports can still match expired steps, but a rejection cannot restore them.
