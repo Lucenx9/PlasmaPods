@@ -70,8 +70,8 @@ QtObject {
     readonly property int batteryCount: headphones ? 1 :
         (state.device?.model || state.device?.levels?.some(n => n != null)) ? 3 : 0
     readonly property string batteryTooltip: {
-        if (!ready || !batteryCount) return translate("Open PlasmaPods")
         const device = state.device
+        if (!device || !ready || !batteryCount) return translate("Open PlasmaPods")
         const parts = headphones ? [translate("Headphones")] :
             [translate("Left"), translate("Right"), translate("Case")]
         return parts.map((name, slot) => {
