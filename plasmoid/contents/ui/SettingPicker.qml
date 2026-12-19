@@ -5,6 +5,7 @@ Picker {
     required property Bridge api
     required property int reportedIndex
     property int confirmedIndex: reportedIndex
+    property var deviceReport: null
     readonly property string pair: api.ready ? api.current : ""
     property var submission: null
     readonly property int submittedIndex: submission?.index ?? -1
@@ -25,6 +26,21 @@ Picker {
         onTriggered: if (picker.submission === lastAccepted) picker.sync()
     }
 
+    onDeviceReportChanged: {
+        if (!submission) return
+        // Wait can skip the sent hint. A change to either field identifies one new report.
+        const previous = submission.report
+        submission.report = deviceReport
+        if (!deviceReport) return
+        const {index, savedIndex} = deviceReport
+        if (previous?.index === index && previous.savedIndex === savedIndex) return
+        // In 1 → 0 → 1, seeing the saved 0 accounts for the first 1 even if Wait skipped it.
+        const step = earlierTargets.findIndex(choice => !choice.accountedFor && choice.index === savedIndex)
+        if (step >= 0) {
+            for (let i = 0; i <= step; ++i) earlierTargets[i].accountedFor = true
+        } else if (savedIndex === submittedIndex && earlierTargets.every(choice => choice.accountedFor)) sync()
+    }
+
     onConfirmedIndexChanged: {
         if (submittedIndex < 0 || confirmedIndex < 0) return
         // A report of the shown fallback confirms nothing unless that was the choice.
@@ -33,7 +49,9 @@ Picker {
         if (unchanged) return
         // Keep the earlier choice for rollback. A second report of the same
         // value after the latest send can be the device declining that edit.
-        const step = earlierTargets.findIndex(entry => entry.index === confirmedIndex)
+        let step = earlierTargets.findIndex(entry => entry.index === confirmedIndex)
+        if (step < 0 && deviceReport && deviceReport.savedIndex !== submittedIndex)
+            step = earlierTargets.findIndex(entry => entry.index === deviceReport.savedIndex)
         if (step >= 0 && submission.intermediate !== confirmedIndex) {
             submission.intermediate = confirmedIndex
             earlierTargets.splice(0, step)
@@ -78,7 +96,7 @@ Picker {
         if (submission) earlierTargets.push(submission)
         else initialFallback = confirmedIndex < 0 && api.sent[key] === undefined ? reportedIndex : -1
         const reset = resetToggle?.track(false)
-        const choice = {index, deviceSetting: api.supports(key)}
+        const choice = {index, deviceSetting: api.supports(key), report: deviceReport}
         submission = choice
         currentIndex = index
         const target = picker
@@ -91,9 +109,9 @@ Picker {
                 return
             }
             if (!accepted) {
-                // A rejected reversal leaves the preceding selection in effect.
+                // Only restore an older edit while its device report is still outstanding.
                 const previous = target.earlierTargets.pop()
-                if (!previous || readback.expired(previous)) return target.sync()
+                if (!previous || previous.accountedFor || readback.expired(previous)) return target.sync()
                 target.submission = previous
                 target.currentIndex = target.submittedIndex
                 if (target.sending) return
