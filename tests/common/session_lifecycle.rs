@@ -426,10 +426,12 @@ async fn a_late_mode_report_settles_the_manual_choice() -> Result<()> {
 
 #[tokio::test]
 async fn rejected_history_opt_in_preserves_saved_readings() -> Result<()> {
-    use std::{env, fs};
+    use std::{env, fs, path::Path};
+    const UNWRITABLE: &str = "/proc/plasmapods-history-unsaved";
     const KEY: &str = "00:11:22:33:44:55";
     if let Some(root) = env::var_os("PLASMAPODS_TEST_HISTORY") {
-        assert_eq!(env::var_os("XDG_CONFIG_HOME").as_ref(), Some(&root));
+        let config = env::var_os("XDG_CONFIG_HOME").unwrap();
+        assert!(config == root || config == UNWRITABLE);
         assert_eq!(env::var_os("XDG_STATE_HOME").as_ref(), Some(&root));
         let (_daemon, bus) = private_bus().await;
         let mut app = app(&bus);
@@ -440,7 +442,15 @@ async fn rejected_history_opt_in_preserves_saved_readings() -> Result<()> {
         app.prefs = Preferences::load();
         app.apply_preferences();
         let error = app.history_command(&request("history", 1).0).unwrap_err();
-        assert_eq!(error.to_string(), "Could not save settings");
+        let file = Path::new(&root).join(format!("plasmapods/history/{KEY}.json"));
+        if file.is_dir() {
+            assert_eq!(error.to_string(), "Battery history unavailable");
+            let saved = Preferences::load();
+            saved.ensure_loaded()?;
+            assert!(!saved.get(Some(KEY)).history);
+        } else {
+            assert_eq!(error.to_string(), "Could not save settings");
+        }
         assert!(!app.state.history_enabled);
         return Ok(());
     }
@@ -452,17 +462,30 @@ async fn rejected_history_opt_in_preserves_saved_readings() -> Result<()> {
     let file = dir.join(format!("history/{KEY}.json"));
     let readings = r#"[{"at":123,"levels":[70,65,null]}]"#;
     fs::write(&file, readings)?;
-    fs::write(dir.join("preferences.json"), "{")?;
-    let status = Command::new(env::current_exe()?)
-        .arg("--exact")
-        .arg(std::thread::current().name().unwrap())
-        .env("PLASMAPODS_TEST_HISTORY", tmp.path())
-        .env("XDG_CONFIG_HOME", tmp.path())
-        .env("XDG_STATE_HOME", tmp.path())
-        .status()
-        .await?;
-    assert!(status.success());
-    assert_eq!(fs::read_to_string(file)?, readings);
+    let settings = dir.join("preferences.json");
+    fs::write(&settings, "{")?;
+    let run = async |config: &Path| -> Result<()> {
+        let status = Command::new(env::current_exe()?)
+            .arg("--exact")
+            .arg(std::thread::current().name().unwrap())
+            .env("PLASMAPODS_TEST_HISTORY", tmp.path())
+            .env("XDG_CONFIG_HOME", config)
+            .env("XDG_STATE_HOME", tmp.path())
+            .status()
+            .await?;
+        assert!(status.success());
+        Ok(())
+    };
+    run(tmp.path()).await?;
+    assert_eq!(fs::read_to_string(&file)?, readings);
+    run(Path::new(UNWRITABLE)).await?;
+    assert_eq!(fs::read_to_string(&file)?, readings);
+
+    // Block removal even when the tests run as root, with writable preferences.
+    fs::remove_file(settings)?;
+    fs::remove_file(&file)?;
+    fs::create_dir(file)?;
+    run(tmp.path()).await?;
     Ok(())
 }
 
