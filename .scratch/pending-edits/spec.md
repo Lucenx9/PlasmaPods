@@ -90,3 +90,4 @@ This is a pure refactor. Today's tests define the behaviour. The few places wher
   - **Write accepted but not yet answered:** it stays pending until a Reading answers it.
   - **Cycle after a rejection:** its draft is kept.
 - Unverified: whether the Output needs any Pending edit. Decide this at the start of its ticket from the session's publish order and the mixer tests.
+- Published shape (ticket 01): `device.pendingEdits` maps a setting to `{"value": u8, "state": "sent" | "unconfirmed"}`. Settings without a Pending edit have no entry. The session's pending-edit module documents it.

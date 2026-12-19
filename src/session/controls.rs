@@ -77,6 +77,14 @@ impl App<'_> {
         }
     }
 
+    pub(super) fn edit_deadline(&self) -> Option<Instant> {
+        self.state.session.edit_deadline().map(Instant::from_std)
+    }
+
+    pub(super) fn expire_edits(&mut self) {
+        self.state.session.expire_edits(std::time::Instant::now());
+    }
+
     // Requesting notifications again may elicit otherwise missing reports.
     // Coalesce a reconnect batch or slider changes into one readback per burst.
     pub(super) fn schedule_readback(&mut self, key: &str) {
