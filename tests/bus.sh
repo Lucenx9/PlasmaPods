@@ -31,7 +31,10 @@ call Set ss mode 3
 call Wait s "$before" | python3 -c 'import sys,json; assert json.load(sys.stdin)["device"]["settings"]["mode"]==3'
 if timeout 2 target/debug/plasmapods --demo >/dev/null 2>&1; then exit 1; else test "$?" -ne 124; fi
 if busctl --user call "$name" /PlasmaPods "$name" Set ss mode 99 2>/dev/null; then exit 1; fi
-call Set ss volume 23
+revision=$(call Set ss volume 23)
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["volume"]==23 and s["revision"]==int(sys.argv[1])' "$revision"
+revision=$(call SetFor sss demo-0 mute 1)
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["muted"] and s["revision"]==int(sys.argv[1])' "$revision"
 call Set ss resume 0
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["pause"] and not s["resume"]'
 call Set ss resume 1

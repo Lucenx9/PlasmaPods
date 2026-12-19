@@ -48,7 +48,7 @@ This is a pure refactor. Today's tests define the behaviour. The few places wher
   - the press-and-hold cycle;
   - the listening mode.
 
-  The **Output** volume and mute come last and are reassessed first. The session already publishes the Output Reading before it replies, so they may need no Pending edit at all. Stem and service preferences are excluded, because their Reading is final when the reply arrives.
+  The **Output** volume and mute use only the widget draft (see Further Notes). Stem and service preferences are excluded, because their Reading is final when the reply arrives.
 - **Owner.** The control `Session` state machine owns Pending edits. It already receives writes, AACP frames and expiry, and it serialises the state the widget receives through `Wait`. Its interface stays small: record a write for a setting, receive a frame, expire overdue edits, and the published state.
 - **One matching rule.** For each setting, the session keeps the ordered list of writes not yet answered.
   - A Reading equal to the latest write confirms all writes.
@@ -89,7 +89,8 @@ This is a pure refactor. Today's tests define the behaviour. The few places wher
   - **Reading that matches none of the writes:** all writes end.
   - **Write accepted but not yet answered:** it stays pending until a Reading answers it.
   - **Cycle after a rejection:** its draft is kept.
-- Unverified: whether the Output needs any Pending edit. Decide this at the start of its ticket from the session's publish order and the mixer tests.
+- **Output (ticket 08).** Volume and mute need no Pending edit. After the mixer write, `App::change_audio` awaits `Sink::monitored` and records its Reading or marks the Output unavailable. `finish_request` publishes that state before replying to `Set` or `SetFor`. Later monitor updates can change the Reading. The isolated mixer fixture checks volume, mute and unmute on the next query. It does not measure real hardware timing.
+- The widget keeps the Output draft until both the reply and a `Wait` snapshot at or beyond its revision, in either order. The published Reading wins even if rounded or unchanged. A rejected follow-up reveals the previous draft or latest Reading. Output loss, a pair change, reconnect or service restart drops outstanding drafts. With an older service (`"ok"`, no revision), the draft ends at the reply and the most recent snapshot supplies the Reading. No timeout or missing Reading sends a command.
 - Published shape (ticket 01): `device.pendingEdits` maps a setting to `{"value": u8, "state": "sent" | "unconfirmed"}`. Settings without a Pending edit have no entry. The session's pending-edit module documents it.
 - Ticket 02 adds a top-level `revision` (u64) that increases whenever the published JSON changes, including across pair changes and reconnects. Identical publications keep the same revision. Successful `Set` and `SetFor` calls return the revision at publication as a decimal string. A new service process starts a new sequence.
 - **Older services.** The [widget and service update separately](../../docs/packaging.md#kde-store-widget). Without `revision`, speech and language pickers keep choices awaiting replies when a snapshot contains an unrelated value. A successful `"ok"` reply starts the existing four-second wait for the preference update. If all outstanding calls fail, the picker shows the latest snapshot.
