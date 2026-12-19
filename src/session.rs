@@ -83,8 +83,13 @@ impl State {
         link: &impl crate::microphone::Transport,
         stereo: bool,
     ) -> Result<()> {
-        let eligible =
-            stereo && self.session.status == "ready" && self.session.device.model.is_some();
+        let eligible = stereo
+            && self.session.status == "ready"
+            && self
+                .session
+                .device
+                .model
+                .is_some_and(|model| model.recording);
         self.microphone.available(link, eligible).await
     }
 
@@ -147,7 +152,7 @@ impl State {
 
     fn simulate(&mut self, model: Model) {
         self.demo = true;
-        self.microphone.demo();
+        self.microphone.demo(model.recording);
         self.session.status = "ready";
         self.name = model.name.into();
         self.session.device = plasmapods::Device {
@@ -1182,7 +1187,7 @@ mod tests {
             ..Default::default()
         };
         state.wait_for_ear_report();
-        state.session.device.model = Model::lookup("A2031");
+        state.session.device.model = Model::lookup("A3053");
         let mut pending = true;
         for (primary, expected) in [(2, None), (1, None), (0, Some(Mode::Stereo)), (0, None)] {
             state.session.report(&[4, 0, 4, 0, 6, 0, primary, 2]);
@@ -1201,7 +1206,7 @@ mod tests {
         };
         state.session.status = "ready";
         state.wait_for_ear_report();
-        state.session.device.model = Model::lookup("A2032");
+        state.session.device.model = Model::lookup("A3056");
         state.refresh_microphone(&SilentLink, true).await.unwrap();
         let mut pending = true;
         assert_eq!(state.due_hd(&mut pending), None);
@@ -1242,6 +1247,27 @@ mod tests {
         );
         state.refresh_microphone(&SilentLink, false).await.unwrap();
         assert!(serde_json::to_value(&state.microphone).unwrap()["hdMic"].is_null());
+    }
+
+    // AirPods 2 sent no 0x58 audio after START in #214. Apple lists studio
+    // recording only for firmware on newer models.
+    #[tokio::test]
+    async fn hd_microphone_is_offered_only_on_models_that_can_record() {
+        let hd = |state: &State| serde_json::to_value(&state.microphone).unwrap()["hdMic"].clone();
+        for (number, offered) in [("A2031", false), ("A2096", false), ("A3048", true)] {
+            let mut state = State::default();
+            state.session.status = "ready";
+            state.session.device.model = Model::lookup(number);
+            state.refresh_microphone(&SilentLink, true).await.unwrap();
+            assert_eq!(hd(&state).is_null(), !offered, "{number}");
+            state.remembered_hd = Some(crate::microphone::Mode::Plain);
+            let mut pending = true;
+            assert_eq!(state.due_hd(&mut pending).is_some(), offered, "{number}");
+            assert!(state.remembered_hd.is_some(), "{number}");
+            let mut demo = State::default();
+            demo.simulate(Model::lookup(number).unwrap());
+            assert_eq!(hd(&demo).is_null(), !offered, "demo {number}");
+        }
     }
 
     #[test]

@@ -69,14 +69,14 @@ The [0x34 permission and 0x0D mode](https://github.com/librepods-org/librepods/b
 
 ## HD microphone evidence
 
-The [HD input](microphone.md) is experimental. Recognizing a model enables the option when stereo A2DP is available. It cannot establish that the firmware will send microphone audio.
+The [HD input](microphone.md) is experimental. [Supported models](microphone.md#compatibility-and-transport) see the option when stereo A2DP is available. It cannot establish that the firmware will send microphone audio.
 
 | Evidence | What it covers |
 |---|---|
-| AirPods 2 A2031, firmware 6F21, Fedora 45, Discord | The [initial test](https://github.com/Lucenx9/PlasmaPods/issues/214#issuecomment-7844458703) and [three retries](https://github.com/Lucenx9/PlasmaPods/issues/214#issuecomment-7847807300) timed out without 0x58 audio, even with automatic headset switching disabled on one retry. The [4ac75b7 retest](https://github.com/Lucenx9/PlasmaPods/pull/216) confirmed a receive MTU of 2582 bytes. A2DP went from suspended to running. The counters identified one `0x0e/0x02` report, consistent with media playback. HD capture still timed out. |
+| AirPods 2 A2031, firmware 6F21, Fedora 45, Discord | The [initial test](https://github.com/Lucenx9/PlasmaPods/issues/214#issuecomment-7844458703) and [three retries](https://github.com/Lucenx9/PlasmaPods/issues/214#issuecomment-7847807300) timed out without 0x58 audio, even with automatic headset switching disabled on one retry. The [4ac75b7 retest](https://github.com/Lucenx9/PlasmaPods/pull/216) confirmed a receive MTU of 2582 bytes. A2DP went from suspended to running. The counters identified one `0x0e/0x02` report, consistent with media playback. HD capture still timed out. Since then AirPods 2 no longer offer HD. |
 | AirPods Pro 2 A3047, Fedora 45, Discord | One manual session with AAC stereo playback and HD capture after pausing automatic headset switching. Reuse across calls remains unverified. |
 | AirPods Pro 2 A3048, Arch/Omarchy | [LibrePods #926](https://github.com/librepods-org/librepods/pull/926) reports a similar approach with PipeWire 1.6.9 and WirePlumber 0.5.18. This is independent evidence from another implementation. |
-| AirPods 4, Pro 2, Pro 3 and Max | Simulated widget choices with and without a side selector. No audio is exercised by these checks. |
+| AirPods 4, Pro 2, Pro 3 and Max 2 | Simulated widget choices with and without a side selector. No audio is exercised by these checks. |
 | Fedora 43, 44 and 45 packages on one host | Isolated WirePlumber policy checks passed with a synthetic source list. The WirePlumber and PipeWire versions were 0.5.11 with 1.4.8, 0.5.13 with 1.6.2 and 0.5.19 with 1.6.12. These checks cover applying and restoring the temporary setting without Bluetooth hardware. |
 
 To report hardware results, include the model number, firmware, distribution, PipeWire and WirePlumber versions and app. Report separately whether stereo stayed available, the capture indicator cleared after hanging up, and the same input worked for a second call and after reconnecting with the option enabled. Omit recordings, addresses and serial numbers.

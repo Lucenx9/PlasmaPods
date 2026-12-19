@@ -148,8 +148,8 @@ impl Worker {
 }
 
 impl Microphone {
-    pub fn demo(&mut self) {
-        self.phase = Some(Phase::Off);
+    pub fn demo(&mut self, offered: bool) {
+        self.phase = offered.then_some(Phase::Off);
     }
 
     pub async fn available(&mut self, link: &impl Transport, available: bool) -> Result<()> {
