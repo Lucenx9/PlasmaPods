@@ -1,14 +1,6 @@
 # PlasmaPods
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
-```
-
-Run the [installer](scripts/get) as your desktop user on **Linux x86-64 with KDE Plasma 6.3 or later**. Start without `sudo`. You need `curl`, Python 3 and either `gpgv` or `sqv`.
-
-Prefer to install without a terminal? [Get PlasmaPods on the KDE Store](https://store.kde.org/p/2384657/) and [finish setup in Plasma](#install-from-plasma).
-
-PlasmaPods puts AirPods battery levels, noise control and volume in your Plasma panel. Pair your AirPods in Plasma, close other apps using the AirPods control channel, then add **PlasmaPods** in **System Tray Settings** or **Add Widgets**.
+AirPods battery levels, noise control and volume in your KDE Plasma panel.
 
 <p align="center">
   <img width="330" src="docs/images/panel.png" alt="AirPods Pro 2 battery levels, listening modes, Auto Pause and volume in the Plasma panel">
@@ -18,6 +10,27 @@ PlasmaPods puts AirPods battery levels, noise control and volume in your Plasma 
 </p>
 
 **Public beta.** Features vary by model and firmware. No model has passed the full hardware checklist yet. [Check your model](docs/compatibility.md) or [report your results](https://github.com/Lucenx9/PlasmaPods/issues/new?template=hardware.yml).
+
+## Features
+
+- Battery levels for the buds and case, or for Max headphones, with battery history.
+- Listening modes, Auto Pause and volume from the panel.
+- [Device controls](docs/compatibility.md#hardware-controls) such as press actions, call controls and tone volume, depending on the model.
+- Optional [nearby auto-connect](docs/compatibility.md#nearby-auto-connect) when you open the case.
+- An experimental [HD microphone](docs/microphone.md) input designed to keep stereo playback, offered on models where Apple supports studio-quality recording.
+- Verified updates from the widget or your package manager.
+
+## Quick start
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
+```
+
+Run the [installer](scripts/get) as your desktop user on **Linux x86-64 with KDE Plasma 6.3 or later**. Start without `sudo`. You need `curl`, Python 3 and either `gpgv` or `sqv`.
+
+Prefer to install without a terminal? [Get PlasmaPods on the KDE Store](https://store.kde.org/p/2384657/) and [finish setup in Plasma](#install-from-plasma).
+
+Then pair your AirPods in Plasma, close other apps using the AirPods control channel, and add **PlasmaPods** in **System Tray Settings** or **Add Widgets**.
 
 ## Install or update
 
@@ -70,6 +83,19 @@ systemctl --user disable --now plasmapods.service &&
 systemctl --user daemon-reload
 ```
 
-[Contribute](CONTRIBUTING.md) · [Report a security issue privately](SECURITY.md) · [Protocol credits](NOTICE) · [License](LICENSE)
+## Documentation
+
+- [Compatibility](docs/compatibility.md): supported models, controls and test status.
+- [Installing and packaging](docs/packaging.md): installation methods, updates and troubleshooting.
+- [HD microphone](docs/microphone.md): setup, supported models and diagnostics.
+- [Glossary](GLOSSARY.md): terms used in the code and documentation.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). [Report security issues privately](SECURITY.md). Protocol credits are in [NOTICE](NOTICE).
+
+## License
+
+PlasmaPods is licensed under the [GNU Affero General Public License v3.0 only](LICENSE).
 
 AirPods is a trademark of Apple Inc. PlasmaPods is independent of Apple and KDE.
