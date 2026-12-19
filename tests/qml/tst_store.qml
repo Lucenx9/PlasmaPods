@@ -19,6 +19,7 @@ TestCase {
         property string method
         property string running
         property int failure: 0
+        property bool updatesIncomplete: false
         function run(action) { running = action }
     }
     Pods.Panel { id: panel; api: bridge; store: mock; anchors.fill: parent }
@@ -56,6 +57,23 @@ TestCase {
         bridge.state = {status:"offline"}
         compare(controller.failure, 0)
         compare(controller.running, "")
+    }
+    // The installer starts the service before it reports 78, so Wait can connect first.
+    function test_incomplete_dnf_setup_survives_connection() {
+        bridge.state = {}
+        controller.running = "dnf"
+        bridge.state = {status:"offline"}
+        controller.finish({"exit status": 0, "exit code": 78})
+        verify(controller.updatesIncomplete)
+        const warning = item("dnfWarning")
+        verify(!warning.visible)
+        mock.updatesIncomplete = true
+        bridge.state = {status:"offline", language:2}
+        verify(warning.visible)
+        verify(warning.text.includes("DNF"))
+        bridge.state = {status:"ready", language:2}
+        verify(warning.visible)
+        mock.updatesIncomplete = false
     }
     function test_default_data() {
         return ["apt","dnf","pacman","user","start"].map(method => ({tag:method, method}))
