@@ -62,7 +62,7 @@ impl App<'_> {
             return self.commit_preferences(next);
         }
         // An opt-out holds for this connection even if it cannot be saved.
-        let saved = self.save_preferences(&next);
+        let saved = self.save_preferences(&mut next);
         self.prefs = next;
         self.apply_preferences();
         saved
