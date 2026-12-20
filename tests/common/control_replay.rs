@@ -82,56 +82,6 @@ async fn canceled_deferred_cycle_stays_canceled_until_bluetooth_reconnect() -> R
 const ONE_ON: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x1b, 1, 0, 0, 0];
 const ONE_OFF: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x1b, 2, 0, 0, 0];
 
-#[tokio::test]
-async fn one_airpod_needs_a_reading_after_an_unanswered_write() -> Result<()> {
-    let (_daemon, bus) = private_bus().await;
-    let mut app = app(&bus);
-    ready_pair(&mut app, Model::lookup("A3047").unwrap());
-    app.state.demo = false;
-    let session = &mut app.state.session;
-    session.report(&ONE_OFF).unwrap();
-    session.sent("one", 0);
-    session.expire_edits(session.edit_deadline().unwrap());
-
-    app.send_control("one", 1, async |packet| {
-        assert_eq!(packet, ONE_ON);
-        Ok(())
-    })
-    .await?;
-
-    // Wear and mode notifications alone left the previous Reading in place on A3047.
-    let session = &mut app.state.session;
-    session.report(&[4, 0, 4, 0, 6, 0, 0, 0]).unwrap();
-    session.expire_edits(session.edit_deadline().unwrap());
-    session.report(&[4, 0, 4, 0, 6, 0, 0, 1]).unwrap();
-    session
-        .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
-        .unwrap();
-    assert!(session.device.pending_edits.is_unconfirmed("one"));
-    assert_eq!(session.device.settings["one"], 0);
-    assert_eq!(session.device.available_modes(), [3]);
-
-    // A new connection reports the saved value after the model.
-    let id = app.state.current.clone().unwrap();
-    app.restore.rearm(&id);
-    app.reset("ready");
-    saved_one(&mut app, 1);
-    let mut startup = app.startup()?;
-    app.replay_saved(None, &mut startup).await;
-    app.state.session.report(&ONE_ON).unwrap();
-    app.retry_deferred(&mut startup, None).await;
-    assert!(app.state.readback_at.is_none());
-    let session = &mut app.state.session;
-    session.report(&[4, 0, 4, 0, 6, 0, 0, 1]).unwrap();
-    session
-        .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
-        .unwrap();
-    assert_eq!(session.device.pending_edits.control("one"), None);
-    assert!(session.device.command("mode", 2).is_some());
-    assert_eq!(session.device.settings["mode"], 3);
-    Ok(())
-}
-
 fn saved_one(app: &mut App<'_>, value: u8) {
     let pair = ready_pair(app, Model::lookup("A3047").unwrap());
     app.prefs
@@ -219,28 +169,45 @@ async fn manual_one_airpod_change_cancels_the_waiting_restore() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn refresh_one_reopens_only_after_timeout_and_preserves_the_bluetooth_replay() -> Result<()> {
-    let (_daemon, bus) = private_bus().await;
+#[test]
+fn refresh_one_keeps_the_pair_replay_and_auto_resume() -> Result<()> {
+    pulse::isolated(refresh_paused_pair)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn refresh_paused_pair() -> Result<()> {
+    let (_daemon, _player, bus, mut calls) = mpris::setup(true).await?;
     let mut app = app(&bus);
-    saved_one(&mut app, 1);
+    saved_one(&mut app, 0);
     let id = app.state.current.clone().unwrap();
     let mut startup = app.startup()?;
-    app.state.session.report(&ONE_ON).unwrap();
+    app.state.session.report(&ONE_OFF).unwrap();
     app.replay_saved(None, &mut startup).await;
     app.finish_replay(&mut startup);
     app.consume_restore(&mut startup);
-    app.control("one", 0, None).await?;
-    let (mut req, reply) = request("refreshOne", 1);
-    req.target = Some(id.clone());
-    assert!(!app.request(req, None, &mut startup).await?);
-    assert!(reply.await?.is_err());
+    let session = &mut app.state.session;
+    session.sent("one", 0);
+    session.expire_edits(session.edit_deadline().unwrap());
+    assert_eq!(session.device.command("one", 1).unwrap(), ONE_ON);
+    app.control("one", 1, None).await?;
+    assert!(!app.can_refresh_one());
     let session = &mut app.state.session;
     session.expire_edits(session.edit_deadline().unwrap());
     app.publish()?;
     let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
     assert_eq!(state["canRefreshOne"], true);
-    assert_eq!(state["device"]["sent"]["one"], 0);
+    assert_eq!(state["device"]["sent"]["one"], 1);
+
+    std::fs::write("volume", "40000\n")?;
+    pulse::music_stream(false)?;
+    report_positions(&mut app, [0, 0]).await;
+    report_positions(&mut app, [0, 1]).await;
+    assert_eq!(calls.try_recv()?, "Pause");
+    pulse::music_stream(true)?;
+    let transparency = [4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0];
+    app.state.session.report(&transparency).unwrap();
+    assert_eq!(app.state.session.device.settings["one"], 0);
+    assert_eq!(app.state.session.device.available_modes(), [3]);
 
     let (mut req, reply) = request("refreshOne", 1);
     req.target = Some(id.clone());
@@ -249,17 +216,34 @@ async fn refresh_one_reopens_only_after_timeout_and_preserves_the_bluetooth_repl
     assert_eq!(state["revision"], reply.await??);
     assert_eq!(state["status"], "starting");
     assert_eq!(state["canRefreshOne"], false);
-    assert!(app.state.pairs[0].connected);
     assert!(!app.restore.claim(&id));
-    ready_pair(&mut app, Model::lookup("A3047").unwrap());
+    let model = Model::lookup("A3047").unwrap();
+    let mut other = Pair::simulated(1, model);
+    other.connected = true;
+    let pairs = vec![other, app.state.pairs[0].clone()];
+    for status in ["starting", "unavailable"] {
+        app.reset(status);
+        app.use_pairs(Some(pairs.clone()));
+        assert_eq!(app.state.current.as_ref(), Some(&id));
+        app.reset("sync");
+        assert!(app.state.session.report(&transparency).unwrap().connected);
+    }
+    app.state.session.device.model = Some(model);
     let mut retry = app.startup()?;
     app.replay_saved(None, &mut retry).await;
     assert!(retry.deferred.is_empty());
     assert_eq!(app.state.session.device.pending_edits.control("one"), None);
     assert!(!app.state.session.device.settings.contains_key("one"));
-    app.state.session.report(&ONE_OFF).unwrap();
-    assert_eq!(app.state.session.device.settings["one"], 0);
+    app.state.session.report(&ONE_ON).unwrap();
     assert!(app.state.readback_at.is_none());
+    // The second AirPod went back in while the control channel was opening.
+    report_positions(&mut app, [0, 0]).await;
+    assert!(app.restore.refreshing.is_none());
+    let resumed = timeout(Duration::from_secs(1), calls.recv()).await?;
+    assert_eq!(resumed, Some("Play"));
+    report_positions(&mut app, [0, 1]).await;
+    assert!(app.state.session.device.command("mode", 2).is_some());
+    assert_eq!(app.state.session.device.settings["mode"], 3);
     Ok(())
 }
 

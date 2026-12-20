@@ -185,7 +185,12 @@ impl App<'_> {
         if self.state.demo || status == "radio" {
             self.trigger = Default::default();
         }
-        self.playback = Default::default();
+        // The same Bluetooth connection can still resume a player paused on removal.
+        if self.restore.refreshing.is_some() {
+            self.playback.cancel_conversation();
+        } else {
+            self.playback = Default::default();
+        }
         self.stop_conversation();
         self.state = State {
             revision: self.state.revision,

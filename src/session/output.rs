@@ -34,17 +34,21 @@ impl App<'_> {
     ) {
         let worn = self.state.session.device.worn;
         if before != worn {
+            // A session can be ready before it reports wear. Keep the pair through retries until then.
+            self.restore.refreshing = None;
             self.playback.cancel_conversation();
         }
-        if let Some(change) = audio::Wear::with_policy(
-            before,
-            worn,
-            audio::PausePolicy {
-                enabled: pause,
-                resume: self.state.resume,
-                last_only: self.state.pause_last,
-            },
-        ) {
+        let policy = audio::PausePolicy {
+            enabled: pause,
+            resume: self.state.resume,
+            last_only: self.state.pause_last,
+        };
+        let change = match (before, worn) {
+            // Only a pause retained across a refresh can resume on the first report.
+            (None, Some(count)) if policy.resume => Some(audio::Wear::Reinserted(count)),
+            _ => audio::Wear::with_policy(before, worn, policy),
+        };
+        if let Some(change) = change {
             let action = self.playback.wear(self.bus, address, change);
             let _ = timeout(Duration::from_secs(2), action).await;
         }

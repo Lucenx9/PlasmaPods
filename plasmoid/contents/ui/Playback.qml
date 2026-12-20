@@ -23,7 +23,7 @@ ColumnLayout {
         title: api.translate("Noise Cancellation with One AirPod")
         explanation: !unconfirmed ? api.translate("To use it, select ANC under Noise Control.") :
             api.state.canRefreshOne ? api.translate("Refresh the controls to check this setting.") :
-            api.translate("Reconnect your AirPods to check noise cancellation with one AirPod.")
+            api.oneRefreshUnavailable
         symbol: "audio-headphones"
     }
     SettingsButton {

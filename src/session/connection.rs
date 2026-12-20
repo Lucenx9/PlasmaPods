@@ -105,6 +105,7 @@ impl LinkRetry {
 // preset or replay saved controls over changes made since the last replay.
 #[derive(Default)]
 pub(super) struct Restore {
+    pub(super) refreshing: Option<String>,
     pub(super) presets: std::collections::HashSet<String>,
     pub(super) controls: HashMap<String, (crate::preferences::Controls, bool)>,
 }
@@ -112,6 +113,7 @@ pub(super) struct Restore {
 impl Restore {
     pub(super) fn observe(&mut self, pairs: &[Pair]) {
         let connected = |id: &String| pairs.iter().any(|pair| pair.connected && pair.id == *id);
+        self.refreshing.take_if(|id| !connected(id));
         self.presets.retain(connected);
         self.controls.retain(|id, _| connected(id));
     }
@@ -197,6 +199,8 @@ impl App<'_> {
             && let Some(id) = self.state.current.as_deref()
         {
             self.restore.rearm(id);
+            self.restore.refreshing = None;
+            self.playback.cancel_resume();
             self.trigger = Default::default();
         }
     }
