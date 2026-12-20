@@ -603,24 +603,32 @@ TestCase {
     }
 
     function test_reverse_proximity_data() {
-        return [{tag: "in-order", first: 1, last: 2}, {tag: "late-off", first: 2, last: 1}]
+        return [{tag: "in-order", first: 1, last: 2}, {tag: "late-off", first: 2, last: 1},
+                {tag: "revision", first: 1, last: 2, versioned: true},
+                {tag: "late-off-revision", first: 2, last: 1, versioned: true}]
     }
 
     function test_reverse_proximity(data) {
-        report({proximity: true, autoConnect: false})
+        const reply = i => replies[i]({value: data.versioned ? String(42 + i) : "ok"})
+        report({revision: data.versioned ? 41 : undefined, proximity: true, autoConnect: false})
         const option = open("Nearby", "autoConnect")
         const proximity = findChild(panel, "proximity")
         mouseClick(option)
-        replies[0]({isError: false})
+        reply(0)
         mouseClick(proximity)
         mouseClick(proximity)
         compare(commands[2], ["demo-0", "proximity", "1"])
-        replies[data.first]({isError: false})
+        reply(data.first)
         verify(!option.enabled)
-        replies[data.last]({isError: false})
+        reply(data.last)
         // Wait can skip both the autoConnect update and the proximity off state.
-        report({proximity: true, autoConnect: false})
+        report({revision: data.versioned ? 44 : undefined, proximity: true, autoConnect: false})
         verify(option.enabled && !option.enabledValue)
+        if (data.versioned) {
+            report({revision: 45, proximity: true, autoConnect: true})
+            verify(option.enabledValue)
+            return
+        }
         mouseClick(option)
         compare(commands[3], ["demo-0", "autoConnect", "1"])
     }

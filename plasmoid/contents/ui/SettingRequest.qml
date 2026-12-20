@@ -9,17 +9,25 @@ Timer {
     property bool available: true
     property int reported: api.state[setting] ? 1 : 0
     readonly property int session: available ? api.pickerSession : -1
+    readonly property double revision: api.revision
     property var requests: []
     readonly property var latest: requests[requests.length - 1]
-    readonly property int value: latest?.value ?? reported
+    // Older replies can still reset dependent toggles after Wait caught up with the latest choice.
+    function caughtUp() { return latest?.revision && latest.revision <= revision }
+    readonly property int value: caughtUp() ? reported : latest?.value ?? reported
     readonly property bool sending: requests.some(item => !item.accepted)
-    signal accepted(int value)
+    signal accepted(int value, double published)
 
-    // Wait can skip a round trip back to the original value.
+    onRevisionChanged: settle()
+    function settle() {
+        if (caughtUp() && !sending) requests = []
+    }
+
+    // Only older services need to match by value or time out when Wait skips a reversal.
     onTriggered: if (latest === lastAccepted) requests = []
     onSessionChanged: requests = []
     onReportedChanged: {
-        if (reported < 0 || !latest) return
+        if (revision || reported < 0 || !latest) return
         const index = requests.findIndex(request => Number(request.value) === reported)
         requests = index < 0 ? [] : requests.slice(index + 1)
     }
@@ -28,19 +36,21 @@ Timer {
         const target = requestTimer
         const request = {value}
         requests = requests.concat([request])
-        return accepted => {
+        return (accepted, published) => {
             if (!target || !target.requests.includes(request)) return
             if (accepted) {
-                const edit = {value, accepted}
+                const edit = {value, accepted, revision: published}
                 target.requests = target.requests.map(item => item === request ? edit : item)
-                if (target.requests.indexOf(edit) > target.requests.indexOf(target.lastAccepted)) {
+                if (published) target.settle()
+                else if (target.requests.indexOf(edit) > target.requests.indexOf(target.lastAccepted)) {
                     target.lastAccepted = edit
                     target.restart()
                 }
-                target.accepted(value)
+                target.accepted(value, published)
             } else {
                 const remaining = target.requests.filter(item => item !== request)
                 target.requests = !target.running && remaining[remaining.length - 1] === target.lastAccepted ? [] : remaining
+                target.settle()
             }
         }
     }
