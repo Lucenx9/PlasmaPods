@@ -43,6 +43,28 @@ TestCase {
         compare(mute.Accessible.name, bridge.translate(muted ? "Unmute" : "Mute"))
     }
 
+    function test_default_output_follows_the_selected_pair() {
+        const pairs = [{id:"one", name:"Buds", connected:true}, {id:"two", name:"Buds", connected:true}]
+        const selected = {status:"ready", current:"two", pairs, language:1, codec:"AAC", volume:0}
+        bridge.state = selected
+        compare(panel.sub, "Connected · AAC")
+        bridge.state = Object.assign({}, selected, {default_output:true})
+        compare(panel.sub, "Connected · Default output · AAC")
+        bridge.state = Object.assign({}, selected, {current:"one", default_output:false})
+        compare(panel.sub, "Connected · AAC")
+        bridge.state = Object.assign({}, selected, {language:2, default_output:true})
+        compare(panel.sub, "Connesse · Uscita predefinita · AAC")
+        bridge.state = Object.assign({}, selected, {volume:null, default_output:true})
+        compare(panel.sub, "Connected · AAC")
+        snapshot(11, null, false, "two", "offline")
+        verify(!findChild(panel, "connectionStatus").visible)
+        bridge.state = selected
+        compare(panel.sub, "Connected · AAC")
+        bridge.state = Object.assign({}, selected, {pairs:[pairs[1]], default_output:true})
+        compare(panel.sub, "Connected · AAC")
+        compare(commands, [])
+    }
+
     function test_reply_first() {
         slider.value = 66
         mouseClick(mute)

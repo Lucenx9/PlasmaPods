@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A notification after an update when PlasmaPods finds legacy preferences ([#221](https://github.com/Lucenx9/PlasmaPods/pull/221)).
 - A retry for the HD microphone after a reconnect times out ([#215](https://github.com/Lucenx9/PlasmaPods/pull/215)).
 - A link to the KDE Store listing in the README ([#192](https://github.com/Lucenx9/PlasmaPods/pull/192)).
+- When several pairs are listed, the panel shows when the selected pair is the default audio output.
 
 ### Changed
 

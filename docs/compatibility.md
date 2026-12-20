@@ -27,6 +27,13 @@ Adaptive includes ANC, Transparency, Adaptive Audio, Personalized Volume and Con
 
 The model list and Adaptive features follow Apple’s [model guide](https://support.apple.com/en-us/109525) and [listening feature guide](https://support.apple.com/en-us/104979). The exact Max controls, microphone selection and press duration on AirPods 3–5 are inferred. Older firmware may ignore commands. D-Bus rejects unavailable modes even if the last reported mode matches the request.
 
+### Choosing a pair and an audio output
+
+When several pairs are listed, **Default output** appears under the selected pair’s name if the system uses it as the default audio output. An app can still play through a different output. Choosing a pair in PlasmaPods selects its controls. To change the system default, choose **Audio and playback → Use as default audio output**.
+
+![Default output on the second pair in the English demo](images/default-output-en.png)
+![Uscita predefinita on the same pair in the Italian demo](images/default-output-it.png)
+
 ### Auto Pause
 
 With **Auto Pause** on, removing an AirPod pauses one local player using the selected AirPods output. The first wear report after connecting establishes a baseline. To keep listening with one AirPod, choose **Audio and playback → Pause only when the last AirPod is removed**.
