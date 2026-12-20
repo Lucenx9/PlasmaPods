@@ -76,15 +76,12 @@ impl Preset {
     pub fn capture(session: &plasmapods::Session) -> Result<Self> {
         let device = &session.device;
         let confirmed = |key| {
-            if !device.supports(key) || device.sent.contains_key(key) {
+            if !device.supports(key) || device.pending_edits.control(key).is_some() {
                 return None;
             }
             device.settings.get(key).copied()
         };
-        ensure!(
-            session.pending.is_none(),
-            "Listening mode change in progress"
-        );
+        session.ensure_mode_idle()?;
         Ok(Self {
             mode: confirmed("mode").context("Listening mode unavailable")?,
             level: confirmed("level"),
@@ -107,13 +104,13 @@ impl Preset {
             .into_iter()
             .filter_map(|(key, desired)| {
                 let value = desired?;
-                let sent = device.sent.get(key);
+                let edit = device.pending_edits.control(key);
                 let needed = match device.settings.get(key) {
                     // Even a matching mode must reach control() to supersede an expired
                     // choice and its pending save. It needs no device write.
                     Some(_) if key == "mode" && device.pending_edits.is_unconfirmed(key) => true,
-                    Some(actual) => *actual != value || sent.is_some_and(|sent| *sent != value),
-                    None => key != "mode" && sent != Some(&value),
+                    Some(actual) => *actual != value || edit.is_some_and(|choice| choice != value),
+                    None => key != "mode" && edit != Some(value),
                 };
                 (needed && device.command(key, value).is_some()).then_some((key, value))
             })
@@ -440,13 +437,13 @@ mod tests {
         let pinned = Preset::capture(&session).unwrap();
         let device = &mut session.device;
         device.settings.clear();
-        device.sent.clear();
+        device.pending_edits = Default::default();
         device.settings.insert("mode", 3);
         assert!(pinned.profile_changes(device).is_empty());
         assert_eq!(pinned.reconnect_changes(device), [("level", 0)]);
         device.mark_sent("level", 0);
         assert!(pinned.reconnect_changes(device).is_empty());
-        device.sent.clear();
+        device.pending_edits = Default::default();
         device.model = plasmapods::Model::lookup("A2084");
         assert!(pinned.reconnect_changes(device).is_empty());
     }

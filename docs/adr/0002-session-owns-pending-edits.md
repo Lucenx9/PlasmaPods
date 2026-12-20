@@ -12,11 +12,21 @@ When an Allow Off Reading matches an earlier outstanding choice and differs from
 
 The toggle displays that result. The service separately decides when Off is available for direct selection and the press-and-hold cycle. An earlier positive Reading during a burst must not unlock Off.
 
+The write list keeps one place per possible Allow Off reply. Each valid Reading retires one place for access, even if the toggle has already settled or expired. Places left over after confirmation cannot match a new edit. The service omits settled edits from `pendingEdits` and keeps Off out of both `modes` and `cycle_mask` until the list is empty and the Reading is positive.
+
+## Independently updated widgets and services
+
+[The service updates separately](../packaging.md#kde-store-widget). In [Beta 5](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.5), [mode buttons](https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.5/plasmoid/contents/ui/Listening.qml#L58) become available without `pending`. [Hardware pickers](https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.5/plasmoid/contents/ui/Hardware.qml#L232-L234) can treat the previous Reading as confirmed without `device.sent`.
+
+The session derives both fields from Pending edits at serialization only. Top-level `pending` is the mode while sent and null otherwise. `device.sent` carries non-mode choices awaiting Readings, including after expiry and while Allow Off access is still gated. Remove both projections once every supported widget uses `pendingEdits` for all controls, including mode.
+
+In the other direction the widget accepts `"ok"` without a revision. It uses `device.sent` if `pendingEdits` is absent and top-level `pending` if the mode entry is absent.
+
 ## Considered Options
 
 - **One shared QML module.** It would remove the duplication but still guess the order of events from skipped snapshots. Rejected.
 
 ## Consequences
 
-- `device.sent` and the top-level mode `pending` give way to a published pending edit per setting. `savedControls` is no longer used to acknowledge writes.
+- Rust readers use Pending edits directly. `savedControls` is no longer used to acknowledge writes.
 - The demo adapter confirms every write immediately, so tests of pending-edit rules inject AACP frames.

@@ -80,7 +80,13 @@ fn report(state: &Value, diagnostics: bool) -> Value {
         for key in ["levels", "charging", "optimized"] {
             result[key] = device[key].clone();
         }
-        for key in ["volume", "muted", "codec", "pending"] {
+        let mode = &device["pendingEdits"]["mode"];
+        result["pending"] = if mode["state"] == "sent" {
+            mode["value"].clone()
+        } else {
+            Value::Null
+        };
+        for key in ["volume", "muted", "codec"] {
             result[key] = state[key].clone();
         }
     }

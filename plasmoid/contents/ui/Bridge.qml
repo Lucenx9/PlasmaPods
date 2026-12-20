@@ -130,11 +130,6 @@ QtObject {
             state.device?.settings?.[key] === undefined && sent[key] === undefined &&
             state.device?.pendingEdits?.[key] === undefined
     }
-    function label(key, title, awaitingReport = sent[key] !== undefined) {
-        if (awaitingReport) return title + " · " + translate("sent")
-        if (sent[key] !== undefined) return title + " · " + translate("unconfirmed")
-        return fallbackLabel(key, title)
-    }
     function fallbackLabel(key, title) {
         if (state.device?.settings?.[key] !== undefined || fallbackSettings[key] === undefined) return title
         if (state.savedControls?.[key] !== undefined) return title + " · " + translate("saved")

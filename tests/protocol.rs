@@ -78,7 +78,7 @@ fn sent_settings_never_override_a_report_from_the_device() {
     let mut device = Device::default();
     device.mark_sent("conversation", 1);
     assert!(!device.settings.contains_key("conversation"));
-    assert_eq!(device.sent["conversation"], 1);
+    assert_eq!(device.pending_edits.control("conversation"), Some(1));
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn confirmation_replaces_an_unconfirmed_setting() {
     device.mark_sent("conversation", 1);
     assert!(device.receive(&[4, 0, 4, 0, 9, 0, 40, 2, 0, 0, 0]));
     assert_eq!(device.settings["conversation"], 0);
-    assert!(device.sent.is_empty());
+    assert!(!device.pending_edits.has_controls());
 }
 
 #[test]

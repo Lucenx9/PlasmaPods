@@ -6,9 +6,8 @@ use serde::Serialize;
 pub struct Session {
     pub pause: bool,
     pub status: &'static str,
+    #[serde(flatten, serialize_with = "crate::edits::publish_device")]
     pub device: Device,
-    // Compatibility for older widgets: only a sent mode blocks another choice.
-    pub pending: Option<u8>,
     pub error: String,
     #[serde(skip)]
     thresholds: crate::battery::Alerts,
@@ -38,15 +37,27 @@ impl Session {
         }
     }
 
+    pub fn pending_mode(&self) -> Option<u8> {
+        self.device.pending_edits.mode()
+    }
+
+    pub fn ensure_mode_idle(&self) -> Result<()> {
+        ensure!(
+            self.pending_mode().is_none(),
+            "Listening mode change in progress"
+        );
+        Ok(())
+    }
+
     pub fn needs_mode(&self, desired: u8) -> bool {
-        self.pending
+        self.pending_mode()
             .or_else(|| self.device.settings.get("mode").copied())
             != Some(desired)
     }
 
     // Choosing the current Reading supersedes an expired edit without a write.
     pub fn keep_mode(&mut self) {
-        if self.pending.is_none() {
+        if self.pending_mode().is_none() {
             self.device.pending_edits.discard("mode");
         }
         self.error.clear();
@@ -56,13 +67,13 @@ impl Session {
         if key == "mode" {
             self.error.clear();
             self.device.pending_edits.write("mode", value);
-            self.pending = Some(value);
         } else {
             self.device.mark_sent(key, value);
         }
     }
 
     pub fn report(&mut self, frame: &[u8]) -> Option<Event> {
+        let expected = self.pending_mode();
         let before = self.device.worn;
         if !self.device.receive(frame) {
             return None;
@@ -73,10 +84,10 @@ impl Session {
             .starts_with(&[4, 0, 4, 0, 9, 0, crate::MODE])
             .then(|| self.device.settings["mode"]);
         if let Some(mode) = mode
-            && !self.device.pending_edits.is_sent("mode")
+            && self.pending_mode().is_none()
         {
             self.error.clear();
-            if self.pending.take().is_some_and(|expected| mode != expected) {
+            if expected.is_some_and(|expected| mode != expected) {
                 self.error = "AirPods selected a different listening mode".into();
             }
         }
@@ -98,9 +109,9 @@ impl Session {
     }
 
     pub fn expire_edits(&mut self, now: std::time::Instant) {
+        let waiting = self.pending_mode().is_some();
         self.device.pending_edits.expire(now);
-        if self.pending.is_some() && !self.device.pending_edits.is_sent("mode") {
-            self.pending = None;
+        if waiting && self.pending_mode().is_none() {
             self.error = "AirPods did not confirm the listening mode".into();
         }
     }

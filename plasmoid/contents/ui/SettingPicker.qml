@@ -9,7 +9,7 @@ Picker {
     property var choices: []
     readonly property var latest: choices[choices.length - 1]
     readonly property int submittedIndex: latest?.index ?? -1
-    readonly property bool sending: !!latest && !latest.revision && latest !== readback.lastAccepted
+    readonly property bool sending: !!latest && !latest.revision && latest !== legacy.lastAccepted
     readonly property double revision: api.revision
     onRevisionChanged: if (choices[0]?.revision <= revision) choices = choices.slice(1)
     currentIndex: submittedIndex >= 0 ? submittedIndex : reportedIndex
@@ -20,12 +20,14 @@ Picker {
     onModelChanged: restoreIndex()
     onSessionChanged: {
         if (popup?.visible) popup.close()
-        readback.stop()
+        legacy.stop()
         choices = []
         restoreIndex()
     }
-    ReadbackTimer {
-        id: readback
+    Timer {
+        id: legacy
+        interval: 4000
+        property var lastAccepted: null
         onTriggered: if (picker.latest === lastAccepted) picker.choices = []
     }
     onReportedIndexChanged: {
@@ -34,7 +36,7 @@ Picker {
         const index = choices.findIndex(item => item.index === reportedIndex)
         if (index < 0 && sending) {
             // Wait can predate any outstanding reply. If those calls fail, show this snapshot.
-            choices = choices.slice(choices.indexOf(readback.lastAccepted) + 1)
+            choices = choices.slice(choices.indexOf(legacy.lastAccepted) + 1)
         } else if (index >= 0 && index < choices.length - 1 && latest.intermediate !== reportedIndex) {
             latest.intermediate = reportedIndex
             choices = choices.slice(index)
@@ -60,10 +62,13 @@ Picker {
                 target.choices = newer
                 return
             }
-            if (accepted) readback.startFor(choice, target.choices)
-            else target.choices = target.choices.filter(item => item !== choice)
+            if (!accepted) target.choices = target.choices.filter(item => item !== choice)
+            else if (position > target.choices.indexOf(legacy.lastAccepted)) {
+                legacy.lastAccepted = choice
+                legacy.restart()
+            }
             if (target.revision || target.sending) return
-            if (readback.expired(target.latest) ||
+            if ((!legacy.running && target.latest === legacy.lastAccepted) ||
                     (target.choices.length === 1 && target.reportedIndex === target.submittedIndex))
                 target.choices = []
         })

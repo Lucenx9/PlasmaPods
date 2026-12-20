@@ -9,16 +9,17 @@ use std::time::{Duration, Instant};
 /// How long a write waits for its reading before the session marks it unconfirmed.
 const READING_WAIT: Duration = Duration::from_secs(4);
 
-#[derive(Default, Debug, Serialize, PartialEq)]
+#[derive(Default, Debug, PartialEq)]
 pub struct PendingEdits(BTreeMap<&'static str, PendingEdit>);
 
 #[derive(Debug, Serialize)]
 struct PendingEdit {
     value: u8,
     state: State,
-    /// Writes no reading has answered yet, oldest first. The last one is `value`.
+    /// Oldest first. None holds a place for an Allow Off reply that can
+    /// still affect access but can no longer answer a new edit (ADR-0002).
     #[serde(skip)]
-    writes: Vec<u8>,
+    writes: Vec<Option<u8>>,
     /// A newer write restarts the wait.
     #[serde(skip)]
     deadline: Instant,
@@ -37,6 +38,29 @@ impl PartialEq for PendingEdit {
 enum State {
     Sent,
     Unconfirmed,
+    Settled,
+}
+
+impl PendingEdit {
+    fn earlier_write(&self, value: u8) -> Option<usize> {
+        if self.state != State::Sent || value == self.value {
+            return None;
+        }
+        self.writes.iter().position(|&write| write == Some(value))
+    }
+
+    // A Reading retires one possible reply for access to Off. For the toggle
+    // it answers the oldest active write in a reversal, or settles the edit.
+    fn read_allow_off(&mut self, earlier: bool) {
+        if earlier {
+            let oldest = self.writes.iter().position(Option::is_some).unwrap();
+            self.writes.remove(oldest);
+        } else {
+            self.writes.pop();
+            self.writes.fill(None);
+            self.state = State::Settled;
+        }
+    }
 }
 
 impl PendingEdits {
@@ -50,7 +74,7 @@ impl PendingEdits {
         });
         edit.value = value;
         edit.state = State::Sent;
-        edit.writes.push(value);
+        edit.writes.push(Some(value));
         edit.deadline = deadline;
     }
 
@@ -61,27 +85,33 @@ impl PendingEdits {
         let Some(edit) = self.0.get_mut(key) else {
             return;
         };
-        if edit.state == State::Unconfirmed {
+        let earlier = edit.earlier_write(value);
+        if key == "allowOff" && edit.writes.len() > 1 {
+            edit.read_allow_off(earlier.is_some());
+        } else if let Some(index) = earlier {
+            edit.writes.drain(..=index);
+        } else {
             self.0.remove(key);
-            return;
-        }
-        match edit.writes.iter().position(|&write| write == value) {
-            Some(answered) if value != edit.value => {
-                // In an Allow Off reversal, this could also be a rejection of the
-                // oldest write. Retire only that write while ambiguous (ADR-0002).
-                let last = if key == "allowOff" { 0 } else { answered };
-                edit.writes.drain(..=last);
-            }
-            _ => {
-                self.0.remove(key);
-            }
         }
     }
 
-    pub(crate) fn is_sent(&self, key: &str) -> bool {
+    pub(crate) fn mode(&self) -> Option<u8> {
+        self.0
+            .get("mode")
+            .filter(|edit| edit.state == State::Sent)
+            .map(|edit| edit.value)
+    }
+
+    /// Non-mode controls still awaiting Readings, including after expiry.
+    pub fn control(&self, key: &str) -> Option<u8> {
         self.0
             .get(key)
-            .is_some_and(|edit| edit.state == State::Sent)
+            .filter(|_| key != "mode")
+            .map(|edit| edit.value)
+    }
+
+    pub fn has_controls(&self) -> bool {
+        self.0.keys().any(|&key| key != "mode")
     }
 
     pub fn is_unconfirmed(&self, key: &str) -> bool {
@@ -103,11 +133,56 @@ impl PendingEdits {
     /// Edits past their deadline keep the explicit choice but become unconfirmed.
     /// Any later reading then replaces them.
     pub(crate) fn expire(&mut self, now: Instant) {
-        for edit in self.0.values_mut() {
+        for (&key, edit) in &mut self.0 {
             if edit.state == State::Sent && edit.deadline <= now {
                 edit.state = State::Unconfirmed;
-                edit.writes = vec![edit.value];
+                if key == "allowOff" {
+                    edit.writes.pop();
+                    edit.writes.fill(None);
+                } else {
+                    edit.writes.clear();
+                }
+                edit.writes.push(Some(edit.value));
             }
         }
     }
+}
+
+impl Serialize for PendingEdits {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(
+            self.0
+                .iter()
+                .filter(|(_, edit)| edit.state != State::Settled),
+        )
+    }
+}
+
+// Older widgets need both fields until they all understand pendingEdits (ADR-0002).
+pub(crate) fn publish_device<S: serde::Serializer>(
+    device: &crate::Device,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct Snapshot<'a> {
+        device: WithControls<'a>,
+        pending: Option<u8>,
+    }
+    #[derive(Serialize)]
+    struct WithControls<'a> {
+        #[serde(flatten)]
+        device: &'a crate::Device,
+        sent: BTreeMap<&'static str, u8>,
+    }
+    let edits = &device.pending_edits;
+    let sent = edits
+        .0
+        .keys()
+        .filter_map(|&key| Some((key, edits.control(key)?)))
+        .collect();
+    Snapshot {
+        device: WithControls { device, sent },
+        pending: edits.mode(),
+    }
+    .serialize(serializer)
 }

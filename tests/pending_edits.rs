@@ -304,7 +304,6 @@ fn listening_mode_readings_settle_the_edit() {
             published(&session),
             json!({"mode": {"value": 2, "state": "sent"}})
         );
-        assert_eq!(serde_json::to_value(&session).unwrap()["pending"], 2);
         session.report(&mode(reading));
         assert_eq!(published(&session), json!({}));
         assert_eq!(session.error, error);
@@ -325,8 +324,48 @@ fn listening_mode_expiry_releases_the_guard_until_a_late_reading() {
         json!({"mode": {"value": 3, "state": "unconfirmed"}})
     );
     assert_eq!(session.error, "AirPods did not confirm the listening mode");
-    assert!(serde_json::to_value(&session).unwrap()["pending"].is_null());
     session.report(&mode(2));
     assert_eq!(published(&session), json!({}));
     assert!(session.error.is_empty());
+}
+
+#[test]
+fn older_widgets_keep_unanswered_controls_but_only_block_a_sent_mode() {
+    let mut session = session();
+    session.sent("press", 0);
+    session.sent("mode", 3);
+    let snapshot = serde_json::to_value(&session).unwrap();
+    assert_eq!(snapshot["device"]["sent"], json!({"press": 0}));
+    assert_eq!(snapshot["pending"], 3);
+
+    session.expire_edits(after(4));
+    let snapshot = serde_json::to_value(&session).unwrap();
+    assert_eq!(snapshot["device"]["sent"], json!({"press": 0}));
+    assert_eq!(snapshot.get("pending"), Some(&Value::Null));
+    session.report(&press(1)).unwrap();
+    assert_eq!(
+        serde_json::to_value(&session).unwrap()["device"]["sent"],
+        json!({})
+    );
+    assert!(!session.device.pending_edits.has_controls());
+}
+
+#[test]
+fn an_earlier_burst_cannot_extend_a_new_allow_off_reversal() {
+    let mut session = session();
+    session.sent("allowOff", 1);
+    session.sent("allowOff", 1);
+    session.report(&OFF_ALLOWED).unwrap();
+    assert_eq!(published(&session), json!({}));
+    assert!(!session.device.available_modes().contains(&1));
+
+    session.sent("allowOff", 1);
+    session.sent("allowOff", 0);
+    session.report(&OFF_ALLOWED).unwrap();
+    assert_eq!(published(&session)["allowOff"]["value"], 0);
+    session.report(&OFF_ALLOWED).unwrap();
+    assert_eq!(published(&session), json!({}));
+    assert!(!session.device.available_modes().contains(&1));
+    session.report(&OFF_ALLOWED).unwrap();
+    assert!(session.device.available_modes().contains(&1));
 }

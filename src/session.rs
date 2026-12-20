@@ -794,7 +794,7 @@ impl App<'_> {
                         Err(error) => return bluetooth::finish_after_read_error(error, &mut disconnected).await,
                     }
                 }
-                _ = wait_until(self.state.readback_at), if self.state.session.pending.is_none() => self.request_missing_reports(link).await,
+                _ = wait_until(self.state.readback_at), if self.state.session.pending_mode().is_none() => self.request_missing_reports(link).await,
                 _ = wait_until(self.state.hd_ear_deadline) => self.state.hd_ear_deadline = None,
                 _ = wait_until(self.edit_deadline()) => self.expire_edits(),
                 _ = wait_until(startup.restore_at) => {
@@ -867,7 +867,7 @@ impl App<'_> {
     }
 
     fn waiting(&self) -> bool {
-        self.state.session.pending.is_some() || self.state.session.status == "sync"
+        self.state.session.pending_mode().is_some() || self.state.session.status == "sync"
     }
 
     async fn request(
@@ -1134,10 +1134,7 @@ impl App<'_> {
                 self.state.session.keep_mode();
                 return Ok(());
             }
-            ensure!(
-                self.state.session.pending.is_none(),
-                "Listening mode change in progress"
-            );
+            self.state.session.ensure_mode_idle()?;
             self.state.save_pending_mode = None;
         }
         if let Some(link) = link {

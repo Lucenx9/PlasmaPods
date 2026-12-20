@@ -23,10 +23,7 @@ impl App<'_> {
         link: Option<&Link>,
     ) -> Result<()> {
         let session = &self.state.session;
-        ensure!(
-            session.pending.is_none(),
-            "Listening mode change in progress"
-        );
+        session.ensure_mode_idle()?;
         ensure!(
             session.device.settings.contains_key("mode")
                 && session.device.command("mode", preset.mode).is_some(),
