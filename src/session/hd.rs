@@ -95,6 +95,21 @@ impl App<'_> {
 }
 
 impl super::State {
+    pub(super) async fn refresh_microphone(
+        &mut self,
+        link: &impl crate::microphone::Transport,
+        stereo: bool,
+    ) -> Result<()> {
+        let eligible = stereo
+            && self.session.status == "ready"
+            && self
+                .session
+                .device
+                .model
+                .is_some_and(|model| model.recording);
+        self.microphone.available(link, eligible).await
+    }
+
     pub(super) fn wait_for_ear_report(&mut self) {
         self.hd_ear_deadline = self
             .remembered_hd
