@@ -24,8 +24,10 @@ The write list keeps one place per possible Allow Off reply. Each valid Reading 
 
 Readers follow the same matching rule. The old `sent` map dropped these settings on the first valid Reading. The following differences are intentional.
 
-- After level 49 → 0 and a Reading of 49, preset capture omits level. A pinned preset on reconnect skips every non-mode setting with a sent or unconfirmed edit, even before the first Reading arrives.
-- Applying a listening profile requires a Reading for each setting. For non-mode settings, apply writes the profile value if either the Reading or the Pending edit differs from it. Choosing 49 again must counter a pending zero that could still take effect. An earlier Reading changes neither rule. Profile writes leave saved manual choices intact.
+- After level 49 → 0 and a Reading of 49, preset capture omits level. The zero remains pending.
+- Only an explicit Apply can override a pending non-mode choice. For each non-mode setting with a Reading, Apply writes the profile value if either the Reading or the Pending edit differs from it. Choosing 49 again must counter a pending zero that could still take effect.
+- A pinned preset on reconnect skips sent and unconfirmed non-mode edits. It can restore a supported non-mode setting without a Reading.
+- An app rule also skips sent and unconfirmed non-mode edits. It requires a Reading for each setting it changes. Switching apps can therefore change Personalized Volume while a manual level stays pending. All three paths leave saved manual choices intact.
 - With one AirPod worn, after `one` 1 → 0 and a Reading of 1, only Transparency is available. The earlier enable cannot unlock Noise Cancellation or Adaptive.
 - After press speed 2 → 0 and a Reading of 2, the compatibility map keeps `press: 0`. Beta 5 displays the pending choice and leaves the confirmed index unset. Updating the hint sends no command and leaves the mode guard unchanged.
 

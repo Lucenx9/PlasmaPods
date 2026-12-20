@@ -473,68 +473,6 @@ async fn a_late_mode_report_settles_the_manual_choice() -> Result<()> {
 }
 
 #[tokio::test]
-async fn profile_apply_replaces_pending_zero_without_saving_over_it() -> Result<()> {
-    let (_daemon, bus) = private_bus().await;
-    let level = |value| [4, 0, 4, 0, 9, 0, 0x2e, value, 0, 0, 0];
-    for (desired, earlier) in [(49, false), (80, false), (49, true), (80, true)] {
-        let mut app = app(&bus);
-        let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
-        app.prefs
-            .remember_control(pair.preference_key(), "level", 0);
-        app.apply_preferences();
-        let session = &mut app.state.session;
-        session
-            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
-            .unwrap();
-        session.report(&level(desired)).unwrap();
-        app.state.profiles.save(1, session)?;
-        session.report(&level(49)).unwrap();
-        if earlier {
-            session.sent("level", 49);
-        }
-        session.sent("level", 0);
-        if earlier {
-            session.report(&level(49)).unwrap();
-        }
-        app.apply(&request("profileApply", 1).0, None).await?;
-        let device = &app.state.session.device;
-        assert_eq!(device.settings["level"], desired);
-        assert_eq!(device.pending_edits.control("level"), None);
-        app.apply_preferences();
-        assert_eq!(app.state.saved_controls["level"], 0);
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn pinned_restore_preserves_pending_off_and_zero() -> Result<()> {
-    let (_daemon, bus) = private_bus().await;
-    let mut app = app(&bus);
-    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
-    let session = &mut app.state.session;
-    for (id, value) in [(0x0d, 3), (0x26, 1), (0x2e, 49)] {
-        session
-            .report(&[4, 0, 4, 0, 9, 0, id, value, 0, 0, 0])
-            .unwrap();
-    }
-    app.prefs.set_preset(
-        pair.preference_key(),
-        Some(crate::preferences::Preset::capture(session)?),
-    );
-    session.sent("personal", 0);
-    session.expire_edits(session.edit_deadline().unwrap());
-    session.sent("level", 0);
-
-    app.restore_listening(None).await;
-    let edits = &app.state.session.device.pending_edits;
-    assert_eq!(edits.control("personal"), Some(0));
-    assert!(edits.is_unconfirmed("personal"));
-    assert_eq!(edits.control("level"), Some(0));
-    assert!(!edits.is_unconfirmed("level"));
-    Ok(())
-}
-
-#[tokio::test]
 async fn a_profile_matching_the_reading_supersedes_an_expired_mode() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
@@ -549,7 +487,7 @@ async fn a_profile_matching_the_reading_supersedes_an_expired_mode() -> Result<(
     let deadline = app.state.session.edit_deadline().unwrap();
     app.state.session.expire_edits(deadline);
 
-    app.apply_preset(preset_for(model, 3)?, None).await?;
+    app.apply_preset(preset_for(model, 3)?, None, true).await?;
     let state = serde_json::to_value(&app.state)?;
     assert!(state["device"]["pendingEdits"].get("mode").is_none());
     assert_eq!(state["device"]["settings"]["mode"], 3);
@@ -935,6 +873,7 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
     Ok(())
 }
 
+mod listening_profiles;
 mod mpris;
 mod pulse;
 
@@ -986,7 +925,7 @@ async fn profile_during_speech() -> Result<()> {
     app.conversation_event(&speech(1)).await;
     pulse::wait_for("16384").await?;
     let off = preset_for(model, 3)?;
-    app.apply_preset(off, None).await?;
+    app.apply_preset(off, None, true).await?;
     assert_eq!(app.state.session.device.settings["conversation"], 0);
     pulse::wait_for("40000")
         .await
@@ -999,7 +938,7 @@ async fn profile_during_speech() -> Result<()> {
     app.conversation_event(&speech(1)).await;
     assert_eq!(calls.try_recv()?, "Pause");
     pulse::music_stream(true)?;
-    app.apply_preset(off, None).await?;
+    app.apply_preset(off, None, true).await?;
     // Re-enabling detection must not resurrect the previous pause ticket.
     app.control("conversation", 1, None).await?;
     app.conversation_event(&speech(6)).await;

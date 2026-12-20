@@ -8,6 +8,8 @@ This predates the pending edits refactor and ticket 07 preserves it. Should expl
 
 ## Comments
 
-Applying a profile supersedes an opposite Pending edit for a non-mode setting with a Reading. Automatic reconnect skips sent and unconfirmed edits. Mode handling and saved per-pair choices stay unchanged. Capture already checks the Pending edit directly, so the session no longer tracks whether an earlier write received a Reading.
+Only an explicit Apply supersedes an opposite Pending edit for a non-mode setting with a Reading. Pinned reconnect and app rules skip sent and unconfirmed non-mode edits. Only pinned reconnect can fill a missing Reading. Mode handling and saved per-pair choices stay unchanged. Capture already checks the Pending edit directly, so the session no longer tracks whether an earlier write received a Reading.
 
 The four preferences and isolated A3048 session regressions failed on 2073754 and passed after the fix. They cover applying 49 or 80 over zero before and after the earlier Reading, keeping saved zero, and preserving Off and zero on restore.
+
+Review found that switching from Music to Game could also override zero after 49 → 0 → Reading 49. Both app-rule regressions failed on the initial PR and passed after distinguishing explicit Apply from app detection. Game now preserves the sent or unconfirmed zero, changes Personalized Volume and skips Conversation Awareness without a Reading.
