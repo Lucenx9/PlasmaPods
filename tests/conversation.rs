@@ -31,9 +31,11 @@ async fn check_output_controls(pair: bluer::Address) -> Result<()> {
     assert_eq!(fs::read_to_string("volume")?, "16513 8257\n");
 
     // The widget slider keeps a manual balance instead of resetting it.
-    fs::write("volume", "32768 16384\n")?;
-    Sink::find(pair).await?.set("volume", 25).await?;
-    assert_eq!(fs::read_to_string("volume")?, "16384 8192\n");
+    for levels in ["32768 16384\n", "81920 40960\n"] {
+        fs::write("volume", levels)?;
+        Sink::find(pair).await?.set("volume", 25).await?;
+        assert_eq!(fs::read_to_string("volume")?, "16384 8192\n");
+    }
     let sink = Sink::monitored(pair).await?;
     assert_eq!(sink.volume, 25);
     sink.set("mute", 1).await?;
