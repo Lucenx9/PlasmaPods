@@ -44,6 +44,7 @@ impl App<'_> {
             .without_pair(&key, self.state.demo)
             .context("Could not save settings")?;
         self.commit_preferences(next)?;
+        self.restore.controls.remove(id);
         if let Some(addr) = address {
             self.nearby.forget(addr, self.state.language);
         }
