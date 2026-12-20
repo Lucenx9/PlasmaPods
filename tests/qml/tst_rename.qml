@@ -180,16 +180,18 @@ TestCase {
         compare(page.sentName, "New")
     }
     function test_pair_change_during_rename_data() {
-        return [{tag: "switch"}, {tag: "reconnect"}]
+        return [{tag: "switch"}, {tag: "reconnect"}, {tag: "restart"}]
     }
     function test_pair_change_during_rename(data) {
+        bridge.state = Object.assign({}, bridge.state, {revision: 42})
         rename("First")
         if (data.tag === "reconnect") {
             page.visible = false
-            bridge.state = {status: "offline", current: "demo-0"}
-            report("Old")
+            bridge.state = Object.assign({}, bridge.state, {status: "offline", revision: 43})
+            bridge.state = Object.assign({}, bridge.state, {status: "ready", revision: 44})
             page.visible = true
-        } else bridge.state = {status: "ready", current: "demo-1", name: "Other"}
+        } else if (data.tag === "restart") bridge.state = Object.assign({}, bridge.state, {revision: 1})
+        else bridge.state = {status: "ready", current: "demo-1", name: "Other", revision: 43}
         const editor = findChild(page, "nameEditor")
         compare(editor.text, "")
         compare(page.sentName, "")

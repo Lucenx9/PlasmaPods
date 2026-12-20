@@ -8,7 +8,7 @@ Timer {
     required property string setting
     property bool available: true
     property int reported: api.state[setting] ? 1 : 0
-    readonly property string pair: api.ready && available ? api.current : ""
+    readonly property int session: available ? api.pickerSession : -1
     property var requests: []
     readonly property var latest: requests[requests.length - 1]
     readonly property int value: latest?.value ?? reported
@@ -17,7 +17,7 @@ Timer {
 
     // Wait can skip a round trip back to the original value.
     onTriggered: if (latest === lastAccepted) requests = []
-    onPairChanged: requests = []
+    onSessionChanged: requests = []
     onReportedChanged: {
         if (reported < 0 || !latest) return
         const index = requests.findIndex(request => Number(request.value) === reported)

@@ -219,15 +219,39 @@ TestCase {
         compare(commands.length, 1)
     }
 
+    function test_previous_service_error_data() {
+        return [{tag: "rejected"}, {tag: "late", late: true}]
+    }
+
+    function test_previous_service_error(data) {
+        const button = findChild(panel, "pause")
+        report({revision: 42})
+        mouseClick(button)
+        const reject = () => replies[0]({isError: true, error: {message: "Could not save settings"}})
+        if (!data.late) {
+            reject()
+            verify(bridge.failure.length > 0)
+        }
+        report({revision: 1})
+        if (data.late) reject()
+        compare(bridge.failure, "")
+    }
+
     function test_new_session_data() {
-        return [{tag: "switch", pair: "demo-1"}, {tag: "reconnect", pair: "demo-0"}]
+        return [
+            {tag: "switch", pair: "demo-1", revision: 43},
+            {tag: "reconnect", pair: "demo-0", revision: 44},
+            {tag: "restart", pair: "demo-0", revision: 1},
+            {tag: "downgrade", pair: "demo-0"}
+        ]
     }
 
     function test_new_session(data) {
+        report({revision: 42})
         const button = findChild(panel, "pause")
         mouseClick(button)
-        if (data.tag === "reconnect") bridge.publish(test, {status: "offline", current: data.pair})
-        report({current: data.pair})
+        if (data.tag === "reconnect") report({status: "offline", revision: 43})
+        report({current: data.pair, revision: data.revision})
         verify(button.enabledValue)
         mouseClick(button)
         compare(commands[1], [data.pair, "pause", "0"])

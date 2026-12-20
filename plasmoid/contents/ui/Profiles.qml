@@ -52,12 +52,12 @@ ColumnLayout {
             required property int index
             readonly property var profile: root.api.state.profiles?.[index]
             readonly property string bindingId: profile?.app ?? ""
-            readonly property string pair: root.api.ready && profile?.settings ? root.api.current : ""
+            readonly property int session: profile?.settings ? root.api.pickerSession : -1
             readonly property bool selected: root.slot === index + 1
             property var submissions: []
             readonly property var latest: submissions[submissions.length - 1]
             readonly property string requestedApp: latest?.app ?? bindingId
-            onPairChanged: {
+            onSessionChanged: {
                 submissions = []
                 if (selected) root.loadRule(bindingId)
             }
