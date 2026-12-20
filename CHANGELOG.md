@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A lowered conversation volume is restored after the link drops, the output vanishes or the mixer fails repeatedly ([#205](https://github.com/Lucenx9/PlasmaPods/pull/205), [#208](https://github.com/Lucenx9/PlasmaPods/pull/208), [#219](https://github.com/Lucenx9/PlasmaPods/pull/219)).
 - Volume and mute controls reset when the audio output disappears ([#206](https://github.com/Lucenx9/PlasmaPods/pull/206)).
 - Reconnect presets stay in step with the Bluetooth link ([#202](https://github.com/Lucenx9/PlasmaPods/pull/202)).
+- A manual listening mode is remembered when the AirPods confirm it after a failed replacement or a duplicate request ([#248](https://github.com/Lucenx9/PlasmaPods/pull/248)).
 - An unconfirmed Adaptive level is marked, and a manual listening mode confirmed late is still saved ([#203](https://github.com/Lucenx9/PlasmaPods/pull/203), [#209](https://github.com/Lucenx9/PlasmaPods/pull/209)).
 - Sliders no longer jump back on late reports and stay with the pair that received the press ([#204](https://github.com/Lucenx9/PlasmaPods/pull/204), [#217](https://github.com/Lucenx9/PlasmaPods/pull/217), [#228](https://github.com/Lucenx9/PlasmaPods/pull/228)).
 - Pickers show repeated readings after a reversal or rapid changes ([#225](https://github.com/Lucenx9/PlasmaPods/pull/225), [#229](https://github.com/Lucenx9/PlasmaPods/pull/229)).
