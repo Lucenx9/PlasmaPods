@@ -204,7 +204,7 @@ async fn returning_to_the_saved_microphone_side_clears_its_warning() -> Result<(
     Ok(())
 }
 
-async fn block_private_store() -> Result<Option<PathBuf>> {
+async fn private_store() -> Result<Option<PathBuf>> {
     let Some(root) = env::var_os("PLASMAPODS_TEST_RECOVERY") else {
         let tmp = tempfile::tempdir()?;
         let status = Command::new(env::current_exe()?)
@@ -223,16 +223,51 @@ async fn block_private_store() -> Result<Option<PathBuf>> {
     };
     assert_eq!(env::var_os("XDG_CONFIG_HOME").as_ref(), Some(&root));
     assert_eq!(env::var_os("XDG_STATE_HOME").as_ref(), Some(&root));
-    let blocker = PathBuf::from(root).join("plasmapods");
-    fs::File::create_new(&blocker)?;
-    Ok(Some(blocker))
+    Ok(Some(PathBuf::from(root).join("plasmapods")))
+}
+
+#[tokio::test]
+async fn failed_offline_history_removal_publishes_saved_opt_out() -> Result<()> {
+    let Some(store) = private_store().await? else {
+        return Ok(());
+    };
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    let id = "00:11:22:33:44:55";
+    app.state.pairs[0].id = id.into();
+    app.state.current = Some(id.into());
+    app.state.demo = false;
+    app.state.session.device.levels[0] = Some(70);
+    app.history_command(&request("history", 1).0)?;
+    app.reset("offline");
+    app.publish()?;
+
+    // Block removal while leaving the consent preference writable.
+    let file = store.join(format!("history/{id}.json"));
+    fs::remove_file(&file)?;
+    fs::create_dir(file)?;
+    let (mut req, reply) = request("history", 0);
+    req.target = Some(id.into());
+    app.idle(req).await;
+    assert_eq!(
+        reply.await?.unwrap_err().to_string(),
+        "Battery history unavailable"
+    );
+    assert!(!Preferences::load().get(Some(id)).history);
+    let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
+    assert_eq!(state["history_enabled"], false);
+    assert_eq!(state["history"]["samples"], serde_json::json!([]));
+    assert_eq!(state["history"]["unavailable"], true);
+    Ok(())
 }
 
 #[tokio::test]
 async fn recovered_store_clears_only_choices_it_persisted() -> Result<()> {
-    let Some(blocker) = block_private_store().await? else {
+    let Some(blocker) = private_store().await? else {
         return Ok(());
     };
+    fs::File::create_new(&blocker)?;
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
@@ -310,9 +345,10 @@ async fn resolving_microphone_keeps_the_confirmed_mode_save_warning() -> Result<
 
 #[tokio::test]
 async fn forgetting_the_pair_clears_its_save_warnings() -> Result<()> {
-    let Some(blocker) = block_private_store().await? else {
+    let Some(blocker) = private_store().await? else {
         return Ok(());
     };
+    fs::File::create_new(&blocker)?;
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     ready_pair(&mut app, Model::lookup("A3048").unwrap());
