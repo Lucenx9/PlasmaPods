@@ -52,19 +52,20 @@ impl App<'_> {
         link: Option<&Link>,
     ) -> Result<()> {
         self.control(key, value, link).await?;
-        if key == "mode" {
-            if self.state.session.pending_mode().is_some() {
-                self.state.save_pending_mode = Some(value);
-                return Ok(());
-            }
-            return self.remember_control(key, value);
+        if key == "mode" && self.state.session.pending_mode().is_some() {
+            self.state.save_pending_mode = Some(value);
+        } else {
+            self.save_manual_choice(key, value);
         }
+        Ok(())
+    }
+
+    fn save_manual_choice(&mut self, key: &str, value: u8) {
         let saved = self.remember_control(key, value);
         // A pinned preset can skip the save without resolving a manual choice.
         if saved.is_err() || self.state.saved_controls.get(key) == Some(&value) {
             self.state.session.report_control_save(key, value, saved);
         }
-        Ok(())
     }
 
     fn remember_control(&mut self, key: &str, value: u8) -> Result<()> {
@@ -88,8 +89,8 @@ impl App<'_> {
         let Some(mode) = self.state.save_pending_mode.take() else {
             return;
         };
-        if reported == Some(mode) && self.remember_control("mode", mode).is_err() {
-            self.state.session.error = "Could not save settings".into();
+        if reported == Some(mode) {
+            self.save_manual_choice("mode", mode);
         }
     }
 

@@ -111,6 +111,17 @@ impl Session {
         }
     }
 
+    pub fn clear_save_errors(&mut self) {
+        if self
+            .save_errors
+            .values()
+            .any(|(_, message)| message == &self.error)
+        {
+            self.error.clear();
+        }
+        self.save_errors.clear();
+    }
+
     // The panel has one error label. A mode update can retire mode feedback,
     // but it cannot resolve an unsaved control choice.
     fn show_save_error(&mut self) {
