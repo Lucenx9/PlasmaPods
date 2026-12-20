@@ -36,7 +36,7 @@ TestCase {
         }
         reply({value: JSON.stringify({
             status: options.status ?? "ready", current: options.pair ?? "demo-0", revision,
-            cycle_mask: 14, savedControls: {cycle: options.saved}, device
+            cycle_mask: options.mask ?? 14, savedControls: {cycle: options.saved}, device
         })})
     }
 
@@ -77,11 +77,12 @@ TestCase {
     }
 
     function test_snapshot_before_reply() {
-        toggle(8)
+        snapshot(41, 6, {mask: 15})
+        toggle(1)
         apply()
-        snapshot(42, 10, {saved: 14})
-        check(14, false)
-        replies[0]({value: "41"})
+        snapshot(43, 10, {saved: 7})
+        check(6, false)
+        replies[0]({value: "42"})
         check(10, false)
     }
 
@@ -156,6 +157,24 @@ TestCase {
         compare(commands.length, 2)
         snapshot(42, 6)
         check(6, false)
+    }
+
+    function test_draft_survives_off_permission_changes() {
+        toggle(8)
+        snapshot(41, 6, {mask: 15})
+        check(14, true)
+        const off = findChild(page, "cycle1")
+        verify(off.visible && !off.checked)
+        toggle(1)
+        verify(off.checked)
+        snapshot(42, 6)
+        check(14, true)
+        verify(!off.visible)
+        snapshot(43, 6, {mask: 15})
+        verify(!off.checked)
+        compare(commands.length, 0)
+        apply()
+        compare(commands, [["demo-0", "remember.cycle", "14"]])
     }
 
     function test_pair_switch() {

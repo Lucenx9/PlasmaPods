@@ -30,11 +30,10 @@ ColumnLayout {
         property int rejectedRevision: -1
         readonly property int selection: Math.max(0, draft < 0 ? applied : draft) & available
         // An explicit choice can match the default, but never resend an outstanding Apply.
-        readonly property bool changed: selection !== applied || draftRevision === rejectedRevision ||
+        readonly property bool changed: selection !== (applied & available) || draftRevision === rejectedRevision ||
             (!appliedCycle.inFlight.length && !appliedCycle.pending && view.api.isDefault("cycle"))
-        onDraftChanged: draftRevision++
         onVisibleChanged: if (!visible) draft = -1
-        onAvailableChanged: draft = -1
+        onAvailableChanged: if (draft >= 0) draft &= available
 
         function apply() {
             const submitted = ++draftRevision
@@ -75,7 +74,10 @@ ColumnLayout {
                     checked: (cycle.selection & bit) !== 0
                     // Qt's default accessible toggle changes checked without updating the draft.
                     Accessible.onToggleAction: if (option.visible && option.enabled) option.clicked()
-                    onClicked: cycle.draft = cycle.selection ^ bit
+                    onClicked: {
+                        cycle.draftRevision++
+                        cycle.draft = cycle.selection ^ bit
+                    }
                 }
             }
         }
