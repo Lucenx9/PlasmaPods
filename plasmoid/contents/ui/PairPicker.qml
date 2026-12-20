@@ -11,6 +11,11 @@ Picker {
     onSelectionContextChanged: if (popup?.visible) popup.close()
     objectName: "pairPicker"
     Accessible.name: api.translate("Choose AirPods")
+    Accessible.onPressAction: {
+        if (!enabled || popup.visible) return
+        forceActiveFocus()
+        popup.open()
+    }
     enabled: visible && !switching
     flat: api.ready
     textRole: "name"
@@ -30,6 +35,7 @@ Picker {
         text: picker.api.pairName(index)
         Accessible.name: text
         Accessible.description: modelData.connected ? picker.api.translate("Connected") : ""
+        Accessible.onPressAction: if (picker.popup.opened && picker.enabled) row.clicked()
         contentItem: QQC.Label {
             Accessible.ignored: true
             textFormat: Text.PlainText

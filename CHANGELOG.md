@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Turning off battery history while offline immediately hides old readings even if deleting them fails ([#263](https://github.com/Lucenx9/PlasmaPods/pull/263)).
 - The Store widget starts the service when DNF needs setup and keeps the setup warning ([#213](https://github.com/Lucenx9/PlasmaPods/pull/213), [#223](https://github.com/Lucenx9/PlasmaPods/pull/223)).
 - Screen readers can identify each pair in the picker, including pairs with the same name, and tell which are connected ([#260](https://github.com/Lucenx9/PlasmaPods/pull/260)).
+- Assistive tools can open the pair picker and select a pair using the Press action ([#264](https://github.com/Lucenx9/PlasmaPods/pull/264)).
 - The tray's Conversation Awareness action is labelled and confirms a chosen default ([#211](https://github.com/Lucenx9/PlasmaPods/pull/211)).
 
 ## [0.1.0-beta.5] - 2026-12-17
