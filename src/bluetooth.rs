@@ -147,6 +147,9 @@ async fn discover(session: &Session) -> Result<(Option<Vec<Pair>>, Changes)> {
                     _ => None,
                 }
             })
+            // BlueR ends this stream when any interface leaves the adapter path.
+            // Refresh even if Adapter1 remains and the session emits no event.
+            .chain(futures_util::stream::once(async {}))
             .boxed(),
     );
     if !adapter.is_powered().await? {
