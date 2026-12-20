@@ -22,14 +22,19 @@ Picker {
     font.bold: api.ready
     font.pixelSize: api.ready ? 17 : 14
     delegate: QQC.ItemDelegate {
+        id: row
         required property int index
         required property var modelData
         width: picker.width
         highlighted: picker.highlightedIndex === index
+        text: picker.api.pairName(index)
+        Accessible.name: text
+        Accessible.description: modelData.connected ? picker.api.translate("Connected") : ""
         contentItem: QQC.Label {
+            Accessible.ignored: true
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
-            text: (modelData.connected ? "●  " : "") + picker.api.pairName(index)
+            text: (row.modelData.connected ? "●  " : "") + row.text
         }
     }
     onActivated: i => {
