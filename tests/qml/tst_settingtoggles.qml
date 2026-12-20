@@ -256,6 +256,27 @@ TestCase {
         compare(commands.length, 2)
     }
 
+    function test_apply_profile_over_pending_personal_volume() {
+        const profiles = [{settings: {mode: 2, personal: 1}}]
+        function publish(revision, value) {
+            const pendingEdits = {personal: {value, state: "sent"}}
+            report({revision, profiles, modes: [2, 3, 4], savedControls: {personal: 0}, device: {pendingEdits}})
+        }
+        publish(41, 0)
+        const apply = open("Profiles", "applyProfile")
+        verify(apply.enabled)
+        mouseClick(apply)
+        compare(commands, [["demo-0", "profileApply", "1"]])
+        replies[0]({value: "42"})
+
+        mouseClick(findChild(panel, "preferences"))
+        const personal = open("Audio", "personal")
+        verify(!personal.enabledValue && personal.text.endsWith(bridge.translate("sent")))
+        publish(42, 1)
+        verify(personal.enabledValue && personal.text.endsWith(bridge.translate("sent")))
+        compare(commands.length, 1)
+    }
+
     function test_partial_pinned_reconnect() {
         const model = {number: "A3048", controls: ["mode", "personal", "level", "conversation"]}
         const settings = {mode: 3, personal: 1, level: 0, conversation: 0}
