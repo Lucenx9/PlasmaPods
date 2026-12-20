@@ -221,6 +221,22 @@ TestCase {
         compare(bridge.commands, [["first", "microphone", "2"], [current, "microphone", "1"]])
     }
 
+    function test_retry_unsaved_side_after_expiry() {
+        const model = {controls: ["microphone"]}
+        const state = {status: "ready", current: "first", hdMic: "off", microphoneSide: null,
+                       error: "Could not save settings"}
+        function publish(revision, status) {
+            const pendingEdits = {microphone: {value: 2, state: status}}
+            bridge.publish(test, Object.assign({}, state, {revision, device: {model, pendingEdits}}))
+        }
+        publish(2, "sent")
+        selectSide(2)
+        compare(bridge.commands, [])
+        publish(3, "unconfirmed")
+        selectSide(2)
+        compare(bridge.commands, [["first", "microphone", "2"]])
+    }
+
     function test_missing_side_reading() {
         const model = {controls:["microphone"]}
         const state = {status:"ready", current:"first", hdMic:"off", revision:1, device:{model, pendingEdits:{}}}
