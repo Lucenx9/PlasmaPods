@@ -21,8 +21,20 @@ ColumnLayout {
         api: view.api
         setting: "one"
         title: api.translate("Noise Cancellation with One AirPod")
-        explanation: api.translate("To use it, select ANC under Noise Control.")
+        explanation: !unconfirmed ? api.translate("To use it, select ANC under Noise Control.") :
+            api.state.canRefreshOne ? api.translate("Refresh the controls to check this setting.") :
+            api.translate("Reconnect your AirPods to check noise cancellation with one AirPod.")
         symbol: "audio-headphones"
+    }
+    SettingsButton {
+        id: refreshOne
+        objectName: "refreshOne"
+        visible: view.api.ready && !!view.api.state.canRefreshOne
+        enabled: visible
+        title: view.api.translate("Refresh controls")
+        icon.name: "view-refresh"
+        PairPressGuard { api: view.api; button: refreshOne }
+        onClicked: view.api.send("refreshOne", 1)
     }
     HardwareToggle {
         api: view.api

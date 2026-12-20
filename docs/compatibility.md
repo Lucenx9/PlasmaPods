@@ -72,7 +72,13 @@ The [0x34 permission and 0x0D mode](https://github.com/librepods-org/librepods/b
 
 ![Audio and playback in the demo with Noise Cancellation with One AirPod enabled](images/off-mode.png)
 
-**Saved**, **sent** and **unconfirmed** describe a choice that the AirPods have yet to confirm in this session. Without a report or a choice, the switch defaults to off in the widget, matching the [demo](../src/session.rs). Apple’s guide does not specify a macOS default. We have tested the [0x1B setting](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md#L111-L113) only with synthetic packets.
+**Saved**, **sent** and **unconfirmed** describe a choice that the AirPods have yet to confirm in this session. Without a report or a choice, the switch defaults to off in the widget, matching the [demo](../src/session.rs). Apple’s guide does not specify a macOS default.
+
+If the switch stays **unconfirmed**, choose [**Refresh controls**](images/one-airpod-refresh.png) in **Audio and playback**. This opens a fresh AACP session for the connected pair. It clears live Readings and Pending edits, keeps your saved choices and leaves the Bluetooth connection in place. The button waits for outstanding writes to time out and stays hidden while HD microphone mode is enabled or remembered. With an older service, reconnect the AirPods to check the switch.
+
+On AirPods Pro 2 (A3047, BlueZ 5.88, 2026-12-20), requesting notifications after enabling the switch produced a wear Reading and no [0x1B Reading](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md#L111-L113) in 22 seconds. Repeating the [opening exchange](https://github.com/madeitdisfar/podsd/blob/e4325ab6c85187e7d7bb37e3d56d2ba695c9467c/src/bluetooth/aacp.rs#L471-L481) on the same channel also failed to elicit a Reading. On reconnect the AirPods reported the enabled setting 319 ms before the service restored it. PlasmaPods now gives that initial Reading up to 350 ms after model identification and skips a matching write.
+
+Restarting the service with Bluetooth connected also recovered the enabled setting. Removing one AirPod switched Adaptive to Transparency. After manual selection, the AirPods reported ANC for over 12 seconds with one AirPod worn. The listener could not confirm the acoustic effect.
 
 ## HD microphone evidence
 

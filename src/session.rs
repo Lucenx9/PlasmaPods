@@ -35,6 +35,8 @@ struct State {
     microphone_side: Option<u8>,
     #[serde(rename = "savedControls")]
     saved_controls: crate::preferences::Controls,
+    #[serde(rename = "canRefreshOne")]
+    can_refresh_one: bool,
     #[serde(skip)]
     save_pending_mode: Option<u8>,
     #[serde(skip)]
@@ -149,6 +151,7 @@ async fn wait_until(deadline: Option<Instant>) {
 struct Startup {
     subscribed: bool,
     deferred: crate::preferences::Controls,
+    one_at: Option<Instant>,
     allow_restore: bool,
     restore_at: Option<Instant>,
     replaying: bool,
@@ -244,6 +247,7 @@ impl App<'_> {
                 _ = wait_until(self.state.readback_at), if self.state.session.pending_mode().is_none() => self.request_missing_reports(link).await,
                 _ = wait_until(self.state.hd_ear_deadline) => self.state.hd_ear_deadline = None,
                 _ = wait_until(self.edit_deadline()) => self.expire_edits(),
+                _ = wait_until(startup.one_at) => self.restore_one(&mut startup, Some(link)).await,
                 _ = wait_until(startup.restore_at) => {
                     self.consume_restore(&mut startup);
                     self.restore_listening(Some(link)).await;

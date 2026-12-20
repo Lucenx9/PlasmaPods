@@ -42,6 +42,7 @@ impl App<'_> {
             self.state.history_enabled,
             self.state.demo,
         );
+        self.state.can_refresh_one = self.can_refresh_one();
         self.state.publish(&self.tx)
     }
 }
