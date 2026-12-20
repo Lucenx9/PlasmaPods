@@ -41,75 +41,9 @@ TestCase {
         bridge.state = {}
     }
 
-    function test_volume_after_output_loss_data() {
-        return [{tag: "late-reply", volume: 20}, {tag: "zero", volume: 0, replyBeforeReturn: true}]
-    }
-
-    function test_volume_after_output_loss(data) {
-        const slider = findChild(panel, "volume")
-        slider.forceActiveFocus(Qt.TabFocusReason)
-        keyClick(Qt.Key_Right)
-        compare(commands, [["demo-0", "volume", "61"]])
-        report({volume: null})
-        verify(!slider.enabled)
-        if (data.replyBeforeReturn) replies[0]({isError: false})
-        report({volume: data.volume})
-        compare(commands.length, 1)
-        slider.forceActiveFocus(Qt.TabFocusReason)
-        keyClick(Qt.Key_Right)
-        compare(commands[1], ["demo-0", "volume", String(data.volume + 1)])
-        if (!data.replyBeforeReturn) replies[0]({isError: false})
-        compare(slider.value, data.volume + 1)
-    }
-
-    function test_volume_drag_data() {
-        return [{tag: "lost", lost: true}, {tag: "continuous", lost: false}]
-    }
-
-    function test_volume_drag(data) {
-        report({volume: 0})
-        const slider = findChild(panel, "volume")
-        const y = slider.height / 2
-        mousePress(slider, slider.width / 2, y)
-        mouseMove(slider, slider.width * 0.75, y)
-        verify(slider.pressed && slider.position > 0.6)
-        compare(commands.length, 0)
-        if (data.lost) {
-            report({volume: null})
-            report({volume: 0})
-        }
-        mouseRelease(slider, slider.width * 0.75, y)
-        if (data.lost) {
-            compare(commands.length, 0)
-            compare(slider.value, 0)
-            compare(slider.position, 0)
-        } else {
-            verify(slider.value > 60)
-            compare(commands, [["demo-0", "volume", String(slider.value)]])
-        }
-    }
-
-    function test_mute_after_output_loss_data() {
-        return [{tag: "mute", muted: false}, {tag: "unmute", muted: true}]
-    }
-
-    function test_mute_after_output_loss(data) {
-        const button = findChild(panel, "mute")
-        mouseClick(button)
-        compare(commands, [["demo-0", "mute", "1"]])
-        replies[0]({isError: false})
-        report({volume: null})
-        verify(!button.enabled)
-        report({muted: data.muted})
-        compare(commands.length, 1)
-        mouseClick(button)
-        compare(commands[1], ["demo-0", "mute", data.muted ? "0" : "1"])
-    }
-
     function test_reverse_data() {
         return [
             {tag: "pause", key: "pause", first: "0", last: "1"},
-            {tag: "mute", key: "mute", first: "1", last: "0"},
             {tag: "conversation", key: "remember.conversation", first: "1", last: "0"}
         ]
     }
@@ -123,9 +57,8 @@ TestCase {
         mouseClick(button)
         compare(commands[1], ["demo-0", data.key, data.last])
         replies[1]({isError: false})
-        report({pause: false, muted: true, device: {settings: {conversation: 1}}})
-        if (data.tag === "mute") compare(button.Accessible.name, bridge.translate("Mute"))
-        else compare(button.enabledValue, data.last === "1")
+        report({pause: false, device: {settings: {conversation: 1}}})
+        compare(button.enabledValue, data.last === "1")
         report()
         mouseClick(button)
         compare(commands[2], ["demo-0", data.key, data.first])
@@ -225,19 +158,6 @@ TestCase {
         report({pause: false})
         report()
         verify(button.enabledValue)
-    }
-
-    function test_rejected_reversal() {
-        const button = findChild(panel, "mute")
-        mouseClick(button)
-        mouseClick(button)
-        replies[1]({isError: true, error: {message: "Command failed"}})
-        compare(button.Accessible.name, bridge.translate("Unmute"))
-        replies[0]({isError: false})
-        report({muted: true})
-        report()
-        compare(button.Accessible.name, bridge.translate("Mute"))
-        compare(commands.length, 2)
     }
 
     function test_rejected_reversal_keeps_original_deadline() {

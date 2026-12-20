@@ -229,30 +229,40 @@ Flickable {
                 Layout.fillHeight: false
                 // The output can disappear while the same pair stays connected.
                 readonly property bool available: panel.state.volume != null
+                readonly property int session: available ? panel.api.pickerSession : -1
                 enabled: available
                 QQC.ToolButton {
                     id: muteButton
-                    PairPressGuard { api: panel.api; button: muteButton }
+                    PairPressGuard { api: panel.api; button: muteButton; target: String(output.session) }
                     objectName: "mute"
-                    SettingRequest {
+                    enabled: panel.state.muted != null
+                    ChoiceDraft {
                         id: mute
                         api: panel.api
                         setting: "mute"
-                        available: output.available
-                        reported: panel.state.muted ? 1 : 0
+                        session: output.session
+                        readonly property bool value: draft ?? panel.state.muted ?? false
                     }
                     icon.name: mute.value ? "audio-volume-muted" : "audio-volume-high"
                     Accessible.name: mute.value ? panel.api.translate("Unmute") : panel.api.translate("Mute")
-                    onClicked: mute.submit(!mute.value)
+                    onClicked: mute.select(Number(!mute.value))
                 }
-                VolumeSlider {
+                ChoiceDraft {
+                    id: volume
+                    api: panel.api
+                    setting: "volume"
+                    session: output.session
+                }
+                PairSlider {
                     objectName: "volume"
                     Layout.fillWidth: true
                     api: panel.api
-                    reportedValue: panel.state.volume ?? 0
+                    targetValue: volume.draft ?? panel.state.volume ?? 0
                     Accessible.name: panel.api.translate("AirPods volume")
-                    setting: "volume"
+                    setting: volume.setting
                     available: output.available
+                    inputSession: output.session
+                    onSelected: amount => volume.select(amount)
                 }
                 QQC.Label {
                     id: volumeLabel

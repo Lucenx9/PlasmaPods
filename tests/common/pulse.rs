@@ -22,14 +22,23 @@ case "$1" in
     fi
     index=42
     if test -f index; then read -r index <index; fi
+    muted=false
+    if test -f mute; then read -r muted <mute; fi
     read -r right left <volume
-    printf '[{"index":%s,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":false}]' "$index" "${left:-$right}" "$right";;
+    printf '[{"index":%s,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":%s}]' "$index" "${left:-$right}" "$right" "$muted";;
 get-default-sink)
     read -r name <default
     printf '%s\n' "$name";;
 set-default-sink)
     test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
     printf '%s\n' "$2" >default;;
+set-sink-mute)
+    test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
+    case "$3" in
+        1) echo true >mute;;
+        0) echo false >mute;;
+        *) exit 1;;
+    esac;;
 set-sink-volume)
     index=42
     if test -f index; then read -r index <index; fi
