@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn config() -> Result<std::path::PathBuf> {
     let root = std::env::var_os("XDG_CONFIG_HOME")
@@ -151,6 +151,8 @@ pub type Controls = BTreeMap<String, u8>;
 pub struct Preferences {
     #[serde(skip)]
     load_failed: bool,
+    #[serde(skip)]
+    pending_hd_opt_outs: BTreeSet<String>,
     #[serde(flatten)]
     pub defaults: DevicePrefs,
     #[serde(default)]
@@ -207,6 +209,12 @@ impl Preferences {
     pub fn without_pair(&self, key: &str, demo: bool) -> Result<Self> {
         // The startup fallback for unreadable settings contains no other pairs.
         let mut next = if demo { self.clone() } else { Self::read()? };
+        // Forget reloads the file. An HD opt-out takes effect even if its save failed.
+        for id in &self.pending_hd_opt_outs {
+            if let Some(device) = next.devices.get_mut(id) {
+                device.remembered_hd = None;
+            }
+        }
         next.devices.remove(key);
         next.controls.remove(key);
         next.profiles.remove(key);
@@ -286,6 +294,9 @@ impl Preferences {
             .microphone_side = Some(side);
     }
     pub fn remember_hd(&mut self, device: String, mode: Option<crate::microphone::Mode>) {
+        if mode.is_none() {
+            self.pending_hd_opt_outs.insert(device.clone());
+        }
         self.devices
             .entry(device)
             .or_insert(self.defaults)
@@ -299,7 +310,7 @@ impl Preferences {
         Ok(())
     }
 
-    pub fn save(&self) -> Result<()> {
+    pub fn save(&mut self) -> Result<()> {
         use std::io::Write;
         self.ensure_loaded()?;
         let path = config()?;
@@ -309,6 +320,7 @@ impl Preferences {
         file.write_all(&serde_json::to_vec(self)?)?;
         file.as_file().sync_all()?;
         file.persist(path)?;
+        self.pending_hd_opt_outs.clear();
         Ok(())
     }
 }
