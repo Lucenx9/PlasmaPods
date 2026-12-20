@@ -3,6 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 exec dbus-run-session -- bash -euo pipefail -s <<'TEST'
 name=io.github.Lucenx9.PlasmaPods
+cli=target/debug/plasmapods-cli
+# Invalid arguments must show usage even when the service is stopped.
+if error=$("$cli" mode unknown 2>&1); then exit 1; fi
+[[ $error == *"$("$cli" --help)"* ]] || { echo "$error" >&2; exit 1; }
 call() { busctl --user --json=short call "$name" /PlasmaPods "$name" "$@" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"][0])'; }
 target/debug/plasmapods --demo &
 pid=$!
@@ -111,13 +115,11 @@ call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["
 first=$(call Wait s '' | python3 -c 'import json,sys; print(json.load(sys.stdin)["current"])')
 second=$(call Wait s '' | python3 -c 'import json,sys; print(json.load(sys.stdin)["pairs"][1]["id"])')
 call Set ss mode 3
-cli=target/debug/plasmapods-cli
 "$cli" status | python3 -c 'import json,sys;s=json.load(sys.stdin);assert s["mode"]==3 and s["model"]=="A3048"'
 "$cli" diagnostics | python3 -c 'import json,sys;s=json.load(sys.stdin);assert s["wear_sensor_seen"] and "DEMO123" not in str(s) and "pairs" not in s'
 "$cli" profile save music
 "$cli" mode anc
 "$cli" profile apply music
-if "$cli" mode unknown 2>/dev/null; then exit 1; fi
 "$cli" rule music org.example.Player
 for blank in "" "   "; do
     if "$cli" rule music "$blank" 2>/dev/null; then
