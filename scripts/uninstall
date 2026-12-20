@@ -7,6 +7,8 @@ source packaging/user-paths.sh
 if [[ -d ${unit%/*} ]]; then lock_installation; fi
 if [[ -f $timer ]]; then
     systemctl --user disable --now plasmapods-update.timer
+fi
+if [[ -f $timer || -f $update_unit ]]; then
     if ! systemctl --user stop plasmapods-update.service; then
         # A partial installation may have the timer but no updater unit.
         state=$(systemctl --user show --property=LoadState --value plasmapods-update.service)
