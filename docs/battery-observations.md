@@ -1,0 +1,50 @@
+# AirPods battery freshness
+
+Sources checked on 20 December 2026. Even while the AirPods are connected, the last case measurement can be older than either earbud measurement.
+
+## What Apple documents
+
+[Apple’s charging guide](https://support.apple.com/en-us/119912) (13 October 2026) says to open the lid or remove the buds, hold them near the Mac and check **Control Center → Sound**. Its [Mac example](https://cdsassets.apple.com/live/7WUAS350/images/airpods/macos-tahoe-control-center-sound-airpods-battery-level.png) shows two earbuds and a case separately, even at 100% each. [AirPods Max](https://support.apple.com/en-us/118262) have one headphone level. The [macOS 27 guide](https://support.apple.com/guide/airpods/devde25a4bbe/web) also describes checking worn, connected AirPods in the Bluetooth menu.
+
+These guides give no refresh interval, cache lifetime or rule for a missing case. Apple’s [Bluetooth API](https://developer.apple.com/documentation/IOBluetooth/IOBluetoothDevice) distinguishes pairing from a current connection. Its inquiry and service discovery dates cannot establish the age of a battery measurement.
+
+## Mac observations on 20 December 2026
+
+On macOS 27.0 (26A428), we sampled the Bluetooth list with `system_profiler -json SPBluetoothDataType` while two pairs were nearby. Only the connection state and battery fields are needed to repeat the comparison. Keep the raw output private.
+
+| Observation | Result |
+|---|---|
+| Before connecting | One pair had three battery levels while disconnected. The other initially had none, then showed all three before connecting. |
+| Both connected | The two sets of levels changed independently. Only one pair was the default audio output in `SPAudioDataType`. |
+| One pair returned to its case | At the first disconnected sample, both buds were at 100% and the case at 48%. The fields were still present 23 seconds later and absent at 44 seconds. The other pair stayed connected. |
+
+This was one observation of System Information. It cannot establish the time of the last radio packet, the source of each value or a fixed macOS timeout. PlasmaPods keeps its own 15-minute retention policy.
+
+## Implementation evidence
+
+- **Mac.** [AirBattery 134e02f](https://github.com/lihaoyun6/AirBattery/blob/134e02f2861f933b862b2b6a9562a7f55e505e97/AirBattery/BatteryInfo/MagicBattery.swift#L233-L290) reads optional case, left and right percentages from the connected list in a System Information snapshot. It assigns its own read time. Repeating that query cannot establish when the case last measured its charge.
+- **AACP.** [LibrePods 89356c0 on Linux](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/linux/battery.hpp#L45-L120) identifies components by ID and retains earlier values for omitted or disconnected components. Its [Android parser](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/android/app/src/main/java/me/kavishdevar/librepods/data/Packets.kt#L35-L46) distinguishes charging (1), not charging (2), disconnected (4) and optimized charging (5). These are reverse-engineered interpretations.
+- **Case.** [podsd e4325ab](https://github.com/madeitdisfar/podsd/blob/e4325ab6c85187e7d7bb37e3d56d2ba695c9467c/src/state.rs#L33-L41) preserves a last-known level and time while clearing live and charging flags. Its authors [observed a separate AirPods Pro 3 case advertisement](https://github.com/madeitdisfar/podsd/blob/e4325ab6c85187e7d7bb37e3d56d2ba695c9467c/src/bluetooth/le.rs#L112-L123) and compared it with an iPhone. Their [90-second timeout](https://github.com/madeitdisfar/podsd/blob/e4325ab6c85187e7d7bb37e3d56d2ba695c9467c/src/hub.rs#L247-L254) applies to that source. [PlasmaPods](../src/proximity/wire.rs#L17-L36) accepts a different BLE record.
+
+## PlasmaPods evidence from synthetic tests
+
+| Input | Result |
+|---|---|
+| [86% left, 92% right, 64% case charging, then only the buds](../tests/protocol.rs#L4-L19) | The case stays at 64% with its previous charging flag. Explicit unavailability then clears both. |
+| [Zero, missing or optimized](../tests/qml/tst_tooltip.qml) | The tooltip distinguishes 0%, — and Optimized. A [status 5 fixture](../tests/protocol.rs#L254-L270) preserves the percentage and suppresses a low alert. |
+| [Nearby reading](../src/proximity/wire.rs#L157-L173) | 47% left, 90% right charging, case unknown. The [service](../src/proximity/readings.rs#L111-L155) ignores initial cached BlueZ data and retains observations for [up to 15 minutes](../src/proximity/readings.rs#L10). The [widget](../plasmoid/contents/ui/NearbyReadings.qml) labels the BLE time when the Session is not ready. |
+
+The service [tracks which components arrived](../src/battery.rs#L40-L72) but [omits `reported` from JSON](../src/lib.rs#L47-L55). The widget cannot date each component. A [Battery history](../src/history.rs#L128-L155) timestamp dates the whole snapshot, including retained levels. [Discharge estimates](../src/battery/discharge.rs#L8-L17) use only newly reported components. [Session reset](../src/session.rs#L175-L195) clears live values and estimates.
+
+## Tray tooltip
+
+While disconnected, the [tooltip](../plasmoid/contents/ui/Bridge.qml) shows the selected pair’s last Nearby reading and its local observation time. If no pair is selected, it shows the most recent reading and identifies the pair by name. Open the panel to see all pairs. Charging labels describe the observation at that time. Reconnecting replaces the entire observation with Session data, even if the case level is missing.
+
+The demo below uses two pairs named AirPods Pro 2 on a Plasma 6.3.6 panel. The number in parentheses identifies the same pair before and after reconnecting.
+
+![English tooltip with the second pair’s last BLE reading](images/nearby-tooltip-en.png)
+![Italian tooltip with the same reading](images/nearby-tooltip-it.png)
+
+## Further work on individual components
+
+Keep separate gauges and show — for an unknown level. If retaining a previous value, label it **Last known** with the time that component was received. Omit current charging or optimized indicators for historical values. An update to one bud should never refresh the case’s time. Keep [Nearby readings](../GLOSSARY.md) separate from Session controls and preserve opt-in history. These are design recommendations. The evidence does not establish a universal expiry time or how every Mac and firmware combination handles lid closure.

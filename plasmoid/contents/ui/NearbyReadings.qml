@@ -31,8 +31,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: root.api.translate("Last BLE reading") + " · " +
-                      Qt.formatDateTime(new Date(sample?.seenAt ?? 0), "HH:mm:ss")
+                text: sample ? root.api.nearbyTime(sample) : ""
             }
             NearbyLevels { api: root.api; reading: sample; Layout.fillWidth: true }
         }

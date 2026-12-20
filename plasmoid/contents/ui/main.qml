@@ -24,7 +24,7 @@ PlasmoidItem {
         QuickAction { api: bridge; mode: 0; title: "Conversation Awareness" }
     ]
     toolTipTextFormat: Text.PlainText
-    toolTipMainText: bridge.captureStatus || bridge.state.name || "PlasmaPods"
+    toolTipMainText: bridge.tooltipTitle
     toolTipSubText: bridge.batteryTooltip
     compactRepresentation: PanelButton {
         level: bridge.panelLevel
