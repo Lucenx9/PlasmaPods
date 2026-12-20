@@ -20,6 +20,10 @@ struct PendingEdit {
     /// still affect access but can no longer answer a new edit (ADR-0002).
     #[serde(skip)]
     writes: Vec<Option<u8>>,
+    /// An earlier Reading arrived after this write. A preset must leave
+    /// the remaining choice alone until the device answers it.
+    #[serde(skip)]
+    answered_earlier: bool,
     /// A newer write restarts the wait.
     #[serde(skip)]
     deadline: Instant,
@@ -29,7 +33,10 @@ struct PendingEdit {
 // compare devices built a moment apart.
 impl PartialEq for PendingEdit {
     fn eq(&self, other: &Self) -> bool {
-        (self.value, &self.state, &self.writes) == (other.value, &other.state, &other.writes)
+        self.value == other.value
+            && self.state == other.state
+            && self.writes == other.writes
+            && self.answered_earlier == other.answered_earlier
     }
 }
 
@@ -43,7 +50,7 @@ enum State {
 
 impl PendingEdit {
     fn earlier_write(&self, value: u8) -> Option<usize> {
-        if self.state != State::Sent || value == self.value {
+        if value == self.value {
             return None;
         }
         self.writes.iter().position(|&write| write == Some(value))
@@ -70,8 +77,10 @@ impl PendingEdits {
             value,
             state: State::Sent,
             writes: Vec::new(),
+            answered_earlier: false,
             deadline,
         });
+        edit.answered_earlier = false;
         edit.value = value;
         edit.state = State::Sent;
         edit.writes.push(Some(value));
@@ -90,6 +99,7 @@ impl PendingEdits {
             edit.read_allow_off(earlier.is_some());
         } else if let Some(index) = earlier {
             edit.writes.drain(..=index);
+            edit.answered_earlier = true;
         } else {
             self.0.remove(key);
         }
@@ -108,6 +118,16 @@ impl PendingEdits {
             .get(key)
             .filter(|_| key != "mode")
             .map(|edit| edit.value)
+    }
+
+    pub fn answered_earlier(&self, key: &str) -> bool {
+        self.0.get(key).is_some_and(|edit| edit.answered_earlier)
+    }
+
+    pub(crate) fn conversation_off(&self) -> bool {
+        self.0
+            .get("conversation")
+            .is_some_and(|edit| edit.writes.contains(&Some(0)))
     }
 
     pub fn has_controls(&self) -> bool {
@@ -131,19 +151,22 @@ impl PendingEdits {
     }
 
     /// Edits past their deadline keep the explicit choice but become unconfirmed.
-    /// Any later reading then replaces them.
+    /// Conversation reversals still need to distinguish a late On from a rejection.
     pub(crate) fn expire(&mut self, now: Instant) {
         for (&key, edit) in &mut self.0 {
-            if edit.state == State::Sent && edit.deadline <= now {
-                edit.state = State::Unconfirmed;
-                if key == "allowOff" {
+            if edit.state != State::Sent || edit.deadline > now {
+                continue;
+            }
+            edit.state = State::Unconfirmed;
+            match key {
+                "conversation" => continue,
+                "allowOff" => {
                     edit.writes.pop();
                     edit.writes.fill(None);
-                } else {
-                    edit.writes.clear();
                 }
-                edit.writes.push(Some(edit.value));
+                _ => edit.writes.clear(),
             }
+            edit.writes.push(Some(edit.value));
         }
     }
 }
@@ -177,8 +200,8 @@ pub(crate) fn publish_device<S: serde::Serializer>(
     let edits = &device.pending_edits;
     let sent = edits
         .0
-        .keys()
-        .filter_map(|&key| Some((key, edits.control(key)?)))
+        .iter()
+        .filter_map(|(&key, edit)| (key != "mode").then_some((key, edit.value)))
         .collect();
     Snapshot {
         device: WithControls { device, sent },

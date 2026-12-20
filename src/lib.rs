@@ -121,10 +121,7 @@ const CONTROLS: &[(&str, u8, Format)] = &[
 impl Device {
     /// An explicit Off takes effect immediately, even before a setting report.
     pub fn conversation_disabled(&self) -> bool {
-        self.pending_edits
-            .control("conversation")
-            .or_else(|| self.settings.get("conversation").copied())
-            == Some(0)
+        self.settings.get("conversation") == Some(&0) || self.pending_edits.conversation_off()
     }
 
     pub fn conversation(&self, frame: &[u8], limit: u8) -> Option<u8> {
