@@ -34,8 +34,10 @@ impl App<'_> {
         self.check_target(req)?;
         match req.key.as_str() {
             "history" | "clearHistory" | "eraseAllHistory" => {
-                self.history_command(req)?;
-                self.publish()
+                // Consent can be saved even when removing the readings fails.
+                let result = self.history_command(req);
+                self.publish()?;
+                result
             }
             "forgetPair" | "retryKeys" => {
                 let result = self.erase_pair(req, None).await;
