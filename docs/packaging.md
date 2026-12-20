@@ -119,6 +119,7 @@ After removing the Pacman package, remove the three-line entry above from `/etc/
 | No package prompt | Check the selected [release](../packaging/releases.sha256), your Plasma version and whether you already have a per-user install. Beta 4 always uses the per-user path. |
 | No manual check button | System packages update through the package manager. Source builds require a rebuild. Older widgets may need a new release or a fresh login. |
 | No check recorded | The widget reports the current systemd user session. Start a manual check or inspect the [user service log](#per-user-updates). |
+| The update service cannot start `~/.local/bin/plasmapods-update` because the file is missing | Rerun the [installer](../README.md#install-or-update). It repairs the per-user installation from a verified release and leaves a Store widget in place. |
 | Update check delayed | The updater retries temporary network failures and missing or mismatched release signatures after 5, 15 and 60 minutes. To cancel a pending retry, run `systemctl --user stop plasmapods-update.service`. |
 | Signature mismatch or repository unavailable | Wait for the Pages deployment and retry. Keep verification enabled. If the error persists, [report it privately](../SECURITY.md) with the version and distribution. |
 | Updates paused | The maintainer has withdrawn the available downloads. Your installed version stays in place. |
