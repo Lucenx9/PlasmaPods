@@ -187,6 +187,7 @@ pub(crate) fn publish_device<S: serde::Serializer>(
     let sent = edits
         .0
         .iter()
+        .filter(|(_, edit)| edit.state != State::Settled)
         .filter_map(|(&key, edit)| (key != "mode").then_some((key, edit.value)))
         .collect();
     Snapshot {

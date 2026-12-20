@@ -80,11 +80,10 @@ fn report(state: &Value, diagnostics: bool) -> Value {
         for key in ["levels", "charging", "optimized"] {
             result[key] = device[key].clone();
         }
-        let mode = &device["pendingEdits"]["mode"];
-        result["pending"] = if mode["state"] == "sent" {
-            mode["value"].clone()
-        } else {
-            Value::Null
+        result["pending"] = match device["pendingEdits"].get("mode") {
+            Some(mode) if mode["state"] == "sent" => mode["value"].clone(),
+            Some(_) => Value::Null,
+            None => state["pending"].clone(),
         };
         for key in ["volume", "muted", "codec"] {
             result[key] = state[key].clone();
@@ -131,4 +130,16 @@ async fn main() -> Result<()> {
     tokio::time::timeout(Duration::from_secs(15), run(&args))
         .await
         .context("Service timed out")?
+}
+
+#[test]
+fn status_falls_back_to_pending_only_without_a_mode_edit() {
+    let mut state = json!({"pending": 2, "device": {}});
+    assert_eq!(report(&state, false)["pending"], 2);
+    state["device"]["pendingEdits"] = json!({"press": {"state": "sent", "value": 1}});
+    assert_eq!(report(&state, false)["pending"], 2);
+    state["device"]["pendingEdits"]["mode"] = json!({"state": "sent", "value": 3});
+    assert_eq!(report(&state, false)["pending"], 3);
+    state["device"]["pendingEdits"]["mode"]["state"] = json!("unconfirmed");
+    assert_eq!(report(&state, false)["pending"], Value::Null);
 }

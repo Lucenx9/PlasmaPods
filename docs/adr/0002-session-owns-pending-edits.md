@@ -35,9 +35,9 @@ Readers follow the same matching rule. The old `sent` map dropped these settings
 
 [The service updates separately](../packaging.md#kde-store-widget). In [Beta 5](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.5), [mode buttons](https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.5/plasmoid/contents/ui/Listening.qml#L58) become available without `pending`. [Hardware pickers](https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.5/plasmoid/contents/ui/Hardware.qml#L232-L234) can treat the previous Reading as confirmed without `device.sent`.
 
-The session derives both fields from Pending edits at serialization only. Top-level `pending` is the mode while sent and null otherwise. `device.sent` carries non-mode choices awaiting Readings, including after expiry and while Allow Off access is still gated. Remove both projections once every supported widget uses `pendingEdits` for all controls, including mode.
+The session derives both fields from Pending edits at serialization only. Top-level `pending` is the mode while sent and null otherwise. `device.sent` carries non-mode choices awaiting Readings, including after expiry. Both `pendingEdits` and `device.sent` omit a settled Allow Off edit even while access to Off is still gated. Remove both projections once every supported widget uses `pendingEdits` for all controls, including mode.
 
-In the other direction the widget accepts `"ok"` without a revision. It uses `device.sent` if `pendingEdits` is absent and top-level `pending` if the mode entry is absent.
+In the other direction the widget accepts `"ok"` without a revision. It uses `device.sent` if `pendingEdits` is absent. Both the widget and the CLI use top-level `pending` if the mode entry is absent.
 
 ## Considered Options
 
