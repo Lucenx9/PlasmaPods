@@ -39,6 +39,23 @@ TestCase {
         keyClick(Qt.Key_Down)
         compare(picker.highlightedIndex, 1)
     }
+    function test_accessible_press() {
+        commands = []
+        report(["one", "two", "three"], 90)
+        test.forceActiveFocus()
+        picker.Accessible.pressAction()
+        tryCompare(picker.popup, "opened", true, 1000)
+        keyClick(Qt.Key_Escape)
+        tryCompare(picker.popup, "visible", false, 1000)
+        picker.Accessible.pressAction()
+        tryCompare(picker.popup, "opened", true, 1000)
+        const content = picker.popup.contentItem
+        const list = content instanceof ListView ? content : content.contentItem
+        tryVerify(() => !!list.itemAtIndex(2))
+        list.itemAtIndex(2).Accessible.pressAction()
+        compare(commands, [["one", "select", "three"]])
+        verify(!picker.popup.opened)
+    }
     function test_exit_data() {
         return [{tag:"escape"}, {tag:"outside"}, {tag:"click"}, {tag:"double"}]
     }
