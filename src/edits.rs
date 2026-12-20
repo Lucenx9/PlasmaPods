@@ -20,10 +20,6 @@ struct PendingEdit {
     /// still affect access but can no longer answer a new edit (ADR-0002).
     #[serde(skip)]
     writes: Vec<Option<u8>>,
-    /// An earlier Reading arrived after this write. A preset must leave
-    /// the remaining choice alone until the device answers it.
-    #[serde(skip)]
-    answered_earlier: bool,
     /// A newer write restarts the wait.
     #[serde(skip)]
     deadline: Instant,
@@ -33,10 +29,7 @@ struct PendingEdit {
 // compare devices built a moment apart.
 impl PartialEq for PendingEdit {
     fn eq(&self, other: &Self) -> bool {
-        self.value == other.value
-            && self.state == other.state
-            && self.writes == other.writes
-            && self.answered_earlier == other.answered_earlier
+        self.value == other.value && self.state == other.state && self.writes == other.writes
     }
 }
 
@@ -77,10 +70,8 @@ impl PendingEdits {
             value,
             state: State::Sent,
             writes: Vec::new(),
-            answered_earlier: false,
             deadline,
         });
-        edit.answered_earlier = false;
         edit.value = value;
         edit.state = State::Sent;
         edit.writes.push(Some(value));
@@ -99,7 +90,6 @@ impl PendingEdits {
             edit.read_allow_off(earlier.is_some());
         } else if let Some(index) = earlier {
             edit.writes.drain(..=index);
-            edit.answered_earlier = true;
         } else {
             self.0.remove(key);
         }
@@ -118,10 +108,6 @@ impl PendingEdits {
             .get(key)
             .filter(|_| key != "mode")
             .map(|edit| edit.value)
-    }
-
-    pub fn answered_earlier(&self, key: &str) -> bool {
-        self.0.get(key).is_some_and(|edit| edit.answered_earlier)
     }
 
     pub(crate) fn conversation_off(&self) -> bool {
