@@ -16,10 +16,8 @@ ColumnLayout {
     }
 
     function unconfirmedPermission(key) {
-        const edits = api.state.device?.pendingEdits
-        const pending = edits !== undefined
-            ? edits[key]?.value : api.sent[key]
-        return api.ready && api.supports(key) && (pending ?? api.fallbackSettings[key]) === 1
+        const pending = api.state.device?.pendingEdits?.[key]?.value ?? api.sent?.[key]
+        return api.ready && api.supports(key) && (pending ?? api.settings[key]) === 1
             && (pending !== undefined || api.state.device?.settings?.[key] === undefined)
     }
 

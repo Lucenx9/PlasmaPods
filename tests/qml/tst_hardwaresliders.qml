@@ -151,7 +151,8 @@ TestCase {
     function test_repeat_at_limit_without_reading_data() { return rows() }
     function test_repeat_at_limit_without_reading(data) {
         start(data)
-        snapshot(11, undefined)
+        snapshot(11, undefined, null, "demo-0", {[setting]: 99})
+        verify(bridge.isDefault(setting))
         compare(slider.value, level ? 50 : 75)
         compare(commands.length, 0)
         slider.value = 99

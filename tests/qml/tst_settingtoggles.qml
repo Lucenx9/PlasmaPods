@@ -190,6 +190,7 @@ TestCase {
         const button = open("Audio", "allowOff")
         mouseClick(button)
         report({revision: 3, device: {settings: {allowOff: 0}, pendingEdits: {}, sent: {allowOff: 1}}})
+        compare(bridge.settings.allowOff, 0)
         verify(button.enabledValue)
         replies[0]({value: "2"})
         verify(!button.enabledValue)
@@ -226,29 +227,29 @@ TestCase {
         const savedControls = {allowOff: 0, one: 0}
         const model = {number: "A3047", controls: ["allowOff", "one"]}
         const settings = {one: 0}
-        report({savedControls, device: {model, settings, sent: {allowOff: 0}}})
+        report({revision: 1, savedControls, device: {model, settings, pendingEdits: {allowOff: {value: 0, state: "sent"}}}})
         const off = open("Audio", "allowOff")
         const one = findChild(panel, "one")
-        const device = {model, settings}
-        function publish(value, state) {
-            report({savedControls, device: Object.assign({}, device, {pendingEdits: {one: {value, state}, allowOff: {value: 0, state}}})})
+        function publish(revision, value, state) {
+            const pendingEdits = {one: {value, state}, allowOff: {value: 0, state}}
+            report({revision, savedControls, device: {model, settings, pendingEdits}})
         }
         mouseClick(one)
-        publish(1, "sent")
-        replies[0]({isError: false})
+        publish(2, 1, "sent")
+        replies[0]({value: "2"})
         mouseClick(one)
-        publish(0, "sent")
-        replies[1]({isError: false})
+        publish(3, 0, "sent")
+        replies[1]({value: "3"})
         const buttons = [off, one]
         verify(buttons.every(button => button.text.endsWith(bridge.translate("sent"))))
-        publish(0, "unconfirmed")
-        report(Object.assign({}, bridge.state, {volume: 70}))
+        publish(4, 0, "unconfirmed")
+        report(Object.assign({}, bridge.state, {revision: 5, volume: 70}))
         verify(buttons.every(button => button.text.endsWith(bridge.translate("unconfirmed"))))
         verify(buttons.every(button => !button.enabledValue))
         compare(commands, [["demo-0", "remember.one", "1"], ["demo-0", "remember.one", "0"]])
 
         // The fresh report for one matches its old reading. The report for allowOff disagrees.
-        report({savedControls, device: {model, settings: {one: 0, allowOff: 1}}})
+        report({revision: 6, savedControls, device: {model, settings: {one: 0, allowOff: 1}, pendingEdits: {}}})
         compare(one.text, bridge.translate("Noise Cancellation with One AirPod"))
         compare(off.text, bridge.translate("Allow Off Mode"))
         verify(!one.enabledValue && off.enabledValue)
@@ -258,27 +259,29 @@ TestCase {
     function test_partial_pinned_reconnect() {
         const model = {number: "A3048", controls: ["mode", "personal", "level", "conversation"]}
         const settings = {mode: 3, personal: 1, level: 0, conversation: 0}
-        report({restore: true, device: {model, settings}})
-        bridge.publish(test, {status: "offline", current: "demo-0"})
-        const sent = {level: 0, conversation: 0}
-        const pendingEdits = {personal: {value: 1, state: "sent"}, conversation: {value: 0, state: "sent"}}
-        report({restore: true, device: {model, settings: {mode: 3}, sent, pendingEdits}})
+        report({revision: 1, restore: true, device: {model, settings, pendingEdits: {}}})
+        bridge.publish(test, {revision: 2, status: "offline", current: "demo-0"})
+        const pendingEdits = {personal: {value: 1, state: "sent"}, conversation: {value: 0, state: "sent"},
+                              level: {value: 0, state: "sent"}}
+        report({revision: 3, restore: true, device: {model, settings: {mode: 3}, pendingEdits}})
+        const slider = findChild(panel, "noiseAllowed")
         const personal = open("Audio", "personal")
         verify(findChild(panel, "restore").enabledValue)
         verify(personal.enabledValue && personal.text.endsWith(bridge.translate("sent")))
-        compare(bridge.settings.level, 0)
+        compare(slider.value, 100)
         compare(bridge.conversation.value, 0)
         verify(bridge.conversation.label.endsWith(bridge.translate("sent")))
         verify(!bridge.isDefault("level"))
-        report({current: "demo-1", device: {model, settings: {mode: 3}}})
+        report({revision: 4, current: "demo-1", device: {model, settings: {mode: 3}, pendingEdits: {}}})
         verify(!findChild(panel, "restore").enabledValue)
         verify(!personal.enabledValue && bridge.isDefault("personal"))
-        compare(bridge.settings.level, 50)
+        compare(slider.value, 50)
         verify(bridge.conversation.label.endsWith(bridge.translate("widget default")))
-        report({restore: true, device: {model, settings: {mode: 3, personal: 0, level: 40, conversation: 1}}})
+        report({revision: 5, restore: true, device: {model, pendingEdits: {},
+                                                  settings: {mode: 3, personal: 0, level: 40, conversation: 1}}})
         compare(personal.text, bridge.translate("Personalized Volume"))
         verify(!personal.enabledValue)
-        compare(bridge.settings.level, 40)
+        compare(slider.value, 60)
         compare(bridge.conversation.value, 1)
         compare(commands, [])
     }
@@ -300,6 +303,18 @@ TestCase {
         report({current: "demo-1", savedControls: {allowOff: 0}, device: {settings: {}}})
         verify(!off.enabledValue && off.text.endsWith(bridge.translate("saved")))
         compare(commands.length, 1)
+    }
+
+    function test_empty_pending_edits_keep_the_default_menu() {
+        const model = {number: "A3048", controls: ["one"]}
+        report({revision: 2, device: {model, settings: {}, pendingEdits: {}, sent: {one: 0}}})
+        const button = open("Audio", "one")
+        verify(button.text.endsWith(bridge.translate("widget default")))
+        mouseClick(button)
+        compare(commands, [])
+        const menu = findChild(button, "toggleOptions")
+        tryCompare(menu, "opened", true)
+        menu.close()
     }
 
     function test_missing_report() {

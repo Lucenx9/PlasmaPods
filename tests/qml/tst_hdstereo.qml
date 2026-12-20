@@ -131,14 +131,15 @@ TestCase {
     function test_saved_and_reported_side() {
         const model = {controls: ["microphone"]}
         bridge.publish(test, {status: "ready", current: "first", language: 2, hdMic: "off",
-                              microphoneSide: 1, device: {model}})
+                              revision: 1, microphoneSide: 1, device: {model, pendingEdits: {}}})
         const label = findChild(mic, "micLabel")
         const picker = findChild(mic, "micPicker")
         compare(picker.text, "Destro")
         compare(label.text, "Microfono · salvato")
-        bridge.publish(test, Object.assign({}, bridge.state, {device: {model, sent: {microphone: 1}}}))
+        const pendingEdits = {microphone: {value: 1, state: "sent"}}
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 2, device: {model, pendingEdits}}))
         compare(label.text, "Microfono · inviato")
-        bridge.publish(test, Object.assign({}, bridge.state, {device: {model, settings: {microphone: 2}}}))
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 3, device: {model, pendingEdits: {}, settings: {microphone: 2}}}))
         compare(picker.text, "Sinistro")
         compare(label.text, "Microfono")
         openHD()
