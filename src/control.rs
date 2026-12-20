@@ -10,6 +10,8 @@ pub struct Session {
     pub device: Device,
     pub error: String,
     #[serde(skip)]
+    save_errors: std::collections::BTreeMap<String, String>,
+    #[serde(skip)]
     thresholds: crate::battery::Alerts,
     pub alerts: bool,
 }
@@ -60,12 +62,12 @@ impl Session {
         if self.pending_mode().is_none() {
             self.device.pending_edits.discard("mode");
         }
-        self.error.clear();
+        self.show_save_error();
     }
 
     pub fn sent(&mut self, key: &str, value: u8) {
         if key == "mode" {
-            self.error.clear();
+            self.show_save_error();
             self.device.pending_edits.write("mode", value);
         } else {
             self.device.mark_sent(key, value);
@@ -74,19 +76,26 @@ impl Session {
 
     // A failed save cannot reject a write that already went out. SetFor must
     // return the revision so the widget keeps the choice until Wait catches up.
-    pub fn report_control_save(&mut self, saved: Result<()>) {
+    pub fn report_control_save(&mut self, key: &str, saved: Result<()>) {
         if let Err(error) = saved {
             self.error = error.to_string();
-        } else if self.has_save_error() {
-            self.error.clear();
+            self.save_errors.insert(key.to_owned(), self.error.clone());
+        } else if let Some(resolved) = self.save_errors.remove(key)
+            && self.error == resolved
+        {
+            self.show_save_error();
         }
     }
 
-    fn has_save_error(&self) -> bool {
-        matches!(
-            self.error.as_str(),
-            "Device unavailable" | "Could not save settings"
-        )
+    // The panel has one error label. A mode update can retire mode feedback,
+    // but it cannot resolve an unsaved control choice.
+    fn show_save_error(&mut self) {
+        self.error = self
+            .save_errors
+            .values()
+            .next()
+            .cloned()
+            .unwrap_or_default();
     }
 
     pub fn report(&mut self, frame: &[u8]) -> Option<Event> {
@@ -103,10 +112,7 @@ impl Session {
         if let Some(mode) = mode
             && self.pending_mode().is_none()
         {
-            // A notification refresh can include an unrelated mode Reading.
-            if !self.has_save_error() {
-                self.error.clear();
-            }
+            self.show_save_error();
             if expected.is_some_and(|expected| mode != expected) {
                 self.error = "AirPods selected a different listening mode".into();
             }

@@ -52,7 +52,10 @@ impl App<'_> {
             return self.remember_control(key, value);
         }
         let saved = self.remember_control(key, value);
-        self.state.session.report_control_save(saved);
+        // A pinned preset can skip the save without resolving a manual choice.
+        if saved.is_err() || self.state.saved_controls.get(key) == Some(&value) {
+            self.state.session.report_control_save(key, saved);
+        }
         Ok(())
     }
 

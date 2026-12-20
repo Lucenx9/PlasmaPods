@@ -1,7 +1,7 @@
 use super::*;
 
-#[tokio::test]
-async fn save_failure_after_control_write() -> Result<()> {
+// Only the child uses the unavailable store, leaving parallel tests alone.
+async fn using_unwritable_store() -> Result<bool> {
     const UNWRITABLE: &str = "/proc/plasmapods-unsaved";
     if std::env::var("XDG_CONFIG_HOME").as_deref() != Ok(UNWRITABLE) {
         let status = Command::new(std::env::current_exe()?)
@@ -14,9 +14,16 @@ async fn save_failure_after_control_write() -> Result<()> {
             .status()
             .await?;
         assert!(status.success());
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+#[tokio::test]
+async fn save_failure_after_control_write() -> Result<()> {
+    if !using_unwritable_store().await? {
         return Ok(());
     }
-
     let (_daemon, bus) = private_bus().await;
     for (command, key, opcode) in [
         ("remember.personal", "personal", 0x26),
@@ -89,5 +96,88 @@ async fn missing_preference_key_after_write_keeps_the_edit_until_retry() -> Resu
     let state = serde_json::to_value(&app.state)?;
     assert_eq!(state["error"], "");
     assert_eq!(state["savedControls"]["level"], 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn scheduled_mode_restore_keeps_the_microphone_save_warning() -> Result<()> {
+    if !using_unwritable_store().await? {
+        return Ok(());
+    }
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.demo = false;
+    app.prefs.remember_control(pair.preference_key(), "mode", 2);
+    app.apply_preferences();
+    app.state
+        .session
+        .report(&[4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0])
+        .unwrap();
+    let mut startup = app.startup()?;
+    app.schedule_restore(&mut startup);
+    let (mut req, reply) = request("microphone", 0);
+    req.target = Some(pair.id);
+    app.request(req, None, &mut startup).await?;
+    assert_eq!(reply.await??, 1);
+    assert!(startup.restore_at.is_some());
+    app.consume_restore(&mut startup);
+    app.restore_listening(None).await;
+    app.publish()?;
+    let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
+    assert_eq!(state["device"]["pendingEdits"]["microphone"]["value"], 0);
+    assert!(state["microphoneSide"].is_null());
+    assert_eq!(state["error"], "Could not save settings");
+    Ok(())
+}
+
+#[tokio::test]
+async fn choosing_a_saved_level_keeps_the_personal_volume_save_warning() -> Result<()> {
+    if !using_unwritable_store().await? {
+        return Ok(());
+    }
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.demo = false;
+    app.prefs
+        .remember_control(pair.preference_key(), "level", 33);
+    app.apply_preferences();
+    app.choose_control("personal", 0, None).await?;
+    app.choose_control("level", 33, None).await?;
+    let state = serde_json::to_value(&app.state)?;
+    assert_eq!(state["savedControls"], serde_json::json!({"level": 33}));
+    assert_eq!(state["error"], "Could not save settings");
+
+    // Resolving a second failed choice must leave the first one visible.
+    app.choose_control("level", 34, None).await?;
+    app.choose_control("level", 33, None).await?;
+    assert_eq!(
+        serde_json::to_value(&app.state)?["error"],
+        "Could not save settings"
+    );
+    app.reset("starting");
+    assert_eq!(serde_json::to_value(&app.state)?["error"], "");
+    Ok(())
+}
+
+#[tokio::test]
+async fn returning_to_the_saved_microphone_side_clears_its_warning() -> Result<()> {
+    if !using_unwritable_store().await? {
+        return Ok(());
+    }
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.demo = false;
+    app.prefs.set_microphone_side(pair.preference_key(), 1);
+    app.apply_preferences();
+    app.choose_microphone_side(0, None).await?;
+    assert_eq!(
+        serde_json::to_value(&app.state)?["error"],
+        "Could not save settings"
+    );
+    app.choose_microphone_side(1, None).await?;
+    assert_eq!(serde_json::to_value(&app.state)?["error"], "");
     Ok(())
 }
