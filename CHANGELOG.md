@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pickers show repeated readings after a reversal or rapid changes ([#225](https://github.com/Lucenx9/PlasmaPods/pull/225), [#229](https://github.com/Lucenx9/PlasmaPods/pull/229)).
 - Beta 5 widgets show the latest Allow Off reading once the choice settles, and the CLI shows pending modes from Beta 5 services ([#250](https://github.com/Lucenx9/PlasmaPods/pull/250)).
 - Battery history consent is saved before readings are cleared, and the battery tooltip survives a service reset ([#222](https://github.com/Lucenx9/PlasmaPods/pull/222), [#224](https://github.com/Lucenx9/PlasmaPods/pull/224)).
+- Turning off battery history while offline immediately hides old readings even if deleting them fails ([#263](https://github.com/Lucenx9/PlasmaPods/pull/263)).
 - The Store widget starts the service when DNF needs setup and keeps the setup warning ([#213](https://github.com/Lucenx9/PlasmaPods/pull/213), [#223](https://github.com/Lucenx9/PlasmaPods/pull/223)).
 - Screen readers can identify each pair in the picker, including pairs with the same name, and tell which are connected ([#260](https://github.com/Lucenx9/PlasmaPods/pull/260)).
 - Assistive tools can open the pair picker and select a pair using the Press action ([#264](https://github.com/Lucenx9/PlasmaPods/pull/264)).
