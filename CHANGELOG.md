@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Pickers, the press-and-hold cycle, toggles, sliders and listening modes keep showing a choice until the AirPods confirm it ([#230](https://github.com/Lucenx9/PlasmaPods/pull/230)–[#237](https://github.com/Lucenx9/PlasmaPods/pull/237)).
-- **Apply profile** replaces pending manual choices, while app rules and reconnect presets keep them ([#238](https://github.com/Lucenx9/PlasmaPods/pull/238)).
+- **Apply profile** replaces pending manual choices for settings the AirPods have reported, while app rules and reconnect presets keep them. The listening mode follows its own rules ([#238](https://github.com/Lucenx9/PlasmaPods/pull/238)).
 - Saved controls are replayed once per Bluetooth connection ([#207](https://github.com/Lucenx9/PlasmaPods/pull/207)).
 - The HD microphone is offered only on models whose firmware can record ([#218](https://github.com/Lucenx9/PlasmaPods/pull/218)).
 - The AirPods Max 2 listening mode cycle is labelled as a widget default ([#201](https://github.com/Lucenx9/PlasmaPods/pull/201)).
