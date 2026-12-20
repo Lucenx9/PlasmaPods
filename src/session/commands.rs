@@ -209,6 +209,26 @@ impl App<'_> {
         value: u8,
         link: Option<&Link>,
     ) -> Result<()> {
+        self.send_control(key, value, async |frame| {
+            if let Some(link) = link {
+                link.send(frame).await?;
+            }
+            Ok(())
+        })
+        .await?;
+        // Profiles and reconnects can also turn detection off without a reply.
+        if key == "conversation" && value == 0 {
+            self.restore_volume().await;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn send_control(
+        &mut self,
+        key: &str,
+        value: u8,
+        send: impl AsyncFnOnce(&[u8]) -> Result<()>,
+    ) -> Result<()> {
         let frame = self
             .state
             .session
@@ -217,26 +237,24 @@ impl App<'_> {
             .context("Command unavailable")?;
         if key == "mode" {
             if !self.state.session.needs_mode(value) {
-                // A newer choice supersedes an unconfirmed one, even without a write.
-                self.state.save_pending_mode = None;
+                // Only choosing the current Reading supersedes an expired save.
+                if self.state.session.pending_mode().is_none() {
+                    self.state.save_pending_mode = None;
+                }
                 self.state.session.keep_mode();
                 return Ok(());
             }
             self.state.session.ensure_mode_idle()?;
-            self.state.save_pending_mode = None;
         }
-        if let Some(link) = link {
-            link.send(&frame).await.context("Could not send command")?;
+        send(&frame).await.context("Could not send command")?;
+        if key == "mode" {
+            self.state.save_pending_mode = None;
         }
         if !self.state.demo || key == "stem" {
             self.state.session.sent(key, value);
             self.schedule_readback(key);
         } else {
             self.state.session.report(&frame);
-        }
-        // Profiles and reconnects can also turn detection off without a reply.
-        if key == "conversation" && value == 0 {
-            self.restore_volume().await;
         }
         Ok(())
     }
