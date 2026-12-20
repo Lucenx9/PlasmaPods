@@ -106,14 +106,14 @@ impl LinkRetry {
 #[derive(Default)]
 pub(super) struct Restore {
     pub(super) presets: std::collections::HashSet<String>,
-    pub(super) controls: std::collections::HashSet<String>,
+    pub(super) controls: HashMap<String, (crate::preferences::Controls, bool)>,
 }
 
 impl Restore {
     pub(super) fn observe(&mut self, pairs: &[Pair]) {
-        for ids in [&mut self.presets, &mut self.controls] {
-            ids.retain(|id| pairs.iter().any(|pair| pair.connected && pair.id == *id));
-        }
+        let connected = |id: &String| pairs.iter().any(|pair| pair.connected && pair.id == *id);
+        self.presets.retain(connected);
+        self.controls.retain(|id, _| connected(id));
     }
 
     pub(super) fn claim(&mut self, id: &str) -> bool {

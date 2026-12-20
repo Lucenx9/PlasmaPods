@@ -122,6 +122,7 @@ impl App<'_> {
     pub(super) async fn after_request(&mut self, req: &Request, quit: bool, startup: &mut Startup) {
         if req.key == "forgetPair" {
             startup.deferred.clear();
+            self.finish_replay(startup);
             self.consume_restore(startup);
             return;
         }
@@ -131,6 +132,7 @@ impl App<'_> {
             self.schedule_restore(startup);
         }
         startup.cancel_deferred(req.control_key());
+        self.finish_replay(startup);
         match req.key.as_str() {
             "duck" | "duckMode" | "duckResume" => self.restore_volume().await,
             "pauseLast" => self.playback.cancel_resume(),
@@ -190,8 +192,12 @@ impl App<'_> {
         let Some(id) = self.state.current.as_deref() else {
             return;
         };
-        if self.restore.controls.contains(id) {
-            return;
+        if let Some((deferred, stem)) = self.restore.controls.get(id) {
+            // Stem presses need local consent even when no write is due.
+            self.state.session.device.stem = *stem;
+            startup.deferred.clone_from(deferred);
+            startup.replaying = true;
+            return self.retry_deferred(startup, link).await;
         }
         let microphone = self.restore_microphone_side(link).await;
         startup.deferred = self.restore_controls(link).await;
@@ -199,14 +205,16 @@ impl App<'_> {
         startup.replaying = microphone;
     }
 
-    // Claim the replay once every saved control has gone out.
+    // An AACP retry on this Bluetooth link may retry only the remaining choices.
     pub(super) fn finish_replay(&mut self, startup: &mut Startup) {
-        if !startup.replaying || !startup.deferred.is_empty() {
+        if !startup.replaying {
             return;
         }
-        startup.replaying = false;
-        if let Some(id) = self.state.current.clone() {
-            self.restore.controls.insert(id);
+        let replay = (startup.deferred.clone(), self.state.session.device.stem);
+        if let Some(id) = &self.state.current
+            && self.restore.controls.get(id) != Some(&replay)
+        {
+            self.restore.controls.insert(id.clone(), replay);
         }
     }
 
