@@ -8,7 +8,8 @@ import subprocess
 import sys
 
 REPO = "Lucenx9/PlasmaPods"
-PREFIX = "agents/issue-"
+PREFIX = "bugfix/issue-"
+LEGACY = "agents/issue-"  # ponytail: old claims, drop once maintainers delete agents/* branches
 
 
 def require(condition, reason):
@@ -46,6 +47,8 @@ def claim(number):
     require(run("git", "rev-parse", "HEAD") == sha, "Start at current origin/main")
     branch = PREFIX + str(number)
     require(not run("git", "branch", "--list", branch), "Local branch already exists")
+    require(not run("git", "ls-remote", "--heads", "origin", "refs/heads/" + LEGACY + str(number)),
+            "Issue already claimed on a legacy branch")
     require(ready(api(f"issues/{number}"), number), "Issue is not ready for an agent")
     subprocess.run(["./scripts/agent-hooks"], check=True)
     # POST only creates new refs. A second agent racing for this issue gets HTTP 422.
@@ -55,10 +58,10 @@ def claim(number):
 
 
 def policy(base, branch, fixture=None):
-    if not branch.lower().startswith("agents/"):
+    if not branch.lower().startswith(PREFIX):
         return
     match = re.fullmatch(re.escape(PREFIX) + r"([1-9][0-9]*)", branch)
-    require(match, "Expected agents/issue-N")
+    require(match, "Expected bugfix/issue-N")
     number = int(match[1])
     issue = json.loads(Path(fixture).read_text()) if fixture else api(f"issues/{number}")
     require(ready(issue, number), "Issue is no longer open and ready for an agent")
@@ -93,7 +96,7 @@ def verify():
     head = run("git", "rev-parse", "HEAD")
     subprocess.run(["git", "merge-base", "--is-ancestor", base, head], check=True)
     branch = run("git", "branch", "--show-current")
-    require(branch.startswith("agents/"), "Use an agents/issue-N branch")
+    require(branch.startswith(PREFIX), "Use a bugfix/issue-N branch")
     policy(base, branch)
     subprocess.run(["git", "diff", "--check", base + "...HEAD"], check=True)
     subprocess.run(["./scripts/check"], check=True)
@@ -117,7 +120,7 @@ def main():
     args = parser.parse_args()
     if args.action == "ready":
         issues = api("issues?state=open&labels=ready-for-agent&per_page=100", "--paginate", "--slurp")
-        branches = run("git", "ls-remote", "--heads", "origin", "refs/heads/agents/*")
+        branches = run("git", "ls-remote", "--heads", "origin", f"refs/heads/{PREFIX}*", f"refs/heads/{LEGACY}*")
         claimed = {ref.split("/")[-1] for ref in branches.splitlines()}
         for page in issues:
             for issue in page:
