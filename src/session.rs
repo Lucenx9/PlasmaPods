@@ -80,21 +80,6 @@ struct State {
 }
 
 impl State {
-    async fn refresh_microphone(
-        &mut self,
-        link: &impl crate::microphone::Transport,
-        stereo: bool,
-    ) -> Result<()> {
-        let eligible = stereo
-            && self.session.status == "ready"
-            && self
-                .session
-                .device
-                .model
-                .is_some_and(|model| model.recording);
-        self.microphone.available(link, eligible).await
-    }
-
     fn already_selected(&self, req: &Request) -> bool {
         req.key == "select" && self.session.status == "ready" && self.current == req.text
     }
