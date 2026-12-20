@@ -47,8 +47,9 @@ case "$current" in
 esac
 # Releases up to 0.5.21 can crash when the pause removes autoswitch hooks while
 # one of their events is queued (fixed upstream in 40f4423). Fail closed.
-version=$(timeout -k 1 2 wireplumber --version </dev/null 2>/dev/null |
-    sed -n 's/^Linked with libwireplumber //p') || :
+version=$(timeout -k 1 2 wireplumber --version </dev/null 2>/dev/null) || exit 1
+version=$(printf '%s\n' "$version" |
+    sed -n 's/^Linked with libwireplumber \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p')
 printf '0.5.22\n%s\n' "$version" | sort -C -V || exit 1
 printf 'locked\n'
 read -r action && [ "$action" = pause ] || exit 0

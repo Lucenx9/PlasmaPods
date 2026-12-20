@@ -39,7 +39,7 @@ def ready(parent):
     raise AssertionError("HD session did not acquire the policy")
 
 
-def stub_manager(folder, version, real=None):
+def stub_manager(folder, version, real=None, after=""):
     # Answer the version query and pass anything else to the real manager.
     stub = Path(folder, "wireplumber")
     run = f'exec "{real}" "$@"' if real else "exit 2"
@@ -47,11 +47,12 @@ def stub_manager(folder, version, real=None):
 [ "${{1:-}}" = --version ] || {run}
 echo "Compiled with libwireplumber {version}"
 echo "Linked with libwireplumber {version}"
+{after}
 """)
     stub.chmod(0o700)
 
 
-def released_manager(version, pauses):
+def released_manager(version, pauses, after=""):
     # Releases up to 0.5.21 can crash when the pause removes autoswitch hooks
     # while one of their events is queued (upstream 7e1a888, 40f4423).
     with tempfile.TemporaryDirectory() as tmp:
@@ -63,7 +64,7 @@ echo "Value: $(cat value)"
 """)
         stub.chmod(0o700)
         Path(tmp, "value").write_text("true")
-        stub_manager(tmp, version)
+        stub_manager(tmp, version, after=after)
         env = dict(PATH=tmp + os.pathsep + os.environ["PATH"], XDG_RUNTIME_DIR=tmp)
         result = sp.run(["sh", GUARD], input="pause\n", capture_output=True, text=True,
                         env=env, cwd=tmp, timeout=5)
@@ -225,8 +226,11 @@ def isolated():
 
 if __name__ == "__main__":
     for version, pauses in [("0.5.19", False), ("0.5.21", False), ("", False),
-                            ("0.5.22", True), ("0.6.0", True)]:
+                            ("unknown", False), ("0.5.22", True), ("0.6.0", True)]:
         released_manager(version, pauses)
+    # A failed or hung probe is not evidence of a fixed manager.
+    released_manager("0.5.22", False, "exit 2")
+    released_manager("0.5.22", False, "exec sleep 10")
     interrupted_policy("false")
     interrupted_policy("false (Saved: false)")
     build = sp.check_output(["cargo", "test", "--locked", "--bin", "plasmapods",
