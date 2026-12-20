@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Invalid CLI commands show usage even when the PlasmaPods service is stopped ([#258](https://github.com/Lucenx9/PlasmaPods/pull/258)).
 - A service restart cancels held button presses and closes open toggle menus, microphone choices and the Forget pair confirmation ([#255](https://github.com/Lucenx9/PlasmaPods/pull/255)).
 - After you quickly switch a setting off and back on, the widget shows later changes from another client immediately ([#254](https://github.com/Lucenx9/PlasmaPods/pull/254)).
+- You can reselect and apply an unconfirmed press-and-hold cycle without first sending a different cycle ([#272](https://github.com/Lucenx9/PlasmaPods/pull/272)).
 - The press-and-hold cycle keeps your unsubmitted choices when Off becomes available or unavailable, dropping only modes you can no longer select ([#268](https://github.com/Lucenx9/PlasmaPods/pull/268)).
 - A control channel retry no longer reapplies saved settings over newer changes while another setting waits for a Reading ([#253](https://github.com/Lucenx9/PlasmaPods/pull/253)).
 - The widget clears stale toggle, rename and app rule requests and command errors when the service restarts with the same pair ([#252](https://github.com/Lucenx9/PlasmaPods/pull/252)).

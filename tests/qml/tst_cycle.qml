@@ -177,6 +177,21 @@ TestCase {
         compare(commands, [["demo-0", "remember.cycle", "14"]])
     }
 
+    function test_reselect_unconfirmed_cycle() {
+        snapshot(41, 6, {pending: {value: 14, state: "sent"}})
+        toggle(8)
+        toggle(8)
+        check(14, false, "sent")
+        snapshot(42, 6, {pending: {value: 14, state: "unconfirmed"}})
+        check(14, true, "unconfirmed")
+        compare(commands.length, 0)
+        apply()
+        apply()
+        compare(commands, [["demo-0", "remember.cycle", "14"]])
+        replies[0]({value: "43"})
+        check(14, false, "sent")
+    }
+
     function test_pair_switch() {
         toggle(8)
         apply()
