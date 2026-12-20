@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- You can retry a microphone side that PlasmaPods could not save once the confirmation wait expires ([#247](https://github.com/Lucenx9/PlasmaPods/pull/247)).
 - A setting the AirPods accepted but PlasmaPods could not save now shows a warning ([#239](https://github.com/Lucenx9/PlasmaPods/pull/239)).
 - Listening profile rules survive blank or padded application IDs and delayed replies ([#193](https://github.com/Lucenx9/PlasmaPods/pull/193), [#196](https://github.com/Lucenx9/PlasmaPods/pull/196), [#200](https://github.com/Lucenx9/PlasmaPods/pull/200)).
 - The HD microphone stays open across brief audio gaps, accepts larger packets and waits for FFmpeg before capture ([#195](https://github.com/Lucenx9/PlasmaPods/pull/195), [#210](https://github.com/Lucenx9/PlasmaPods/pull/210), [#216](https://github.com/Lucenx9/PlasmaPods/pull/216)).
