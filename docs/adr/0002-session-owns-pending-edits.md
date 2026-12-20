@@ -4,6 +4,14 @@ A **Pending edit** ends when a **Reading** confirms it, when the command is reje
 
 A successful D-Bus reply carries the published revision. The widget keeps the optimistic choice until it has both the reply and a snapshot at least that new. A rejection, pair change or service restart clears the choice. Slider drags and unapplied cycle edits stay in the widget.
 
+## Allow Off reversals
+
+[Apple’s AirPods guide](https://support.apple.com/guide/airpods/dev9812f5cc3/web) requires an opt-in before Off is available on AirPods Pro 2 and 3. [LibrePods at 89356c0](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md#L3-L15) shows no request ID in the [0x34 control](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md#L184-L186). [podsd at 9a33ce4](https://github.com/madeitdisfar/podsd/blob/9a33ce47cd304a19cfc049ed5582acd06ed4d070/src/settings.rs#L8-L21) reports missing confirmations and no Allow Off Reading on some AirPods Pro 3. No source establishes one Reading per write.
+
+When an Allow Off Reading matches an earlier outstanding choice and differs from the latest, the session retires only the oldest write. This is a defensive inference. After Disable → Enable → Disable, an enabled Reading could be a rejection of the first Disable or confirmation of Enable. A Reading matching the latest choice still confirms it immediately, including retries. A Reading matching no outstanding choice replaces the Pending edit.
+
+The toggle displays that result. The service separately decides when Off is available for direct selection and the press-and-hold cycle. An earlier positive Reading during a burst must not unlock Off.
+
 ## Considered Options
 
 - **One shared QML module.** It would remove the duplication but still guess the order of events from skipped snapshots. Rejected.

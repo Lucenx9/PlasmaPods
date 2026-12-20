@@ -4,11 +4,8 @@ Toggle {
     id: control
     required property string setting
     property alias available: request.available
-    property alias deviceSetting: request.deviceSetting
     property alias reported: request.reported
-    property alias displayValue: request.displayValue
     readonly property bool sending: request.sending
-    readonly property bool awaitingReport: request.awaitingReport
     signal accepted(bool value)
 
     function track(value) { return request.track(value) }

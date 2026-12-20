@@ -1045,3 +1045,36 @@ async fn a_reading_confirms_level_while_a_preset_covers_it() -> Result<()> {
     assert!(state["savedControls"].get("level").is_none());
     Ok(())
 }
+
+#[tokio::test]
+async fn reconnect_clears_toggle_edits_and_replays_saved_choices() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    let published =
+        |app: &App<'_>| serde_json::to_value(&app.state).unwrap()["device"]["pendingEdits"].clone();
+    for (key, value) in [("allowOff", 1), ("conversation", 0)] {
+        app.prefs
+            .remember_control(pair.preference_key(), key, value);
+        app.state.session.sent(key, value);
+    }
+    assert_eq!(
+        published(&app),
+        serde_json::json!({
+            "allowOff": {"value": 1, "state": "sent"},
+            "conversation": {"value": 0, "state": "sent"}
+        })
+    );
+
+    app.reset("starting");
+    assert_eq!(published(&app), serde_json::json!({}));
+    ready_pair(&mut app, model);
+    let mut startup = app.startup()?;
+    // The demo adapter supplies an immediate Reading for each replayed write.
+    app.replay_saved(None, &mut startup).await;
+    assert_eq!(app.state.session.device.settings["allowOff"], 1);
+    assert_eq!(app.state.session.device.settings["conversation"], 0);
+    assert_eq!(published(&app), serde_json::json!({}));
+    Ok(())
+}

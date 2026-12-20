@@ -24,7 +24,7 @@ TestCase {
     Pods.Hardware { id: page; api: bridge; width: parent.width }
 
     function report(sent = {}, changes = {}, current = "demo-0", savedControls = sent, pendingEdits = {}, revision = 1) {
-        const settings = {cycle: 6, optimized: 1, swipe: 1, chime: 60, press: 0, hold: 0, calls: 0, swipeInterval: 1}
+        const settings = {cycle: 6, swipe: 1, chime: 60, press: 0, hold: 0, calls: 0, swipeInterval: 1}
         const model = {number: "A3063", controls: Object.keys(settings)}
         Object.assign(settings, changes)
         for (const key of Object.keys(settings)) if (settings[key] === undefined) delete settings[key]
@@ -38,27 +38,6 @@ TestCase {
         waitForRendering(page, 150)
     }
     function cleanup() { bridge.state = {} }
-
-    function test_charge_limit() {
-        const button = findChild(page, "optimized")
-        verify(button.checked, "Qt reads the native checked property when accessibility starts")
-        mouseClick(button)
-        compare(commands, [["demo-0", "remember.optimized", "0"]])
-        report({optimized: 0})
-        verify(!button.enabledValue)
-        report()
-        verify(button.enabledValue, "A fresh report can repeat the previous value")
-        compare(button.text, bridge.translate("Optimized charge limit"))
-        bridge.state = {status: "offline", current: "demo-0"}
-        const saved = {optimized: 0}
-        report({}, {optimized: undefined}, "demo-0", saved)
-        verify(!button.visible)
-        report({}, {optimized: 1}, "demo-0", saved)
-        verify(button.visible && button.enabledValue)
-        report({}, {optimized: undefined})
-        verify(!button.visible)
-        compare(commands.length, 1)
-    }
 
     function test_picker_skipped_send_data() {
         return [
@@ -361,27 +340,5 @@ TestCase {
         compare(field.currentIndex, 2)
         verify(field.Accessible.name.endsWith(bridge.translate("unconfirmed")))
         compare(commands.length, 2)
-    }
-
-    function test_restored_controls_wait_for_reports() {
-        const sent = {optimized: 0}
-        function labels() {
-            return [findChild(page, "optimized").text]
-        }
-        function marked(status) {
-            return labels().every(label => label.endsWith(" · " + bridge.translate(status)))
-        }
-        report(sent)
-        verify(marked("sent"))
-        tryVerify(() => marked("unconfirmed"), 5500)
-        report(sent)
-        verify(marked("unconfirmed"))
-        compare(commands, [])
-        report(sent, {}, "demo-1")
-        verify(marked("sent"))
-        bridge.state = {status: "offline", current: "demo-1"}
-        report()
-        verify(labels().every(label => !label.includes(" · ")))
-        compare(commands, [])
     }
 }

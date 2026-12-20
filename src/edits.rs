@@ -67,7 +67,10 @@ impl PendingEdits {
         }
         match edit.writes.iter().position(|&write| write == value) {
             Some(answered) if value != edit.value => {
-                edit.writes.drain(..=answered);
+                // In an Allow Off reversal, this could also be a rejection of the
+                // oldest write. Retire only that write while ambiguous (ADR-0002).
+                let last = if key == "allowOff" { 0 } else { answered };
+                edit.writes.drain(..=last);
             }
             _ => {
                 self.0.remove(key);

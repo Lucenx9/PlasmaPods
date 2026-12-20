@@ -16,14 +16,13 @@ ColumnLayout {
     readonly property bool enabledHD: api.micEnabled
     readonly property var choices: ["Automatic", "Right", "Left"].map(label => api.translate(label))
     readonly property var savedSide: api.state.microphoneSide
-    readonly property string side: choices[sideRequest.value]
-    SettingRequest {
-        id: sideRequest
+    readonly property int sideIndex: sideChoice.value ?? savedSide ?? 0
+    readonly property string side: choices[sideIndex]
+    HardwareChoice {
+        id: sideChoice
         api: mic.api
         setting: "microphone"
-        available: mic.sides
-        deviceSetting: true
-        displayValue: mic.api.settings.microphone ?? mic.savedSide ?? 0
+        title: mic.api.translate("Microphone")
     }
     property bool choosing: false
     readonly property int plainMode: 1
@@ -55,10 +54,9 @@ ColumnLayout {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: {
-                const title = mic.api.translate("Microphone")
-                if (!mic.sides || sideRequest.awaitingReport || mic.api.settings.microphone !== undefined)
-                    return mic.api.label("microphone", title, sideRequest.awaitingReport)
-                return title + " · " + (mic.savedSide == null ? mic.api.translate("default") : mic.api.translate("saved"))
+                if (!mic.sides || sideChoice.pending || mic.api.fallbackSettings.microphone !== undefined)
+                    return sideChoice.label
+                return sideChoice.title + " · " + (mic.savedSide == null ? mic.api.translate("default") : mic.api.translate("saved"))
             }
         }
         QQC.Button {
@@ -104,13 +102,13 @@ ColumnLayout {
                         objectName: "micSide" + index
                         text: mic.savedSide === index ? modelData + " · " + mic.api.translate("saved") : modelData
                         checkable: true
-                        checked: sideRequest.value === index
+                        checked: mic.sideIndex === index
                         onTriggered: {
-                            checked = Qt.binding(() => sideRequest.value === index)
+                            checked = Qt.binding(() => mic.sideIndex === index)
                             // A displayed fallback still needs an explicit choice to be saved.
-                            const unchanged = sideRequest.latest ? sideRequest.value === index
-                                : mic.api.settings.microphone === index && mic.savedSide === index
-                            if (!unchanged) sideRequest.submit(index)
+                            const unchanged = sideChoice.value === index &&
+                                (sideChoice.inFlight.length || sideChoice.pending || mic.savedSide === index)
+                            if (!unchanged) sideChoice.select(index)
                         }
                     }
                 }

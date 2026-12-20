@@ -10,7 +10,6 @@ Flickable {
     property bool preferences: false
     readonly property var state: api.state
     readonly property var device: state.device
-    readonly property var values: api.settings
     readonly property bool ready: api.ready
     readonly property bool showOfflinePairs: ["offline","unavailable","multiple"].includes(state.status)
     readonly property string title: state.name || "PlasmaPods"
@@ -208,11 +207,10 @@ Flickable {
                     symbol: Qt.resolvedUrl("../images/talk.svg")
                     objectName: "conversation"
                     visible: panel.api.supports("conversation")
-                    text: panel.api.label("conversation", panel.api.translate("Conversation Awareness"),
-                        panel.api.conversation.awaitingReport)
-                    known: panel.values.conversation !== undefined
-                    enabledValue: panel.api.conversation.value
-                    onChange: v => panel.api.conversation.submit(v)
+                    text: panel.api.conversation.label
+                    known: panel.api.conversation.value !== undefined
+                    enabledValue: !!panel.api.conversation.value
+                    onChange: v => panel.api.conversation.select(Number(v))
                 }
                 Toggle {
                     api: panel.api

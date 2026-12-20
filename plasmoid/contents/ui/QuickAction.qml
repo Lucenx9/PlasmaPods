@@ -7,10 +7,8 @@ PlasmaCore.Action {
     required property int mode
     required property string title
     readonly property bool conversation: mode === 0
-    readonly property bool selected: conversation ? api.conversation.value : api.listeningMode === mode
-    // Label a fallback or sent choice as the panel does.
-    text: conversation ? api.label("conversation", api.translate(title), api.conversation.awaitingReport)
-        : api.translate(title)
+    readonly property bool selected: conversation ? !!api.conversation.value : api.listeningMode === mode
+    text: conversation ? api.conversation.label : api.translate(title)
     priority: PlasmaCore.Action.LowPriority
     visible: api.ready && api.supports(conversation ? "conversation" : mode === 4 ? "level" : "mode")
     enabled: visible && (conversation || (!api.modePending && (api.state.modes ?? []).includes(mode)))
@@ -18,7 +16,7 @@ PlasmaCore.Action {
     checked: selected
     onTriggered: {
         if (!enabled) return
-        if (conversation) api.conversation.submit(!selected)
+        if (conversation) api.conversation.select(Number(!selected))
         else if (!selected || api.modeChoice.pending?.state === "unconfirmed") api.modeChoice.select(mode)
         action.checked = Qt.binding(() => action.selected)
     }

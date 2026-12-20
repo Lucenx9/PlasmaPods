@@ -9,16 +9,13 @@ ColumnLayout {
     required property Bridge api
     spacing: 8
 
-    SettingToggle {
+    HardwareToggle {
         setting: "optimized"
         api: view.api
-        readonly property var confirmed: api.state.device?.settings?.optimized
-        visible: api.supports("optimized") && confirmed !== undefined
-        text: api.label("optimized", api.translate("Optimized charge limit"), awaitingReport)
+        // The charge limit has no fallback. Only a Reading makes it available.
+        visible: api.supports(setting) && api.state.device?.settings?.optimized !== undefined
+        title: api.translate("Optimized charge limit")
         symbol: "battery-good-charging"
-        // The charge limit has no fallback. Only a report establishes its value.
-        deviceSetting: true
-        displayValue: confirmed ?? -1
     }
 
     ColumnLayout {

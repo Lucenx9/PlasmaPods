@@ -3,34 +3,25 @@ import QtTest
 import "../../plasmoid/contents/ui" as Pods
 
 TestCase {
+    id: test
     name: "HdStereo"
     when: windowShown
     visible: true
     width: 335
     height: 500
 
-    Pods.Bridge {
-        id: bridge
-        property var commands: []
-        property var forgetReply
-        property var sideReplies: []
-        function watch() {}
-        function send(key, value, finished) {
-            commands.push([key, value])
-            if (key === "microphone") sideReplies.push(finished ?? (() => {}))
-            if ((key === "hdMic" && value === 0) || key === "sessionHD") forgetReply = finished
-        }
-    }
+    readonly property var failure: ({isError: true, error: {message: "Command failed"}})
+    ToggleBridge { id: bridge }
     Pods.Microphone { id: mic; api: bridge; width: parent.width }
 
     function init() {
         bridge.commands = []
-        bridge.sideReplies = []
-        bridge.state = {status: "ready", current: "first", device: {model: {}}, hdMic: "off"}
+        bridge.replies = []
+        bridge.publish(test, {status: "ready", current: "first", device: {model: {}}, hdMic: "off"})
     }
 
     function cleanup() {
-        bridge.state = {}
+        bridge.publish(test, {status: "offline"})
         tryCompare(findChild(mic, "micOptions"), "visible", false)
     }
 
@@ -71,11 +62,11 @@ TestCase {
     function test_startup_timeout(data) {
         const state = {status: "ready", current: "first", device: {model: {number: "A2031", controls: ["microphone"]}},
                        language: data.language, rememberedHD: data.saved, hdMic: "failed"}
-        bridge.state = state
+        bridge.publish(test, state)
         const status = findChild(mic, "micStatus")
         const generic = status.text
         verify(generic.includes("PipeWire"))
-        bridge.state = Object.assign({}, state, {hdMicError: "noAudio"})
+        bridge.publish(test, Object.assign({}, state, {hdMicError: "noAudio"}))
         verify(status.visible && !bridge.micEnabled && !bridge.capturing)
         verify(status.text.includes(data.message) && status.text.includes("Bluetooth"), status.text)
         const retry = findChild(mic, "retryHD")
@@ -87,10 +78,10 @@ TestCase {
         compare(bridge.commands, [])
         verify(waitForPolish(mic))
         mouseClick(findChild(mic, data.button))
-        compare(bridge.commands, [data.saved ? ["rememberHD", 2] : ["sessionHD", 1]])
-        bridge.state = Object.assign({}, state, {hdMic: "active"})
+        compare(bridge.commands, [data.saved ? ["first", "rememberHD", "2"] : ["first", "sessionHD", "1"]])
+        bridge.publish(test, Object.assign({}, state, {hdMic: "active"}))
         verify(!retry.visible && bridge.capturing)
-        bridge.state = state
+        bridge.publish(test, state)
         compare(status.text, generic)
         verify(!retry.visible)
     }
@@ -100,14 +91,14 @@ TestCase {
         const retry = findChild(mic, "retryHD")
         const second = Object.assign({}, failed, {current: "second"})
         for (const change of [second, {current: "first", status: "offline"}]) {
-            bridge.state = failed
+            bridge.publish(test, failed)
             verify(waitForPolish(mic))
             mouseClick(retry)
             verify(mic.choosing)
-            bridge.state = change
+            bridge.publish(test, change)
             verify(!mic.choosing)
             compare(retry.visible, change === second)
-            bridge.state = Object.assign({}, change, {status: "ready", hdMic: "ready", device: failed.device})
+            bridge.publish(test, Object.assign({}, change, {status: "ready", hdMic: "ready", device: failed.device}))
             verify(!retry.visible && !mic.choosing)
         }
         compare(bridge.commands, [])
@@ -117,16 +108,16 @@ TestCase {
         const offline = bridge.translate("Open PlasmaPods")
         const language = bridge.italian ? 1 : 2
         const device = {model: {controls: ["microphone"]}, levels: [77, 63, 50]}
-        bridge.state = {status: "ready", current: "first", language, hdMic: "ready", device}
+        bridge.publish(test, {status: "ready", current: "first", language, hdMic: "ready", device})
         verify(bridge.batteryTooltip.includes("77%"))
         failOnWarning(/TypeError/)
-        bridge.resetWatch()
+        bridge.publish(test, null)
         compare(bridge.batteryTooltip, offline)
     }
 
     function test_default_side() {
-        bridge.state = {status: "ready", current: "first", language: 2, hdMic: "ready",
-                        device: {model: {controls: ["microphone"]}}}
+        bridge.publish(test, {status: "ready", current: "first", language: 2, hdMic: "ready", revision: 1,
+                              device: {model: {controls: ["microphone"]}, pendingEdits: {}}})
         compare(findChild(mic, "micPicker").text, "Automatico · HD")
         compare(findChild(mic, "micLabel").text, "Microfono · predefinito")
         openHD()
@@ -134,20 +125,20 @@ TestCase {
         verify(automatic.checked)
         compare(bridge.commands, [])
         mouseClick(automatic)
-        compare(bridge.commands, [["microphone", 0]])
+        compare(bridge.commands, [["first", "microphone", "0"]])
     }
 
     function test_saved_and_reported_side() {
         const model = {controls: ["microphone"]}
-        bridge.state = {status: "ready", current: "first", language: 2, hdMic: "off",
-                        microphoneSide: 1, device: {model: model}}
+        bridge.publish(test, {status: "ready", current: "first", language: 2, hdMic: "off",
+                              microphoneSide: 1, device: {model}})
         const label = findChild(mic, "micLabel")
         const picker = findChild(mic, "micPicker")
         compare(picker.text, "Destro")
         compare(label.text, "Microfono · salvato")
-        bridge.state = Object.assign({}, bridge.state, {device: {model, sent: {microphone: 1}}})
+        bridge.publish(test, Object.assign({}, bridge.state, {device: {model, sent: {microphone: 1}}}))
         compare(label.text, "Microfono · inviato")
-        bridge.state = Object.assign({}, bridge.state, {device: {model, settings: {microphone: 2}}})
+        bridge.publish(test, Object.assign({}, bridge.state, {device: {model, settings: {microphone: 2}}}))
         compare(picker.text, "Sinistro")
         compare(label.text, "Microfono")
         openHD()
@@ -157,7 +148,7 @@ TestCase {
         compare(right.text, "Destro · salvato")
         compare(left.text, "Sinistro")
         mouseClick(left)
-        compare(bridge.commands, [["microphone", 2]])
+        compare(bridge.commands, [["first", "microphone", "2"]])
     }
 
     function selectSide(index) {
@@ -172,60 +163,79 @@ TestCase {
 
     function test_reverse_side(data) {
         const model = {controls:["microphone"]}
-        function report(side) {
+        function reading(side, revision) {
             const settings = side === undefined ? {} : {microphone:side}
-            bridge.state = {status:"ready", current:"first", hdMic:"off", microphoneSide:side ?? 0,
-                            device:{model, settings}}
+            bridge.publish(test, {status:"ready", current:"first", hdMic:"off", revision,
+                                 microphoneSide:side ?? 0, device:{model, settings, pendingEdits:{}}})
         }
-        report(data.missing ? undefined : 0)
+        reading(data.missing ? undefined : 0, 1)
         const picker = findChild(mic, "micPicker")
         selectSide(1)
-        if (data.tag !== "pending") bridge.sideReplies[0](true)
+        if (data.tag !== "pending") bridge.replies[0]({value: "2"})
         selectSide(0)
-        compare(bridge.commands, [["microphone", 1], ["microphone", 0]])
+        compare(bridge.commands, [["first", "microphone", "1"], ["first", "microphone", "0"]])
         const rejected = data.tag === "rejected"
-        bridge.sideReplies[1](!rejected)
-        report(1)
-        if (data.tag === "pending") bridge.sideReplies[0](true)
+        bridge.replies[1](rejected ? failure : {value: "4"})
+        reading(1, 3)
+        if (data.tag === "pending") bridge.replies[0]({value: "2"})
         compare(picker.text, bridge.translate(rejected ? "Right" : "Automatic"))
-        if (rejected) selectSide(0)
-        report(0)
+        if (rejected) {
+            selectSide(0)
+            bridge.replies[2]({value: "4"})
+        }
+        reading(0, 5)
         compare(picker.text, bridge.translate("Automatic"))
         selectSide(0)
         compare(bridge.commands.length, rejected ? 3 : 2)
     }
 
     function test_side_session_data() {
-        return [{tag:"switch"}, {tag:"reconnect"}]
+        return [
+            {tag: "switch", pair: "second", revision: 44},
+            {tag: "reconnect", revision: 45},
+            {tag: "restart", revision: 1, accepted: true},
+            {tag: "downgrade", accepted: true}
+        ]
     }
 
     function test_side_session(data) {
-        const model = {controls:["microphone"]}
-        const state = {status:"ready", current:"first", hdMic:"off", microphoneSide:0,
-                       device:{model, settings:{microphone:0}}}
-        bridge.state = state
+        const model = {controls: ["microphone"]}
+        const settings = {microphone: 0}
+        const state = {status: "ready", current: "first", hdMic: "off", microphoneSide: 0,
+                       revision: 42, device: {model, settings, pendingEdits: {}}}
+        bridge.publish(test, state)
+        const picker = findChild(mic, "micPicker")
         selectSide(2)
-        if (data.tag === "reconnect") bridge.state = {status:"offline", current:"first"}
-        bridge.state = Object.assign({}, state, {current:data.tag === "switch" ? "second" : "first"})
-        compare(findChild(mic, "micPicker").text, bridge.translate("Automatic"))
+        if (data.accepted) bridge.replies[0]({value: "43"})
+        compare(picker.text, bridge.translate("Left"))
+        if (data.tag === "reconnect") bridge.publish(test, {status: "offline", current: "first", revision: 44})
+        const current = data.pair ?? "first"
+        bridge.publish(test, Object.assign({}, state, {current, revision: data.revision,
+            device: data.revision ? state.device : {model, settings}}))
+        compare(picker.text, bridge.translate("Automatic"))
+        compare(findChild(mic, "micLabel").text, bridge.translate("Microphone"))
         selectSide(1)
-        bridge.sideReplies[0](false)
-        compare(findChild(mic, "micPicker").text, bridge.translate("Right"))
-        compare(bridge.commands, [["microphone", 2], ["microphone", 1]])
+        if (!data.accepted) bridge.replies[0](failure)
+        compare(picker.text, bridge.translate("Right"))
+        compare(bridge.commands, [["first", "microphone", "2"], [current, "microphone", "1"]])
     }
 
-    function test_missing_side_report() {
+    function test_missing_side_reading() {
         const model = {controls:["microphone"]}
-        bridge.state = {status:"ready", current:"first", hdMic:"off", device:{model}}
+        const state = {status:"ready", current:"first", hdMic:"off", revision:1, device:{model, pendingEdits:{}}}
+        bridge.publish(test, state)
         const label = findChild(mic, "micLabel")
         const picker = findChild(mic, "micPicker")
         selectSide(2)
-        bridge.sideReplies[0](true)
+        bridge.replies[0]({value: "2"})
         verify(label.text.endsWith(bridge.translate("sent")))
         compare(picker.text, bridge.translate("Left"))
-        tryCompare(picker, "text", bridge.translate("Automatic"), 5500)
-        verify(label.text.endsWith(bridge.translate("default")))
-        compare(bridge.commands, [["microphone", 2]])
+        const pendingEdits = {microphone: {value: 2, state: "unconfirmed"}}
+        bridge.publish(test, Object.assign({}, state, {revision: 3, microphoneSide: 2, device: {model, pendingEdits}}))
+        compare(picker.text, bridge.translate("Left"))
+        verify(label.text.endsWith(bridge.translate("unconfirmed")))
+        selectSide(2)
+        compare(bridge.commands, [["first", "microphone", "2"]])
     }
 
     // AirPods 2 and other models without studio recording never offer HD.
@@ -239,8 +249,8 @@ TestCase {
     function test_model_without_recording(data) {
         const model = data.model !== undefined ? data.model
             : {recording: false, controls: data.sides ? ["microphone"] : []}
-        bridge.state = {status: "ready", current: "first", hdMic: null, rememberedHD: data.saved,
-                        device: {model: model, settings: {microphone: 0}}}
+        bridge.publish(test, {status: "ready", current: "first", hdMic: null, rememberedHD: data.saved,
+                              device: {model, settings: {microphone: 0}}})
         compare(mic.visible, data.visible)
         if (!data.visible) return
         compare(findChild(mic, "micStatus").visible, false)
@@ -264,26 +274,26 @@ TestCase {
 
     function test_profiles(data) {
         const model = {number: data.number, controls: data.sides ? ["microphone"] : []}
-        bridge.state = Object.assign({}, bridge.state, {device: {model: model, settings: {microphone: 0}}})
+        bridge.publish(test, Object.assign({}, bridge.state, {device: {model: model, settings: {microphone: 0}}}))
         compare(mic.sides, data.sides)
         chooseHD()
         const choice = findChild(mic, "keepStereo")
         tryVerify(() => choice.visible && choice.enabled)
         verify(waitForPolish(mic))
         mouseClick(choice)
-        compare(bridge.commands, [["sessionHD", 2]])
-        bridge.state = Object.assign({}, bridge.state, {hdMic: "unmanaged"})
+        compare(bridge.commands, [["first", "sessionHD", "2"]])
+        bridge.publish(test, Object.assign({}, bridge.state, {hdMic: "unmanaged"}))
         verify(bridge.micEnabled && !bridge.capturing)
     }
 
     function test_unknown_model() {
-        bridge.state = Object.assign({}, bridge.state, {device: {model: null}, hdMic: null})
+        bridge.publish(test, Object.assign({}, bridge.state, {device: {model: null}, hdMic: null}))
         verify(!mic.visible)
         compare(bridge.commands.length, 0)
     }
 
     function test_headset() {
-        bridge.state = Object.assign({}, bridge.state, {hdMic: null})
+        bridge.publish(test, Object.assign({}, bridge.state, {hdMic: null}))
         verify(mic.visible)
         verify(findChild(mic, "micStatus").visible)
         const hd = openHD()
@@ -305,7 +315,7 @@ TestCase {
         const choice = findChild(mic, data.button)
         tryVerify(() => choice.visible && choice.enabled)
         mouseClick(choice)
-        compare(bridge.commands, [["sessionHD", data.mode]])
+        compare(bridge.commands, [["first", "sessionHD", String(data.mode)]])
         verify(!choice.visible)
     }
 
@@ -320,19 +330,19 @@ TestCase {
         mouseClick(remember)
         verify(remember.enabledValue)
         mouseClick(findChild(mic, data.button))
-        compare(bridge.commands, [["rememberHD", data.mode]])
-        bridge.state = Object.assign({}, bridge.state, {hdMic: "active", rememberedHD: data.tag})
+        compare(bridge.commands, [["first", "rememberHD", String(data.mode)]])
+        bridge.publish(test, Object.assign({}, bridge.state, {hdMic: "active", rememberedHD: data.tag}))
         verify(bridge.capturing)
-        bridge.state = Object.assign({}, bridge.state, {hdMic: "ready"})
+        bridge.publish(test, Object.assign({}, bridge.state, {hdMic: "ready"}))
         verify(!bridge.capturing && bridge.micEnabled)
         const option = openHD()
         verify(option.checked)
         mouseClick(option)
-        compare(bridge.commands[1], ["hdMic", 0])
+        compare(bridge.commands[1], ["first", "hdMic", "0"])
     }
 
     function test_saved_choice_is_kept_when_enabling_again() {
-        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "stereo"})
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "stereo"}))
         // The previous test ends with a menu click. Avoid a synthesized double click.
         wait(Qt.styleHints.mouseDoubleClickInterval)
         chooseHD()
@@ -340,7 +350,7 @@ TestCase {
         tryVerify(() => remember.visible)
         verify(remember.enabledValue)
         mouseClick(findChild(mic, "keepStereo"))
-        compare(bridge.commands, [["rememberHD", 2]])
+        compare(bridge.commands, [["first", "rememberHD", "2"]])
     }
 
     function test_session_choice_data() {
@@ -348,20 +358,20 @@ TestCase {
     }
 
     function test_session_choice(data) {
-        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "plain"})
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "plain"}))
         chooseHD()
         const remember = findChild(mic, "rememberHD")
         verify(remember.enabledValue)
         mouseClick(remember)
         mouseClick(findChild(mic, "keepStereo"))
-        compare(bridge.commands, [["sessionHD", 2]])
+        compare(bridge.commands, [["first", "sessionHD", "2"]])
 
         // Reopen before the service publishes the new preference.
         chooseHD()
-        if (data.tag !== "pending" && bridge.forgetReply) bridge.forgetReply(data.tag === "accepted")
+        if (data.tag !== "pending") bridge.replies[0](data.tag === "accepted" ? {value: "2"} : failure)
         compare(remember.enabledValue, data.tag === "rejected")
         mouseClick(findChild(mic, "plainHD"))
-        compare(bridge.commands[1], [data.tag === "rejected" ? "rememberHD" : "sessionHD", 1])
+        compare(bridge.commands[1], ["first", data.tag === "rejected" ? "rememberHD" : "sessionHD", "1"])
     }
 
     function test_edit_after_forget_data() {
@@ -369,7 +379,7 @@ TestCase {
     }
 
     function test_edit_after_forget(data) {
-        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "plain"})
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "plain"}))
         chooseHD()
         const forget = findChild(mic, "forgetHD")
         const remember = findChild(mic, "rememberHD")
@@ -379,17 +389,17 @@ TestCase {
         verify(remember.enabledValue)
         if (data.tag === "late-failure") {
             mouseClick(remember)
-            bridge.forgetReply(false)
+            bridge.replies[0](failure)
         } else {
             mouseClick(forget)
         }
         verify(!remember.enabledValue)
         mouseClick(findChild(mic, "keepStereo"))
-        compare(bridge.commands[bridge.commands.length - 1], ["sessionHD", 2])
+        compare(bridge.commands[bridge.commands.length - 1], ["first", "sessionHD", "2"])
     }
 
     function test_forget_clears_remember_in_open_chooser() {
-        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "plain"})
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "plain"}))
         // The previous test ends with a menu click. Avoid a synthesized double click.
         wait(Qt.styleHints.mouseDoubleClickInterval)
         chooseHD()
@@ -397,12 +407,12 @@ TestCase {
         tryVerify(() => remember.visible)
         verify(remember.enabledValue)
         mouseClick(findChild(mic, "forgetHD"))
-        compare(bridge.commands, [["hdMic", 0]])
+        compare(bridge.commands, [["first", "hdMic", "0"]])
         // Enabling before the daemon publishes the change must not save it again.
         verify(!remember.enabledValue)
         mouseClick(findChild(mic, "plainHD"))
-        compare(bridge.commands[1], ["sessionHD", 1])
-        bridge.state = Object.assign({}, bridge.state, {rememberedHD: null})
+        compare(bridge.commands[1], ["first", "sessionHD", "1"])
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: null}))
         verify(!remember.enabledValue)
     }
 
@@ -411,41 +421,40 @@ TestCase {
     }
 
     function test_forget_reply(data) {
-        bridge.state = Object.assign({}, bridge.state, {current: "demo-0", rememberedHD: "plain"})
+        bridge.publish(test, Object.assign({}, bridge.state, {current: "demo-0", rememberedHD: "plain"}))
         const forget = findChild(mic, "forgetHD")
         forget.clicked()
-        const firstReply = bridge.forgetReply
         const original = bridge.state
         if (data.tag === "switch")
-            bridge.state = Object.assign({}, original, {current: "demo-1"})
+            bridge.publish(test, Object.assign({}, original, {current: "demo-1"}))
         if (data.tag === "reconnect") {
-            bridge.state = {status: "offline"}
-            bridge.state = original
+            bridge.publish(test, {status: "offline"})
+            bridge.publish(test, original)
         }
         forget.clicked()
-        compare(bridge.commands, [["hdMic", 0], ["hdMic", 0]])
+        const pair = data.tag === "switch" ? "demo-1" : "demo-0"
+        compare(bridge.commands, [["demo-0", "hdMic", "0"], [pair, "hdMic", "0"]])
         chooseHD()
         const remember = findChild(mic, "rememberHD")
         tryVerify(() => remember.visible && !remember.enabledValue)
         const current = data.tag === "current"
-        const reply = current ? bridge.forgetReply : firstReply
-        reply(false)
+        bridge.replies[current ? 1 : 0](failure)
         mouseClick(findChild(mic, "plainHD"))
-        compare(bridge.commands[2], [current ? "rememberHD" : "sessionHD", 1])
+        compare(bridge.commands[2], [pair, current ? "rememberHD" : "sessionHD", "1"])
     }
 
     function test_forget_holds_when_chooser_opens_before_update() {
-        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "plain"})
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "plain"}))
         wait(Qt.styleHints.mouseDoubleClickInterval)
         mouseClick(findChild(mic, "forgetHD"))
-        compare(bridge.commands, [["hdMic", 0]])
+        compare(bridge.commands, [["first", "hdMic", "0"]])
         // The chooser opens before the daemon publishes the forgotten choice.
         chooseHD()
         const remember = findChild(mic, "rememberHD")
         tryVerify(() => remember.visible)
         verify(!remember.enabledValue)
         mouseClick(findChild(mic, "plainHD"))
-        compare(bridge.commands[1], ["sessionHD", 1])
+        compare(bridge.commands[1], ["first", "sessionHD", "1"])
         // Still before the update: a session choice must not bring it back.
         const menu = findChild(mic, "micOptions")
         menu.close()
@@ -455,44 +464,44 @@ TestCase {
         tryVerify(() => remember.visible)
         verify(!remember.enabledValue)
         // Once published, a choice saved later shows again.
-        bridge.state = Object.assign({}, bridge.state, {rememberedHD: null})
-        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "stereo"})
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: null}))
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "stereo"}))
         verify(remember.enabledValue)
     }
 
     function test_saved_choice_follows_the_selected_pair() {
-        bridge.state = Object.assign({}, bridge.state, {rememberedHD: "stereo"})
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "stereo"}))
         wait(Qt.styleHints.mouseDoubleClickInterval)
         chooseHD()
         const remember = findChild(mic, "rememberHD")
         tryVerify(() => remember.visible)
         verify(remember.enabledValue)
-        bridge.state = Object.assign({}, bridge.state, {current: "second", rememberedHD: null})
+        bridge.publish(test, Object.assign({}, bridge.state, {current: "second", rememberedHD: null}))
         verify(!remember.visible && !remember.enabledValue)
         wait(Qt.styleHints.mouseDoubleClickInterval)
         chooseHD()
         tryVerify(() => remember.visible)
         verify(!remember.enabledValue)
         mouseClick(findChild(mic, "keepStereo"))
-        compare(bridge.commands, [["sessionHD", 2]])
+        compare(bridge.commands, [["second", "sessionHD", "2"]])
     }
 
     function test_forget_when_stereo_unavailable() {
-        bridge.state = Object.assign({}, bridge.state, {hdMic: null, rememberedHD: "stereo"})
+        bridge.publish(test, Object.assign({}, bridge.state, {hdMic: null, rememberedHD: "stereo"}))
         const forget = findChild(mic, "forgetHD")
         verify(forget && forget.visible)
         verify(waitForPolish(mic))
         mouseClick(forget)
-        compare(bridge.commands, [["hdMic", 0]])
+        compare(bridge.commands, [["first", "hdMic", "0"]])
     }
 
     function test_without_policy() {
-        bridge.state = Object.assign({}, bridge.state, {hdMic: "unmanaged"})
+        bridge.publish(test, Object.assign({}, bridge.state, {hdMic: "unmanaged"}))
         verify(bridge.micEnabled)
         const status = findChild(mic, "micStatus")
         verify(status.visible && status.text.includes("PlasmaPods HD"))
         chooseHD()
-        compare(bridge.commands, [["hdMic", 0]])
+        compare(bridge.commands, [["first", "hdMic", "0"]])
     }
 
     function test_stereo_loss_releases_consent_focus() {
@@ -500,7 +509,7 @@ TestCase {
         const remember = findChild(mic, "rememberHD")
         remember.forceActiveFocus(Qt.TabFocusReason)
         verify(remember.activeFocus)
-        bridge.state = Object.assign({}, bridge.state, {hdMic: null})
+        bridge.publish(test, Object.assign({}, bridge.state, {hdMic: null}))
         verify(!remember.visible)
         keyClick(Qt.Key_Space)
         verify(!remember.enabledValue)
@@ -528,7 +537,7 @@ TestCase {
         const remember = findChild(mic, "rememberHD")
         mouseClick(remember)
         verify(remember.enabledValue)
-        bridge.state = Object.assign({}, bridge.state, {current: "second"})
+        bridge.publish(test, Object.assign({}, bridge.state, {current: "second"}))
         verify(!remember.enabledValue)
         verify(!choice.visible)
         compare(bridge.commands.length, 0)

@@ -24,15 +24,12 @@ ColumnLayout {
         explanation: api.translate("To use it, select ANC under Noise Control.")
         symbol: "audio-headphones"
     }
-    SettingToggle {
+    HardwareToggle {
         api: view.api
         setting: "allowOff"
-        visible: api.supports(setting)
-        text: api.label(setting, api.translate("Allow Off Mode"), awaitingReport)
+        title: api.translate("Allow Off Mode")
         explanation: api.offModeWarning
-        known: api.settings[setting] !== undefined
         symbol: "audio-volume-muted"
-        deviceSetting: true
     }
     HardwareToggle {
         api: view.api

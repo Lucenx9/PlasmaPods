@@ -9,25 +9,18 @@ TestCase {
     width: 402
     height: 562
     visible: true
-    property var commands: []
-    property var replies: []
+    property alias commands: bridge.commands
+    property alias replies: bridge.replies
 
-    Pods.Bridge {
-        id: bridge
-        function watch() {}
-        function call(method, args, callback) {
-            test.commands.push(args)
-            test.replies.push(callback)
-        }
-    }
+    ToggleBridge { id: bridge }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
     Pods.QuickAction { id: conversation; api: bridge; mode: 0; title: "Conversation Awareness" }
 
     function report(changes = {}) {
         const model = {name: "Buds", number: "A3048", controls: ["conversation"]}
-        const device = {model, levels: [], charging: [], settings: {conversation: 0}}
-        const state = {status: "ready", current: "demo-0", volume: 60, muted: false, pause: true, savedControls: {}}
-        bridge.state = Object.assign(state, changes, {device: Object.assign(device, changes.device)})
+        const device = {model, pendingEdits: {}, levels: [], charging: [], settings: {conversation: 0}}
+        const state = {revision: bridge.revision + 1, status: "ready", current: "demo-0", volume: 60, muted: false, pause: true, savedControls: {}}
+        bridge.publish(test, Object.assign(state, changes, {device: Object.assign(device, changes.device)}))
     }
 
     function init() {
@@ -38,7 +31,7 @@ TestCase {
     }
 
     function cleanup() {
-        bridge.state = {}
+        bridge.publish(test, {status: "offline"})
     }
 
     function test_reverse_data() {
@@ -52,11 +45,11 @@ TestCase {
         const button = findChild(panel, data.tag)
         mouseClick(button)
         compare(commands, [["demo-0", data.key, data.first]])
-        replies[0]({isError: false})
+        replies[0]({value: "2"})
         // SetFor succeeded, but Wait has not delivered the first change yet.
         mouseClick(button)
         compare(commands[1], ["demo-0", data.key, data.last])
-        replies[1]({isError: false})
+        replies[1]({value: "3"})
         report({pause: false, device: {settings: {conversation: 1}}})
         compare(button.enabledValue, data.last === "1")
         report()
@@ -70,16 +63,20 @@ TestCase {
         mouseClick(button)
         compare(commands, [["demo-0", "remember.conversation", "1"],
                            ["demo-0", "remember.conversation", "0"]])
-        report({device: {sent: {conversation: 1}}})
+        report({device: {pendingEdits: {conversation: {value: 1, state: "sent"}}}})
         verify(!button.enabledValue && !conversation.checked)
-        compare(bridge.settings.conversation, 1)
-        replies[1]({isError: false})
-        replies[0]({isError: false})
+        replies[1]({value: "4"})
+        replies[0]({value: "2"})
         report({device: {settings: {conversation: 1}}})
         verify(!button.enabledValue && !conversation.checked)
-        report()
-        report({device: {settings: {conversation: 1}}})
-        verify(button.enabledValue && conversation.checked)
+        verify(button.text.endsWith(bridge.translate("sent")))
+        report({device: {settings: {conversation: 1}, pendingEdits: {conversation: {value: 0, state: "sent"}}}})
+        verify(!button.enabledValue && !conversation.checked)
+        conversation.trigger()
+        compare(commands[2], ["demo-0", "remember.conversation", "1"])
+        replies[2]({isError: true, error: {message: "Command failed"}})
+        verify(!button.enabledValue && !conversation.checked)
+        compare(commands.length, 3)
     }
 
     function test_quick_action_labels_conversation_like_the_panel() {
@@ -88,7 +85,8 @@ TestCase {
         verify(conversation.text.endsWith(" · " + bridge.translate("widget default")), conversation.text)
         compare(conversation.text, button.text)
         conversation.trigger()
-        report({device: {settings: {}, sent: {conversation: 1}}})
+        report({device: {settings: {}, pendingEdits: {conversation: {value: 1, state: "sent"}}}})
+        replies[0]({value: "3"})
         verify(conversation.text.endsWith(" · " + bridge.translate("sent")), conversation.text)
         compare(conversation.text, button.text)
     }
@@ -173,15 +171,34 @@ TestCase {
         compare(commands[2], ["demo-0", "pause", "0"])
     }
 
-    function test_missing_report() {
+    function test_missing_conversation_reading() {
         const button = findChild(panel, "conversation")
         mouseClick(button)
-        replies[0]({isError: false})
+        replies[0]({value: "3"})
         report({device: {settings: {}}})
         verify(button.enabledValue && conversation.checked)
         verify(button.text.endsWith(bridge.translate("sent")))
-        tryCompare(button, "enabledValue", false, 5500)
-        verify(button.text.endsWith(bridge.translate("widget default")))
+        report({revision: 4, device: {settings: {}, pendingEdits: {conversation: {value: 1, state: "unconfirmed"}}}})
+        verify(button.enabledValue && conversation.checked)
+        verify(button.text.endsWith(bridge.translate("unconfirmed")))
+        compare(conversation.text, button.text)
+        compare(commands.length, 1)
+    }
+
+    function test_conversation_reset_data() {
+        return [{tag: "restart", revision: 1}, {tag: "downgrade"}, {tag: "reconnect", revision: 45}]
+    }
+
+    function test_conversation_reset(data) {
+        const button = findChild(panel, "conversation")
+        report({revision: 42})
+        conversation.trigger()
+        replies[0]({value: "43"})
+        verify(button.enabledValue && conversation.checked)
+        if (data.tag === "reconnect") bridge.publish(test, {status: "offline", current: "demo-0", revision: 44})
+        report({revision: data.revision, device: {pendingEdits: data.revision ? {} : undefined}})
+        verify(!button.enabledValue && !conversation.checked)
+        compare(button.text, bridge.translate("Conversation Awareness"))
         compare(commands.length, 1)
     }
 
@@ -190,10 +207,10 @@ TestCase {
         report({device: {settings: {conversation: 1}}})
         mouseClick(button)
         compare(commands, [["demo-0", "remember.conversation", "0"]])
-        report({current: "demo-1", device: {settings: {conversation: 1}}})
-        replies[0]({isError: false})
+        report({current: "demo-1", revision: 4, device: {settings: {conversation: 1}}})
+        replies[0]({value: "3"})
         verify(button.enabledValue && conversation.checked)
-        bridge.state = {status: "offline", current: "demo-0"}
+        bridge.publish(test, {status: "offline", current: "demo-0"})
         report({savedControls: {conversation: 0}, device: {settings: {}}})
         verify(!button.enabledValue && !conversation.checked)
         verify(button.text.endsWith(bridge.translate("saved")))
@@ -209,7 +226,7 @@ TestCase {
     function test_new_session(data) {
         const button = findChild(panel, "pause")
         mouseClick(button)
-        if (data.tag === "reconnect") bridge.state = {status: "offline", current: data.pair}
+        if (data.tag === "reconnect") bridge.publish(test, {status: "offline", current: data.pair})
         report({current: data.pair})
         verify(button.enabledValue)
         mouseClick(button)

@@ -9,16 +9,10 @@ TestCase {
     visible: true
     width: 402
     height: 900
-    property var commands: []
-    property var replies: []
-    Pods.Bridge {
-        id: bridge
-        function watch() {}
-        function call(method, args, callback) {
-            test.commands.push(args)
-            test.replies.push(callback)
-        }
-    }
+    property alias commands: bridge.commands
+    property alias replies: bridge.replies
+
+    ToggleBridge { id: bridge }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
 
     function report(changes = {}) {
@@ -27,7 +21,7 @@ TestCase {
         const device = {model, settings, levels: [], charging: [], stem: false}
         const state = {status: "ready", current: "demo-0", savedControls: {}, history_enabled: false,
                        pause: true, resume: true, duckMode: 2, proximity: false, exportBattery: false}
-        bridge.state = Object.assign(state, changes, {device: Object.assign(device, changes.device)})
+        bridge.publish(test, Object.assign(state, changes, {device: Object.assign(device, changes.device)}))
     }
 
     function open(section, key) {
@@ -46,7 +40,7 @@ TestCase {
     }
     function cleanup() {
         panel.preferences = false
-        bridge.state = {}
+        bridge.publish(test, {status: "offline"})
     }
 
     function test_reverse_data() {
@@ -64,14 +58,15 @@ TestCase {
             {tag: "stem", section: "Audio", saved: true},
             {tag: "personal", section: "Audio", saved: true, on: true, hardware: true},
             {tag: "one", section: "Audio", saved: true, hardware: true},
-            {tag: "allowOff", section: "Audio", saved: true},
+            {tag: "allowOff", section: "Audio", saved: true, hardware: true},
             {tag: "swipe", section: "Hardware", saved: true, on: true, hardware: true},
-            {tag: "optimized", section: "Hardware", saved: true}
+            {tag: "optimized", section: "Hardware", saved: true, hardware: true}
         ]
     }
 
     function test_reverse(data) {
         if (data.nearby) report({proximity: true})
+        if (data.hardware) report({revision: 1, device: {pendingEdits: {}}})
         const button = open(data.section, data.tag)
         const key = (data.saved ? "remember." : "") + data.tag
         button.forceActiveFocus(Qt.TabFocusReason)
@@ -85,7 +80,7 @@ TestCase {
             replies[1]({isError: false, value: "3"})
             report({revision: 2, device: {pendingEdits: {[data.tag]: {value: data.on ? 0 : 1, state: "sent"}}}})
             compare(button.enabledValue, !!data.on)
-            report({revision: 3})
+            report({revision: 3, device: {pendingEdits: {}}})
             compare(button.enabledValue, !!data.on)
         }
     }
@@ -122,60 +117,87 @@ TestCase {
         compare(commands.length, 2)
     }
 
-    function test_fresh_permission_after_reversal_data() {
+    function test_charge_limit() {
+        const settings = {optimized: 1, swipe: 1}
+        report({revision: 1, device: {settings, pendingEdits: {}}})
+        const button = open("Hardware", "optimized")
+        verify(button.checked, "Qt reads the native checked property when accessibility starts")
+        mouseClick(button)
+        compare(commands, [["demo-0", "remember.optimized", "0"]])
+        replies[0]({value: "2"})
+        verify(!button.enabledValue && button.text.endsWith(bridge.translate("sent")))
+        const savedControls = {optimized: 0}
+        for (const [revision, state] of [[2, "sent"], [3, "unconfirmed"]]) {
+            const pendingEdits = {optimized: {value: 0, state}}
+            report({revision, savedControls, device: {settings, pendingEdits}})
+            verify(!button.enabledValue && button.text.endsWith(bridge.translate(state)))
+        }
+        report({revision: 4, savedControls, device: {settings, pendingEdits: {}}})
+        verify(button.enabledValue, "A fresh Reading can repeat the previous value")
+        compare(button.text, bridge.translate("Optimized charge limit"))
+        bridge.publish(test, {status: "offline", current: "demo-0", revision: 5})
+        report({revision: 6, savedControls, device: {settings: {swipe: 1}, pendingEdits: {}}})
+        open("Hardware", "swipe")
+        verify(!button.visible)
+        report({revision: 7, savedControls, device: {settings, pendingEdits: {}}})
+        verify(button.visible && button.enabledValue)
+        report({revision: 8, device: {settings: {swipe: 1}, pendingEdits: {}}})
+        verify(!button.visible)
+        compare(commands.length, 1)
+    }
+
+    function test_device_toggle_reset_data() {
         return [
-            {tag: "ordered", clicks: 2},
-            {tag: "late-reply", clicks: 2, late: true},
-            {tag: "coalesced", clicks: 3},
-            {tag: "coalesced-late", clicks: 3, late: true},
-            {tag: "skipped-middle", clicks: 3, firstSent: true},
-            {tag: "skipped-middle-late", clicks: 3, firstSent: true, late: true}
+            {tag: "allowOff-restart", section: "Audio", key: "allowOff", revision: 1},
+            {tag: "allowOff-downgrade", section: "Audio", key: "allowOff"},
+            {tag: "optimized-restart", section: "Hardware", key: "optimized", revision: 1},
+            {tag: "optimized-downgrade", section: "Hardware", key: "optimized"}
         ]
     }
 
-    function test_fresh_permission_after_reversal(data) {
-        const button = open("Audio", "allowOff")
-        for (let i = 0; i < data.clicks; ++i) {
-            mouseClick(button)
-            compare(commands[i], ["demo-0", "remember.allowOff", i % 2 ? "0" : "1"])
-            if (data.firstSent && i === 0)
-                report({savedControls: {allowOff: 1}, device: {settings: {allowOff: 0}, sent: {allowOff: 1}}})
-            if (!data.late || i < data.clicks - 1) replies[i]({isError: false})
-        }
-        const requested = data.clicks % 2
-        const savedControls = {allowOff: requested}
-        const settings = {allowOff: 1 - requested, mode: 3}
-        if (data.firstSent)
-            report({savedControls, modes: [3, 2], device: {settings: {allowOff: 1}, sent: {allowOff: 1}}})
-        report({savedControls, modes: [3, 2], device: {settings, sent: {allowOff: requested}}})
-        compare(button.enabledValue, !!requested)
-
-        // The next report disagrees with the latest click and the service clears sent.
-        const modes = settings.allowOff ? [3, 2, 1] : [3, 2]
-        report({savedControls, modes, device: {settings}})
-        if (data.late) replies[data.clicks - 1]({isError: false})
-        compare(button.enabledValue, !!settings.allowOff)
-        verify(!button.awaitingReport)
+    function test_device_toggle_reset(data) {
+        report({revision: 42, device: {pendingEdits: {}}})
+        const button = open(data.section, data.key)
+        const label = button.text
         mouseClick(button)
-        compare(commands[data.clicks], ["demo-0", "remember.allowOff", String(requested)])
+        replies[0]({value: "43"})
+        verify(button.enabledValue && button.text.endsWith(bridge.translate("sent")))
+        report({revision: data.revision, device: {pendingEdits: data.revision ? {} : undefined}})
+        verify(!button.enabledValue)
+        compare(button.text, label)
+        compare(commands, [["demo-0", "remember." + data.key, "1"]])
     }
 
-    function test_first_permission_send_is_also_the_last_choice() {
+    function test_allow_off_feedback_uses_pending_edits() {
+        const settings = {allowOff: 1, mode: 3}
+        const sent = {allowOff: 1}
+        const pendingEdits = {allowOff: {value: 1, state: "sent"}}
+        report({revision: 2, modes: [3, 2], device: {settings, sent, pendingEdits}})
+        const feedback = findChild(panel, "listeningFeedback")
+        compare(feedback.text, bridge.translate("AirPods haven’t confirmed that Off mode is available."))
+        // A matching Reading ends the edit even if the service still restricts Off.
+        report({revision: 3, modes: [3, 2], device: {settings, sent, pendingEdits: {}}})
+        compare(feedback.text, "")
+        verify(!findChild(panel, "mode1").enabled)
+        const button = open("Audio", "allowOff")
+        verify(button.enabledValue)
+        compare(button.text, bridge.translate("Allow Off Mode"))
+        compare(commands.length, 0)
+    }
+
+    function test_allow_off_snapshot_before_reply() {
+        report({revision: 1})
         const button = open("Audio", "allowOff")
         mouseClick(button)
+        report({revision: 3, device: {settings: {allowOff: 0}, pendingEdits: {}, sent: {allowOff: 1}}})
+        verify(button.enabledValue)
+        replies[0]({value: "2"})
+        verify(!button.enabledValue)
+        compare(button.text, bridge.translate("Allow Off Mode"))
         mouseClick(button)
-        mouseClick(button)
-        compare(commands.map(args => args[2]), ["1", "0", "1"])
-        report({device: {settings: {allowOff: 0}, sent: {allowOff: 1}}})
-        replies[0]({isError: false})
-        report({device: {settings: {allowOff: 1}}})
-        report({device: {settings: {allowOff: 1}, sent: {allowOff: 0}}})
-        replies[1]({isError: false})
-        verify(button.enabledValue, "The third click still wants On")
-        replies[2]({isError: false})
-        report({device: {settings: {allowOff: 0}, sent: {allowOff: 1}}})
-        report({device: {settings: {allowOff: 1}}})
-        verify(button.enabledValue && !button.awaitingReport)
+        replies[1]({isError: true, error: {message: "Command failed"}})
+        verify(!button.enabledValue)
+        compare(commands.map(args => args[2]), ["1", "1"])
     }
 
     function test_reverse_without_pending_edits() {
@@ -207,9 +229,9 @@ TestCase {
         report({savedControls, device: {model, settings, sent: {allowOff: 0}}})
         const off = open("Audio", "allowOff")
         const one = findChild(panel, "one")
-        const device = {model, settings, sent: {allowOff: 0}}
+        const device = {model, settings}
         function publish(value, state) {
-            report({savedControls, device: Object.assign({}, device, {pendingEdits: {one: {value, state}}})})
+            report({savedControls, device: Object.assign({}, device, {pendingEdits: {one: {value, state}, allowOff: {value: 0, state}}})})
         }
         mouseClick(one)
         publish(1, "sent")
@@ -220,7 +242,6 @@ TestCase {
         const buttons = [off, one]
         verify(buttons.every(button => button.text.endsWith(bridge.translate("sent"))))
         publish(0, "unconfirmed")
-        tryVerify(() => off.text.endsWith(bridge.translate("unconfirmed")), 5500)
         report(Object.assign({}, bridge.state, {volume: 70}))
         verify(buttons.every(button => button.text.endsWith(bridge.translate("unconfirmed"))))
         verify(buttons.every(button => !button.enabledValue))
@@ -238,22 +259,22 @@ TestCase {
         const model = {number: "A3048", controls: ["mode", "personal", "level", "conversation"]}
         const settings = {mode: 3, personal: 1, level: 0, conversation: 0}
         report({restore: true, device: {model, settings}})
-        bridge.state = {status: "offline", current: "demo-0"}
+        bridge.publish(test, {status: "offline", current: "demo-0"})
         const sent = {level: 0, conversation: 0}
-        const pendingEdits = {personal: {value: 1, state: "sent"}}
+        const pendingEdits = {personal: {value: 1, state: "sent"}, conversation: {value: 0, state: "sent"}}
         report({restore: true, device: {model, settings: {mode: 3}, sent, pendingEdits}})
         const personal = open("Audio", "personal")
         verify(findChild(panel, "restore").enabledValue)
         verify(personal.enabledValue && personal.text.endsWith(bridge.translate("sent")))
         compare(bridge.settings.level, 0)
         compare(bridge.conversation.value, 0)
-        verify(bridge.conversation.awaitingReport)
+        verify(bridge.conversation.label.endsWith(bridge.translate("sent")))
         verify(!bridge.isDefault("level"))
         report({current: "demo-1", device: {model, settings: {mode: 3}}})
         verify(!findChild(panel, "restore").enabledValue)
         verify(!personal.enabledValue && bridge.isDefault("personal"))
         compare(bridge.settings.level, 50)
-        verify(!bridge.conversation.awaitingReport)
+        verify(bridge.conversation.label.endsWith(bridge.translate("widget default")))
         report({restore: true, device: {model, settings: {mode: 3, personal: 0, level: 40, conversation: 1}}})
         compare(personal.text, bridge.translate("Personalized Volume"))
         verify(!personal.enabledValue)
@@ -262,18 +283,23 @@ TestCase {
         compare(commands, [])
     }
 
-    function test_restored_choice_deadline() {
+    function test_allow_off_on_older_service() {
         const device = {settings: {}, sent: {allowOff: 0}}
         report({device})
         const off = open("Audio", "allowOff")
         verify(off.text.endsWith(bridge.translate("sent")), off.text)
         tryVerify(() => off.text.endsWith(bridge.translate("unconfirmed")), 5500)
+        mouseClick(off)
+        compare(commands, [["demo-0", "remember.allowOff", "1"]])
+        report({device: {settings: {}, sent: {allowOff: 1}}})
+        replies[0]({value: "ok"})
+        verify(off.enabledValue && off.text.endsWith(bridge.translate("sent")))
         report({current: "demo-1", device})
         verify(off.text.endsWith(bridge.translate("sent")))
-        bridge.state = {status: "offline", current: "demo-1"}
+        bridge.publish(test, {status: "offline", current: "demo-1"})
         report({current: "demo-1", savedControls: {allowOff: 0}, device: {settings: {}}})
         verify(!off.enabledValue && off.text.endsWith(bridge.translate("saved")))
-        compare(commands.length, 0)
+        compare(commands.length, 1)
     }
 
     function test_missing_report() {
@@ -349,7 +375,7 @@ TestCase {
     function test_pending_pause_pair_change(data) {
         verify(waitForPolish(panel))
         mouseClick(findChild(panel, "pause"))
-        if (data.tag === "reconnect") bridge.state = {status: "offline", current: data.pair}
+        if (data.tag === "reconnect") bridge.publish(test, {status: "offline", current: data.pair})
         report({current: data.pair, resume: false, pauseLast: true, device: {settings: {}}})
         const last = open("Audio", "pauseLast")
         const resume = findChild(panel, "resume")
@@ -535,7 +561,7 @@ TestCase {
         mouseClick(button)
         compare(commands[0], ["demo-0", "proximity", "1"])
         verify(!findChild(panel, "autoConnect").enabled)
-        if (data.tag === "reconnect") bridge.state = {status: "offline", current: data.pair}
+        if (data.tag === "reconnect") bridge.publish(test, {status: "offline", current: data.pair})
         report({current: data.pair})
         mouseClick(open("Nearby", "proximity"))
         replies[0]({isError: true, error: {message: "Device changed"}})
