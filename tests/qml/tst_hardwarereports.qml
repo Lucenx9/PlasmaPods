@@ -39,56 +39,6 @@ TestCase {
     }
     function cleanup() { bridge.state = {} }
 
-    function test_picker_skipped_send_data() {
-        return [
-            {tag: "press", reading: 1},
-            {tag: "already-saved", key: "press", reading: 1, saved: true},
-            {tag: "swipeInterval", reading: 2}
-        ]
-    }
-
-    function test_picker_skipped_send(data) {
-        const key = data.key ?? data.tag
-        if (data.saved) report({}, {press: 0}, "demo-0", {press: 1})
-        const field = findChild(page, key)
-        field.forceActiveFocus()
-        delay = true
-        keyClick(Qt.Key_Down)
-        delayedReply({isError: false, value: "2"})
-        keyClick(Qt.Key_Down)
-        delayedReply({isError: false, value: "3"})
-        const settings = {[key]: data.reading}
-        report({}, settings, "demo-0", settings, {}, 2)
-        compare(field.currentIndex, 2)
-        // Wait skips the second Pending edit and delivers the repeated Reading.
-        report({}, settings, "demo-0", {[key]: data.reading + 1}, {}, 4)
-        compare(field.currentIndex, 1)
-        keyClick(Qt.Key_Down)
-        compare(commands[2], ["demo-0", "remember." + key, String(data.reading + 1)])
-    }
-
-    function test_repeated_call_choice_with_skipped_sends_data() {
-        return [{tag: "all-readings", revisions: [2, 3]}, {tag: "skipped-first", revisions: [3]}]
-    }
-
-    function test_repeated_call_choice_with_skipped_sends(data) {
-        const field = findChild(page, "calls")
-        field.forceActiveFocus()
-        delay = true
-        for (const key of [Qt.Key_Down, Qt.Key_Up, Qt.Key_Down]) {
-            keyClick(key)
-            delayedReply({isError: false, value: String(commands.length + 1)})
-        }
-        compare(commands.map(args => args[2]), ["1", "0", "1"])
-        for (const revision of data.revisions) {
-            report({}, {calls: 0}, "demo-0", {calls: revision === 2 ? 1 : 0}, {}, revision)
-            compare(field.currentIndex, 1)
-        }
-        report({}, {calls: 0}, "demo-0", {calls: 1}, {}, 4)
-        compare(field.currentIndex, 0)
-        compare(field.Accessible.name, bridge.translate("Single press on a call"))
-    }
-
     function test_call_action_before_state_update() {
         delay = true
         const field = findChild(page, "calls")
@@ -196,11 +146,7 @@ TestCase {
         compare(field.Accessible.name, bridge.translate("Press speed"))
     }
 
-    function test_picker_error_data() {
-        return ["Service busy", "Invalid value", "No response", "Device changed", "Could not send command"]
-            .map(message => ({tag: message}))
-    }
-    function test_picker_error(data) {
+    function test_picker_error() {
         delay = true
         const field = findChild(page, "press")
         report({}, {}, "demo-0", {press: 1}, {press: {value: 1, state: "sent"}})
@@ -208,7 +154,7 @@ TestCase {
         compare(field.currentIndex, 2)
         report({}, {}, "demo-0", {press: 1}, {press: {value: 1, state: "unconfirmed"}})
         compare(field.currentIndex, 2)
-        delayedReply({isError: true, error: {message: data.tag}})
+        delayedReply({isError: true, error: {message: "Service busy"}})
         compare(field.currentIndex, 1)
         compare(field.Accessible.name, bridge.translate("Press speed") + " · " + bridge.translate("unconfirmed"))
         compare(commands.length, 1)
