@@ -6,13 +6,17 @@ use tokio::{
     time::{Duration, timeout},
 };
 
+const AUDIO_UNAVAILABLE: &str = "Audio output unavailable";
+
 async fn pactl(args: &[&str]) -> Result<Vec<u8>> {
     let out = timeout(
         Duration::from_secs(2),
         Command::new("pactl").args(args).kill_on_drop(true).output(),
     )
-    .await??;
-    ensure!(out.status.success(), "Audio output unavailable");
+    .await
+    .context(AUDIO_UNAVAILABLE)?
+    .context(AUDIO_UNAVAILABLE)?;
+    ensure!(out.status.success(), AUDIO_UNAVAILABLE);
     Ok(out.stdout)
 }
 
@@ -107,7 +111,7 @@ fn scaled(levels: [u32; 2], peak: u32) -> [u32; 2] {
 impl Sink {
     pub async fn find(address: bluer::Address) -> Result<Self> {
         let data = pactl(&["--format=json", "list", "sinks"]).await?;
-        let list: Vec<Value> = serde_json::from_slice(&data)?;
+        let list: Vec<Value> = serde_json::from_slice(&data).context(AUDIO_UNAVAILABLE)?;
         Self::select(&list, &address.to_string()).context("AirPods output unavailable")
     }
     pub async fn monitored(address: bluer::Address) -> Result<Self> {
