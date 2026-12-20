@@ -107,7 +107,7 @@ ColumnLayout {
                             checked = Qt.binding(() => mic.sideIndex === index)
                             // A displayed fallback still needs an explicit choice to be saved.
                             const unchanged = sideChoice.value === index &&
-                                (sideChoice.inFlight.length || sideChoice.pending || mic.savedSide === index)
+                                (sideChoice.inFlight.length || sideChoice.pending?.state === "sent" || mic.savedSide === index)
                             if (!unchanged) sideChoice.select(index)
                         }
                     }
