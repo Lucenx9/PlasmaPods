@@ -53,6 +53,23 @@ TestCase {
         compare(controller.method, "start")
         compare(controller.failure, 0)
     }
+    function test_no_service_after_install() {
+        panel.store = controller
+        controller.method = "apt"
+        controller.run("apt")
+        controller.finish({"exit status": 0, "exit code": 0})
+        compare(controller.running, "connecting")
+        const interval = controller.timeout.interval
+        controller.timeout.interval = 10
+        tryCompare(controller, "running", "probe")
+        controller.timeout.interval = interval
+        controller.finish({"exit status": 0, "exit code": 0, stdout: "start"})
+        verify(item("setupError").visible)
+        compare(item("setupError").text, bridge.translate("The service could not start. Try again or check the guide."))
+        verify(item("installService").enabled)
+        bridge.state = {status:"offline"}
+        compare(controller.failure, 0)
+    }
     function test_service_started() {
         bridge.resetWatch()
         const previous = bridge.watches
