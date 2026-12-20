@@ -91,34 +91,29 @@ impl Preset {
     }
 
     pub fn profile_changes(self, device: &plasmapods::Device) -> Vec<(&'static str, u8)> {
-        self.reconnect_changes(device)
-            .into_iter()
-            .filter(|(key, _)| device.settings.contains_key(key))
-            .collect()
+        self.changes(device, false)
     }
 
-    // Only an explicitly pinned snapshot may fill gaps in the new session.
-    // Mode still needs a live report and permission from the current pair.
     pub fn reconnect_changes(self, device: &plasmapods::Device) -> Vec<(&'static str, u8)> {
+        self.changes(device, true)
+    }
+
+    fn changes(self, device: &plasmapods::Device, reconnect: bool) -> Vec<(&'static str, u8)> {
         self.entries()
             .into_iter()
             .filter_map(|(key, desired)| {
                 let value = desired?;
                 let reading = device.settings.get(key).copied();
+                let edit = device.pending_edits.control(key);
                 let needed = if key == "mode" {
                     // A matching mode supersedes an expired choice without a write.
                     reading? != value || device.pending_edits.is_unconfirmed(key)
+                } else if reconnect {
+                    // Only a pinned snapshot may fill gaps, and pending choices win.
+                    edit.is_none() && reading != Some(value)
                 } else {
-                    if device.pending_edits.answered_earlier(key) {
-                        return None;
-                    }
-                    let edit = device.pending_edits.control(key);
-                    match reading {
-                        Some(actual) => {
-                            actual != value || edit.is_some_and(|choice| choice != value)
-                        }
-                        None => edit != Some(value),
-                    }
+                    // An opposite write can still land after a matching Reading.
+                    reading? != value || edit.is_some_and(|choice| choice != value)
                 };
                 (needed && device.command(key, value).is_some()).then_some((key, value))
             })
@@ -503,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn earlier_level_reading_cannot_capture_or_overwrite_a_manual_zero() {
+    fn only_profile_apply_reverses_pending_zero_after_an_earlier_reading() {
         let mut session = listening_session();
         let reading = [4, 0, 4, 0, 9, 0, 0x2e, 49, 0, 0, 0];
         session.report(&reading).unwrap();
@@ -518,7 +513,7 @@ mod tests {
                 ..pinned
             };
             assert!(preset.reconnect_changes(&session.device).is_empty());
-            assert!(preset.profile_changes(&session.device).is_empty());
+            assert_eq!(preset.profile_changes(&session.device), [("level", level)]);
         }
         session
             .report(&[4, 0, 4, 0, 9, 0, 0x2e, 0, 0, 0, 0])
@@ -527,20 +522,27 @@ mod tests {
     }
 
     #[test]
-    fn preset_reverses_an_opposite_pending_command() {
-        let mut device = plasmapods::Device {
-            model: plasmapods::Model::lookup("A3048"),
-            ..Default::default()
-        };
-        let preset = Preset {
-            mode: 3,
-            level: Some(20),
-            personal: None,
-            conversation: None,
-        };
-        device.settings.insert("level", 20);
-        assert!(preset.profile_changes(&device).is_empty());
-        device.mark_sent("level", 80);
-        assert_eq!(preset.profile_changes(&device), [("level", 20)]);
+    fn preset_reverses_an_opposite_pending_command_only_on_apply() {
+        let mut session = listening_session();
+        session
+            .device
+            .settings
+            .extend([("level", 49), ("personal", 1)]);
+        let preset = Preset::capture(&session).unwrap();
+        let device = &mut session.device;
+        assert!(preset.profile_changes(device).is_empty());
+        device.mark_sent("level", 0);
+        device.mark_sent("personal", 0);
+        for level in [49, 80] {
+            let preset = Preset {
+                level: Some(level),
+                ..preset
+            };
+            assert_eq!(
+                preset.profile_changes(device),
+                [("personal", 1), ("level", level)]
+            );
+            assert!(preset.reconnect_changes(device).is_empty());
+        }
     }
 }

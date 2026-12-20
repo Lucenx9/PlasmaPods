@@ -487,7 +487,7 @@ async fn a_profile_matching_the_reading_supersedes_an_expired_mode() -> Result<(
     let deadline = app.state.session.edit_deadline().unwrap();
     app.state.session.expire_edits(deadline);
 
-    app.apply_preset(preset_for(model, 3)?, None).await?;
+    app.apply_preset(preset_for(model, 3)?, None, true).await?;
     let state = serde_json::to_value(&app.state)?;
     assert!(state["device"]["pendingEdits"].get("mode").is_none());
     assert_eq!(state["device"]["settings"]["mode"], 3);
@@ -873,6 +873,7 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
     Ok(())
 }
 
+mod listening_profiles;
 mod mpris;
 mod pulse;
 
@@ -924,7 +925,7 @@ async fn profile_during_speech() -> Result<()> {
     app.conversation_event(&speech(1)).await;
     pulse::wait_for("16384").await?;
     let off = preset_for(model, 3)?;
-    app.apply_preset(off, None).await?;
+    app.apply_preset(off, None, true).await?;
     assert_eq!(app.state.session.device.settings["conversation"], 0);
     pulse::wait_for("40000")
         .await
@@ -937,7 +938,7 @@ async fn profile_during_speech() -> Result<()> {
     app.conversation_event(&speech(1)).await;
     assert_eq!(calls.try_recv()?, "Pause");
     pulse::music_stream(true)?;
-    app.apply_preset(off, None).await?;
+    app.apply_preset(off, None, true).await?;
     // Re-enabling detection must not resurrect the previous pause ticket.
     app.control("conversation", 1, None).await?;
     app.conversation_event(&speech(6)).await;

@@ -1056,7 +1056,7 @@ impl App<'_> {
                 self.hd_request(req, link).await
             }
             ("profileApply", _) => {
-                self.apply_preset(self.state.profiles.get(req.value)?, link)
+                self.apply_preset(self.state.profiles.get(req.value)?, link, true)
                     .await
             }
             ("profileSave" | "profileDelete" | "profileRule" | "profileDetect", _) => {

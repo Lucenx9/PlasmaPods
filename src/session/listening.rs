@@ -21,6 +21,7 @@ impl App<'_> {
         &mut self,
         preset: crate::preferences::Preset,
         link: Option<&Link>,
+        explicit: bool,
     ) -> Result<()> {
         let session = &self.state.session;
         session.ensure_mode_idle()?;
@@ -29,7 +30,10 @@ impl App<'_> {
                 && session.device.command("mode", preset.mode).is_some(),
             "Listening mode unavailable"
         );
-        let changes = preset.profile_changes(&session.device);
+        let mut changes = preset.profile_changes(&session.device);
+        if !explicit {
+            changes.retain(|(key, _)| session.device.pending_edits.control(key).is_none());
+        }
         self.send_changes(changes, link).await
     }
 
@@ -91,7 +95,7 @@ impl App<'_> {
         else {
             return;
         };
-        if self.apply_preset(preset, link).await.is_ok() {
+        if self.apply_preset(preset, link, false).await.is_ok() {
             if let Some(startup) = startup {
                 self.consume_restore(startup);
             }
