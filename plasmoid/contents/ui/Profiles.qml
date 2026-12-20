@@ -27,10 +27,16 @@ ColumnLayout {
         const showingRule = rule.text === target.requestedApp || rule.text === target.bindingId
         rule.submission = submission
         target.submissions = target.submissions.concat([submission])
-        api.send(key, value, accepted => {
+        api.send(key, value, (accepted, published) => {
             if (!target?.submissions.includes(submission)) return
+            if (accepted && published) {
+                submission.revision = published
+                target.settle()
+                return
+            }
             if (!accepted) {
                 target.submissions = target.submissions.filter(item => item !== submission)
+                target.settle()
                 if (submission.app || (!showingRule && rule.text)) return
             } else {
                 if (!submission.detect || target.latest !== submission) return
@@ -50,18 +56,31 @@ ColumnLayout {
         model: root.profileNames.length
         delegate: QtObject {
             required property int index
-            readonly property var profile: root.api.state.profiles?.[index]
-            readonly property string bindingId: profile?.app ?? ""
+            readonly property var snapshot: root.api.state
+            readonly property var profile: snapshot.profiles?.[index]
+            property string bindingId: ""
+            // Read the app and revision together. Wait can skip a change back to the same ID.
+            onSnapshotChanged: {
+                bindingId = snapshot.profiles?.[index]?.app ?? ""
+                settle()
+            }
             readonly property int session: profile?.settings ? root.api.pickerSession : -1
             readonly property bool selected: root.slot === index + 1
             property var submissions: []
             readonly property var latest: submissions[submissions.length - 1]
             readonly property string requestedApp: latest?.app ?? bindingId
+            function settle() {
+                if (!latest?.revision || latest.revision > (snapshot.revision ?? 0)) return
+                const refresh = selected && rule.submission === latest
+                submissions = []
+                if (refresh) root.loadRule(bindingId)
+            }
             onSessionChanged: {
                 submissions = []
                 if (selected) root.loadRule(bindingId)
             }
             onBindingIdChanged: {
+                if (snapshot.revision && latest) return
                 const manual = submissions.findIndex(item => item.app === bindingId)
                 const match = manual >= 0 || !bindingId ? manual : submissions.findIndex(item => item.detect)
                 // Detect supersedes an earlier manual save. Its own report may follow a new edit.

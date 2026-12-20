@@ -36,9 +36,9 @@ TestCase {
         picker.currentIndex = 0
     }
 
-    function report(app) {
+    function report(app, revision = bridge.state.revision) {
         bridge.state = Object.assign({}, bridge.state, {
-            profiles: [{settings: {mode: 2}, app}, bridge.state.profiles[1]]
+            revision, profiles: [{settings: {mode: 2}, app}, bridge.state.profiles[1]]
         })
     }
 
@@ -191,6 +191,61 @@ TestCase {
         bridge.reply(false)
         compare(rule.text, "org.example.Detected")
         verify(!findChild(page, "saveRule").enabled)
+    }
+
+    function test_manual_rule_waits_for_matching_revision() {
+        report("org.example.Music", 41)
+        const rule = findChild(page, "appRule")
+        rule.text = "org.example.Later"
+        const save = findChild(page, "saveRule")
+        save.clicked()
+        bridge.reply(true, 43)
+        report("org.example.Earlier", 42)
+        compare(rule.text, "org.example.Later")
+        verify(!save.enabled)
+        report("org.example.Later", 43)
+        compare(rule.text, "org.example.Later")
+        verify(!save.enabled)
+    }
+
+    function test_draft_across_revision_data() {
+        return [{tag:"manual"}, {tag:"detection", detect:true},
+                {tag:"manual-early", early:true}, {tag:"detection-early", detect:true, early:true}]
+    }
+
+    function test_draft_across_revision(data) {
+        report("org.example.Music", 41)
+        const rule = findChild(page, "appRule")
+        rule.text = "org.example.Other"
+        findChild(page, data.detect ? "detectApp" : "saveRule").clicked()
+        rule.text = "org.example.Draft"
+        if (!data.early) bridge.reply(true, 42)
+        report("org.example.Other", 42)
+        if (data.early) bridge.reply(true, 42)
+        compare(rule.text, "org.example.Draft")
+    }
+
+    function test_rule_after_coalesced_reversal_data() {
+        return [{tag:"reply-first"}, {tag:"wait-first", late:true}, {tag:"both-waits-first", late:true, both:true}]
+    }
+
+    function test_rule_after_coalesced_reversal(data) {
+        report("org.example.Music", 41)
+        const rule = findChild(page, "appRule")
+        const save = findChild(page, "saveRule")
+        rule.text = "org.example.Other"
+        save.clicked()
+        bridge.reply(true, 42)
+        rule.text = "org.example.Music"
+        save.clicked()
+        if (!data.late) bridge.reply(true, 43)
+        report("org.example.Music", 43)
+        if (data.late && !data.both) bridge.reply(true, 43)
+        compare(rule.text, "org.example.Music")
+        report("org.example.Other", 44)
+        if (data.both) bridge.reply(true, 43)
+        compare(rule.text, "org.example.Other")
+        verify(!save.enabled)
     }
 
     function test_reverse_before_report_data() {
