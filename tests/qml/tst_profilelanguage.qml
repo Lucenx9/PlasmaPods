@@ -294,16 +294,18 @@ TestCase {
     }
 
     function test_pending_rule_ends_with_session_data() {
-        return [{tag:"switch"}, {tag:"reconnect", reconnect:true}]
+        return [{tag:"switch"}, {tag:"reconnect", reconnect:true}, {tag:"restart"}]
     }
 
     function test_pending_rule_ends_with_session(data) {
+        bridge.state = Object.assign({}, bridge.state, {revision: 42})
         const rule = findChild(page, "appRule")
         rule.text = "org.example.Other"
         findChild(page, "saveRule").clicked()
         const original = bridge.state
-        if (data.reconnect) bridge.state = {status:"offline", current:"demo-0"}
-        bridge.state = Object.assign({}, original, {current:data.reconnect ? "demo-0" : "demo-1"})
+        if (data.reconnect) bridge.state = Object.assign({}, original, {status: "offline", revision: 43})
+        bridge.state = Object.assign({}, original, {current: data.tag === "switch" ? "demo-1" : "demo-0",
+                                                    revision: data.tag === "restart" ? 1 : 44})
         compare(rule.text, "org.example.Music")
         verify(!findChild(page, "saveRule").enabled)
         bridge.reply(false)

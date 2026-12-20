@@ -8,7 +8,7 @@ ColumnLayout {
     objectName: "details"
     property var serials: []
     property int requestId: 0
-    readonly property string pair: api.ready ? api.current : ""
+    readonly property int session: api.pickerSession
     readonly property string reportedName: api.state.name ?? ""
     property var renames: []
     readonly property var latestRename: renames[renames.length - 1]
@@ -32,7 +32,7 @@ ColumnLayout {
     }
     // Closing the page hides private details, but a rename can still be in flight.
     onVisibleChanged: if (!visible) clearEditor()
-    onPairChanged: {
+    onSessionChanged: {
         clearEditor()
         renames = []
     }

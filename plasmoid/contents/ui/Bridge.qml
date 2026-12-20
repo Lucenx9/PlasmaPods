@@ -139,7 +139,7 @@ QtObject {
     property string lastError: ""
     readonly property string failure: errorMessage(lastError)
     property int commandId: 0
-    onReadyChanged: { commandId++; lastError = "" }
+    onPickerSessionChanged: { commandId++; lastError = "" }
     onCurrentChanged: { commandId++; lastError = "" }
     property string previous: ""
     // A restart between Wait calls can reset the revision without a failed reply.
