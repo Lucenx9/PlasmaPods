@@ -37,6 +37,11 @@ owners = set()
 
 
 class Bluez(dbus.service.Object):
+    @dbus.service.signal("org.freedesktop.DBus.ObjectManager", signature="oas")
+    def InterfacesRemoved(self, path, interfaces):
+        for interface in interfaces:
+            del objects[path][interface]
+
     @dbus.service.method("org.freedesktop.DBus.ObjectManager", out_signature="a{oa{sa{sv}}}", sender_keyword="sender")
     def GetManagedObjects(self, sender=None):
         owners.add(sender)
@@ -91,6 +96,7 @@ def expect(status, seconds=2, **fields):
 def simulated_adapter(bus):
     root = Bluez(bus, "/")
     radio = Node(bus, "/org/bluez/hci0", adapter, Powered=False)
+    objects["/org/bluez/hci0"]["org.bluez.Media1"] = {}
     uuid = "74ec2172-0bad-4d01-8f77-997b2be0722a"
     buds = [Node(bus, f"/org/bluez/hci0/dev_00_11_22_33_44_0{i}", device, Alias=f"Pair {i}",
                  Paired=False, Connected=False, UUIDs=dbus.Array([uuid], signature="s")) for i in range(2)]
@@ -103,6 +109,15 @@ def activate():
     radio.values["Powered"] = True
     bus.request_name("org.bluez")
     GLib.MainLoop().run()
+
+
+def verify_power_cycle(root, radio):
+    # Losing another interface must not silence Adapter1 power events.
+    root.InterfacesRemoved("/org/bluez/hci0", ["org.bluez.Media1"])
+    radio.change(Powered=False)
+    expect("radio")
+    radio.change(Powered=True)
+    expect("offline")
 
 
 def verify_retry(bus, command):
@@ -185,10 +200,7 @@ def run(startup, vanish):
                 buds[1].values["Paired"] = True
                 replacement.request_name("org.bluez")
                 expect("offline")
-                radio.change(Powered=False)
-                expect("radio")
-                radio.change(Powered=True)
-                expect("offline")
+                verify_power_cycle(root, radio)
                 assert len(owners) == 1, owners
                 replacement.release_name("org.bluez")
                 expect("radio")
