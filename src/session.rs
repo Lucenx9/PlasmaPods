@@ -5,6 +5,7 @@ mod demo;
 mod forget;
 mod hd;
 mod listening;
+mod output;
 
 use crate::{
     bluetooth::{self, Catalog, Link, Pair},
@@ -752,28 +753,6 @@ impl App<'_> {
         Ok(req.key == "disconnect")
     }
 
-    pub(super) async fn restore_volume(&mut self) {
-        self.playback.cancel_conversation();
-        if let Some(worker) = &self.conversation {
-            worker.limit(100, false).await
-        }
-    }
-
-    async fn conversation_event(&mut self, frame: &[u8]) {
-        let state = &self.state;
-        let policy = audio::ConversationPolicy {
-            mode: state.duck_mode,
-            volume: state.duck,
-            resume: state.duck_resume,
-        };
-        if let Some(speech) = policy.speech(&state.session.device, frame)
-            && let Some(worker) = &self.conversation
-        {
-            let action = self.playback.conversation(self.bus, worker, speech);
-            let _ = timeout(Duration::from_secs(2), action).await;
-        }
-    }
-
     async fn report(&mut self, link: &Link, frame: &[u8]) {
         let device = &self.state.session.device;
         let address = link.device.address();
@@ -816,24 +795,6 @@ impl App<'_> {
         }
     }
 
-    async fn wear_change(&mut self, address: bluer::Address, before: Option<u8>, pause: bool) {
-        let worn = self.state.session.device.worn;
-        if before != worn {
-            self.playback.cancel_conversation();
-        }
-        if let Some(change) = audio::Wear::with_policy(
-            before,
-            worn,
-            audio::PausePolicy {
-                enabled: pause,
-                resume: self.state.resume,
-                last_only: self.state.pause_last,
-            },
-        ) {
-            let action = self.playback.wear(self.bus, address, change);
-            let _ = timeout(Duration::from_secs(2), action).await;
-        }
-    }
     async fn on_ready(&mut self, link: &Link) {
         if self.state.proximity && link.send(crate::proximity::REQUEST).await.is_err() {
             self.state.session.error = "Could not request proximity keys".into();
@@ -853,25 +814,6 @@ impl App<'_> {
         tokio::spawn(audio::notify(self.state.language, None));
     }
 
-    /// Returns whether the output plays stereo A2DP.
-    fn sync_audio(&mut self, sink: Option<&Sink>) -> bool {
-        self.state.default_output = sink.is_some_and(|s| s.default_output);
-        self.state.volume = sink.map(|s| s.volume);
-        self.state.muted = sink.is_some_and(|s| s.muted);
-        self.state.codec = sink.map(|s| s.codec.clone()).unwrap_or_default();
-        sink.is_some_and(|s| s.stereo_a2dp)
-    }
-
-    async fn change_audio(&mut self, req: &Request, link: &Link) -> Result<()> {
-        let address = link.device.address();
-        if let ("volume", 0..=100, Some(worker)) = (req.key.as_str(), req.value, &self.conversation)
-        {
-            worker.manual().await?;
-        }
-        Sink::find(address).await?.set(&req.key, req.value).await?;
-        self.sync_audio(Sink::monitored(address).await.ok().as_ref());
-        Ok(())
-    }
     async fn apply(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
         if matches!(
             req.key.as_str(),
