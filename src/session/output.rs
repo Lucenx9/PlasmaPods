@@ -63,9 +63,10 @@ impl App<'_> {
         let address = link.device.address();
         if let ("volume", 0..=100, Some(worker)) = (req.key.as_str(), req.value, &self.conversation)
         {
-            worker.manual().await?;
+            worker.set_volume(req.value).await?;
+        } else {
+            Sink::find(address).await?.set(&req.key, req.value).await?;
         }
-        Sink::find(address).await?.set(&req.key, req.value).await?;
         self.sync_audio(Sink::monitored(address).await.ok().as_ref());
         Ok(())
     }
