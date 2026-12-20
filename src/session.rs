@@ -1,3 +1,4 @@
+mod bluez;
 mod connection;
 use connection::Restore;
 mod controls;
@@ -84,31 +85,6 @@ struct State {
 impl State {
     fn already_selected(&self, req: &Request) -> bool {
         req.key == "select" && self.session.status == "ready" && self.current == req.text
-    }
-
-    fn update_pairs(&mut self, update: Result<Option<Vec<Pair>>>) -> bool {
-        let pairs = match update {
-            Ok(pairs) => pairs.unwrap_or_default(),
-            Err(error) => {
-                eprintln!("Could not refresh Bluetooth devices: {error}");
-                return true;
-            }
-        };
-        let active = |pair: &&Pair| Some(&pair.id) == self.current.as_ref();
-        let Some(current) = pairs.iter().find(active).filter(|pair| pair.connected) else {
-            return false;
-        };
-        // Preserve the name reported by AACP unless the Bluetooth alias changed.
-        if self
-            .pairs
-            .iter()
-            .find(active)
-            .is_none_or(|old| old.name != current.name)
-        {
-            self.name.clone_from(&current.name);
-        }
-        self.pairs = pairs;
-        true
     }
 
     fn publish(&mut self, tx: &watch::Sender<Published>) -> Result<()> {
@@ -285,127 +261,6 @@ impl App<'_> {
         Ok(())
     }
 
-    async fn live(&mut self) -> Result<()> {
-        loop {
-            if let Err(e) = self.monitor_bluez().await {
-                self.retry_bluez(e).await?;
-            }
-        }
-    }
-
-    // bluer reports changes to adapters and devices, but a daemon restart
-    // can remove all of them without emitting any InterfacesRemoved signals.
-    async fn monitor_bluez(&mut self) -> Result<()> {
-        use futures_util::StreamExt;
-        const BLUEZ: &str = "org.bluez";
-        let system = timeout(Duration::from_secs(5), zbus::Connection::system()).await??;
-        let dbus = zbus::fdo::DBusProxy::new(&system).await?;
-        let mut owners = dbus
-            .receive_name_owner_changed_with_args(&[(0, BLUEZ)])
-            .await?;
-        let session = timeout(Duration::from_secs(5), bluer::Session::new()).await??;
-        let mut activate = true;
-        loop {
-            let available = dbus.name_has_owner(BLUEZ.try_into()?).await?;
-            tokio::select! {
-                change = owners.next() => {
-                    self.bluez_changed().await?;
-                    change.context("System bus closed")?;
-                    activate = false;
-                }
-                result = async {
-                    if !available {
-                        return self.without_bluez(&session, activate).await;
-                    }
-                    self.watch(&session, &system).await
-                } => return result,
-            }
-        }
-    }
-
-    async fn retry_bluez(&mut self, error: anyhow::Error) -> Result<()> {
-        eprintln!("BlueZ unavailable: {error}");
-        self.reset("radio");
-        self.publish()?;
-        if let Ok(req) = timeout(Duration::from_secs(5), self.rx.recv()).await {
-            self.idle(req.context("Bus closed")?).await;
-        }
-        Ok(())
-    }
-
-    async fn without_bluez(&mut self, session: &bluer::Session, mut activate: bool) -> Result<()> {
-        self.reset("radio");
-        loop {
-            self.publish()?;
-            if activate {
-                // A discovery request lets D-Bus start BlueZ on startup or explicit Retry.
-                let _ = timeout(Duration::from_secs(5), session.default_adapter()).await;
-            }
-            let req = self.rx.recv().await.context("Bus closed")?;
-            activate = req.key == "refresh";
-            self.idle(req).await;
-        }
-    }
-
-    async fn watch(&mut self, session: &bluer::Session, system: &zbus::Connection) -> Result<()> {
-        let mut catalog = Catalog::new(session);
-        let mut retry = connection::LinkRetry::default();
-        loop {
-            // Keep the Device1 subscription alive while a read is retried.
-            // A BlueZ owner change still cancels this watch and clears the link.
-            let device = match catalog.refresh().await {
-                Ok(pairs) => self.use_pairs(pairs),
-                Err(error) => {
-                    self.retry_bluez_read(error, &mut retry).await?;
-                    continue;
-                }
-            };
-            retry.observe(device.as_ref().map(bluer::Device::address));
-            if let Some(device) = device {
-                retry.listen(system, &device).await;
-                self.manage_link(device, &mut catalog, &mut retry).await?;
-            } else {
-                self.wait_for_change(catalog.changed(), &mut retry).await?;
-            }
-        }
-    }
-
-    fn use_pairs(&mut self, pairs: Option<Vec<Pair>>) -> Option<bluer::Device> {
-        let powered = pairs.is_some();
-        self.state.pairs = pairs.unwrap_or_default();
-        self.restore.observe(&self.state.pairs);
-        let chosen = self
-            .state
-            .pairs
-            .iter()
-            .filter(|p| p.connected)
-            .min_by_key(|p| Some(&p.id) != self.preferred.as_ref())
-            .or(match self.state.pairs.as_slice() {
-                [one] => Some(one),
-                _ => None,
-            });
-        let active = chosen
-            .filter(|p| p.connected)
-            .and_then(|p| p.device.clone());
-        // Preserve manual overrides across an AACP retry on the same Bluetooth link.
-        let current = chosen.map(|p| p.id.clone());
-        if active.is_none() || current != self.state.current {
-            self.trigger = Default::default();
-        }
-        self.state.current = current;
-        let name = chosen.map(|p| p.name.clone()).unwrap_or_default();
-        let status = match (powered, self.state.pairs.len()) {
-            (false, _) => "radio",
-            (_, 0) => "unpaired",
-            (_, 1) => "offline",
-            _ => "multiple",
-        };
-        self.reset(status);
-        self.state.name = name;
-        self.apply_preferences();
-        active
-    }
-
     async fn select(&mut self, req: &Request) -> Result<()> {
         let pair = self.pair(req.text.as_deref())?;
         pair.connect().await?;
@@ -454,34 +309,6 @@ impl App<'_> {
             }
             "refresh" => Ok(()),
             _ => Err(anyhow::anyhow!("AirPods disconnected")),
-        }
-    }
-
-    async fn manage_link(
-        &mut self,
-        device: bluer::Device,
-        catalog: &mut Catalog<'_>,
-        retry: &mut connection::LinkRetry,
-    ) -> Result<()> {
-        if retry.waiting() {
-            self.reset("unavailable");
-            return self.wait_for_change(catalog.changed(), retry).await;
-        }
-        self.reset("sync");
-        self.state.name = self.pair(self.state.current.as_deref())?.name.clone();
-        self.publish()?;
-        match self.connected(device, catalog, retry).await {
-            Ok(()) => {
-                // The next catalog read decides whether this pair went away.
-                self.reset("starting");
-                self.publish()
-            }
-            Err(e) => {
-                eprintln!("AACP session ended: {e}");
-                retry.failed(self.state.session.status == "ready");
-                self.reset("unavailable");
-                self.wait_for_change(catalog.changed(), retry).await
-            }
         }
     }
 
