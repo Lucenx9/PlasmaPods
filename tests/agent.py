@@ -15,11 +15,11 @@ with tempfile.TemporaryDirectory() as tmp:
     git("init", "--quiet", "-b", "main")
     git("commit", "--allow-empty", "-qm", "base")
     base = git("rev-parse", "HEAD")
-    git("switch", "-qc", "agents/issue-12")
+    git("switch", "-qc", "bugfix/issue-12")
     issue = root / ".git/issue.json"
     issue.write_text(json.dumps({"number": 12, "state": "open", "labels": [{"name": "ready-for-agent"}]}))
 
-    def check(ok, branch="agents/issue-12"):
+    def check(ok, branch="bugfix/issue-12"):
         result = subprocess.run([script, "policy", base, branch, str(issue)], cwd=root,
                                 capture_output=True, text=True)
         assert result.returncode == (0 if ok else 1), result
@@ -40,9 +40,11 @@ with tempfile.TemporaryDirectory() as tmp:
     check(False)
     add("tests/protocol.rs")
     check(True)
-    check(False, "agents/issue-13")
-    check(False, "agents/typo")
-    check(False, "AGENTS/issue-12")
+    add("CHANGELOG.md")
+    check(True)
+    check(False, "bugfix/issue-13")
+    check(False, "bugfix/issue-typo")
+    check(False, "BUGFIX/issue-12")
     approval = issue.read_text()
     issue.write_text(json.dumps({"number": 12, "state": "open", "labels": [
         {"name": "ready-for-agent"}, {"name": "hardware"}]}))
@@ -60,6 +62,7 @@ with tempfile.TemporaryDirectory() as tmp:
     issue.write_text('{"number":12,"state":"open","labels":[]}')
     check(False)
     check(True, "maintenance/ci")
+    check(True, "bugfix/stale-warning")
 
     # Run the reviewed local hook against synthetic push destinations.
     hook = script.parent.parent / ".githooks/pre-push"
@@ -75,17 +78,17 @@ with tempfile.TemporaryDirectory() as tmp:
         assert local.read_bytes() == hook.with_name("pre-commit").read_bytes()
         hook = root / ".git/hooks/pre-push"
         head = git("rev-parse", "HEAD")
-        branch = "refs/heads/agents/issue-12"
+        branch = "refs/heads/bugfix/issue-12"
         def push(target, ok):
             line = f"{branch} {head} refs/heads/{target} {base}\n"
             result = subprocess.run([hook], input=line, cwd=root, text=True, capture_output=True)
             assert result.returncode == (0 if ok else 1), result
 
-        push("agents/issue-12", False)
-        (root / ".git/plasmapods-verified").write_text("refs/heads/agents/issue-13 " + head)
-        push("agents/issue-12", False)
+        push("bugfix/issue-12", False)
+        (root / ".git/plasmapods-verified").write_text("refs/heads/bugfix/issue-13 " + head)
+        push("bugfix/issue-12", False)
         (root / ".git/plasmapods-verified").write_text(branch + " " + head)
-        push("agents/issue-12", True)
+        push("bugfix/issue-12", True)
         push("main", False)
-        push("agents/issue-13", False)
+        push("bugfix/issue-13", False)
 print("Agent scope, issue, regression and branch checks passed")

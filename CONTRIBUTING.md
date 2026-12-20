@@ -14,7 +14,7 @@ cd PlasmaPods
 
 ## Bug fixes
 
-Reproduce the problem with a synthetic packet, private D-Bus service or demo widget. Add a failing test, make one focused change and prove the test now passes. Use a short-lived branch from current main. Automated contributors follow [the agent guide](docs/agents/automation.md). Reviewers should inspect the regression itself and what the CI logs actually ran.
+Reproduce the problem with a synthetic packet, private D-Bus service or demo widget. Add a failing test, make one focused change and prove the test now passes. Use a short-lived branch from current main named as [Conventional Branch 1.1.0](https://conventionalbranch.org/), such as `bugfix/stale-warning`, and write commit subjects and PR titles as [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/), for example `fix(service): keep pending edits on reconnect`. Automated contributors follow [the agent guide](docs/agents/automation.md). Reviewers should inspect the regression itself and what the CI logs actually ran.
 
 1. Install the [build requirements](README.md#requirements), Git, rustup and Python 3.11 or later. Rust is pinned in `rust-toolchain.toml`.
 2. Run `cargo build --locked` and `./scripts/check`. This includes the widget in supported languages, private Bluetooth and media scenarios, version checks, translation coverage and idle resource limits.
@@ -24,7 +24,7 @@ Reproduce the problem with a synthetic packet, private D-Bus service or demo wid
 
 ## Releases
 
-1. Set the intended version with `./scripts/version set 0.1.0-beta.5` and review the changes through a PR. After checks pass on main, a maintainer pushes the matching annotated tag. Never move a published tag.
+1. Set the intended version with `./scripts/version set 0.1.0-beta.5`, move the `Unreleased` entries in `CHANGELOG.md` under a heading with that version and today's date, update the comparison links, and review the changes through a PR. After checks pass on main, a maintainer pushes the matching annotated tag. Never move a published tag.
 2. Wait for the release workflow to publish the tested packages and build attestations. Beta tags create prereleases.
 3. From that tagged revision, run `./scripts/release-checksum` with an authenticated GitHub CLI. It verifies the archive and checksum manifest against the release workflow, tag and commit, then prints the archive entry. Stop if verification fails.
 4. Review the printed entry in a separate PR for `packaging/releases.sha256`. Use one recommended release for the installer, APT, DNF and Pacman. Each line contains a lowercase SHA-256 digest, two spaces and `vVERSION/plasmapods-linux-x86_64.tar.gz`. The per-user updater skips prereleases for users already on a stable version. Before promoting a beta after a stable release, remember that all three package repositories follow the first entry. An empty list [pauses distribution](docs/packaging.md#publish-the-signed-repositories).

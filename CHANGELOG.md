@@ -1,0 +1,104 @@
+# Changelog
+
+All notable changes to PlasmaPods are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- A notification after an update when PlasmaPods finds legacy preferences ([#221](https://github.com/Lucenx9/PlasmaPods/pull/221)).
+- A retry for the HD microphone after a reconnect times out ([#215](https://github.com/Lucenx9/PlasmaPods/pull/215)).
+- A link to the KDE Store listing in the README ([#192](https://github.com/Lucenx9/PlasmaPods/pull/192)).
+
+### Changed
+
+- Pickers, the press-and-hold cycle, toggles, sliders and listening modes keep showing a choice until the AirPods confirm it ([#230](https://github.com/Lucenx9/PlasmaPods/pull/230)–[#237](https://github.com/Lucenx9/PlasmaPods/pull/237)).
+- **Apply profile** replaces pending manual choices, while app rules and reconnect presets keep them ([#238](https://github.com/Lucenx9/PlasmaPods/pull/238)).
+- Saved controls are replayed once per Bluetooth connection ([#207](https://github.com/Lucenx9/PlasmaPods/pull/207)).
+- The HD microphone is offered only on models whose firmware can record ([#218](https://github.com/Lucenx9/PlasmaPods/pull/218)).
+- The AirPods Max 2 listening mode cycle is labelled as a widget default ([#201](https://github.com/Lucenx9/PlasmaPods/pull/201)).
+- Toggle menus open below their toggle, and pairs with the same or long names are easier to tell apart ([#212](https://github.com/Lucenx9/PlasmaPods/pull/212), [#227](https://github.com/Lucenx9/PlasmaPods/pull/227)).
+- Refreshed popup listening modes, pair title and playback icons ([#226](https://github.com/Lucenx9/PlasmaPods/pull/226)).
+
+### Fixed
+
+- A setting the AirPods accepted but PlasmaPods could not save now shows a warning ([#239](https://github.com/Lucenx9/PlasmaPods/pull/239)).
+- Listening profile rules survive blank or padded application IDs and delayed replies ([#193](https://github.com/Lucenx9/PlasmaPods/pull/193), [#196](https://github.com/Lucenx9/PlasmaPods/pull/196), [#200](https://github.com/Lucenx9/PlasmaPods/pull/200)).
+- The HD microphone stays open across brief audio gaps, accepts larger packets and waits for FFmpeg before capture ([#195](https://github.com/Lucenx9/PlasmaPods/pull/195), [#210](https://github.com/Lucenx9/PlasmaPods/pull/210), [#216](https://github.com/Lucenx9/PlasmaPods/pull/216)).
+- Stereo balance is kept during conversations and through Bluetooth readback, and AACP is retried on reconnect ([#198](https://github.com/Lucenx9/PlasmaPods/pull/198), [#199](https://github.com/Lucenx9/PlasmaPods/pull/199)).
+- A lowered conversation volume is restored after the link drops, the output vanishes or the mixer fails repeatedly ([#205](https://github.com/Lucenx9/PlasmaPods/pull/205), [#208](https://github.com/Lucenx9/PlasmaPods/pull/208), [#219](https://github.com/Lucenx9/PlasmaPods/pull/219)).
+- Volume and mute controls reset when the audio output disappears ([#206](https://github.com/Lucenx9/PlasmaPods/pull/206)).
+- Reconnect presets stay in step with the Bluetooth link ([#202](https://github.com/Lucenx9/PlasmaPods/pull/202)).
+- An unconfirmed Adaptive level is marked, and a manual listening mode confirmed late is still saved ([#203](https://github.com/Lucenx9/PlasmaPods/pull/203), [#209](https://github.com/Lucenx9/PlasmaPods/pull/209)).
+- Sliders no longer jump back on late reports and stay with the pair that received the press ([#204](https://github.com/Lucenx9/PlasmaPods/pull/204), [#217](https://github.com/Lucenx9/PlasmaPods/pull/217), [#228](https://github.com/Lucenx9/PlasmaPods/pull/228)).
+- Pickers show repeated readings after a reversal or rapid changes ([#225](https://github.com/Lucenx9/PlasmaPods/pull/225), [#229](https://github.com/Lucenx9/PlasmaPods/pull/229)).
+- Battery history consent is saved before readings are cleared, and the battery tooltip survives a service reset ([#222](https://github.com/Lucenx9/PlasmaPods/pull/222), [#224](https://github.com/Lucenx9/PlasmaPods/pull/224)).
+- The Store widget starts the service when DNF needs setup and keeps the setup warning ([#213](https://github.com/Lucenx9/PlasmaPods/pull/213), [#223](https://github.com/Lucenx9/PlasmaPods/pull/223)).
+- The tray's Conversation Awareness action is labelled and confirms a chosen default ([#211](https://github.com/Lucenx9/PlasmaPods/pull/211)).
+
+## [0.1.0-beta.5] - 2026-12-17
+
+### Added
+
+- Install the service from the widget on Linux x86-64 with Plasma 6.3 or later, and check your version under **About and updates**.
+- Signed APT, DNF and Pacman repositories, offered by the installer.
+- Forget local PlasmaPods data for a confirmed pair.
+- Charging and optimized battery states in the Plasma tooltip.
+
+### Changed
+
+- Controls, microphone side and HD microphone mode are remembered per pair.
+- Keyboard navigation reaches every settings picker.
+- Manual listening choices are respected when apps change.
+
+### Fixed
+
+- Auto Pause no longer resumes a different track.
+- The HD microphone stays available between calls and when apps open Bluetooth input first.
+- Sliders and pickers keep the latest choice through late AirPods reports.
+
+## [0.1.0-beta.4] - 2026-12-13
+
+### Added
+
+- The HD microphone (Experimental) in the standard microphone menu.
+- Native music apps in listening profiles.
+
+### Changed
+
+- Off mode on AirPods Pro 2 and 3 requires confirmed permission.
+
+### Fixed
+
+- MPRIS players are matched and resumed reliably, including native apps and players that share an executable.
+- Install and upgrade work on Atomic desktops and with noexec temporary mounts.
+- Conversation volume is restored on shutdown.
+- Panel activation is accessible.
+
+## [0.1.0-beta.3] - 2026-12-13
+
+### Added
+
+- A one-command installer with daily updates that need no GitHub account.
+- An experimental PipeWire microphone in the AirPods input menu.
+- Auto Pause and resume, enabled on first use.
+
+### Fixed
+
+- Discovery resumes when BlueZ restarts.
+- Settings pages are reachable by keyboard.
+- Low-charge alerts follow the components in the latest report.
+
+## [0.1.0-beta.2] - 2026-12-13
+
+## [0.1.0-beta.1] - 2026-12-13
+
+[Unreleased]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.5...HEAD
+[0.1.0-beta.5]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.4...v0.1.0-beta.5
+[0.1.0-beta.4]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.3...v0.1.0-beta.4
+[0.1.0-beta.3]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.2...v0.1.0-beta.3
+[0.1.0-beta.2]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.1...v0.1.0-beta.2
+[0.1.0-beta.1]: https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.1
