@@ -48,9 +48,13 @@ ART
         metadata="$data/plasma/plasmoids/io.github.Lucenx9.PlasmaPods/metadata.json"
         if [[ -f $data/plasmapods-service.json ]]; then metadata="$data/plasmapods-service.json"; fi
         if current=$(widget_version "$metadata" 2>/dev/null) && [[ $current != 0.1.0-beta.2 ]]; then
-            echo "PlasmaPods is already installed. Checking for updates."
-            systemctl --user start --no-block plasmapods-update.service
-            exit 0
+            updater=$HOME/.local/bin/plasmapods-update
+            if [[ -f $updater && -x $updater ]]; then
+                echo "PlasmaPods is already installed. Checking for updates."
+                systemctl --user start --no-block plasmapods-update.service
+                exit 0
+            fi
+            mode=repair
         fi
     fi
 
@@ -60,6 +64,7 @@ ART
     tmp=$(mktemp -d "$HOME/.plasmapods-install.XXXXXXXX")
     trap 'rm -rf -- "$tmp"' EXIT
     cd "$tmp"
+    if [[ $mode == repair ]]; then cp "$metadata" previous.json; fi
     fetch=(curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180)
     "${fetch[@]}" --max-filesize 16384 "https://raw.githubusercontent.com/$repo/main/packaging/releases.sha256" > releases
     # The first entry is the recommended release for a new installation.
@@ -96,7 +101,21 @@ ART
         echo "Archive version does not match the verified release." >&2
         exit 1
     fi
-    if [[ $mode == store ]]; then
+    if [[ $mode == repair ]]; then
+        # Reuse the verified updater's ordering without requiring an installed key.
+        /usr/bin/python3 -I - "${path%/*}" <<'PY'
+import runpy, sys
+from pathlib import Path
+updater = runpy.run_path("plasmapods/scripts/update")
+current = updater["version"](updater["widget_tag"](Path("previous.json").read_bytes()))
+release = updater["version"](sys.argv[1])
+if release < current or (current[3] and not release[3]):
+    sys.exit("No valid PlasmaPods release available. Please retry later.")
+PY
+        options=(--prebuilt)
+        if [[ $metadata == "$data/plasmapods-service.json" ]]; then options+=(--service-only); fi
+        PLASMAPODS_UPDATE_FROM="$PWD/previous.json" ./plasmapods/scripts/install "${options[@]}"
+    elif [[ $mode == store ]]; then
         cd plasmapods
         if [[ $2 == user ]]; then
             ./scripts/install --prebuilt --service-only

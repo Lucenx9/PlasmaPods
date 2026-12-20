@@ -448,6 +448,21 @@ rm "$CURL_LOG"
 grep -F 'AirPods for KDE Plasma' "$tmp/banner"
 grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
 test ! -s "$CURL_LOG"
+# A leftover unit cannot start a missing updater.
+"${runner[@]}" rm "$HOME/.local/bin/plasmapods-update"
+"${runner[@]}" cp "$widget/metadata.json" "$HOME/previous.json"
+"${runner[@]}" sed -i 's/"Version": "[^"]*"/"Version": "99.0.0-beta.1"/' "$widget/metadata.json"
+if "${runner[@]}" bash <"$tmp/get"; then exit 1; fi
+grep -Fq '"Version": "99.0.0-beta.1"' "$widget/metadata.json"
+"${runner[@]}" mv "$HOME/previous.json" "$widget/metadata.json"
+"${runner[@]}" bash <"$tmp/get"
+test -x "$HOME/.local/bin/plasmapods-update"
+# Beta 4 has no installed signing key to bootstrap an update.
+"${runner[@]}" rm "$HOME/.local/bin/plasmapods-update" "$XDG_DATA_HOME/plasmapods-update.gpg"
+"${runner[@]}" sed -i 's/"Version": "[^"]*"/"Version": "0.1.0-beta.4"/' "$widget/metadata.json"
+"${runner[@]}" bash <"$tmp/get"
+diff -r plasmoid "$widget"
+test -x "$HOME/.local/bin/plasmapods-update"
 # Beta 2 must migrate without starting its old gh-dependent updater.
 "${runner[@]}" sed -i 's/"Version": "[^"]*"/"Version": "0.1.0-beta.2"/' "$widget/metadata.json"
 rm "$SYSTEMCTL_LOG"
@@ -474,6 +489,10 @@ diff -r plasmoid "$widget"
     "${runner[@]}" bash <"$tmp/get"
     grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
     test ! -s "$CURL_LOG"
+    "${runner[@]}" rm "$HOME/.local/bin/plasmapods-update"
+    "${runner[@]}" bash <"$tmp/get"
+    test -x "$HOME/.local/bin/plasmapods-update"
+    cmp plasmoid/metadata.json "$XDG_DATA_HOME/plasmapods-service.json"
     test ! -e "$XDG_DATA_HOME/plasma/plasmoids/$id"
 )
 
