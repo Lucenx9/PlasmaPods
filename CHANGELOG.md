@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Enable HD and keep stereo** no longer crashes WirePlumber 0.5.21 or earlier. On those versions it leaves headset switching to the system ([#PR](https://github.com/Lucenx9/PlasmaPods/pull/PR)).
+- **Enable HD and keep stereo** no longer crashes WirePlumber 0.5.21 or earlier. On those versions it leaves headset switching to the system ([#275](https://github.com/Lucenx9/PlasmaPods/pull/275)).
 - Battery runtime estimates now use fresh readings between minute samples and reset when the charge rises ([#265](https://github.com/Lucenx9/PlasmaPods/pull/265)).
 - Uninstalling stops a manual update even if the daily timer file is missing ([#257](https://github.com/Lucenx9/PlasmaPods/pull/257)).
 - The app rule editor keeps the latest assignment during a save and shows later changes from another client even after a quick reversal ([#256](https://github.com/Lucenx9/PlasmaPods/pull/256)).
