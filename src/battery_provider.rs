@@ -38,6 +38,7 @@ impl Battery {
 
 pub struct Provider {
     levels: watch::Sender<Option<u8>>,
+    stop: watch::Sender<()>,
     unavailable: watch::Receiver<bool>,
 }
 
@@ -51,31 +52,35 @@ impl Provider {
         let device = format!("{adapter}/dev_{}", address.to_string().replace(':', "_"));
         let (levels, mut updates) = watch::channel(None);
         let (status, unavailable) = watch::channel(false);
+        let (stop, mut stopped) = watch::channel(());
         tokio::spawn(async move {
             let Ok(bus) = bus else {
                 status.send_replace(true);
                 return;
             };
             while updates.changed().await.is_ok() {
-                if updates.borrow_and_update().is_none() {
+                // Ignore older stops. Leave any new level change for the next iteration.
+                stopped.mark_unchanged();
+                if updates.borrow().is_none() {
                     continue;
                 }
                 let active = publish(&bus, &adapter, &device, updates.clone());
                 // Dropping the dedicated connection removes this provider in BlueZ,
                 // including when registration has not yet returned.
                 let failed = tokio::select! {
-                    _ = updates.wait_for(Option::is_none) => false,
+                    _ = stopped.changed() => false,
                     result = active => result.is_err(),
                 };
                 if failed {
                     status.send_replace(true);
-                    let _ = updates.wait_for(Option::is_none).await;
+                    let _ = stopped.changed().await;
                 }
                 status.send_replace(false);
             }
         });
         Self {
             levels,
+            stop,
             unavailable,
         }
     }
@@ -87,8 +92,14 @@ impl Provider {
             .copied()
             .min()
             .filter(|_| enabled);
-        self.levels
-            .send_if_modified(|old| std::mem::replace(old, level) != level);
+        // A quick off/on can replace None before the worker sees it.
+        if self
+            .levels
+            .send_if_modified(|old| std::mem::replace(old, level) != level)
+            && level.is_none()
+        {
+            self.stop.send_replace(());
+        }
     }
 
     pub async fn unavailable(&mut self) -> bool {
