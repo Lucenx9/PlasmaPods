@@ -21,7 +21,7 @@ impl Discharge {
             .iter()
             .filter_map(|trend| {
                 trend.estimate(now)?;
-                Some(trend.samples.back()?.0 + Duration::from_secs(MAX_GAP + 1))
+                Some(trend.latest?.0 + Duration::from_secs(MAX_GAP + 1))
             })
             .min()
     }
@@ -34,12 +34,13 @@ impl Discharge {
 
 #[derive(Default)]
 struct Trend {
+    latest: Option<(Duration, u8)>,
     samples: std::collections::VecDeque<(Duration, u8)>,
 }
 
 impl Trend {
     fn interval(&self, now: Duration, level: u8) -> Option<Duration> {
-        let &(time, previous) = self.samples.back()?;
+        let (time, previous) = self.latest?;
         if level > previous {
             return None;
         }
@@ -48,21 +49,27 @@ impl Trend {
 
     fn observe(&mut self, now: Duration, level: Option<u8>) {
         let Some(level) = level else {
-            self.samples.clear();
+            *self = Self::default();
             return;
         };
-        match self.interval(now, level).map(|d| d.as_secs()) {
-            Some(0..60) => return,
-            Some(60..=MAX_GAP) => self
-                .samples
-                .retain(|(time, _)| now - *time <= Duration::from_secs(3600)),
-            _ => self.samples.clear(),
+        if !matches!(self.interval(now, level), Some(gap) if gap.as_secs() <= MAX_GAP) {
+            self.samples.clear();
         }
-        self.samples.push_back((now, level));
+        // Throttle the history window, but check every Reading for gaps and increases.
+        self.latest = Some((now, level));
+        self.samples
+            .retain(|(time, _)| now - *time <= Duration::from_secs(3600));
+        if self
+            .samples
+            .back()
+            .is_none_or(|(time, _)| (now - *time).as_secs() >= 60)
+        {
+            self.samples.push_back((now, level));
+        }
     }
 
     fn estimate(&self, now: Duration) -> Option<(u64, u64)> {
-        let &(end, level) = self.samples.back()?;
+        let (end, level) = self.latest?;
         if self.samples.len() < 3 || now.checked_sub(end)?.as_secs() > MAX_GAP {
             return None;
         }

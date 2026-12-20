@@ -392,3 +392,20 @@ fn malformed_reports_leave_the_entire_device_unchanged() {
         reject(&invalid_level);
     }
 }
+
+#[test]
+fn discharge_tracks_fresh_readings_between_samples() {
+    let mut device = Device::default();
+    let mut discharge = Discharge::default();
+    let seconds = std::time::Duration::from_secs;
+    for (time, level) in [(0, 85), (300, 82), (900, 80), (930, 79)] {
+        assert!(device.receive(&[4, 0, 4, 0, 4, 0, 1, 4, 1, level, 2, 0]));
+        discharge.record(&device, seconds(time));
+    }
+    assert_eq!(discharge.next_expiry(seconds(930)), Some(seconds(1831)));
+    assert_eq!(discharge.estimate(0, seconds(930)), Some((23, 204)));
+    // A rise from 79 back to the last minute sample still ends the discharge.
+    assert!(device.receive(&[4, 0, 4, 0, 4, 0, 1, 4, 1, 80, 2, 0]));
+    discharge.record(&device, seconds(960));
+    assert_eq!(discharge.estimate(0, seconds(960)), None);
+}
