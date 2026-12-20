@@ -43,6 +43,13 @@ Item {
         engine.connectSource(command)
     }
 
+    function probeAfterFailure(code) {
+        failure = code
+        // A newly installed service changes the next action to Start. Keep the error.
+        method = ""
+        run("probe")
+    }
+
     function finish(data) {
         const action = running
         running = ""
@@ -58,9 +65,7 @@ Item {
         if (partial) updatesIncomplete = true
         if (!connected) {
             if (!ok) {
-                failure = code === 78 && !partial ? 1 : code || 1
-                method = ""
-                run("probe")
+                probeAfterFailure(code === 78 && !partial ? 1 : code || 1)
                 return
             }
             // Avoid a second Wait while one is in flight. Otherwise wake the idle bridge now.
@@ -73,13 +78,12 @@ Item {
         }
     }
 
-    Timer {
-        id: timeout
+    readonly property Timer timeout: Timer {
         interval: 10000
         onTriggered: {
             if (root.running === "connecting") {
                 root.running = ""
-                root.run("probe")
+                root.probeAfterFailure(1)
                 return
             }
             engine.disconnectSource(root.command)
