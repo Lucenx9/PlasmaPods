@@ -37,6 +37,14 @@ impl Startup {
 }
 
 impl App<'_> {
+    pub(super) fn apply_saved_controls(&mut self, microphone: Option<u8>) {
+        self.state.saved_controls = self.prefs.controls(self.preference_key().as_deref());
+        self.state.microphone_side = microphone.filter(|side| *side <= 2);
+        self.state
+            .session
+            .reconcile_control_saves(&self.state.saved_controls, self.state.microphone_side);
+    }
+
     pub(super) async fn choose_control(
         &mut self,
         key: &str,
@@ -54,7 +62,7 @@ impl App<'_> {
         let saved = self.remember_control(key, value);
         // A pinned preset can skip the save without resolving a manual choice.
         if saved.is_err() || self.state.saved_controls.get(key) == Some(&value) {
-            self.state.session.report_control_save(key, saved);
+            self.state.session.report_control_save(key, value, saved);
         }
         Ok(())
     }

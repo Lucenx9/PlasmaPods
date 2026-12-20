@@ -17,7 +17,9 @@ impl App<'_> {
             next.set_microphone_side(address, side);
             self.commit_preferences(next)
         };
-        self.state.session.report_control_save("microphone", saved);
+        self.state
+            .session
+            .report_control_save("microphone", side, saved);
         Ok(())
     }
 

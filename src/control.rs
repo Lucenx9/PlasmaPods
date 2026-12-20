@@ -1,6 +1,7 @@
 use crate::Device;
 use anyhow::{Result, ensure};
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 #[derive(Default, Serialize)]
 pub struct Session {
@@ -10,7 +11,7 @@ pub struct Session {
     pub device: Device,
     pub error: String,
     #[serde(skip)]
-    save_errors: std::collections::BTreeMap<String, String>,
+    save_errors: BTreeMap<String, (u8, String)>,
     #[serde(skip)]
     thresholds: crate::battery::Alerts,
     pub alerts: bool,
@@ -76,13 +77,36 @@ impl Session {
 
     // A failed save cannot reject a write that already went out. SetFor must
     // return the revision so the widget keeps the choice until Wait catches up.
-    pub fn report_control_save(&mut self, key: &str, saved: Result<()>) {
+    pub fn report_control_save(&mut self, key: &str, value: u8, saved: Result<()>) {
         if let Err(error) = saved {
             self.error = error.to_string();
-            self.save_errors.insert(key.to_owned(), self.error.clone());
-        } else if let Some(resolved) = self.save_errors.remove(key)
+            self.save_errors
+                .insert(key.to_owned(), (value, self.error.clone()));
+        } else if let Some((_, resolved)) = self.save_errors.remove(key)
             && self.error == resolved
         {
+            self.show_save_error();
+        }
+    }
+
+    // A settings file can be saved without including a previously failed choice.
+    pub fn reconcile_control_saves(
+        &mut self,
+        controls: &BTreeMap<String, u8>,
+        microphone: Option<u8>,
+    ) {
+        let mut resolved = false;
+        self.save_errors.retain(|key, (value, message)| {
+            let saved = if key == "microphone" {
+                microphone
+            } else {
+                controls.get(key).copied()
+            };
+            let matches = saved == Some(*value);
+            resolved |= matches && self.error == *message;
+            !matches
+        });
+        if resolved {
             self.show_save_error();
         }
     }
@@ -94,7 +118,7 @@ impl Session {
             .save_errors
             .values()
             .next()
-            .cloned()
+            .map(|(_, message)| message.clone())
             .unwrap_or_default();
     }
 

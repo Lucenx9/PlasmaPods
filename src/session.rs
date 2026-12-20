@@ -373,8 +373,7 @@ impl App<'_> {
         self.state.session.set_alerts(prefs.alerts);
         self.state.restore = prefs.preset.is_some();
         self.state.remembered_hd = prefs.remembered_hd;
-        self.state.saved_controls = self.prefs.controls(self.preference_key().as_deref());
-        self.state.microphone_side = prefs.microphone_side.filter(|side| *side <= 2);
+        self.apply_saved_controls(prefs.microphone_side);
         self.state.profiles = self
             .preference_key()
             .and_then(|id| self.prefs.profiles.get(&id).cloned())

@@ -44,13 +44,6 @@ async fn save_failure_after_control_write() -> Result<()> {
         app.request(req, None, &mut startup).await?;
         let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
         let result = reply.await?.map_err(|error| error.to_string());
-        eprintln!(
-            "{key}: revision={} reading={} pendingEdits={} error={} reply={result:?}",
-            state["revision"],
-            state["device"]["settings"][key],
-            state["device"]["pendingEdits"],
-            state["error"]
-        );
         assert_eq!(result, Ok(state["revision"].as_u64().unwrap()));
         assert_eq!(state["error"], "Could not save settings");
         assert_eq!(state["device"]["settings"][key], 1);
@@ -179,5 +172,63 @@ async fn returning_to_the_saved_microphone_side_clears_its_warning() -> Result<(
     );
     app.choose_microphone_side(1, None).await?;
     assert_eq!(serde_json::to_value(&app.state)?["error"], "");
+    Ok(())
+}
+
+#[tokio::test]
+async fn recovered_store_clears_only_choices_it_persisted() -> Result<()> {
+    use std::{env, fs, path::PathBuf};
+    let Some(root) = env::var_os("PLASMAPODS_TEST_RECOVERY") else {
+        let tmp = tempfile::tempdir()?;
+        let status = Command::new(env::current_exe()?)
+            .args([
+                "--exact",
+                std::thread::current().name().unwrap(),
+                "--nocapture",
+            ])
+            .env("XDG_CONFIG_HOME", tmp.path())
+            .env("PLASMAPODS_TEST_RECOVERY", tmp.path())
+            .status()
+            .await?;
+        assert!(status.success());
+        return Ok(());
+    };
+    assert_eq!(env::var_os("XDG_CONFIG_HOME").as_ref(), Some(&root));
+    let blocker = PathBuf::from(root).join("plasmapods");
+    fs::File::create_new(&blocker)?;
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.demo = false;
+    let id = pair.preference_key();
+    app.prefs.remember_control(id.clone(), "personal", 1);
+    app.apply_preferences();
+    app.choose_control("personal", 0, None).await?;
+    app.choose_microphone_side(0, None).await?;
+    fs::remove_file(blocker)?;
+
+    // Pause writes the last committed preferences, without either failed choice.
+    app.preference("pause", 0)?;
+    let persisted = Preferences::load();
+    persisted.ensure_loaded()?;
+    assert!(!persisted.get(Some(&id)).pause);
+    assert_eq!(persisted.controls(Some(&id))["personal"], 1);
+    assert_eq!(persisted.get(Some(&id)).microphone_side, None);
+    assert_eq!(app.state.session.error, "Could not save settings");
+
+    // Persist the failed choices one at a time, without more AACP commands.
+    let mut next = app.prefs.clone();
+    next.set_microphone_side(id.clone(), 0);
+    app.commit_preferences(next)?;
+    assert_eq!(app.state.session.error, "Could not save settings");
+    let mut next = app.prefs.clone();
+    next.remember_control(id.clone(), "personal", 0);
+    app.commit_preferences(next)?;
+    let persisted = Preferences::load();
+    assert_eq!(persisted.controls(Some(&id))["personal"], 0);
+    assert_eq!(persisted.get(Some(&id)).microphone_side, Some(0));
+    app.publish()?;
+    let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
+    assert_eq!(state["error"], "");
     Ok(())
 }

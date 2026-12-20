@@ -137,6 +137,8 @@ Flickable {
         }
         QQC.Label {
             objectName: "commandError"
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
             text: panel.api.failure || panel.api.errorMessage(panel.state.error)
             color: K.Theme.negativeTextColor
             textFormat: Text.PlainText
