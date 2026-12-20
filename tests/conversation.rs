@@ -789,3 +789,24 @@ async fn repeated_mixer_failure() -> Result<()> {
     worker.shutdown().await;
     Ok(())
 }
+
+#[test]
+fn mixer_errors_are_translatable() -> Result<()> {
+    pulse::isolated(check_mixer_errors)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn check_mixer_errors() -> Result<()> {
+    let pair = "00:11:22:33:44:55".parse()?;
+    fs::write("volume", "32768\n")?;
+    let sink = Sink::find(pair).await?;
+    fs::write("volume", "broken\n")?;
+    let malformed = Sink::find(pair).await.unwrap_err();
+    fs::remove_file("pactl")?;
+    let missing = sink.set("mute", 1).await.unwrap_err();
+    assert_eq!(
+        [malformed.to_string(), missing.to_string()],
+        ["Audio output unavailable"; 2]
+    );
+    Ok(())
+}
