@@ -116,6 +116,19 @@ TestCase {
         }
     }
 
+    function test_default_output_fits_with_wear_status_and_microphone() {
+        const device = Object.assign({}, bridge.state.device, {positions:["inEar", "inCase"]})
+        bridge.state = Object.assign({}, bridge.state, {
+            device, current:"a", pairs:[{id:"a", name:"Buds"}, {id:"b", name:"Max"}],
+            language:2, hdMic:"active", default_output:true, codec:"AAC"
+        })
+        verify(waitForPolish(panel.Window.window))
+        const status = findChild(panel, "connectionStatus")
+        compare(status.text, "Uno indossato, uno nella custodia · Uscita predefinita · AAC")
+        verify(!status.truncated)
+        verify(status.contentWidth <= status.width + 1)
+    }
+
     function test_pair_title_aligns_with_sections() {
         bridge.state = Object.assign({}, bridge.state, {name: "AirPods Pro 2", current: "a",
                                                         pairs: [{id: "a", name: "AirPods Pro 2"}, {id: "b", name: "Max"}]})

@@ -13,7 +13,11 @@ Flickable {
     readonly property bool ready: api.ready
     readonly property bool showOfflinePairs: ["offline","unavailable","multiple"].includes(state.status)
     readonly property string title: state.name || "PlasmaPods"
-    readonly property string sub: [state.demo ? "Demo" : "", placement(), state.codec].filter(Boolean).join(" · ")
+    readonly property string sub: [
+        state.demo ? "Demo" : "", placement(),
+        api.multiple && output.available && state.default_output ? api.translate("Default output") : "",
+        state.codec
+    ].filter(Boolean).join(" · ")
     function placement() {
         const pair = device?.positions
         if (!pair || api.headphones) return api.translate("Connected")
@@ -95,7 +99,17 @@ Flickable {
                 RowLayout {
                     visible: !panel.preferences
                     Rectangle { implicitWidth: 7; implicitHeight: 7; radius: 4; color: K.Theme.positiveTextColor }
-                    QQC.Label { text: panel.sub; font.pixelSize: 12; opacity: 0.85; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText }
+                    QQC.Label {
+                        objectName: "connectionStatus"
+                        text: panel.sub
+                        font.pixelSize: 12
+                        opacity: 0.85
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                    }
                 }
             }
             QQC.ToolButton {
