@@ -105,13 +105,13 @@ impl App<'_> {
         self.commit_preferences(next)
     }
 
-    pub(super) fn commit_preferences(&mut self, next: Preferences) -> Result<()> {
-        self.save_preferences(&next)?;
+    pub(super) fn commit_preferences(&mut self, mut next: Preferences) -> Result<()> {
+        self.save_preferences(&mut next)?;
         self.prefs = next;
         self.apply_preferences();
         Ok(())
     }
-    pub(super) fn save_preferences(&self, next: &Preferences) -> Result<()> {
+    pub(super) fn save_preferences(&self, next: &mut Preferences) -> Result<()> {
         if !self.state.demo {
             next.save().context("Could not save settings")?
         }
