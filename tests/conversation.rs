@@ -30,6 +30,15 @@ async fn check_output_controls(pair: bluer::Address) -> Result<()> {
     worker.shutdown().await;
     assert_eq!(fs::read_to_string("volume")?, "16513 8257\n");
 
+    // A successful slider edit wins even when it matches the temporary cap.
+    fs::write("volume", "32768 16384\n")?;
+    let worker = Conversation::new(pair);
+    worker.limit(25, true).await;
+    wait_for("16384 8192").await?;
+    worker.set_volume(25).await?;
+    worker.shutdown().await;
+    assert_eq!(fs::read_to_string("volume")?, "16384 8192\n");
+
     // The widget slider keeps a manual balance instead of resetting it.
     for levels in ["32768 16384\n", "81920 40960\n"] {
         fs::write("volume", levels)?;
@@ -733,16 +742,21 @@ fn conversation_recovers_from_a_transient_mixer_error() -> Result<()> {
 #[tokio::main(flavor = "current_thread")]
 async fn mixer_error() -> Result<()> {
     fs::write("volume", "40000\n")?;
-    for failure in ["fail-write", "fail-read"] {
-        let worker = lower_volume().await?;
-        fs::write(failure, "")?;
-        worker.limit(100, false).await;
-        wait_for("40000")
-            .await
-            .with_context(|| format!("volume stayed low after {failure}"))?;
-        worker.shutdown().await;
-        fs::remove_file("failed")?;
-        fs::remove_file(failure)?;
+    for slider in [false, true] {
+        for failure in ["fail-write", "fail-read"] {
+            let worker = lower_volume().await?;
+            fs::write(failure, "")?;
+            if slider {
+                assert!(worker.set_volume(45).await.is_err());
+            }
+            worker.limit(100, false).await;
+            wait_for("40000")
+                .await
+                .with_context(|| format!("volume stayed low after {failure}, slider={slider}"))?;
+            worker.shutdown().await;
+            fs::remove_file("failed")?;
+            fs::remove_file(failure)?;
+        }
     }
     // A failed write during shutdown races with a manual volume change.
     let worker = lower_volume().await?;
