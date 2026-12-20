@@ -122,8 +122,13 @@ impl Session {
         self.save_errors.clear();
     }
 
-    // The panel has one error label. A mode update can retire mode feedback,
-    // but it cannot resolve an unsaved control choice.
+    // The panel has one error label. Keep unsaved choices visible until resolved.
+    pub fn report_error(&mut self, message: &str) {
+        if self.save_errors.is_empty() {
+            self.error = message.into();
+        }
+    }
+
     fn show_save_error(&mut self) {
         self.error = self
             .save_errors
@@ -149,7 +154,7 @@ impl Session {
         {
             self.show_save_error();
             if expected.is_some_and(|expected| mode != expected) {
-                self.error = "AirPods selected a different listening mode".into();
+                self.report_error("AirPods selected a different listening mode");
             }
         }
         let low_charge = if self.alerts && frame.starts_with(&[4, 0, 4, 0, 4, 0]) {
@@ -173,7 +178,7 @@ impl Session {
         let waiting = self.pending_mode().is_some();
         self.device.pending_edits.expire(now);
         if waiting && self.pending_mode().is_none() {
-            self.error = "AirPods did not confirm the listening mode".into();
+            self.report_error("AirPods did not confirm the listening mode");
         }
     }
 

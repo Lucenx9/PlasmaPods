@@ -139,7 +139,13 @@ Flickable {
             objectName: "commandError"
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
-            text: panel.api.failure || panel.api.errorMessage(panel.state.error)
+            text: {
+                const warning = panel.api.errorMessage(panel.state.error)
+                const failure = panel.api.failure
+                const unsaved = panel.state.error === "Could not save settings" || panel.state.error === "Device unavailable"
+                if (unsaved && failure && warning !== failure) return warning + "\n" + failure
+                return failure || warning
+            }
             color: K.Theme.negativeTextColor
             textFormat: Text.PlainText
             wrapMode: Text.Wrap

@@ -62,20 +62,24 @@ impl App<'_> {
         self.wear_change(address, before, event.pause).await;
     }
 
-    fn update_readings(&mut self, frame: &[u8]) {
+    pub(super) fn update_readings(&mut self, frame: &[u8]) {
         if frame.starts_with(&[4, 0, 4, 0, 0x1d, 0])
             && let Some(alias) = &self.state.session.device.details.alias
         {
             self.state.name.clone_from(alias);
         }
         if frame.starts_with(&[4, 0, 4, 0, 4, 0]) && self.record_battery().is_err() {
-            self.state.session.error = "Battery history unavailable".into();
+            self.state
+                .session
+                .report_error("Battery history unavailable");
         }
     }
 
     async fn on_ready(&mut self, link: &Link) {
         if self.state.proximity && link.send(crate::proximity::REQUEST).await.is_err() {
-            self.state.session.error = "Could not request proximity keys".into();
+            self.state
+                .session
+                .report_error("Could not request proximity keys");
         }
         if self.state.popup {
             self.notify_once(link.device.address());

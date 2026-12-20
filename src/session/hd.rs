@@ -35,7 +35,7 @@ impl App<'_> {
             return true;
         }
         if self.control("microphone", side, link).await.is_err() {
-            self.state.session.error = "Could not send command".into();
+            self.state.session.report_error("Could not send command");
             return false;
         }
         true

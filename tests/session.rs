@@ -43,6 +43,20 @@ fn mode_reports_override_requests_and_other_frames_do_not_confirm_them() {
 }
 
 #[test]
+fn mode_feedback_preserves_an_unsaved_choice_until_retry() {
+    let mut session = Session::new("ready", false);
+    session.report_control_save("level", 0, Err(anyhow::anyhow!("Could not save settings")));
+    session.sent("mode", 2);
+    session.expire_edits(session.edit_deadline().unwrap());
+    assert_eq!(session.error, "Could not save settings");
+    session.sent("mode", 2);
+    session.report(TRANSPARENT);
+    assert_eq!(session.error, "Could not save settings");
+    session.report_control_save("level", 0, Ok(()));
+    assert!(session.error.is_empty());
+}
+
+#[test]
 fn pause_only_on_removal_when_enabled() {
     let mut session = Session::new("sync", true);
     let both = &[4, 0, 4, 0, 6, 0, 0, 0];

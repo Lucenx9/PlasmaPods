@@ -13,7 +13,9 @@ impl App<'_> {
             self.restore_manual_mode(link).await
         };
         if result.is_err() {
-            self.state.session.error = "Could not restore listening settings".into();
+            self.state
+                .session
+                .report_error("Could not restore listening settings");
         }
     }
 
@@ -100,7 +102,9 @@ impl App<'_> {
                 self.consume_restore(startup);
             }
         } else {
-            self.state.session.error = "Could not apply listening profile".into();
+            self.state
+                .session
+                .report_error("Could not apply listening profile");
         }
     }
 }
