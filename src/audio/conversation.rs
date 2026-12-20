@@ -197,7 +197,7 @@ impl Fade {
 
 enum Update {
     Limit(Level, bool),
-    Manual(oneshot::Sender<()>),
+    Manual(u8, oneshot::Sender<Result<()>>),
 }
 
 pub struct Conversation {
@@ -249,13 +249,13 @@ impl Conversation {
             .await;
     }
     // Serialize a slider change after any in-flight pactl request.
-    pub async fn manual(&self) -> Result<()> {
+    pub async fn set_volume(&self, volume: u8) -> Result<()> {
         let (tx, rx) = oneshot::channel();
         self.updates
-            .send(Update::Manual(tx))
+            .send(Update::Manual(volume, tx))
             .await
-            .context("Audio output unavailable")?;
-        Ok(rx.await?)
+            .context(super::AUDIO_UNAVAILABLE)?;
+        rx.await.context(super::AUDIO_UNAVAILABLE)?
     }
 }
 
@@ -300,11 +300,21 @@ impl Transition {
     }
 }
 
-async fn update(active: &mut Option<Transition>, address: bluer::Address, change: Update) {
+async fn update(
+    active: &mut Option<Transition>,
+    pending: &mut Option<Fade>,
+    address: bluer::Address,
+    change: Update,
+) {
     match change {
-        Update::Manual(done) => {
-            *active = None;
-            let _ = done.send(());
+        Update::Manual(volume, done) => {
+            let result = async { Sink::find(address).await?.set("volume", volume).await }.await;
+            // A failed slider edit leaves the previous volume ours to restore.
+            if result.is_ok() {
+                *active = None;
+                *pending = None;
+            }
+            let _ = done.send(result);
         }
         Update::Limit(limit, start) => {
             if let Some(current) = active {
@@ -363,7 +373,7 @@ async fn run(
         if let Some(fade) = pending.take() {
             pending = fade.relink(address, give_up).await;
         }
-        update(&mut active, address, change).await;
+        update(&mut active, &mut pending, address, change).await;
     }
     match active {
         Some(current) => current.fade.restore(address).await,
