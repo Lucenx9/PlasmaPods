@@ -21,6 +21,9 @@ AirPods widget for KDE Plasma 6.3+. A Rust 1.94 user service (`src/`, edition 20
 - Prove a bug with an isolated regression that fails first, then make the smallest fix. Check every caller of the function you change.
 - Prefer deleting or reusing code. Justify each new abstraction with a concrete requirement or a demonstrated failure.
 - Keep one concern per PR. Put the behaviour change, its tests and any affected glossary, ADR or doc update in the same PR. Include before and after evidence and the checks you ran.
+- Write every commit subject and PR title as [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope)!: description`, imperative and lowercase after the colon. Use `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci` or `chore`; the scope is optional (`service`, `widget`, `packaging`). Mark a break with `!` and a `BREAKING CHANGE:` footer, which the version-skew contract below should make rare.
+- Name branches as [Conventional Branch 1.1.0](https://conventionalbranch.org/): `type/description` in lowercase letters, digits and single hyphens, (`bugfix/stale-warning`). Use `feature`, `bugfix`, `hotfix`, `release` or `chore`. `bugfix/issue-N` belongs to `./scripts/agent claim`.
+- Record each user-visible change under `## [Unreleased]` in `CHANGELOG.md` in the same PR, as [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) describes: one plain line in Added, Changed, Deprecated, Removed, Fixed or Security, with the PR link. Refactors, tests and contributor docs need no entry.
 - Every user-visible string, including each error the service returns over D-Bus, needs English and Italian in `plasmoid/contents/ui/Translations.js`. New service errors also go in `ERRORS` in `tests/translations.py`.
 
 ## Contracts agents get wrong

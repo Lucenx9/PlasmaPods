@@ -29,7 +29,7 @@ case "$2" in
     repos/Lucenx9/PlasmaPods/issues/37) echo "$issue" ;;
     repos/Lucenx9/PlasmaPods/issues\?*) echo "[[$issue]]" ;;
     repos/Lucenx9/PlasmaPods/git/refs)
-        [[ $4 == ref=refs/heads/agents/issue-37 ]]
+        [[ $4 == ref=refs/heads/bugfix/issue-37 ]]
         git --git-dir="$FAKE_ORIGIN" update-ref "${4#ref=}" "${6#sha=}" 0000000000000000000000000000000000000000
         echo '{}' ;;
     *) exit 88 ;;
@@ -49,7 +49,7 @@ test "$(grep -h 'Claimed #37' "$tmp/"?.log | wc -l)" = 1
 for name in a b; do
     cd "$tmp/$name"
     test -z "$(./scripts/agent ready)"
-    if [[ $(git branch --show-current) == agents/* ]]; then
+    if [[ $(git branch --show-current) == bugfix/issue-* ]]; then
         mkdir tests
         echo 'print("synthetic regression")' >tests/example.py
         git add tests/example.py
@@ -57,7 +57,7 @@ for name in a b; do
         if git push -q origin HEAD 2>"$tmp/error"; then exit 8; fi
         grep -q 'Run ./scripts/agent verify' "$tmp/error"
         git fetch -q origin
-        ./scripts/agent policy "$(git rev-parse origin/main)" agents/issue-37
+        ./scripts/agent policy "$(git rev-parse origin/main)" bugfix/issue-37
         if git push -q origin HEAD:main 2>"$tmp/error"; then exit 9; fi
         grep -q 'only to its matching' "$tmp/error"
     fi
