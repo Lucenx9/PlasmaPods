@@ -29,9 +29,10 @@ ColumnLayout {
         // A matching Reading does not prevent retrying a rejected Apply.
         property int rejectedRevision: -1
         readonly property int selection: Math.max(0, draft < 0 ? applied : draft) & available
-        // An explicit choice can match the default, but never resend an outstanding Apply.
+        // An explicit choice can match the default or retry an unconfirmed cycle.
         readonly property bool changed: selection !== (applied & available) || draftRevision === rejectedRevision ||
-            (!appliedCycle.inFlight.length && !appliedCycle.pending && view.api.isDefault("cycle"))
+            (!appliedCycle.inFlight.length && (appliedCycle.pending
+                ? appliedCycle.pending.state === "unconfirmed" : view.api.isDefault("cycle")))
         onVisibleChanged: if (!visible) draft = -1
         onAvailableChanged: if (draft >= 0) draft &= available
 
