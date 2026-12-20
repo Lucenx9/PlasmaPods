@@ -52,7 +52,7 @@ echo "Linked with libwireplumber {version}"
     stub.chmod(0o700)
 
 
-def released_manager(version, pauses, after=""):
+def released_manager(version, pauses, after="", initial="true"):
     # Releases up to 0.5.21 can crash when the pause removes autoswitch hooks
     # while one of their events is queued (upstream 7e1a888, 40f4423).
     with tempfile.TemporaryDirectory() as tmp:
@@ -63,13 +63,16 @@ if [ -n "${3:-}" ]; then echo "$3" >> writes; echo "$3" > value; fi
 echo "Value: $(cat value)"
 """)
         stub.chmod(0o700)
-        Path(tmp, "value").write_text("true")
+        Path(tmp, "value").write_text(initial)
         stub_manager(tmp, version, after=after)
         env = dict(PATH=tmp + os.pathsep + os.environ["PATH"], XDG_RUNTIME_DIR=tmp)
         result = sp.run(["sh", GUARD], input="pause\n", capture_output=True, text=True,
                         env=env, cwd=tmp, timeout=5)
         writes = Path(tmp, "writes")
-        if pauses:
+        if initial == "false":
+            assert (result.returncode, result.stdout) == (0, "ready\n"), result
+            assert not writes.exists()
+        elif pauses:
             assert (result.returncode, result.stdout) == (0, "locked\nready\n"), result
             assert writes.read_text() == "false\ntrue\n"
         else:
@@ -231,6 +234,8 @@ if __name__ == "__main__":
     # A failed or hung probe is not evidence of a fixed manager.
     released_manager("0.5.22", False, "exit 2")
     released_manager("0.5.22", False, "exec sleep 10")
+    # An existing opt-out needs no write, so any version can use it.
+    released_manager("0.5.21", False, initial="false")
     interrupted_policy("false")
     interrupted_policy("false (Saved: false)")
     build = sp.check_output(["cargo", "test", "--locked", "--bin", "plasmapods",
