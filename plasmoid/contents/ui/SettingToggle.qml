@@ -6,12 +6,12 @@ Toggle {
     property alias available: request.available
     property alias reported: request.reported
     readonly property bool sending: request.sending
-    signal accepted(bool value)
+    signal accepted(bool value, double published)
 
     function track(value) { return request.track(value) }
-    function acceptReset() {
+    function acceptReset(published) {
         const finish = track(false)
-        finish(true)
+        finish(true, published)
     }
 
     objectName: setting
@@ -22,6 +22,6 @@ Toggle {
         id: request
         api: control.api
         setting: control.setting
-        onAccepted: value => control.accepted(value)
+        onAccepted: (value, published) => control.accepted(value, published)
     }
 }

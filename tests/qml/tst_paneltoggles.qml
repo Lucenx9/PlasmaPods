@@ -142,19 +142,66 @@ TestCase {
         compare(commands.length, 0)
     }
 
-    function test_repeated_target() {
+    function test_pause_after_coalesced_reversal_data() {
+        return [{tag: "reply-first"}, {tag: "wait-first", waitFirst: true}, {tag: "late-off", late: true}]
+    }
+
+    function test_pause_after_coalesced_reversal(data) {
+        const button = findChild(panel, "pause")
+        report({revision: 41})
+        mouseClick(button)
+        if (!data.late) replies[0]({value: "42"})
+        mouseClick(button)
+        if (!data.waitFirst) replies[1]({value: "43"})
+        // Wait coalesces Off and On into a single unchanged On value.
+        report({revision: 43})
+        if (data.waitFirst) replies[1]({value: "43"})
+        verify(button.enabledValue)
+        // Another client turns pause off after both commands settled.
+        report({revision: 44, pause: false})
+        verify(!button.enabledValue)
+        if (data.late) replies[0]({value: "42"})
+        mouseClick(button)
+        compare(commands[2], ["demo-0", "pause", "1"])
+    }
+
+    function test_pause_earlier_snapshot_before_reversal_reply() {
+        const button = findChild(panel, "pause")
+        report({revision: 41})
+        mouseClick(button)
+        replies[0]({value: "42"})
+        mouseClick(button)
+        report({revision: 42, pause: false})
+        verify(button.enabledValue)
+        replies[1]({value: "43"})
+        verify(button.enabledValue)
+        report({revision: 43, pause: true})
+        compare(bridge.autoPause.requests.length, 0)
+        verify(button.enabledValue)
+    }
+
+    function test_repeated_target_data() {
+        return [{tag: "revision"}, {tag: "legacy", legacy: true}]
+    }
+
+    function test_repeated_target(data) {
+        const snapshot = (revision, fields = {}) => report(Object.assign({revision: data.legacy ? undefined : revision}, fields))
+        snapshot(1)
         const button = findChild(panel, "pause")
         button.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Space)
-        report({muted: true})
+        snapshot(2, {muted: true})
         keyClick(Qt.Key_Space)
         keyClick(Qt.Key_Space)
         compare(commands.map(args => args[2]), ["0", "1", "0"])
-        report({pause: false})
-        report()
+        snapshot(3, {pause: false})
+        snapshot(4)
         verify(!button.enabledValue)
-        report({pause: false})
-        report()
+        snapshot(5, {pause: false})
+        snapshot(6)
+        if (!data.legacy) {
+            for (let i = 0; i < 3; ++i) replies[i]({value: String(i + 3)})
+        }
         verify(button.enabledValue)
     }
 

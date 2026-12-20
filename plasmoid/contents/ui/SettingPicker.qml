@@ -52,7 +52,7 @@ Picker {
         choices = choices.concat([choice])
         const target = picker
         api.send(key, amount, (accepted, published) => {
-            if (reset) reset(accepted)
+            if (reset) reset(accepted, published)
             if (!target) return
             const position = target.choices.indexOf(choice)
             if (position < 0) return

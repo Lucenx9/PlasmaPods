@@ -16,11 +16,11 @@ ColumnLayout {
         setting: "proximity"
         symbol: "network-bluetooth"
         text: view.api.translate("Show nearby AirPods")
-        onAccepted: value => {
+        onAccepted: (value, published) => {
             // Disabling proximity clears both options, even if Wait skips the off state.
             if (value) return
-            lidPopup.acceptReset()
-            autoConnect.acceptReset()
+            lidPopup.acceptReset(published)
+            autoConnect.acceptReset(published)
         }
     }
     QQC.Label {
