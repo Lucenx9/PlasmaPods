@@ -93,6 +93,10 @@ fn report(state: &Value, diagnostics: bool) -> Value {
 }
 
 async fn run(args: &[&str]) -> Result<()> {
+    let action = match args {
+        [] | ["status"] | ["diagnostics"] => None,
+        _ => Some(command(args)?),
+    };
     let bus = zbus::Connection::session().await?;
     let api = zbus::Proxy::new(&bus, SERVICE, "/PlasmaPods", SERVICE).await?;
     let raw: String = api
@@ -100,13 +104,7 @@ async fn run(args: &[&str]) -> Result<()> {
         .await
         .context("PlasmaPods service unavailable")?;
     let state: Value = serde_json::from_str(&raw)?;
-    if matches!(args, [] | ["status"] | ["diagnostics"]) {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&report(&state, args == ["diagnostics"]))?
-        );
-    } else {
-        let (key, value) = command(args)?;
+    if let Some((key, value)) = action {
         if key == "eraseAllHistory" {
             let _: String = api.call("Set", &(key, value)).await?;
             return Ok(());
@@ -115,6 +113,11 @@ async fn run(args: &[&str]) -> Result<()> {
             .as_str()
             .context("Select a pair in PlasmaPods first")?;
         let _: String = api.call("SetFor", &(current, key, value)).await?;
+    } else {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report(&state, args == ["diagnostics"]))?
+        );
     }
     Ok(())
 }
