@@ -104,14 +104,29 @@ fn a_reading_overrides_an_allow_off_retry_after_expiry() {
     assert_eq!(session.device.settings["allowOff"], 1);
 }
 
+fn assert_allow_off_settled(session: &Session) {
+    let device = &serde_json::to_value(session).unwrap()["device"];
+    assert_eq!(device["settings"]["allowOff"], 0);
+    assert_eq!(device["pendingEdits"], json!({}));
+    assert_eq!(device["sent"], json!({}));
+}
+
 #[test]
 fn one_reading_confirms_duplicate_allow_off_writes() {
     let mut session = session();
     session.sent("allowOff", 0);
     session.sent("allowOff", 0);
     session.report(&OFF_BLOCKED).unwrap();
-    assert_eq!(published(&session), json!({}));
-    assert_eq!(session.device.settings["allowOff"], 0);
+    assert_allow_off_settled(&session);
+}
+
+#[test]
+fn a_rejected_allow_off_retry_clears_the_sent_hint() {
+    let mut session = session();
+    session.sent("allowOff", 1);
+    session.sent("allowOff", 1);
+    session.report(&OFF_BLOCKED).unwrap();
+    assert_allow_off_settled(&session);
 }
 
 #[test]
@@ -120,8 +135,7 @@ fn the_latest_allow_off_choice_confirms_a_reversal_immediately() {
     session.sent("allowOff", 1);
     session.sent("allowOff", 0);
     session.report(&OFF_BLOCKED).unwrap();
-    assert_eq!(published(&session), json!({}));
-    assert_eq!(session.device.settings["allowOff"], 0);
+    assert_allow_off_settled(&session);
 }
 
 #[test]

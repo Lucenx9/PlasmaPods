@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An unconfirmed Adaptive level is marked, and a manual listening mode confirmed late is still saved ([#203](https://github.com/Lucenx9/PlasmaPods/pull/203), [#209](https://github.com/Lucenx9/PlasmaPods/pull/209)).
 - Sliders no longer jump back on late reports and stay with the pair that received the press ([#204](https://github.com/Lucenx9/PlasmaPods/pull/204), [#217](https://github.com/Lucenx9/PlasmaPods/pull/217), [#228](https://github.com/Lucenx9/PlasmaPods/pull/228)).
 - Pickers show repeated readings after a reversal or rapid changes ([#225](https://github.com/Lucenx9/PlasmaPods/pull/225), [#229](https://github.com/Lucenx9/PlasmaPods/pull/229)).
+- Beta 5 widgets show the latest Allow Off reading once the choice settles, and the CLI shows pending modes from Beta 5 services ([#250](https://github.com/Lucenx9/PlasmaPods/pull/250)).
 - Battery history consent is saved before readings are cleared, and the battery tooltip survives a service reset ([#222](https://github.com/Lucenx9/PlasmaPods/pull/222), [#224](https://github.com/Lucenx9/PlasmaPods/pull/224)).
 - The Store widget starts the service when DNF needs setup and keeps the setup warning ([#213](https://github.com/Lucenx9/PlasmaPods/pull/213), [#223](https://github.com/Lucenx9/PlasmaPods/pull/223)).
 - The tray's Conversation Awareness action is labelled and confirms a chosen default ([#211](https://github.com/Lucenx9/PlasmaPods/pull/211)).
