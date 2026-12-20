@@ -359,6 +359,12 @@ test ! -e "$result"
 "$scripts/uninstall"
 "$scripts/install" --prebuilt --no-auto-update
 test "$(grep -c -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG")" = 1
+# A manual update can still be running when the timer file is missing.
+rm "$XDG_CONFIG_HOME/systemd/user/plasmapods-update.timer"
+touch "$tmp/fail-stop"
+if "$scripts/uninstall"; then echo "Removed files despite a failed updater stop" >&2; exit 1; fi
+test -x "$HOME/.local/bin/plasmapods-update"
+rm "$tmp/fail-stop"
 "$scripts/uninstall"
 for file in "$XDG_DATA_HOME/plasmapods-update.gpg" "$HOME"/.local/bin/plasmapods{,-cli,-update} "$widget" "$XDG_CONFIG_HOME"/systemd/user/plasmapods-update.{timer,service} \
     "$XDG_DATA_HOME/kglobalaccel/$id.desktop" "$XDG_CONFIG_HOME/systemd/user/plasmapods.service"; do
