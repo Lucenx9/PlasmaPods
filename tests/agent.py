@@ -45,6 +45,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check(False, "bugfix/issue-13")
     check(False, "bugfix/issue-typo")
     check(False, "BUGFIX/issue-12")
+    check(False, "agents/issue-12")
     approval = issue.read_text()
     issue.write_text(json.dumps({"number": 12, "state": "open", "labels": [
         {"name": "ready-for-agent"}, {"name": "hardware"}]}))
@@ -91,4 +92,7 @@ with tempfile.TemporaryDirectory() as tmp:
         push("bugfix/issue-12", True)
         push("main", False)
         push("bugfix/issue-13", False)
+        legacy = f"refs/heads/agents/issue-12 {head} refs/heads/main {base}\n"
+        result = subprocess.run([hook], input=legacy, cwd=root, text=True, capture_output=True)
+        assert result.returncode == 1, result
 print("Agent scope, issue, regression and branch checks passed")

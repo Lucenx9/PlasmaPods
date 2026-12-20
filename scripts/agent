@@ -58,6 +58,7 @@ def claim(number):
 
 
 def policy(base, branch, fixture=None):
+    require(not branch.lower().startswith("agents/"), "agents/ branches are retired; claim again")
     if not branch.lower().startswith(PREFIX):
         return
     match = re.fullmatch(re.escape(PREFIX) + r"([1-9][0-9]*)", branch)
