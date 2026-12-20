@@ -65,6 +65,10 @@ impl Fade {
     fn begin(sink: &Sink, level: Level) -> Option<Self> {
         let original = sink.raw?;
         let expected = original[0].max(original[1]);
+        // Manual changes can lower amplified audio, but never restore it automatically.
+        if expected > 65536 {
+            return None;
+        }
         let mut fade = Self {
             name: sink.name.clone(),
             index: sink.index,

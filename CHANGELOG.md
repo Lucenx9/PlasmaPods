@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Listening profile rules survive blank or padded application IDs and delayed replies ([#193](https://github.com/Lucenx9/PlasmaPods/pull/193), [#196](https://github.com/Lucenx9/PlasmaPods/pull/196), [#200](https://github.com/Lucenx9/PlasmaPods/pull/200)).
 - The HD microphone stays open across brief audio gaps, accepts larger packets and waits for FFmpeg before capture ([#195](https://github.com/Lucenx9/PlasmaPods/pull/195), [#210](https://github.com/Lucenx9/PlasmaPods/pull/210), [#216](https://github.com/Lucenx9/PlasmaPods/pull/216)).
 - Stereo balance is kept during conversations and through Bluetooth readback, and AACP is retried on reconnect ([#198](https://github.com/Lucenx9/PlasmaPods/pull/198), [#199](https://github.com/Lucenx9/PlasmaPods/pull/199)).
+- Lowering the volume from above 100% preserves the left and right channel balance ([#261](https://github.com/Lucenx9/PlasmaPods/pull/261)).
 - A lowered conversation volume is restored after the link drops, the output vanishes or the mixer fails repeatedly ([#205](https://github.com/Lucenx9/PlasmaPods/pull/205), [#208](https://github.com/Lucenx9/PlasmaPods/pull/208), [#219](https://github.com/Lucenx9/PlasmaPods/pull/219)).
 - Rerunning the installer restores a missing per-user updater, including for the KDE Store service ([#262](https://github.com/Lucenx9/PlasmaPods/pull/262)).
 - Volume and mute controls reset when the audio output disappears ([#206](https://github.com/Lucenx9/PlasmaPods/pull/206)).

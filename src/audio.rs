@@ -86,11 +86,9 @@ fn output_levels(
     channel_map: Option<&str>,
     peak: u64,
 ) -> Option<[u32; 2]> {
-    if peak > 65536 {
-        return None;
-    }
+    let peak = u32::try_from(peak).ok()?;
     if channels.values().all(|c| c["value"] == peak) {
-        return Some([peak as u32; 2]);
+        return Some([peak; 2]);
     }
     let (first, second) = channel_map?.split_once(',')?;
     if channels.len() != 2 || first == second {
