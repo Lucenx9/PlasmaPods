@@ -1079,3 +1079,6 @@ async fn reconnect_clears_toggle_edits_and_replays_saved_choices() -> Result<()>
     assert_eq!(published(&app), serde_json::json!({}));
     Ok(())
 }
+
+#[path = "control_saving.rs"]
+mod control_saving;

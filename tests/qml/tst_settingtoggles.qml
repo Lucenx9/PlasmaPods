@@ -98,6 +98,70 @@ TestCase {
         compare(commands[2], ["demo-0", "history", "0"])
     }
 
+    function test_unsaved_control_data() {
+        return [
+            {tag: "en", language: 1, warning: "Could not save settings"},
+            {tag: "it", language: 2, warning: "Impossibile salvare le impostazioni"}
+        ]
+    }
+
+    function test_unsaved_control(data) {
+        const language = data.language
+        report({revision: 1, language, device: {pendingEdits: {}}})
+        const button = open("Audio", "personal")
+        mouseClick(button)
+        compare(commands, [["demo-0", "remember.personal", "0"]])
+        const error = "Could not save settings"
+        replies[0]({value: "2"})
+        verify(!button.enabledValue, "Off stays visible before Wait catches up")
+        const pendingEdits = {personal: {value: 0, state: "sent"}}
+        report({revision: 2, language, error, device: {pendingEdits}})
+        verify(!button.enabledValue && button.text.endsWith(bridge.translate("sent")))
+        const warning = findChild(panel, "commandError")
+        verify(warning.visible)
+        compare(warning.text, data.warning)
+        compare(warning.Accessible.role, Accessible.AlertMessage)
+        compare(warning.Accessible.name, data.warning)
+        const device = {settings: {personal: 0}, pendingEdits: {}}
+        report({revision: 3, language, error, device})
+        verify(!button.enabledValue && !button.text.endsWith(bridge.translate("sent")))
+        report({revision: 4, language, error, device, pause: false})
+        verify(warning.visible)
+        compare(warning.text, data.warning)
+        report({revision: 5, language, error: "", device, pause: false, savedControls: {personal: 0}})
+        verify(!warning.visible)
+        compare(warning.text, "")
+        verify(!button.enabledValue)
+        compare(commands.length, 1)
+    }
+
+    function test_unsaved_control_reset_data() {
+        return [{tag: "switch", current: "demo-1"}, {tag: "reconnect", current: "demo-0"}]
+    }
+
+    function test_unsaved_control_reset(data) {
+        const error = "Could not save settings"
+        const device = {settings: {personal: 0}, pendingEdits: {}}
+        report({revision: 41, error, device})
+        let button = open("Audio", "personal")
+        const warning = findChild(panel, "commandError")
+        verify(warning.visible)
+        mouseClick(button)
+        verify(button.enabledValue)
+        compare(commands, [["demo-0", "remember.personal", "1"]])
+        if (data.tag === "reconnect") {
+            bridge.publish(test, {revision: 43, status: "offline", current: data.current, error: ""})
+            verify(!warning.visible)
+        }
+        report({revision: 44, current: data.current, device, error: ""})
+        if (data.tag === "reconnect") button = open("Audio", "personal")
+        verify(!button.enabledValue && !warning.visible)
+        // The reply for the previous session arrives after the new Reading.
+        replies[0]({value: "42"})
+        verify(!button.enabledValue && !warning.visible)
+        compare(commands.length, 1)
+    }
+
     function test_crown_until_reply() {
         const model = {number: "A2096", controls: ["crown"]}
         report({revision: 1, device: {model, settings: {crown: 0}, pendingEdits: {}}})

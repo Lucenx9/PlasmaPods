@@ -1,6 +1,7 @@
 use crate::Device;
 use anyhow::{Result, ensure};
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 #[derive(Default, Serialize)]
 pub struct Session {
@@ -9,6 +10,8 @@ pub struct Session {
     #[serde(flatten, serialize_with = "crate::edits::publish_device")]
     pub device: Device,
     pub error: String,
+    #[serde(skip)]
+    save_errors: BTreeMap<String, (u8, String)>,
     #[serde(skip)]
     thresholds: crate::battery::Alerts,
     pub alerts: bool,
@@ -60,16 +63,74 @@ impl Session {
         if self.pending_mode().is_none() {
             self.device.pending_edits.discard("mode");
         }
-        self.error.clear();
+        self.show_save_error();
     }
 
     pub fn sent(&mut self, key: &str, value: u8) {
         if key == "mode" {
-            self.error.clear();
+            self.show_save_error();
             self.device.pending_edits.write("mode", value);
         } else {
             self.device.mark_sent(key, value);
         }
+    }
+
+    // A failed save cannot reject a write that already went out. SetFor must
+    // return the revision so the widget keeps the choice until Wait catches up.
+    pub fn report_control_save(&mut self, key: &str, value: u8, saved: Result<()>) {
+        if let Err(error) = saved {
+            self.error = error.to_string();
+            self.save_errors
+                .insert(key.to_owned(), (value, self.error.clone()));
+        } else if let Some((_, resolved)) = self.save_errors.remove(key)
+            && self.error == resolved
+        {
+            self.show_save_error();
+        }
+    }
+
+    // A settings file can be saved without including a previously failed choice.
+    pub fn reconcile_control_saves(
+        &mut self,
+        controls: &BTreeMap<String, u8>,
+        microphone: Option<u8>,
+    ) {
+        let mut resolved = false;
+        self.save_errors.retain(|key, (value, message)| {
+            let saved = if key == "microphone" {
+                microphone
+            } else {
+                controls.get(key).copied()
+            };
+            let matches = saved == Some(*value);
+            resolved |= matches && self.error == *message;
+            !matches
+        });
+        if resolved {
+            self.show_save_error();
+        }
+    }
+
+    pub fn clear_save_errors(&mut self) {
+        if self
+            .save_errors
+            .values()
+            .any(|(_, message)| message == &self.error)
+        {
+            self.error.clear();
+        }
+        self.save_errors.clear();
+    }
+
+    // The panel has one error label. A mode update can retire mode feedback,
+    // but it cannot resolve an unsaved control choice.
+    fn show_save_error(&mut self) {
+        self.error = self
+            .save_errors
+            .values()
+            .next()
+            .map(|(_, message)| message.clone())
+            .unwrap_or_default();
     }
 
     pub fn report(&mut self, frame: &[u8]) -> Option<Event> {
@@ -86,7 +147,7 @@ impl Session {
         if let Some(mode) = mode
             && self.pending_mode().is_none()
         {
-            self.error.clear();
+            self.show_save_error();
             if expected.is_some_and(|expected| mode != expected) {
                 self.error = "AirPods selected a different listening mode".into();
             }

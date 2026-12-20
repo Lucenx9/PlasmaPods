@@ -56,6 +56,7 @@ impl App<'_> {
 
     async fn clear_session_choices(&mut self, link: Option<&Link>) {
         self.state.save_pending_mode = None;
+        self.state.session.clear_save_errors();
         // Forget leaves the link open. Ignore further stem events until a new opt-in.
         self.state.session.device.stem = false;
         self.trigger = Default::default();

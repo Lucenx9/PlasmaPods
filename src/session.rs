@@ -373,8 +373,7 @@ impl App<'_> {
         self.state.session.set_alerts(prefs.alerts);
         self.state.restore = prefs.preset.is_some();
         self.state.remembered_hd = prefs.remembered_hd;
-        self.state.saved_controls = self.prefs.controls(self.preference_key().as_deref());
-        self.state.microphone_side = prefs.microphone_side.filter(|side| *side <= 2);
+        self.apply_saved_controls(prefs.microphone_side);
         self.state.profiles = self
             .preference_key()
             .and_then(|id| self.prefs.profiles.get(&id).cloned())
@@ -1140,7 +1139,7 @@ impl App<'_> {
         if let Some(link) = link {
             link.send(&frame).await.context("Could not send command")?;
         }
-        if link.is_some() || key == "stem" {
+        if !self.state.demo || key == "stem" {
             self.state.session.sent(key, value);
             self.schedule_readback(key);
         } else {

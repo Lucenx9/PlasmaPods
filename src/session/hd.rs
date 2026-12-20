@@ -10,12 +10,17 @@ impl App<'_> {
     ) -> Result<()> {
         let address = self.preference_key().context("Device unavailable")?;
         self.control("microphone", side, link).await?;
-        if self.state.microphone_side == Some(side) {
-            return Ok(());
-        }
-        let mut next = self.prefs.clone();
-        next.set_microphone_side(address, side);
-        self.commit_preferences(next)
+        let saved = if self.state.microphone_side == Some(side) {
+            Ok(())
+        } else {
+            let mut next = self.prefs.clone();
+            next.set_microphone_side(address, side);
+            self.commit_preferences(next)
+        };
+        self.state
+            .session
+            .report_control_save("microphone", side, saved);
+        Ok(())
     }
 
     // Returns false when the saved side could not be sent.
