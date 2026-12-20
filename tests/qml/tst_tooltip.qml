@@ -9,12 +9,85 @@ TestCase {
         function watch() {}
     }
 
+    function test_offline_reading_has_a_time_and_never_drives_the_panel() {
+        const seenAt = Date.now() - 60000
+        const time = Qt.formatDateTime(new Date(seenAt), "HH:mm:ss")
+        const sample = {seenAt, levels:[0,82,null], charging:[true,false,false]}
+        const offline = {status:"offline", current:"one", indicator:true, language:1,
+                         pairs:[{id:"one", name:"Buds"}], nearby:{one:sample}}
+        bridge.state = offline
+        compare(bridge.batteryTooltip, "Last BLE reading · " + time + "\nLeft 0% · Charging\nRight 82%\nCase —")
+        compare(bridge.tooltipTitle, "Buds")
+        compare(bridge.panelLevel, -1)
+        verify(!bridge.ready)
+        bridge.state = Object.assign({}, offline, {language:2})
+        compare(bridge.batteryTooltip, "Ultima lettura BLE · " + time + "\nSinistro 0% · In carica\nDestro 82%\nCustodia —")
+    }
+
+    function test_latest_nearby_pair_keeps_its_own_name_and_levels() {
+        const pairs = [{id:"one", name:"Buds"}, {id:"two", name:"Buds"}]
+        const seenAt = Date.now() - 10000
+        const one = {seenAt:seenAt - 5000, levels:[15,null,55]}
+        const two = {seenAt, levels:[null,87,31]}
+        const offline = {status:"multiple", language:1, current:null, pairs, nearby:{one,two}}
+        bridge.state = offline
+        compare(bridge.tooltipTitle, "Buds (2)")
+        verify(bridge.batteryTooltip.endsWith("\nLeft —\nRight 87%\nCase 31%"))
+        bridge.state = Object.assign({}, offline, {pairs:[pairs[1], pairs[0]]})
+        compare(bridge.tooltipTitle, "Buds (1)")
+        verify(bridge.batteryTooltip.endsWith("\nLeft —\nRight 87%\nCase 31%"))
+        bridge.state = Object.assign({}, offline, {nearby:{one}})
+        compare(bridge.tooltipTitle, "Buds (1)")
+        verify(bridge.batteryTooltip.endsWith("\nLeft 15%\nRight —\nCase 55%"))
+        bridge.state = Object.assign({}, offline, {nearby:{}})
+        compare(bridge.tooltipTitle, "PlasmaPods")
+        compare(bridge.batteryTooltip, "Open PlasmaPods")
+    }
+
+    function test_reconnect_keeps_the_numbered_pair_and_only_live_levels() {
+        const pairs = [{id:"one", name:"Buds"}, {id:"two", name:"Buds"}]
+        const nearby = {two:{seenAt:Date.now(), levels:[47,90,68]}}
+        const offline = {status:"offline", language:1, current:"two", pairs, nearby}
+        bridge.state = offline
+        compare(bridge.tooltipTitle, "Buds (2)")
+        verify(bridge.batteryTooltip.endsWith("Case 68%"))
+        bridge.state = Object.assign({}, offline, {status:"ready", name:"Buds", device:{levels:[45,88,null]}})
+        compare(bridge.tooltipTitle, "Buds (2)")
+        compare(bridge.batteryTooltip, "Left 45%\nRight 88%\nCase —")
+    }
+
+    function test_reconnect_and_proximity_opt_out() {
+        const pairs = [{id:"one", name:"Buds"}, {id:"two", name:"Other"}]
+        const seenAt = new Date(2026, 0, 12, 9, 15, 30).getTime()
+        const nearby = {one:{seenAt, levels:[30,34,68]}, two:{seenAt:seenAt + 1000, levels:[90,90,95]}}
+        const offline = {status:"offline", language:1, current:"one", pairs, nearby, nearby_ids:["one","two"]}
+        bridge.state = offline
+        compare(bridge.tooltipTitle, "Buds")
+        compare(bridge.batteryTooltip, "Last BLE reading · 09:15:30\nLeft 30%\nRight 34%\nCase 68%")
+        bridge.state = Object.assign({}, offline, {current:"two"})
+        compare(bridge.tooltipTitle, "Other")
+        compare(bridge.batteryTooltip, "Last BLE reading · 09:15:31\nLeft 90%\nRight 90%\nCase 95%")
+        bridge.state = Object.assign({}, offline, {status:"sync"})
+        compare(bridge.batteryTooltip, "Open PlasmaPods")
+        bridge.state = Object.assign({}, offline, {status:"ready", name:"Buds", device:{levels:[32,33,null]}})
+        compare(bridge.batteryTooltip, "Left 32%\nRight 33%\nCase —")
+        bridge.state = Object.assign({}, offline, {nearby_ids:["two"]})
+        compare(bridge.batteryTooltip, "Open PlasmaPods")
+        bridge.state = Object.assign({}, offline, {nearby:{two:nearby.two}})
+        compare(bridge.batteryTooltip, "Open PlasmaPods")
+        bridge.state = {}
+        compare(bridge.tooltipTitle, "PlasmaPods")
+        compare(bridge.batteryTooltip, bridge.translate("Open PlasmaPods"))
+    }
+
     function test_charging_is_per_component_and_requires_a_level() {
         const device = {levels:[0,80,null], charging:[true,false,true], optimized:[false,true,true]}
-        bridge.state = {status:"ready", current:"buds", language:1, device}
+        bridge.state = {status:"ready", current:"buds", name:"Buds", language:1, device}
+        compare(bridge.tooltipTitle, "Buds")
         compare(bridge.batteryTooltip, "Left 0% · Charging\nRight 80% · Optimized\nCase —")
-        bridge.state = {status:"ready", current:"buds", language:2, device, hdMic:"active"}
+        bridge.state = {status:"ready", current:"buds", name:"Buds", language:2, device, hdMic:"active"}
         compare(bridge.captureStatus, "Microfono in uso")
+        compare(bridge.tooltipTitle, "Microfono in uso")
         compare(bridge.batteryTooltip, "Sinistro 0% · In carica\nDestro 80% · Ottimizzata\nCustodia —")
         bridge.state = {status:"ready", current:"buds", language:2, device:{levels:[52,17,100], charging:[false,false,true]}}
         compare(bridge.batteryTooltip, "Sinistro 52%\nDestro 17%\nCustodia 100% · In carica")
