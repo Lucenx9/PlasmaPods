@@ -43,7 +43,7 @@ ColumnLayout {
 
     Connections {
         target: mic.api
-        function onCurrentChanged() { mic.forgetting = false; mic.choosing = false; options.close() }
+        function onPickerSessionChanged() { mic.forgetting = false; mic.choosing = false; options.close() }
     }
     onVisibleChanged: if (!visible) { choosing = false; options.close() }
     RowLayout {

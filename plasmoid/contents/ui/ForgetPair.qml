@@ -22,6 +22,7 @@ ColumnLayout {
     Connections {
         target: view.api
         function onCurrentChanged() { view.reset() }
+        function onPickerSessionChanged() { view.reset() }
     }
 
     SettingsButton {

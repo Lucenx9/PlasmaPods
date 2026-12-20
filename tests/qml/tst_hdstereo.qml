@@ -86,18 +86,19 @@ TestCase {
         verify(!retry.visible)
     }
 
-    function test_retry_closes_on_pair_change_and_reconnect() {
-        const failed = Object.assign({}, bridge.state, {hdMic: "failed", hdMicError: "noAudio", rememberedHD: "stereo"})
+    function test_retry_closes_on_session_change() {
+        const failed = Object.assign({}, bridge.state, {revision: 42, hdMic: "failed", hdMicError: "noAudio", rememberedHD: "stereo"})
         const retry = findChild(mic, "retryHD")
         const second = Object.assign({}, failed, {current: "second"})
-        for (const change of [second, {current: "first", status: "offline"}]) {
+        const restart = Object.assign({}, failed, {revision: 1})
+        for (const change of [second, restart, {current: "first", status: "offline", revision: 43}]) {
             bridge.publish(test, failed)
             verify(waitForPolish(mic))
             mouseClick(retry)
             verify(mic.choosing)
             bridge.publish(test, change)
             verify(!mic.choosing)
-            compare(retry.visible, change === second)
+            compare(retry.visible, change.status === "ready")
             bridge.publish(test, Object.assign({}, change, {status: "ready", hdMic: "ready", device: failed.device}))
             verify(!retry.visible && !mic.choosing)
         }

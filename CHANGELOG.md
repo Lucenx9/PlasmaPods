@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A service restart cancels held button presses and closes open toggle menus, microphone choices and the Forget pair confirmation ([#255](https://github.com/Lucenx9/PlasmaPods/pull/255)).
 - After you quickly switch a setting off and back on, the widget shows later changes from another client immediately ([#254](https://github.com/Lucenx9/PlasmaPods/pull/254)).
 - A control channel retry no longer reapplies saved settings over newer changes while another setting waits for a Reading ([#253](https://github.com/Lucenx9/PlasmaPods/pull/253)).
 - The widget clears stale toggle, rename and app rule requests and command errors when the service restarts with the same pair ([#252](https://github.com/Lucenx9/PlasmaPods/pull/252)).

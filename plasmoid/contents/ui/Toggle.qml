@@ -25,7 +25,7 @@ QQC.AbstractButton {
     Accessible.description: known ? explanation : root.api.translate("Status unavailable")
     Connections {
         target: root.api
-        function onCurrentChanged() { options.close() }
+        function onPickerSessionChanged() { options.close() }
     }
     onVisibleChanged: if (!visible) options.close()
     PairPressGuard { api: root.api; button: root }

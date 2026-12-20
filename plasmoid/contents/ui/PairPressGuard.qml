@@ -5,9 +5,12 @@ QtObject {
     id: guard
     required property Bridge api
     required property T.AbstractButton button
-    property string target: api.ready ? api.current : ""
+    property string target: ""
+    readonly property int session: api.pickerSession
     property bool held: false
-    onTargetChanged: {
+    onTargetChanged: cancelPress()
+    onSessionChanged: cancelPress()
+    function cancelPress() {
         if (!held) return
         // Drop keyboard focus before auto-repeat can start another press.
         button.focus = false

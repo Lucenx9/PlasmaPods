@@ -46,6 +46,19 @@ TestCase {
         tryCompare(dialog, "visible", false)
         compare(commands.length, 0)
     }
+    function test_restart_cancels_confirmation() {
+        bridge.state = Object.assign({}, bridge.state, {revision:42})
+        const dialog = openConfirmation()
+        const erase = findChild(dialog, "eraseData")
+        erase.forceActiveFocus(Qt.TabFocusReason)
+        keyPress(Qt.Key_Space)
+        verify(erase.pressed)
+        bridge.state = Object.assign({}, bridge.state, {revision:1})
+        keyRelease(Qt.Key_Space)
+        compare(commands, [])
+        tryCompare(dialog, "visible", false, 500)
+    }
+
     function test_reconnect_cancels_confirmation() {
         const dialog = openConfirmation()
         bridge.state = Object.assign({}, bridge.state, {status:"offline"})

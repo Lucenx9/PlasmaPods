@@ -28,7 +28,7 @@ TestCase {
         commands = []
     }
     function test_reconnect_data() {
-        return [{tag:"key"}, {tag:"mouse", mouse:true}, {tag:"refresh", same:true},
+        return [{tag:"key"}, {tag:"mouse", mouse:true}, {tag:"refresh", same:true}, {tag:"restart", restart:true},
                 {tag:"retry-to-connect", retry:true}, {tag:"action-only", unavailable:true}]
     }
     function test_reconnect(data) {
@@ -38,6 +38,7 @@ TestCase {
         if (data.retry) bridge.state = {status:"radio", pairs:[]}
         else if (data.unavailable) bridge.state = {status:"unavailable", current:"two", pairs:[{id:"two", name:"two"}]}
         else offline("one")
+        if (data.restart) bridge.state = Object.assign({}, bridge.state, {revision:42})
         const button = findChild(panel, "reconnect")
         tryVerify(() => button.visible && button.width > 0)
         verify(waitForPolish(panel))
@@ -47,7 +48,8 @@ TestCase {
             keyPress(Qt.Key_Space)
         }
         verify(button.pressed)
-        offline(data.same ? "one" : "two")
+        if (data.restart) bridge.state = Object.assign({}, bridge.state, {revision:1})
+        else offline(data.same ? "one" : "two")
         if (data.mouse) mouseRelease(button)
         else keyRelease(Qt.Key_Space)
         if (data.same) {
@@ -56,7 +58,7 @@ TestCase {
         }
         compare(commands, [])
         mouseClick(button)
-        compare(commands, [["SetFor", ["two", "connect", "1"]]])
+        compare(commands, [["SetFor", [data.restart ? "one" : "two", "connect", "1"]]])
     }
     function test_idle_focus() {
         report(["one","two"])
