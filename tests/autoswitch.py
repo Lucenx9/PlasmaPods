@@ -1,6 +1,7 @@
 """Run with python3 tests/autoswitch.py. Only the private policy manager is used."""
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess as sp
 import sys
@@ -38,6 +39,47 @@ def ready(parent):
     raise AssertionError("HD session did not acquire the policy")
 
 
+def stub_manager(folder, version, real=None, after=""):
+    # Answer the version query and pass anything else to the real manager.
+    stub = Path(folder, "wireplumber")
+    run = f'exec "{real}" "$@"' if real else "exit 2"
+    stub.write_text(f"""#!/bin/sh
+[ "${{1:-}}" = --version ] || {run}
+echo "Compiled with libwireplumber {version}"
+echo "Linked with libwireplumber {version}"
+{after}
+""")
+    stub.chmod(0o700)
+
+
+def released_manager(version, pauses, after="", initial="true"):
+    # Releases up to 0.5.21 can crash when the pause removes autoswitch hooks
+    # while one of their events is queued (upstream 7e1a888, 40f4423).
+    with tempfile.TemporaryDirectory() as tmp:
+        stub = Path(tmp, "wpctl")
+        stub.write_text("""#!/bin/sh
+set -eu
+if [ -n "${3:-}" ]; then echo "$3" >> writes; echo "$3" > value; fi
+echo "Value: $(cat value)"
+""")
+        stub.chmod(0o700)
+        Path(tmp, "value").write_text(initial)
+        stub_manager(tmp, version, after=after)
+        env = dict(PATH=tmp + os.pathsep + os.environ["PATH"], XDG_RUNTIME_DIR=tmp)
+        result = sp.run(["sh", GUARD], input="pause\n", capture_output=True, text=True,
+                        env=env, cwd=tmp, timeout=5)
+        writes = Path(tmp, "writes")
+        if initial == "false":
+            assert (result.returncode, result.stdout) == (0, "ready\n"), result
+            assert not writes.exists()
+        elif pauses:
+            assert (result.returncode, result.stdout) == (0, "locked\nready\n"), result
+            assert writes.read_text() == "false\ntrue\n"
+        else:
+            assert (result.returncode, result.stdout) == (1, ""), result
+            assert not writes.exists()
+
+
 def interrupted_policy(after_failure):
     # wpctl can report a missing key or failed update and still exit zero.
     with tempfile.TemporaryDirectory() as tmp:
@@ -69,6 +111,7 @@ esac
         stub.chmod(0o700)
         value = Path(tmp, "value")
         value.write_text("true")
+        stub_manager(tmp, "0.5.22")
         env = dict(PATH=tmp + os.pathsep + os.environ["PATH"], XDG_RUNTIME_DIR=tmp,
                    AFTER_FAILURE=after_failure)
         result = sp.check_output(["sh", GUARD], input="pause\n", text=True, env=env, cwd=tmp, timeout=5)
@@ -185,6 +228,14 @@ def isolated():
 
 
 if __name__ == "__main__":
+    for version, pauses in [("0.5.19", False), ("0.5.21", False), ("", False),
+                            ("unknown", False), ("0.5.22", True), ("0.6.0", True)]:
+        released_manager(version, pauses)
+    # A failed or hung probe is not evidence of a fixed manager.
+    released_manager("0.5.22", False, "exit 2")
+    released_manager("0.5.22", False, "exec sleep 10")
+    # An existing opt-out needs no write, so any version can use it.
+    released_manager("0.5.21", False, initial="false")
     interrupted_policy("false")
     interrupted_policy("false (Saved: false)")
     build = sp.check_output(["cargo", "test", "--locked", "--bin", "plasmapods",
@@ -198,6 +249,8 @@ if __name__ == "__main__":
 cat "$HOME/sources.json"
 """)
         pactl.chmod(0o700)
+        # The private manager checks restoration, not the upstream fix.
+        stub_manager(tmp, "0.5.22", shutil.which("wireplumber"))
         env = dict(POLICY_TEST=test_bin, PLASMAPODS_POLICY_LAB=tmp, HOME=tmp,
                    XDG_RUNTIME_DIR=tmp, XDG_CONFIG_HOME=tmp, XDG_STATE_HOME=tmp,
                    PIPEWIRE_RUNTIME_DIR=tmp, PIPEWIRE_REMOTE="pipewire-0", LC_ALL="C", PIPEWIRE_DEBUG="0",
