@@ -3,7 +3,8 @@
 set -euo pipefail
 branch=$(git symbolic-ref --quiet HEAD || true)
 while read -r local_ref local_sha remote_ref remote_sha; do
-    if [[ $branch == refs/heads/agents/* || $local_ref == refs/heads/agents/* || $remote_ref == refs/heads/agents/* ]]; then
+    # Deleting a retired remote branch stays allowed.
+    if [[ $branch == refs/heads/agents/* || $local_ref == refs/heads/agents/* || ($remote_ref == refs/heads/agents/* && $local_sha != 0000000000000000000000000000000000000000) ]]; then
         echo "agents/ branches are retired. Claim the issue again with ./scripts/agent claim." >&2
         exit 1
     fi

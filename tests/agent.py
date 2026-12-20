@@ -92,7 +92,12 @@ with tempfile.TemporaryDirectory() as tmp:
         push("bugfix/issue-12", True)
         push("main", False)
         push("bugfix/issue-13", False)
+        git("switch", "-q", "main")
         legacy = f"refs/heads/agents/issue-12 {head} refs/heads/main {base}\n"
         result = subprocess.run([hook], input=legacy, cwd=root, text=True, capture_output=True)
         assert result.returncode == 1, result
+        zero = "0" * 40
+        delete = f"(delete) {zero} refs/heads/agents/issue-12 {head}\n"
+        result = subprocess.run([hook], input=delete, cwd=root, text=True, capture_output=True)
+        assert result.returncode == 0, result
 print("Agent scope, issue, regression and branch checks passed")
