@@ -35,6 +35,23 @@ TestCase {
         tryCompare(menu, "opened", true)
         verify(waitForPolish(menu.contentItem))
     }
+    function test_restart_data() {
+        return [{tag:"toggle", name:"conversation", menu:"toggleOptions"},
+                {tag:"microphone", name:"micPicker", menu:"micOptions"}]
+    }
+    function test_restart(data) {
+        commands = []
+        report("first")
+        bridge.state = Object.assign({}, bridge.state, {revision:42})
+        panel.preferences = data.name !== "conversation"
+        const button = findChild(panel, data.name)
+        const menu = findChild(button, data.menu)
+        openMenu(button, menu)
+        bridge.state = Object.assign({}, bridge.state, {revision:1})
+        tryCompare(menu, "visible", false, 500)
+        compare(commands, [])
+    }
+
     function test_switch_data() {
         const rows = [
             {tag:"conversation", name:"conversation", index:0, key:"conversation", value:"1"},

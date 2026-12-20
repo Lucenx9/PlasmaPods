@@ -266,6 +266,23 @@ TestCase {
         compare(commands.length, 1)
     }
 
+    function test_hold_across_restart_data() {
+        return [{tag: "mouse", mouse: true}, {tag: "keyboard"}]
+    }
+
+    function test_hold_across_restart(data) {
+        const button = findChild(panel, "pause")
+        report({revision: 42, pause: true})
+        button.forceActiveFocus(Qt.TabFocusReason)
+        if (data.mouse) mousePress(button)
+        else keyPress(Qt.Key_Space)
+        verify(button.pressed)
+        report({revision: 1, pause: false})
+        if (data.mouse) mouseRelease(button)
+        else keyRelease(Qt.Key_Space)
+        compare(commands, [])
+    }
+
     function test_previous_service_error_data() {
         return [{tag: "rejected"}, {tag: "late", late: true}]
     }
