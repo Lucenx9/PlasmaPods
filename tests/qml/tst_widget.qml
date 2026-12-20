@@ -177,6 +177,10 @@ TestCase {
             const content = picker.popup.contentItem
             const list = content instanceof ListView ? content : content.contentItem
             tryVerify(() => list.itemAtIndex(1)?.contentItem.text === "AirPods (2)")
+            compare(list.itemAtIndex(0).Accessible.name, "AirPods (1)")
+            compare(list.itemAtIndex(0).Accessible.description, bridge.translate("Connected"))
+            compare(list.itemAtIndex(1).Accessible.name, "AirPods (2)")
+            compare(list.itemAtIndex(1).Accessible.description, "")
         } finally {
             picker.popup.close()
             bridge.state = original
