@@ -129,13 +129,14 @@ TestCase {
     }
 
     function test_dark_icons_data() {
-        return [{tag: "ready", pending: 0}, {tag: "waiting", pending: 3}]
+        return [{tag: "ready", edits: {}}, {tag: "waiting", edits: {mode: {value: 2, state: "sent"}}}]
     }
 
     function test_dark_icons(data) {
-        bridge.state = Object.assign({}, bridge.state, {pending: data.pending})
+        const device = Object.assign({}, bridge.state.device, {pendingEdits: data.edits})
+        bridge.state = Object.assign({}, bridge.state, {device})
         const mode = findChild(panel, "mode1")
-        compare(mode.enabled, !data.pending)
+        compare(mode.enabled, !data.edits.mode)
         const icon = mode.contentItem.children.find(item => item.source !== undefined)
         waitForRendering(panel, 250)
         const image = grabImage(panel)

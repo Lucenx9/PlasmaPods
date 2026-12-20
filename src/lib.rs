@@ -39,15 +39,9 @@ pub struct Device {
     #[serde(skip)]
     pub details: models::Details,
     pub headphones: bool,
-    pub sent: std::collections::BTreeMap<&'static str, u8>,
     #[serde(rename = "pendingEdits")]
     pub pending_edits: PendingEdits,
     pub settings: std::collections::BTreeMap<&'static str, u8>,
-    #[serde(skip)]
-    pub superseded_conversation_on: bool,
-    /// Earlier Allow Off writes that may still have a reply in flight.
-    #[serde(skip)]
-    pub superseded_allow_off: usize,
     pub stem: bool,
     pub worn: Option<u8>,
     /// AACP reports primary and secondary. Their physical sides can swap.
@@ -127,10 +121,7 @@ const CONTROLS: &[(&str, u8, Format)] = &[
 impl Device {
     /// An explicit Off takes effect immediately, even before a setting report.
     pub fn conversation_disabled(&self) -> bool {
-        self.sent
-            .get("conversation")
-            .or_else(|| self.settings.get("conversation"))
-            == Some(&0)
+        self.settings.get("conversation") == Some(&0) || self.pending_edits.conversation_off()
     }
 
     pub fn conversation(&self, frame: &[u8], limit: u8) -> Option<u8> {
@@ -158,14 +149,7 @@ impl Device {
             return;
         }
         if let Some((name, _, _)) = CONTROLS.iter().find(|c| c.0 == key && key != "mode") {
-            let previous = self.sent.insert(name, value);
             self.pending_edits.write(name, value);
-            if key == "conversation" {
-                self.superseded_conversation_on = previous == Some(1) && value == 0;
-            }
-            if key == "allowOff" && previous.is_some() {
-                self.superseded_allow_off += 1;
-            }
         }
     }
 
@@ -238,19 +222,6 @@ impl Device {
         };
         self.settings.insert(key, value);
         self.pending_edits.reading(key, value);
-        // Reports have no request ID and a rejected write can return the
-        // opposite value. Count replies regardless of value before allowing Off.
-        if *key == "allowOff" && self.superseded_allow_off > 0 {
-            self.superseded_allow_off -= 1;
-            return true;
-        }
-        // After a quick On → Off, the first On can answer the earlier command.
-        // Keep Off pending for readback, but accept the next report either way.
-        let reversed =
-            *key == "conversation" && std::mem::take(&mut self.superseded_conversation_on);
-        if !reversed || value != 1 {
-            self.sent.remove(key);
-        }
         true
     }
 }

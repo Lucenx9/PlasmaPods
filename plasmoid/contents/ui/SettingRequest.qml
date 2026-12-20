@@ -1,7 +1,9 @@
 import QtQuick
 
-ReadbackTimer {
+Timer {
     id: requestTimer
+    interval: 4000
+    property var lastAccepted: null
     required property QtObject api
     required property string setting
     property bool available: true
@@ -31,11 +33,14 @@ ReadbackTimer {
             if (accepted) {
                 const edit = {value, accepted}
                 target.requests = target.requests.map(item => item === request ? edit : item)
-                target.startFor(edit, target.requests)
+                if (target.requests.indexOf(edit) > target.requests.indexOf(target.lastAccepted)) {
+                    target.lastAccepted = edit
+                    target.restart()
+                }
                 target.accepted(value)
             } else {
                 const remaining = target.requests.filter(item => item !== request)
-                target.requests = target.expired(remaining[remaining.length - 1]) ? [] : remaining
+                target.requests = !target.running && remaining[remaining.length - 1] === target.lastAccepted ? [] : remaining
             }
         }
     }

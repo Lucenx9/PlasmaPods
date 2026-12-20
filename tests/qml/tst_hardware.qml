@@ -59,8 +59,8 @@ TestCase {
                 const controls = original.device.model.controls.filter(key => adaptive || key !== "level")
                 const model = Object.assign({}, original.device.model, {controls})
                 bridge.state = Object.assign({}, original, {
-                    savedControls: {}, device: Object.assign({}, original.device, {
-                        model, headphones, settings: {}, sent: {}
+                    revision: bridge.revision + 1, savedControls: {}, device: Object.assign({}, original.device, {
+                        model, headphones, settings: {}, pendingEdits: {}
                     })
                 })
                 waitForRendering(page, 100)
@@ -151,8 +151,8 @@ TestCase {
         const original = bridge.state
         try {
             bridge.state = Object.assign({}, original, {
-                language: 2, savedControls: {},
-                device: Object.assign({}, original.device, {settings: {}, sent: {}})
+                revision: original.revision + 1, language: 2, savedControls: {},
+                device: Object.assign({}, original.device, {settings: {}, pendingEdits: {}})
             })
             waitForRendering(page, 100)
             const title = findChild(page, "toneTitle")

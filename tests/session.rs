@@ -25,19 +25,19 @@ fn mode_reports_override_requests_and_other_frames_do_not_confirm_them() {
     assert!(session.needs_mode(4));
     session.sent("mode", 4);
     session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
-    assert_eq!(session.pending, Some(4));
+    assert_eq!(session.pending_mode(), Some(4));
     session.report(TRANSPARENT);
     assert_eq!(session.device.settings["mode"], 3);
-    assert_eq!(session.pending, None);
+    assert_eq!(session.pending_mode(), None);
     assert!(session.error.contains("different"));
     session.sent("mode", 2);
     session.report(ANC);
-    assert_eq!(session.pending, None);
+    assert_eq!(session.pending_mode(), None);
     assert!(session.error.is_empty());
     session.sent("mode", 4);
     session.expire_edits(session.edit_deadline().unwrap());
     assert!(session.error.contains("did not confirm"));
-    assert_eq!(session.pending, None);
+    assert_eq!(session.pending_mode(), None);
     session.report(TRANSPARENT);
     assert!(session.error.is_empty());
 }

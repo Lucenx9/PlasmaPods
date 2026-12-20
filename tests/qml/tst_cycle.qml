@@ -162,7 +162,7 @@ TestCase {
         toggle(8)
         apply()
         toggle(2)
-        snapshot(42, undefined, {pair: "demo-1"})
+        snapshot(42, undefined, {pair: "demo-1", sent: 14})
         check(6, false, "default")
         toggle(8)
         toggle(8)

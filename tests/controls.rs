@@ -107,12 +107,13 @@ fn multi_byte_controls_wait_for_a_valid_report_before_replacing_a_sent_value() {
             assert!(!d.receive(&[4, 0, 4, 0, 9, 0, code, first, second, 0, 0]));
         }
         assert!(d.settings.is_empty());
-        assert_eq!(d.sent.len(), 2);
+        assert_eq!(d.pending_edits.control("calls"), Some(0));
+        assert_eq!(d.pending_edits.control("chime"), Some(70));
         assert!(d.receive(&[4, 0, 4, 0, 9, 0, 0x24, 0, 2, 0, 0]));
         assert!(d.receive(&[4, 0, 4, 0, 9, 0, 0x1f, 75, 0x50, 0, 0]));
         assert_eq!(d.settings["calls"], 1);
         assert_eq!(d.settings["chime"], 75);
-        assert!(d.sent.is_empty());
+        assert!(!d.pending_edits.has_controls());
     }
     assert!(device("A2032").command("calls", 1).is_none());
     assert!(Device::default().command("chime", 0).is_none());
@@ -138,11 +139,11 @@ fn charge_limit_requires_a_pro_three_and_a_confirmed_setting() {
     pro.mark_sent("optimized", 0);
     assert!(!pro.receive(&report(0)));
     assert_eq!(pro.settings["optimized"], 1);
-    assert_eq!(pro.sent["optimized"], 0);
+    assert_eq!(pro.pending_edits.control("optimized"), Some(0));
     assert!(pro.receive(&report(2)));
     assert_eq!(pro.settings["optimized"], 0);
     assert_eq!(pro.command("optimized", 1), Some(report(1)));
-    assert!(pro.sent.is_empty());
+    assert!(!pro.pending_edits.has_controls());
     assert!(pro.command("optimized", 2).is_none());
     for model in ["A3048", "A2096", "A3053", "A9999"] {
         let mut other = device(model);

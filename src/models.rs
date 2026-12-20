@@ -222,7 +222,7 @@ impl crate::Device {
     }
     fn confirmed_enabled(&self, key: &str) -> bool {
         // A rapid off/on sequence can leave a stale positive report.
-        self.settings.get(key) == Some(&1) && !self.sent.contains_key(key)
+        self.settings.get(key) == Some(&1) && self.pending_edits.control(key).is_none()
     }
 
     fn off_allowed(&self) -> bool {

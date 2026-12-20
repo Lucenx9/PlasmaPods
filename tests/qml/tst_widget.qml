@@ -598,7 +598,9 @@ TestCase {
             bridge.state = Object.assign({}, bridge.state, {device:Object.assign({}, bridge.state.device,
                 {settings:{mode:4, conversation:0}})})
             verify(!toggle.enabledValue && !toggle.text.endsWith(bridge.translate("saved")))
-            bridge.state = {status:"ready", demo:true, modes:[3,4], device:{model:original.device.model,settings:{mode:4},sent:{conversation:1},levels:[],charging:[]}}
+            const pendingEdits = {conversation: {value: 1, state: "sent"}}
+            bridge.state = Object.assign({}, bridge.state, {revision: original.revision + 1,
+                device: Object.assign({}, bridge.state.device, {pendingEdits})})
             compare(findChild(panel, "conversation").enabledValue, true)
             verify(findChild(panel, "conversation").text.includes(italian ? "inviato" : "sent"))
         } finally {

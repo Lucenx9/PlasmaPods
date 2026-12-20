@@ -76,15 +76,12 @@ impl Preset {
     pub fn capture(session: &plasmapods::Session) -> Result<Self> {
         let device = &session.device;
         let confirmed = |key| {
-            if !device.supports(key) || device.sent.contains_key(key) {
+            if !device.supports(key) || device.pending_edits.control(key).is_some() {
                 return None;
             }
             device.settings.get(key).copied()
         };
-        ensure!(
-            session.pending.is_none(),
-            "Listening mode change in progress"
-        );
+        session.ensure_mode_idle()?;
         Ok(Self {
             mode: confirmed("mode").context("Listening mode unavailable")?,
             level: confirmed("level"),
@@ -107,13 +104,21 @@ impl Preset {
             .into_iter()
             .filter_map(|(key, desired)| {
                 let value = desired?;
-                let sent = device.sent.get(key);
-                let needed = match device.settings.get(key) {
-                    // Even a matching mode must reach control() to supersede an expired
-                    // choice and its pending save. It needs no device write.
-                    Some(_) if key == "mode" && device.pending_edits.is_unconfirmed(key) => true,
-                    Some(actual) => *actual != value || sent.is_some_and(|sent| *sent != value),
-                    None => key != "mode" && sent != Some(&value),
+                let reading = device.settings.get(key).copied();
+                let needed = if key == "mode" {
+                    // A matching mode supersedes an expired choice without a write.
+                    reading? != value || device.pending_edits.is_unconfirmed(key)
+                } else {
+                    if device.pending_edits.answered_earlier(key) {
+                        return None;
+                    }
+                    let edit = device.pending_edits.control(key);
+                    match reading {
+                        Some(actual) => {
+                            actual != value || edit.is_some_and(|choice| choice != value)
+                        }
+                        None => edit != Some(value),
+                    }
                 };
                 (needed && device.command(key, value).is_some()).then_some((key, value))
             })
@@ -440,15 +445,85 @@ mod tests {
         let pinned = Preset::capture(&session).unwrap();
         let device = &mut session.device;
         device.settings.clear();
-        device.sent.clear();
+        device.pending_edits = Default::default();
         device.settings.insert("mode", 3);
         assert!(pinned.profile_changes(device).is_empty());
         assert_eq!(pinned.reconnect_changes(device), [("level", 0)]);
         device.mark_sent("level", 0);
         assert!(pinned.reconnect_changes(device).is_empty());
-        device.sent.clear();
+        device.pending_edits = Default::default();
         device.model = plasmapods::Model::lookup("A2084");
         assert!(pinned.reconnect_changes(device).is_empty());
+    }
+
+    fn listening_session() -> plasmapods::Session {
+        let mut session = plasmapods::Session::new("ready", false);
+        session.device.model = plasmapods::Model::lookup("A3048");
+        session
+            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
+            .unwrap();
+        session
+    }
+
+    const ON: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x28, 1, 0, 0, 0];
+    const OFF: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x28, 2, 0, 0, 0];
+    const SPEECH: [u8; 10] = [4, 0, 4, 0, 0x4b, 0, 1, 1, 0, 1];
+
+    #[test]
+    fn late_on_after_expiry_cannot_resume_speech_or_enter_a_preset() {
+        let mut session = listening_session();
+        session.sent("conversation", 1);
+        session.sent("conversation", 0);
+        session.expire_edits(session.edit_deadline().unwrap());
+        session.report(&ON).unwrap();
+        assert_eq!(session.device.conversation(&SPEECH, 25), None);
+        assert_eq!(Preset::capture(&session).unwrap().conversation, None);
+        let snapshot = serde_json::to_value(&session).unwrap();
+        assert_eq!(snapshot["device"]["sent"]["conversation"], 0);
+        assert_eq!(
+            snapshot["device"]["pendingEdits"]["conversation"]["state"],
+            "unconfirmed"
+        );
+        session.report(&OFF).unwrap();
+        assert_eq!(Preset::capture(&session).unwrap().conversation, Some(0));
+    }
+
+    #[test]
+    fn earlier_off_blocks_speech_and_capture_until_on_is_confirmed() {
+        let mut session = listening_session();
+        session.sent("conversation", 0);
+        session.sent("conversation", 1);
+        assert_eq!(session.device.conversation(&SPEECH, 25), None);
+        session.report(&OFF).unwrap();
+        assert_eq!(session.device.conversation(&SPEECH, 25), None);
+        assert_eq!(Preset::capture(&session).unwrap().conversation, None);
+        session.report(&ON).unwrap();
+        assert_eq!(session.device.conversation(&SPEECH, 25), Some(25));
+        assert_eq!(Preset::capture(&session).unwrap().conversation, Some(1));
+    }
+
+    #[test]
+    fn earlier_level_reading_cannot_capture_or_overwrite_a_manual_zero() {
+        let mut session = listening_session();
+        let reading = [4, 0, 4, 0, 9, 0, 0x2e, 49, 0, 0, 0];
+        session.report(&reading).unwrap();
+        let pinned = Preset::capture(&session).unwrap();
+        session.sent("level", 49);
+        session.sent("level", 0);
+        session.report(&reading).unwrap();
+        assert_eq!(Preset::capture(&session).unwrap().level, None);
+        for level in [49, 80] {
+            let preset = Preset {
+                level: Some(level),
+                ..pinned
+            };
+            assert!(preset.reconnect_changes(&session.device).is_empty());
+            assert!(preset.profile_changes(&session.device).is_empty());
+        }
+        session
+            .report(&[4, 0, 4, 0, 9, 0, 0x2e, 0, 0, 0, 0])
+            .unwrap();
+        assert_eq!(Preset::capture(&session).unwrap().level, Some(0));
     }
 
     #[test]

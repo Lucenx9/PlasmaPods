@@ -44,7 +44,7 @@ impl App<'_> {
         link: Option<&Link>,
     ) -> Result<()> {
         self.control(key, value, link).await?;
-        if key == "mode" && self.state.session.pending.is_some() {
+        if key == "mode" && self.state.session.pending_mode().is_some() {
             self.state.save_pending_mode = Some(value);
             return Ok(());
         }
@@ -66,7 +66,7 @@ impl App<'_> {
 
     // A late Reading can answer an earlier edit while the new mode is still sent.
     pub(super) fn confirm_manual_mode(&mut self, reported: Option<u8>) {
-        if reported.is_none() || self.state.session.pending.is_some() {
+        if reported.is_none() || self.state.session.pending_mode().is_some() {
             return;
         }
         let Some(mode) = self.state.save_pending_mode.take() else {
@@ -88,15 +88,16 @@ impl App<'_> {
     // Requesting notifications again may elicit otherwise missing reports.
     // Coalesce a reconnect batch or slider changes into one readback per burst.
     pub(super) fn schedule_readback(&mut self, key: &str) {
-        if self.state.session.device.sent.contains_key(key) {
+        let edits = &self.state.session.device.pending_edits;
+        if edits.control(key).is_some() {
             self.state.readback_at = Some(Instant::now() + Duration::from_millis(350));
         }
     }
 
     pub(super) async fn request_missing_reports(&mut self, link: &Link) {
         self.state.readback_at = None;
-        if !self.state.session.device.sent.is_empty() {
-            // A missing response leaves the choice marked sent. Never repeat the write.
+        if self.state.session.device.pending_edits.has_controls() {
+            // Ask for Readings only. Never repeat the write.
             let _ = link.request_reports().await;
         }
     }

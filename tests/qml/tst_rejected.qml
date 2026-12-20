@@ -87,15 +87,18 @@ TestCase {
         const offUnconfirmed = "AirPods haven’t confirmed that Off mode is available."
         showPage(listening)
         const original = bridge.state
-        function report(settings, sent, modes) {
-            bridge.state = {status:"ready", current:"demo-0", modes, device:{
-                model:{controls:["mode","one","allowOff","level"]}, worn:1, settings, sent}}
+        let revision = 1
+        const on = {value: 1, state: "sent"}
+        const off = {value: 0, state: "sent"}
+        function report(settings, pendingEdits, modes) {
+            bridge.state = {status:"ready", current:"demo-0", revision: revision++, modes, device:{
+                model:{controls:["mode","one","allowOff","level"]}, worn:1, settings, pendingEdits}}
         }
         try {
-            report({one:0, mode:3}, {one:1}, [3])
+            report({one:0, mode:3}, {one:on}, [3])
             verify(hasMessage(oneUnconfirmed))
             verify(!findChild(listening, "mode2").enabled)
-            report({one:1, mode:3}, {allowOff:1}, [3,2,4])
+            report({one:1, mode:3}, {allowOff:on}, [3,2,4])
             verify(findChild(listening, "mode2").enabled)
             verify(!findChild(listening, "mode1").enabled)
             verify(hasMessage(offUnconfirmed))
@@ -104,12 +107,12 @@ TestCase {
             verify(!hasMessage(offUnconfirmed))
             // Rapid off/on can leave a previous positive report on screen.
             const previous = {one:1, allowOff:1, mode:3}
-            report(previous, {one:0, allowOff:0}, [3])
+            report(previous, {one:off, allowOff:off}, [3])
             verify(!findChild(listening, "mode2").enabled)
             verify(!findChild(listening, "mode1").enabled)
-            report(previous, {one:1}, [3,2,4,1])
+            report(previous, {one:on}, [3,1])
             verify(hasMessage(oneUnconfirmed))
-            report(previous, {allowOff:1}, [3,2,4,1])
+            report(previous, {allowOff:on}, [3,2,4])
             verify(hasMessage(offUnconfirmed))
             report({one:0, allowOff:0, mode:3}, {}, [3])
             verify(hasMessage("Wear both AirPods or turn on Noise Cancellation with One AirPod in Audio and playback."))
@@ -156,14 +159,19 @@ TestCase {
         }
     }
 
+    function adaptiveSnapshot(original, revision, mode, state) {
+        const pendingEdits = {level: {value: 55, state}}
+        const device = Object.assign({}, original.device, {settings: {mode}, pendingEdits})
+        bridge.state = Object.assign({}, original, {revision, device})
+    }
+
     function test_adaptive_feedback() {
         showPage(listening)
         const original = bridge.state
         try {
+            let revision = 1
             for (const mode of [4, 2, 3]) {
-                bridge.state = Object.assign({}, original, {
-                    device: Object.assign({}, original.device, {sent: {level: 55, mode}})
-                })
+                adaptiveSnapshot(original, revision++, mode, "sent")
                 compare(hasMessage("Adaptive level sent"), mode === 4)
             }
         } finally {
@@ -178,11 +186,10 @@ TestCase {
         const marked = status => slider.Accessible.name.endsWith(" · " + bridge.translate(status))
         try {
             // A reconnect restores the level without a local edit or a device report.
-            bridge.state = Object.assign({}, original, {
-                device: Object.assign({}, original.device, {sent: {level: 55, mode: 4}})
-            })
+            adaptiveSnapshot(original, 1, 4, "sent")
             verify(marked("sent") && hasMessage("Adaptive level sent"))
-            tryVerify(() => marked("unconfirmed"), 5500)
+            adaptiveSnapshot(original, 2, 4, "unconfirmed")
+            verify(marked("unconfirmed"))
             verify(!hasMessage("Adaptive level sent"))
             verify(listening.children.some(item => item.visible && item.text === slider.Accessible.name))
             compare(commands, 0)

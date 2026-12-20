@@ -23,8 +23,10 @@ TestCase {
 
     function test_confirmed_changes() {
         report(4)
-        report(4, {pending: 3})
-        report(4, {device: {settings: {mode: 4}, sent: {mode: 3}}})
+        for (const state of ["sent", "unconfirmed"]) {
+            const pendingEdits = {mode: {value: 3, state}}
+            report(4, {device: {settings: {mode: 4}, pendingEdits}})
+        }
         compare(messages.count, 0)
         report(3)
         report(3)
