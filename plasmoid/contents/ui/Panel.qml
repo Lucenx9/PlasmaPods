@@ -136,6 +136,7 @@ Flickable {
             }
         }
         QQC.Label {
+            objectName: "commandError"
             text: panel.api.failure || panel.api.errorMessage(panel.state.error)
             color: K.Theme.negativeTextColor
             textFormat: Text.PlainText

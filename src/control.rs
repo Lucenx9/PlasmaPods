@@ -72,6 +72,23 @@ impl Session {
         }
     }
 
+    // A failed save cannot reject a write that already went out. SetFor must
+    // return the revision so the widget keeps the choice until Wait catches up.
+    pub fn report_control_save(&mut self, saved: Result<()>) {
+        if let Err(error) = saved {
+            self.error = error.to_string();
+        } else if self.has_save_error() {
+            self.error.clear();
+        }
+    }
+
+    fn has_save_error(&self) -> bool {
+        matches!(
+            self.error.as_str(),
+            "Device unavailable" | "Could not save settings"
+        )
+    }
+
     pub fn report(&mut self, frame: &[u8]) -> Option<Event> {
         let expected = self.pending_mode();
         let before = self.device.worn;
@@ -86,7 +103,10 @@ impl Session {
         if let Some(mode) = mode
             && self.pending_mode().is_none()
         {
-            self.error.clear();
+            // A notification refresh can include an unrelated mode Reading.
+            if !self.has_save_error() {
+                self.error.clear();
+            }
             if expected.is_some_and(|expected| mode != expected) {
                 self.error = "AirPods selected a different listening mode".into();
             }

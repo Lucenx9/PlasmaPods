@@ -15,7 +15,9 @@ impl App<'_> {
         }
         let mut next = self.prefs.clone();
         next.set_microphone_side(address, side);
-        self.commit_preferences(next)
+        let saved = self.commit_preferences(next);
+        self.state.session.report_control_save(saved);
+        Ok(())
     }
 
     // Returns false when the saved side could not be sent.

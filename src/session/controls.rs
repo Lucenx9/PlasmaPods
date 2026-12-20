@@ -44,11 +44,16 @@ impl App<'_> {
         link: Option<&Link>,
     ) -> Result<()> {
         self.control(key, value, link).await?;
-        if key == "mode" && self.state.session.pending_mode().is_some() {
-            self.state.save_pending_mode = Some(value);
-            return Ok(());
+        if key == "mode" {
+            if self.state.session.pending_mode().is_some() {
+                self.state.save_pending_mode = Some(value);
+                return Ok(());
+            }
+            return self.remember_control(key, value);
         }
-        self.remember_control(key, value)
+        let saved = self.remember_control(key, value);
+        self.state.session.report_control_save(saved);
+        Ok(())
     }
 
     fn remember_control(&mut self, key: &str, value: u8) -> Result<()> {

@@ -98,6 +98,33 @@ TestCase {
         compare(commands[2], ["demo-0", "history", "0"])
     }
 
+    function test_unsaved_control_data() {
+        return [
+            {tag: "en", language: 1, warning: "Could not save settings"},
+            {tag: "it", language: 2, warning: "Impossibile salvare le impostazioni"}
+        ]
+    }
+
+    function test_unsaved_control(data) {
+        const language = data.language
+        report({revision: 1, language, device: {pendingEdits: {}}})
+        const button = open("Audio", "personal")
+        mouseClick(button)
+        compare(commands, [["demo-0", "remember.personal", "0"]])
+        const error = "Could not save settings"
+        replies[0]({value: "2"})
+        verify(!button.enabledValue, "Off stays visible before Wait catches up")
+        const pendingEdits = {personal: {value: 0, state: "sent"}}
+        report({revision: 2, language, error, device: {pendingEdits}})
+        verify(!button.enabledValue && button.text.endsWith(bridge.translate("sent")))
+        const warning = findChild(panel, "commandError")
+        verify(warning.visible)
+        compare(warning.text, data.warning)
+        report({revision: 3, language, error, device: {settings: {personal: 0}, pendingEdits: {}}})
+        verify(!button.enabledValue && !button.text.endsWith(bridge.translate("sent")))
+        compare(commands.length, 1)
+    }
+
     function test_crown_until_reply() {
         const model = {number: "A2096", controls: ["crown"]}
         report({revision: 1, device: {model, settings: {crown: 0}, pendingEdits: {}}})

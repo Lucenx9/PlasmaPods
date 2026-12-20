@@ -1140,7 +1140,7 @@ impl App<'_> {
         if let Some(link) = link {
             link.send(&frame).await.context("Could not send command")?;
         }
-        if link.is_some() || key == "stem" {
+        if !self.state.demo || key == "stem" {
             self.state.session.sent(key, value);
             self.schedule_readback(key);
         } else {
