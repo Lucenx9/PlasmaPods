@@ -472,6 +472,46 @@ async fn a_late_mode_report_settles_the_manual_choice() -> Result<()> {
     Ok(())
 }
 
+fn confirm_mode_two(app: &mut App<'_>) {
+    let frame = [4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0];
+    let reading = app.state.session.report(&frame).unwrap();
+    app.confirm_manual_mode(reading.mode);
+    assert_eq!(app.state.saved_controls.get("mode"), Some(&2));
+}
+
+#[tokio::test]
+async fn failed_replacement_preserves_the_manual_mode_save() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.session.sent("mode", 2);
+    app.state.save_pending_mode = Some(2);
+    let deadline = app.state.session.edit_deadline().unwrap();
+    app.state.session.expire_edits(deadline);
+
+    let error = app
+        .send_control("mode", 3, async |_| anyhow::bail!("socket closed"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.to_string(), "Could not send command");
+    confirm_mode_two(&mut app);
+    Ok(())
+}
+
+#[tokio::test]
+async fn duplicate_request_preserves_the_manual_mode_save() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.session.sent("mode", 2);
+    app.state.save_pending_mode = Some(2);
+
+    app.apply(&request("mode", 2).0, None).await?;
+    assert_eq!(app.state.session.pending_mode(), Some(2));
+    confirm_mode_two(&mut app);
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_profile_matching_the_reading_supersedes_an_expired_mode() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
