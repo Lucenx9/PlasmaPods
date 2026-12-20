@@ -128,11 +128,27 @@ TestCase {
         report({revision: 4, language, error, device, pause: false})
         verify(warning.visible)
         compare(warning.text, data.warning)
+        bridge.send("clearHistory", 1)
+        const failure = "Battery history unavailable"
+        replies[1]({isError: true, error: {message: failure}})
+        compare(warning.text, data.warning + "\n" + bridge.translate(failure))
+        compare(warning.Accessible.name, warning.text)
+        bridge.send("clearHistory", 1)
+        replies[2]({isError: false, value: "4"})
+        compare(warning.text, data.warning)
         report({revision: 5, language, error: "", device, pause: false, savedControls: {personal: 0}})
         verify(!warning.visible)
         compare(warning.text, "")
         verify(!button.enabledValue)
-        compare(commands.length, 1)
+        compare(commands.length, 3)
+    }
+
+    function test_rejected_retry_after_mode_timeout() {
+        report({revision: 2, error: "AirPods did not confirm the listening mode"})
+        bridge.send("mode", 3)
+        const failure = "Could not send command"
+        replies[0]({isError: true, error: {message: failure}})
+        compare(findChild(panel, "commandError").text, bridge.translate(failure))
     }
 
     function test_unsaved_control_reset_data() {

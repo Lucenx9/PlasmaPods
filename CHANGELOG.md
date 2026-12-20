@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A battery history failure or other temporary error no longer hides a warning about unsaved settings ([#251](https://github.com/Lucenx9/PlasmaPods/pull/251)).
 - You can retry a microphone side that PlasmaPods could not save once the confirmation wait expires ([#247](https://github.com/Lucenx9/PlasmaPods/pull/247)).
 - A setting the AirPods accepted but PlasmaPods could not save now shows a warning ([#239](https://github.com/Lucenx9/PlasmaPods/pull/239)).
 - Listening profile rules survive blank or padded application IDs and delayed replies ([#193](https://github.com/Lucenx9/PlasmaPods/pull/193), [#196](https://github.com/Lucenx9/PlasmaPods/pull/196), [#200](https://github.com/Lucenx9/PlasmaPods/pull/200)).

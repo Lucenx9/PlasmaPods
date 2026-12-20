@@ -262,7 +262,7 @@ impl App<'_> {
                 continue;
             }
             if self.control(&key, value, link).await.is_err() {
-                self.state.session.error = "Could not send command".into();
+                self.state.session.report_error("Could not send command");
                 // The next report or AACP session retries the write.
                 deferred.insert(key, value);
             }

@@ -4,7 +4,9 @@ use std::{env, fs, path::PathBuf};
 // Only the child uses the unavailable store, leaving parallel tests alone.
 async fn using_unwritable_store() -> Result<bool> {
     const UNWRITABLE: &str = "/proc/plasmapods-unsaved";
-    if std::env::var("XDG_CONFIG_HOME").as_deref() != Ok(UNWRITABLE) {
+    if env::var("XDG_CONFIG_HOME").as_deref() != Ok(UNWRITABLE)
+        || env::var("XDG_STATE_HOME").as_deref() != Ok(UNWRITABLE)
+    {
         let status = Command::new(std::env::current_exe()?)
             .args([
                 "--exact",
@@ -12,6 +14,7 @@ async fn using_unwritable_store() -> Result<bool> {
                 "--nocapture",
             ])
             .env("XDG_CONFIG_HOME", UNWRITABLE)
+            .env("XDG_STATE_HOME", UNWRITABLE)
             .status()
             .await?;
         assert!(status.success());
@@ -90,6 +93,31 @@ async fn missing_preference_key_after_write_keeps_the_edit_until_retry() -> Resu
     let state = serde_json::to_value(&app.state)?;
     assert_eq!(state["error"], "");
     assert_eq!(state["savedControls"]["level"], 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn history_failure_keeps_the_microphone_save_warning() -> Result<()> {
+    if !using_unwritable_store().await? {
+        return Ok(());
+    }
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.pairs[0].id = "00:11:22:33:44:55".into();
+    app.state.current = Some(app.state.pairs[0].id.clone());
+    app.state.demo = false;
+    app.state.history_enabled = true;
+    app.choose_microphone_side(0, None).await?;
+    assert_eq!(app.state.session.error, "Could not save settings");
+
+    let frame = [4, 0, 4, 0, 4, 0, 1, 4, 1, 70, 2, 0];
+    app.state.session.report(&frame).unwrap();
+    app.update_readings(&frame);
+    app.publish()?;
+    let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
+    assert_eq!(state["history"]["unavailable"], true);
+    assert_eq!(state["error"], "Could not save settings");
     Ok(())
 }
 
