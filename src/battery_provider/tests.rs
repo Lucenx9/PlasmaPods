@@ -86,7 +86,18 @@ async fn existing_battery_is_left_alone() -> Result<()> {
     provider.update(true, &max);
     assert!(timeout(WAIT, provider.unavailable()).await?);
     assert!(rx.try_recv().is_err());
+
+    // Retry before the worker gets a chance to see sharing turned off.
+    bluez
+        .object_server()
+        .remove::<ExistingBattery, _>(DEVICE)
+        .await?;
     provider.update(false, &max);
+    provider.update(true, &max);
+    timeout(WAIT, rx.recv())
+        .await
+        .context("sharing did not restart")?
+        .context("no registration")?;
     assert!(!timeout(WAIT, provider.unavailable()).await?);
     Ok(())
 }
