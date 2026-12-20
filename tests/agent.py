@@ -40,6 +40,8 @@ with tempfile.TemporaryDirectory() as tmp:
     check(False)
     add("tests/protocol.rs")
     check(True)
+    add("CHANGELOG.md")
+    check(True)
     check(False, "bugfix/issue-13")
     check(False, "bugfix/issue-typo")
     check(False, "BUGFIX/issue-12")

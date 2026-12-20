@@ -75,7 +75,7 @@ def policy(base, branch, fixture=None):
         added, removed, path = entry.split("\t", 2)
         require(added.isdecimal() and removed.isdecimal(), "Binary changes need human review")
         lines += int(added) + int(removed)
-        require(path.startswith(("src/", "tests/", "plasmoid/contents/", "docs/"))
+        require((path.startswith(("src/", "tests/", "plasmoid/contents/", "docs/")) or path == "CHANGELOG.md")
                 and path not in {"tests/agent.py", "tests/repository.py"}
                 and not path.startswith("docs/agents/"), f"Outside bug-fix scope: {path!r}")
         require(not Path(path).is_symlink(), "Symlinks need human review")
