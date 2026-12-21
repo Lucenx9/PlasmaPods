@@ -142,10 +142,11 @@ impl History {
         let at = now();
         if log.unavailable
             || levels == [None; 3]
+            // A corrected clock can leave the last sample far in the future.
             || log
                 .samples
                 .back()
-                .is_some_and(|s| at.saturating_sub(s.at) < INTERVAL)
+                .is_some_and(|s| at.abs_diff(s.at) < INTERVAL)
         {
             return Ok(());
         }

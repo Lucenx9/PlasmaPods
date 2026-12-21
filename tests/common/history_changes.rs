@@ -28,6 +28,24 @@ fn backward_clock_does_not_append_an_older_sample() -> Result<()> {
 }
 
 #[test]
+fn corrected_clock_does_not_block_new_samples() -> Result<()> {
+    let mut history = History::default();
+    let before = now();
+    for at in [before - 600, before + 7200] {
+        history.log("demo", true).samples.push_back(Sample {
+            at,
+            levels: [None; 3],
+        });
+    }
+    history.record("demo", &charged(), true)?;
+    let samples = history.view(Some("demo"), true, true).samples;
+    assert_eq!(samples.len(), 3);
+    assert_eq!(samples[2].levels, charged().levels);
+    assert!((before..=now()).contains(&samples[2].at));
+    Ok(())
+}
+
+#[test]
 fn failed_write_keeps_the_last_saved_sample() {
     let mut history = History::default();
     let log = history.log("invalid-address", true);
