@@ -10,12 +10,14 @@ TestCase {
     width: 335
     height: 562
     property var commands: []
+    property var delayed
     Pods.Bridge {
         id: bridge
         function watch() {}
         function call(method, args, callback) {
             test.commands.push([method, args])
-            callback({isError:false})
+            if (test.delayed) test.delayed.push(callback)
+            else callback({isError:false})
         }
     }
     Pods.Diagnostics { id: page; api: bridge; width: test.width - 32; x:16 }
@@ -25,6 +27,7 @@ TestCase {
     }
     function init() {
         commands = []
+        delayed = null
         select("first", 1, {})
         waitForRendering(page, 100)
     }
@@ -82,6 +85,32 @@ TestCase {
         mouseClick(remove)
         tryCompare(dialog, "visible", false)
         compare(commands, [["SetFor", ["first", "forgetPair", "first"]]])
+    }
+    function test_delayed_confirmation_data() {
+        return [{tag:"current"}, {tag:"restart"}, {tag:"reopen"}, {tag:"retry"}]
+    }
+    function test_delayed_confirmation(data) {
+        delayed = []
+        bridge.state = Object.assign({}, bridge.state, {revision:42})
+        function erase() {
+            const dialog = openConfirmation()
+            mouseClick(findChild(dialog, "eraseData"))
+            tryCompare(dialog, "visible", false)
+        }
+        erase()
+        if (data.tag === "restart") bridge.state = Object.assign({}, bridge.state, {revision:1})
+        if (data.tag === "reopen") {
+            page.visible = false
+            page.visible = true
+        }
+        if (data.tag === "retry") {
+            erase()
+            delayed[1]({isError:true, error:{message:"Could not save settings"}})
+            compare(bridge.lastError, "Could not save settings")
+        }
+        delayed[0]({isError:false, value:"43"})
+        const success = bridge.translate("Local settings and battery history deleted.")
+        compare(findChild(page, "forgetStatus").text, data.tag === "current" ? success : "")
     }
     function test_pair_names_data() {
         return [
