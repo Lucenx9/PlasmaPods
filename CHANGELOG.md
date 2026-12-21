@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Switching back to a pair that stayed connected no longer lets the same app’s listening profile undo your manual changes ([#298](https://github.com/Lucenx9/PlasmaPods/pull/298)).
 - A battery report that lists the same component twice can no longer replace its last charge level or trigger a false low-battery alert ([#296](https://github.com/Lucenx9/PlasmaPods/pull/296)).
 - The About and updates page clears a failed check from the previous service even when the new service cannot report its update status ([#295](https://github.com/Lucenx9/PlasmaPods/pull/295)).
 - The About and updates page now refreshes the installed version and update method when the service restarts between status reports ([#294](https://github.com/Lucenx9/PlasmaPods/pull/294)).
