@@ -270,11 +270,14 @@ const CLOSED: wire::Reading = wire::Reading {
 };
 
 fn live(reading: &wire::Reading, observed_at: Instant) -> readings::Observation<'_> {
+    static CLOCKS: std::sync::LazyLock<(Instant, Duration)> =
+        std::sync::LazyLock::new(|| (Instant::now(), readings::since_boot()));
+    let (start, boot) = &*CLOCKS;
     readings::Observation {
         reading,
         live: true,
         observed_at,
-        wall_time: std::time::SystemTime::UNIX_EPOCH,
+        since_boot: *boot + observed_at.duration_since(*start) - start.duration_since(observed_at),
     }
 }
 
@@ -321,21 +324,52 @@ async fn busy_reports_cannot_renew_a_deferred_attempt() {
     assert_eq!(notices.len(), 2);
 }
 
+fn asleep(report: readings::Observation<'_>, seconds: u64) -> readings::Observation<'_> {
+    readings::Observation {
+        since_boot: report.since_boot + Duration::from_secs(seconds),
+        ..report
+    }
+}
+
 #[tokio::test]
-async fn long_suspend_expires_the_attempt_even_when_the_monotonic_clock_pauses() {
+async fn suspend_expires_the_attempt_even_when_the_monotonic_clock_pauses() {
     let (_daemon, bus) = private_bus().await;
     let notices = desktop(&bus).await;
     let popup = auto_connect_popup(&bus);
     let addr = Address([1; 6]);
     let now = Instant::now();
-    for (sleep, allowed) in [(30, true), (3600, false)] {
+    for (awake_at, allowed) in [(119, true), (120, false)] {
         let mut history = notice::History::default();
-        let mut resumed = live(&FREE, now);
-        resumed.wall_time += Duration::from_secs(sleep);
-        assert!(!history.nearby(&popup, addr, live(&BUSY, now)).await);
-        assert_eq!(history.nearby(&popup, addr, resumed).await, allowed);
+        for (seconds, reading, expected) in [
+            (0, &BUSY, false),
+            (60, &BUSY, false),
+            (awake_at, &FREE, allowed),
+        ] {
+            let report = asleep(live(reading, now), seconds);
+            assert_eq!(history.nearby(&popup, addr, report).await, expected);
+        }
     }
     assert_eq!(notices.len(), 2);
+}
+
+#[tokio::test]
+async fn first_live_report_after_a_long_suspend_starts_a_new_sighting() {
+    let (_daemon, bus) = private_bus().await;
+    let notices = desktop(&bus).await;
+    let popup = auto_connect_popup(&bus);
+    let addr = Address([1; 6]);
+    let rotated = Address([2; 6]);
+    let now = Instant::now();
+    let mut history = notice::History::default();
+    // BlueZ can replay the value from before the suspend when the monitor restarts.
+    for (address, report, connect, count) in [
+        (addr, live(&FREE, now), true, 1),
+        (rotated, asleep(cached(&FREE, now), 3600), false, 1),
+        (rotated, asleep(live(&FREE, now), 3600), true, 2),
+    ] {
+        assert_eq!(history.nearby(&popup, address, report).await, connect);
+        assert_eq!(notices.len(), count);
+    }
 }
 
 #[tokio::test]

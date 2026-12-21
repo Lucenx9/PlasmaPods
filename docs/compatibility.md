@@ -122,7 +122,7 @@ The [LibrePods feature list](https://github.com/librepods-org/librepods#feature-
 
 ## Nearby auto-connect
 
-With auto-connect enabled for a pair, a first free report can trigger an immediate connection. If the pair is busy, PlasmaPods waits up to two minutes from the nearby notice for a live report that indicates both availability and an open case. Time spent suspended counts toward the deadline. Repeated busy reports do not extend it. A gap of 90 seconds starts a new sighting. The two-minute cooldown between attempts still applies.
+With auto-connect enabled for a pair, a first free report can trigger an immediate connection. If the pair is busy, PlasmaPods waits up to two minutes from the nearby notice for a live report that indicates both availability and an open case. Time spent suspended counts toward the deadline. Repeated busy reports do not extend it. A gap of 90 seconds starts a new sighting. Time spent suspended counts toward that gap only for a live report. The two-minute cooldown between attempts still applies.
 
 During the same sighting, the initial BlueZ value after a monitor restart or private address change cannot extend the sighting or trigger the pending attempt. If the pair becomes free at that moment and its [advertised data stays identical](https://github.com/bluez/bluez/blob/5.88/src/shared/ad.c#L827-L847), BlueZ may send no further update before the deadline. The [availability flag](https://github.com/librepods-org/librepods/blob/672e65ad36eebf21ff1c1a508066f9197ee56d17/linux-rust/src/bluetooth/le.rs#L167-L169) and lid state are inferred from the protocol and tested with synthetic packets. Hardware behavior remains unverified.
 
