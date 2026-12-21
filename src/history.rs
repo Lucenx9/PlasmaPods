@@ -88,6 +88,11 @@ fn load(key: &str) -> Result<VecDeque<Sample>> {
     };
     let samples: VecDeque<Sample> = serde_json::from_slice(&data)?;
     ensure!(samples.len() <= LIMIT, "Battery history unavailable");
+    let mut levels = samples.iter().flat_map(|sample| sample.levels).flatten();
+    ensure!(
+        levels.all(|level| level <= 100),
+        "Battery history unavailable"
+    );
     Ok(samples)
 }
 

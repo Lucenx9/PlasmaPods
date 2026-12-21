@@ -227,6 +227,32 @@ async fn private_store() -> Result<Option<PathBuf>> {
 }
 
 #[tokio::test]
+async fn invalid_history_level_leaves_the_file_and_other_pairs_intact() -> Result<()> {
+    let Some(store) = private_store().await? else {
+        return Ok(());
+    };
+    let dir = store.join("history");
+    fs::create_dir_all(&dir)?;
+    let bad = "00:11:22:33:44:55";
+    let good = "00:11:22:33:44:56";
+    let file = dir.join(format!("{bad}.json"));
+    let valid = serde_json::json!({"at":123,"levels":[100,0,null]});
+    let corrupt = serde_json::json!([valid, {"at":456,"levels":[null,101,42]}]).to_string();
+    fs::write(&file, &corrupt)?;
+    fs::write(dir.join(format!("{good}.json")), format!("[{valid}]"))?;
+
+    let mut history = crate::history::History::default();
+    let view = serde_json::to_value(history.view(Some(bad), true, false))?;
+    assert_eq!(view["unavailable"], true);
+    assert_eq!(view["samples"], serde_json::json!([]));
+    history.snapshot(bad, [Some(90), None, None], false)?;
+    assert_eq!(fs::read_to_string(file)?, corrupt);
+    let other = serde_json::to_value(history.view(Some(good), true, false))?;
+    assert_eq!(other["samples"][0], valid);
+    Ok(())
+}
+
+#[tokio::test]
 async fn failed_offline_history_removal_publishes_saved_opt_out() -> Result<()> {
     let Some(store) = private_store().await? else {
         return Ok(());
