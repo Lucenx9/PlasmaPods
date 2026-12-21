@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A late reply to Forget pair no longer reports success after a newer attempt fails or the session changes ([#303](https://github.com/Lucenx9/PlasmaPods/pull/303)).
 - A failed HD microphone retry no longer checks Remember again while the widget waits for an accepted opt-out ([#302](https://github.com/Lucenx9/PlasmaPods/pull/302)).
 - Restarting the service clears an unfinished pair selection so the picker can be used again immediately ([#301](https://github.com/Lucenx9/PlasmaPods/pull/301)).
 - An invalid manual control value no longer stops PlasmaPods from loading settings for every pair ([#300](https://github.com/Lucenx9/PlasmaPods/pull/300)).

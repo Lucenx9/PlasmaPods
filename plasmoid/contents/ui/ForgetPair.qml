@@ -8,12 +8,14 @@ ColumnLayout {
     required property string pairId
     required property string pairName
     property bool showName: false
+    property int requestId: 0
     readonly property string removal: api.state.keyRemovals?.[pairId] ?? ""
     Timer { id: success; interval: 5000 }
     spacing: 6
     Layout.fillWidth: true
 
     function reset() {
+        requestId++
         confirm.close()
         success.stop()
     }
@@ -39,6 +41,7 @@ ColumnLayout {
         }
     }
     QQC.Label {
+        objectName: "forgetStatus"
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         visible: text.length > 0
@@ -124,9 +127,10 @@ ColumnLayout {
         onAccepted: {
             const id = targetPair
             if (!id || id !== view.pairId) return
+            const request = ++view.requestId
             success.stop()
             view.api.send("forgetPair", id, ok => {
-                if (ok && id === view.pairId) success.restart()
+                if (ok && request === view?.requestId) success.restart()
             })
         }
     }
