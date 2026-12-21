@@ -10,12 +10,14 @@ TestCase {
     visible: true
     when: windowShown
     property var commands: []
+    property var delayed: null
     Pods.Bridge {
         id: bridge
         function watch() {}
         function call(method, args, callback) {
             test.commands.push(args)
-            callback({isError:false})
+            if (test.delayed) test.delayed.push(callback)
+            else callback({isError:false})
         }
     }
     Pods.PairPicker {
@@ -29,6 +31,7 @@ TestCase {
                         pairs:ids.map(id => ({id, name:id, connected:id !== disconnected}))}
     }
     function cleanup() {
+        delayed = null
         picker.popup.close()
         tryCompare(picker.popup, "visible", false)
     }
@@ -81,14 +84,37 @@ TestCase {
         } else keyClick(Qt.Key_Return)
         compare(commands, [["one", "select", "two"]])
     }
+    function test_restart_during_selection() {
+        commands = []
+        delayed = []
+        report(["one", "two"], 90)
+        bridge.state = Object.assign({}, bridge.state, {revision: 10})
+        highlightSecond()
+        keyClick(Qt.Key_Return)
+        tryCompare(picker.popup, "visible", false)
+        verify(!picker.enabled)
+        bridge.state = Object.assign({}, bridge.state, {revision: 11})
+        verify(!picker.enabled)
+        bridge.state = Object.assign({}, bridge.state, {revision: 1})
+        verify(picker.enabled)
+        highlightSecond()
+        keyClick(Qt.Key_Return)
+        compare(commands, [["one", "select", "two"], ["one", "select", "two"]])
+        delayed[0]({isError:true, error:{message:"Session ended"}})
+        verify(!picker.enabled)
+        delayed[1]({isError:false, value:"2"})
+        verify(picker.enabled)
+    }
     function test_session_change_data() {
-        return [{tag:"switch"}, {tag:"reconnect"}, {tag:"disconnect-other"}]
+        return [{tag:"switch"}, {tag:"reconnect"}, {tag:"disconnect-other"}, {tag:"restart"}]
     }
     function test_session_change(data) {
         commands = []
         report(["one", "two", "three"], 90)
+        if (data.tag === "restart") bridge.state = Object.assign({}, bridge.state, {revision: 10})
         highlightSecond()
         if (data.tag === "switch") bridge.state = Object.assign({}, bridge.state, {current:"three"})
+        else if (data.tag === "restart") bridge.state = Object.assign({}, bridge.state, {revision: 1})
         else if (data.tag === "disconnect-other") report(["one", "two", "three"], 90, "two")
         else {
             bridge.state = Object.assign({}, bridge.state, {status:"offline"})

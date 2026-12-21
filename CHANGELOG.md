@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Restarting the service clears an unfinished pair selection so the picker can be used again immediately ([#301](https://github.com/Lucenx9/PlasmaPods/pull/301)).
 - An invalid manual control value no longer stops PlasmaPods from loading settings for every pair ([#300](https://github.com/Lucenx9/PlasmaPods/pull/300)).
 - The CLI shows usage for a malformed listening profile application ID even when the service is stopped ([#299](https://github.com/Lucenx9/PlasmaPods/pull/299)).
 - Switching back to a pair that stayed connected no longer lets the same app’s listening profile undo your manual changes ([#298](https://github.com/Lucenx9/PlasmaPods/pull/298)).
