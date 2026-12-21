@@ -532,7 +532,7 @@ async fn duplicate_request_preserves_the_manual_mode_save() -> Result<()> {
     app.state.session.sent("mode", 2);
     app.state.save_pending_mode = Some(2);
 
-    app.apply(&request("mode", 2).0, None).await?;
+    app.apply(&request("mode", 2).0, None, None).await?;
     assert_eq!(app.state.session.pending_mode(), Some(2));
     confirm_mode_two(&mut app);
     Ok(())
@@ -553,7 +553,7 @@ async fn a_profile_matching_the_reading_supersedes_an_expired_mode() -> Result<(
     let deadline = app.state.session.edit_deadline().unwrap();
     app.state.session.expire_edits(deadline);
 
-    app.apply_preset(preset_for(model, 3)?, None, true).await?;
+    app.apply_preset(preset_for(model, 3)?, None, None).await?;
     let state = serde_json::to_value(&app.state)?;
     assert!(state["device"]["pendingEdits"].get("mode").is_none());
     assert_eq!(state["device"]["settings"]["mode"], 3);
@@ -991,7 +991,7 @@ async fn profile_during_speech() -> Result<()> {
     app.conversation_event(&speech(1)).await;
     pulse::wait_for("16384").await?;
     let off = preset_for(model, 3)?;
-    app.apply_preset(off, None, true).await?;
+    app.apply_preset(off, None, None).await?;
     assert_eq!(app.state.session.device.settings["conversation"], 0);
     pulse::wait_for("40000")
         .await
@@ -1004,7 +1004,7 @@ async fn profile_during_speech() -> Result<()> {
     app.conversation_event(&speech(1)).await;
     assert_eq!(calls.try_recv()?, "Pause");
     pulse::music_stream(true)?;
-    app.apply_preset(off, None, true).await?;
+    app.apply_preset(off, None, None).await?;
     // Re-enabling detection must not resurrect the previous pause ticket.
     app.control("conversation", 1, None).await?;
     app.conversation_event(&speech(6)).await;

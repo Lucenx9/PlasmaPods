@@ -24,7 +24,7 @@ async fn profile_apply_replaces_pending_zero_without_saving_over_it() -> Result<
         if earlier {
             session.report(&level(49)).unwrap();
         }
-        app.apply(&request("profileApply", 1).0, None).await?;
+        app.apply(&request("profileApply", 1).0, None, None).await?;
         let device = &app.state.session.device;
         assert_eq!(device.settings["level"], desired);
         assert_eq!(device.pending_edits.control("level"), None);
@@ -124,7 +124,7 @@ async fn returning_to_a_connected_pair_preserves_its_manual_override() -> Result
     app.on_application(music(), None, None).await;
     let (mut manual, _) = request("mode", 3);
     manual.target = Some(first.id.clone());
-    app.link_request(&manual, None).await?;
+    app.link_request(&manual, None, None).await?;
     assert_eq!(app.state.session.device.settings["mode"], 3);
 
     // Use the live catalog path with simulated pairs and no Bluetooth devices.

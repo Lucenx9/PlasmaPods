@@ -104,6 +104,20 @@ impl Preset {
         })
     }
 
+    // App rules leave manual edits alone for both writes and matching Readings.
+    pub fn without_pending(self, edits: &plasmapods::PendingEdits) -> Self {
+        Self {
+            mode: self.mode,
+            personal: self
+                .personal
+                .filter(|_| edits.control("personal").is_none()),
+            conversation: self
+                .conversation
+                .filter(|_| edits.control("conversation").is_none()),
+            level: self.level.filter(|_| edits.control("level").is_none()),
+        }
+    }
+
     pub fn profile_changes(self, device: &plasmapods::Device) -> Vec<(&'static str, u8)> {
         self.changes(device, false)
     }

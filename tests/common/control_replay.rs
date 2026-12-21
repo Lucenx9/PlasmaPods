@@ -2,6 +2,15 @@ use super::*;
 
 #[tokio::test]
 async fn applying_a_profile_supersedes_deferred_listening_settings() -> Result<()> {
+    profile_before_retry(false).await
+}
+
+#[tokio::test]
+async fn app_rule_supersedes_deferred_listening_settings() -> Result<()> {
+    profile_before_retry(true).await
+}
+
+async fn profile_before_retry(automatic: bool) -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     let model = Model::lookup("A3048").unwrap();
@@ -26,10 +35,18 @@ async fn applying_a_profile_supersedes_deferred_listening_settings() -> Result<(
         replaying: true,
         ..app.startup()?
     };
-    let (mut apply, reply) = request("profileApply", 1);
-    apply.target = Some(pair.id.clone());
-    app.request(apply, None, &mut startup).await?;
-    reply.await??;
+    app.finish_replay(&mut startup);
+    if automatic {
+        app.state.profiles.bind("1:music")?;
+        assert!(app.rules_enabled(&startup));
+        app.on_application(Some("music".into()), None, Some(&mut startup))
+            .await;
+    } else {
+        let (mut apply, reply) = request("profileApply", 1);
+        apply.target = Some(pair.id.clone());
+        app.request(apply, None, &mut startup).await?;
+        reply.await??;
+    }
     assert_eq!(app.state.session.device.settings["level"], 80);
 
     app.retry_deferred(&mut startup, None).await;
@@ -42,6 +59,13 @@ async fn applying_a_profile_supersedes_deferred_listening_settings() -> Result<(
         assert_eq!(app.state.session.device.settings[key], expected, "{key}");
     }
     assert_eq!(app.state.saved_controls["level"], 0);
+    app.reset("ready");
+    app.state.session.device.model = Some(model);
+    app.replay_saved(None, &mut app.startup()?).await;
+    let readings = &app.state.session.device.settings;
+    for key in ["level", "personal"] {
+        assert!(!readings.contains_key(key), "{key}");
+    }
     Ok(())
 }
 
@@ -306,25 +330,25 @@ async fn refresh_one_rechecks_the_pair_microphone_and_other_edits() -> Result<()
     assert!(app.can_refresh_one());
     let (mut req, _reply) = request("refreshOne", 1);
     req.target = Some("another-pair".into());
-    assert!(app.link_request(&req, None).await.is_err());
+    assert!(app.link_request(&req, None, None).await.is_err());
     req.target = app.state.current.clone();
     app.state.microphone.demo(true);
     app.state.microphone.set(HdRequest::Enable, None).await?;
-    assert!(app.link_request(&req, None).await.is_err());
+    assert!(app.link_request(&req, None, None).await.is_err());
     app.state.microphone.set(HdRequest::Off, None).await?;
     app.state.remembered_hd = Some(Mode::Stereo);
     assert!(!app.can_refresh_one());
     app.state.remembered_hd = None;
     assert!(app.can_refresh_one());
     app.control("level", 50, None).await?;
-    assert!(app.link_request(&req, None).await.is_err());
+    assert!(app.link_request(&req, None, None).await.is_err());
     app.state
         .session
         .report(&[4, 0, 4, 0, 9, 0, 0x2e, 50, 0, 0, 0])
         .unwrap();
     assert!(app.can_refresh_one());
     app.state.session.report(&ONE_ON).unwrap();
-    assert!(app.link_request(&req, None).await.is_err());
+    assert!(app.link_request(&req, None, None).await.is_err());
     Ok(())
 }
 

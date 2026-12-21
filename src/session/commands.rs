@@ -76,7 +76,7 @@ impl App<'_> {
         if req.reply.is_closed() {
             return Ok(false);
         }
-        let result = self.link_request(&req, link).await;
+        let result = self.link_request(&req, link, Some(startup)).await;
         let quit = matches!(result, Ok(true));
         // A rejected, stale, or unrelated request must not cancel the active pair's restore.
         if result.is_ok() {
@@ -105,6 +105,7 @@ impl App<'_> {
         &mut self,
         req: &Request,
         link: Option<&Link>,
+        startup: Option<&mut Startup>,
     ) -> Result<bool> {
         self.check_target(req)?;
         if req.key == "refreshOne" {
@@ -127,14 +128,19 @@ impl App<'_> {
             self.select(req).await?;
             return Ok(true);
         }
-        self.apply(req, link).await?;
+        self.apply(req, link, startup).await?;
         if self.state.profiles.automated() && req.is_listening() {
             self.trigger.manual();
         }
         Ok(req.key == "disconnect")
     }
 
-    pub(super) async fn apply(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
+    pub(super) async fn apply(
+        &mut self,
+        req: &Request,
+        link: Option<&Link>,
+        startup: Option<&mut Startup>,
+    ) -> Result<()> {
         if matches!(
             req.key.as_str(),
             "history" | "clearHistory" | "eraseAllHistory"
@@ -151,7 +157,7 @@ impl App<'_> {
                 self.hd_request(req, link).await
             }
             ("profileApply", _) => {
-                self.apply_preset(self.state.profiles.get(req.value)?, link, true)
+                self.apply_preset(self.state.profiles.get(req.value)?, link, startup)
                     .await
             }
             ("profileSave" | "profileDelete" | "profileRule" | "profileDetect", _) => {
