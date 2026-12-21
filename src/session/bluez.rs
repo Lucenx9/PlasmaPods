@@ -117,6 +117,12 @@ impl App<'_> {
     pub(super) fn use_pairs(&mut self, pairs: Option<Vec<Pair>>) -> Option<bluer::Device> {
         let powered = pairs.is_some();
         self.state.pairs = pairs.unwrap_or_default();
+        // Keep each app rule's manual override for the lifetime of its Bluetooth connection.
+        if let Some(id) = &self.state.current {
+            self.restore
+                .inactive_triggers
+                .insert(id.clone(), std::mem::take(&mut self.trigger));
+        }
         self.restore.observe(&self.state.pairs);
         let preferred = self.restore.refreshing.as_ref().or(self.preferred.as_ref());
         let chosen = self
@@ -131,10 +137,11 @@ impl App<'_> {
             });
         let active = chosen.filter(|p| p.connected);
         let device = active.and_then(|pair| pair.device.clone());
-        // Preserve manual overrides across an AACP retry on the same Bluetooth link.
+        self.trigger = active
+            .and_then(|pair| self.restore.inactive_triggers.remove(&pair.id))
+            .unwrap_or_default();
         let current = chosen.map(|p| p.id.clone());
         if active.is_none() || current != self.state.current {
-            self.trigger = Default::default();
             self.state.session.rearm_alerts();
         }
         self.state.current = current;
