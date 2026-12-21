@@ -61,7 +61,7 @@ impl Updates {
         systemctl(&["start", "--no-block", SERVICE])
             .await
             .map(|_| ())
-            .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))
+            .map_err(|_| zbus::fdo::Error::Failed("Could not check for updates.".into()))
     }
 
     async fn update_status(&self) -> String {
