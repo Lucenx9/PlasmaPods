@@ -35,6 +35,34 @@ TestCase {
 
     FontMetrics { id: metrics }
 
+    function test_settings_identify_the_selected_pair() {
+        const original = bridge.state
+        const name = "AirPods Pro ".repeat(8).trim()
+        const pairs = [{id: "demo-0", name}, {id: "demo-1", name}, {id: "demo-2", name: "Studio"}]
+        try {
+            bridge.state = Object.assign({}, original, {pairs, current: "demo-0", name})
+            verify(visibleText(panel, name + " (1)"))
+            waitForRendering(panel, 100)
+            const first = grabImage(panel)
+            bridge.state = Object.assign({}, original, {pairs, current: "demo-1", name})
+            const title = visibleText(panel, name + " (2)")
+            verify(title)
+            waitForRendering(panel, 100)
+            const second = grabImage(panel)
+            const start = title.mapToItem(panel, 0, 0)
+            let changed = 0
+            for (let x = start.x; x < start.x + title.width; x++)
+                for (let y = start.y; y < start.y + title.height; y++)
+                    if (!Qt.colorEqual(first.pixel(x, y), second.pixel(x, y))) changed++
+            verify(changed > 0, "The pair number must stay visible on long names")
+            // A reported name can match another pair's numbered label.
+            bridge.state = Object.assign({}, original, {pairs, current: "demo-2", name: name + " (2)"})
+            verify(visibleText(panel, "Studio"))
+        } finally {
+            bridge.state = original
+        }
+    }
+
     function test_call_action_fits() {
         mouseClick(findChild(panel, "openHardware"))
         const picker = findChild(panel, "calls")
