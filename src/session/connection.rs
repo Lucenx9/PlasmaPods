@@ -106,6 +106,7 @@ impl LinkRetry {
 #[derive(Default)]
 pub(super) struct Restore {
     pub(super) refreshing: Option<String>,
+    pub(super) inactive_triggers: HashMap<String, crate::profiles::Trigger>,
     pub(super) presets: std::collections::HashSet<String>,
     pub(super) controls: HashMap<String, (crate::preferences::Controls, bool)>,
 }
@@ -114,6 +115,7 @@ impl Restore {
     pub(super) fn observe(&mut self, pairs: &[Pair]) {
         let connected = |id: &String| pairs.iter().any(|pair| pair.connected && pair.id == *id);
         self.refreshing.take_if(|id| !connected(id));
+        self.inactive_triggers.retain(|id, _| connected(id));
         self.presets.retain(connected);
         self.controls.retain(|id, _| connected(id));
     }

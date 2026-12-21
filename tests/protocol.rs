@@ -370,6 +370,9 @@ fn malformed_reports_leave_the_entire_device_unchanged() {
         }
     }
 
+    // A second, conflicting level for the same bud cannot be a fresh reading.
+    reject(&[4, 0, 4, 0, 4, 0, 2, 4, 1, 86, 2, 0, 4, 1, 5, 2, 0]);
+
     // Exhaust the byte domain without relying on a random seed.
     for value in (0..=u8::MAX).filter(|v| *v != 2) {
         let mut wrong_count = battery;

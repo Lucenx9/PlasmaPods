@@ -5,8 +5,13 @@ exec dbus-run-session -- bash -euo pipefail -s <<'TEST'
 name=io.github.Lucenx9.PlasmaPods
 cli=target/debug/plasmapods-cli
 # Invalid arguments must show usage even when the service is stopped.
-if error=$("$cli" mode unknown 2>&1); then exit 1; fi
-[[ $error == *"$("$cli" --help)"* ]] || { echo "$error" >&2; exit 1; }
+expect_usage() {
+    local error
+    if error=$("$cli" "$@" 2>&1); then exit 1; fi
+    [[ $error == *"$("$cli" --help)"* ]] || { echo "$error" >&2; exit 1; }
+}
+expect_usage mode unknown
+expect_usage rule music bad/id
 call() { busctl --user --json=short call "$name" /PlasmaPods "$name" "$@" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"][0])'; }
 target/debug/plasmapods --demo &
 pid=$!

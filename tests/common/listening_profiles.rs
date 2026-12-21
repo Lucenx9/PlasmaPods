@@ -1,4 +1,4 @@
-use super::{Model, Result, app, private_bus, ready_pair, request};
+use super::{Model, Pair, Result, app, private_bus, ready_pair, request};
 
 #[tokio::test]
 async fn profile_apply_replaces_pending_zero_without_saving_over_it() -> Result<()> {
@@ -100,5 +100,58 @@ async fn switch_to_game(expired: bool) -> Result<()> {
     assert_eq!(device.pending_edits.is_unconfirmed("level"), expired);
     assert_eq!(device.settings["personal"], 1);
     assert!(!device.settings.contains_key("conversation"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn returning_to_a_connected_pair_preserves_its_manual_override() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let first = ready_pair(&mut app, model);
+    let mut second = Pair::simulated(1, model);
+    second.connected = true;
+    let music = || Some("music".to_owned());
+    app.state.simulate(model);
+    let profiles = app
+        .prefs
+        .profiles
+        .entry(first.preference_key())
+        .or_default();
+    profiles.save(1, &app.state.session)?;
+    profiles.bind("1:music")?;
+    app.apply_preferences();
+    app.on_application(music(), None, None).await;
+    let (mut manual, _) = request("mode", 3);
+    manual.target = Some(first.id.clone());
+    app.link_request(&manual, None).await?;
+    assert_eq!(app.state.session.device.settings["mode"], 3);
+
+    // Use the live catalog path with simulated pairs and no Bluetooth devices.
+    app.state.demo = false;
+    app.preferred = Some(second.id.clone());
+    app.use_pairs(Some(vec![first.clone(), second.clone()]));
+    assert_eq!(app.state.current, Some(second.id.clone()));
+    assert_eq!(app.trigger.change(music()), Some("music"));
+    app.preferred = Some(first.id.clone());
+    app.use_pairs(Some(vec![first.clone(), second.clone()]));
+    app.state.simulate(model);
+    app.state
+        .session
+        .report(&[4, 0, 4, 0, 9, 0, 13, 3, 0, 0, 0])
+        .unwrap();
+
+    app.on_application(music(), None, None).await;
+    assert_eq!(app.state.session.device.settings["mode"], 3);
+    app.on_application(Some("game".into()), None, None).await;
+    app.on_application(music(), None, None).await;
+    assert_eq!(app.state.session.device.settings["mode"], 4);
+
+    // The second pair disconnects while the first is selected.
+    app.state.demo = false;
+    app.refresh_pairs(Ok(Some(vec![first.clone()])));
+    app.preferred = Some(second.id.clone());
+    app.use_pairs(Some(vec![first, second]));
+    assert_eq!(app.trigger.change(music()), Some("music"));
     Ok(())
 }
