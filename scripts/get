@@ -43,14 +43,24 @@ ART
         /usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin)["KPlugin"]["Version"])' < "$1"
     }
     data=${XDG_DATA_HOME:-$HOME/.local/share}
-    update_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/plasmapods-update.service
-    updater=$HOME/.local/bin/plasmapods-update
-    if [[ $mode != store && ( -f $update_unit || -f $updater || -f $data/plasmapods-service.json ) ]]; then
+    units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+    bin=$HOME/.local/bin
+    can_update() {
+        # A current release skips installation, so the updater cannot replace missing files.
+        local program
+        for program in "$bin"/plasmapods{,-cli,-update}; do
+            [[ -f $program && -x $program ]] || return 1
+        done
+        [[ -f $units/plasmapods.service && -f $units/plasmapods-update.service &&
+            ( -f $data/plasmapods-update.gpg || $current == 0.1.0-beta.[34] ) ]]
+    }
+    if [[ $mode != store && ( -f $units/plasmapods-update.service || -f $bin/plasmapods-update ||
+        -f $units/plasmapods-update.timer || -f $data/plasmapods-update.gpg || -f $data/plasmapods-service.json ) ]]; then
         # Beta 2 cannot update without GitHub CLI. Upgrade it through this installer once.
         metadata="$data/plasma/plasmoids/io.github.Lucenx9.PlasmaPods/metadata.json"
         if [[ -f $data/plasmapods-service.json ]]; then metadata="$data/plasmapods-service.json"; fi
         if current=$(widget_version "$metadata" 2>/dev/null) && [[ $current != 0.1.0-beta.2 ]]; then
-            if [[ -f $update_unit && -f $updater && -x $updater ]]; then
+            if can_update; then
                 echo "PlasmaPods is already installed. Checking for updates."
                 systemctl --user start --no-block plasmapods-update.service
                 exit 0

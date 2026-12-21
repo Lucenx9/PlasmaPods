@@ -448,21 +448,32 @@ rm "$CURL_LOG"
 grep -F 'AirPods for KDE Plasma' "$tmp/banner"
 grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
 test ! -s "$CURL_LOG"
-# Missing either half of the updater requires a repair with downgrade protection.
-for missing in "$HOME/.local/bin/plasmapods-update" "$XDG_CONFIG_HOME/systemd/user/plasmapods-update.service"; do
-    "${runner[@]}" rm "$missing"
+# An incomplete per-user installation needs a repair with downgrade protection.
+check_repair() {
+    local file
+    "${runner[@]}" rm "$@"
     "${runner[@]}" cp "$widget/metadata.json" "$HOME/previous.json"
     "${runner[@]}" sed -i 's/"Version": "[^"]*"/"Version": "99.0.0-beta.1"/' "$widget/metadata.json"
-    if "${runner[@]}" bash <"$tmp/get"; then exit 1; fi
+    if "${runner[@]}" bash <"$tmp/get"; then echo "Skipped downgrade guard for $*" >&2; exit 1; fi
     grep -Fq '"Version": "99.0.0-beta.1"' "$widget/metadata.json"
     "${runner[@]}" mv "$HOME/previous.json" "$widget/metadata.json"
     "${runner[@]}" bash <"$tmp/get"
     test -x "$HOME/.local/bin/plasmapods-update"
-    test -f "$missing"
+    for file in "$@"; do test -f "$file"; done
+}
+for missing in "$HOME"/.local/bin/plasmapods{,-cli,-update} \
+    "$XDG_CONFIG_HOME"/systemd/user/plasmapods{,-update}.service "$XDG_DATA_HOME/plasmapods-update.gpg"; do
+    check_repair "$missing"
 done
+# Losing both updater files must not turn a repair into a fresh install.
+check_repair "$HOME/.local/bin/plasmapods-update" "$XDG_CONFIG_HOME/systemd/user/plasmapods-update.service"
 # Beta 4 has no installed signing key to bootstrap an update.
-"${runner[@]}" rm "$HOME/.local/bin/plasmapods-update" "$XDG_DATA_HOME/plasmapods-update.gpg"
+"${runner[@]}" rm "$XDG_DATA_HOME/plasmapods-update.gpg"
 "${runner[@]}" sed -i 's/"Version": "[^"]*"/"Version": "0.1.0-beta.4"/' "$widget/metadata.json"
+rm "$SYSTEMCTL_LOG"
+"${runner[@]}" bash <"$tmp/get"
+grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
+"${runner[@]}" rm "$HOME/.local/bin/plasmapods-update"
 "${runner[@]}" bash <"$tmp/get"
 diff -r plasmoid "$widget"
 test -x "$HOME/.local/bin/plasmapods-update"
@@ -492,6 +503,9 @@ diff -r plasmoid "$widget"
     "${runner[@]}" bash <"$tmp/get"
     grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
     test ! -s "$CURL_LOG"
+    "${runner[@]}" rm "$HOME/.local/bin/plasmapods"
+    "${runner[@]}" bash <"$tmp/get"
+    test -x "$HOME/.local/bin/plasmapods"
     unit=$XDG_CONFIG_HOME/systemd/user/plasmapods-update.service
     "${runner[@]}" rm "$unit"
     "${runner[@]}" bash <"$tmp/get"
