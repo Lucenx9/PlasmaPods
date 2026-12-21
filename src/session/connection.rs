@@ -353,6 +353,7 @@ impl App<'_> {
         Ok(Startup {
             allow_restore: (self.state.restore || self.state.saved_controls.contains_key("mode"))
                 && !self.restore.presets.contains(id),
+            restore_hd: true,
             ..Startup::default()
         })
     }
