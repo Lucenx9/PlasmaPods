@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Battery history keeps recording after the computer’s clock is set back ([#312](https://github.com/Lucenx9/PlasmaPods/pull/312)).
+- The battery history warning goes away after you clear the history or turn it off ([#313](https://github.com/Lucenx9/PlasmaPods/pull/313)).
 
 ## [0.1.0-beta.6] - 2026-12-21
 

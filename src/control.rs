@@ -95,10 +95,8 @@ impl Session {
             self.error = error.to_string();
             self.save_errors
                 .insert(key.to_owned(), (value, self.error.clone()));
-        } else if let Some((_, resolved)) = self.save_errors.remove(key)
-            && self.error == resolved
-        {
-            self.show_save_error();
+        } else if let Some((_, resolved)) = self.save_errors.remove(key) {
+            self.resolve_error(&resolved);
         }
     }
 
@@ -139,6 +137,12 @@ impl Session {
     pub fn report_error(&mut self, message: &str) {
         if self.save_errors.is_empty() {
             self.error = message.into();
+        }
+    }
+
+    pub fn resolve_error(&mut self, message: &str) {
+        if self.error == message {
+            self.show_save_error();
         }
     }
 
