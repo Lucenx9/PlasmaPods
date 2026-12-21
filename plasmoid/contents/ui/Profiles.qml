@@ -116,24 +116,30 @@ ColumnLayout {
     }
     RowLayout {
         QQC.Button {
+            id: saveProfile
             objectName: "saveProfile"
             Layout.fillWidth: true
             enabled: !!root.api.state.device?.settings?.mode && !root.api.modePending
             text: root.api.translate(root.saved ? "Replace" : "Save")
+            PairPressGuard { api: root.api; button: saveProfile }
             onClicked: root.api.send("profileSave", root.slot)
         }
         QQC.Button {
+            id: applyProfile
             objectName: "applyProfile"
             Layout.fillWidth: true
             enabled: !!root.saved && !root.api.modePending && (root.api.state.modes ?? []).includes(root.saved.mode)
             text: root.api.translate("Apply")
+            PairPressGuard { api: root.api; button: applyProfile }
             onClicked: root.api.send("profileApply", root.slot)
         }
         QQC.ToolButton {
+            id: deleteProfile
             objectName: "deleteProfile"
             enabled: !!root.saved
             icon.name: "edit-delete"
             Accessible.name: root.api.translate("Delete profile")
+            PairPressGuard { api: root.api; button: deleteProfile }
             onClicked: root.api.send("profileDelete", root.slot)
         }
     }
@@ -148,10 +154,12 @@ ColumnLayout {
         text: root.api.translate("Assign one app or enter its audio ID. The profile applies when that app starts playing on these AirPods.")
     }
     SettingsButton {
+        id: detectApp
         objectName: "detectApp"
         title: root.api.translate("Assign the playing app")
         icon.name: "audio-volume-high"
         enabled: !!root.saved
+        PairPressGuard { api: root.api; button: detectApp }
         onClicked: root.submitRule("profileDetect", root.slot, {detect: true})
     }
     QQC.TextField {
@@ -180,10 +188,12 @@ ColumnLayout {
             onClicked: root.saveApp()
         }
         QQC.Button {
+            id: removeRule
             Layout.fillWidth: true
             objectName: "removeRule"
             enabled: !!root.activeRule?.requestedApp
             text: root.api.translate("Remove rule")
+            PairPressGuard { api: root.api; button: removeRule }
             onClicked: root.saveApp(true)
         }
     }

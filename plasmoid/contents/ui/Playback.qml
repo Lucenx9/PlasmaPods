@@ -10,11 +10,13 @@ ColumnLayout {
     readonly property bool canEditPause: api.autoPause.value && !api.autoPause.sending
     readonly property int duckMode: api.state.duckMode ?? 0
     SettingsButton {
+        id: output
         objectName: "output"
         title: view.api.state.volume == null ? view.api.translate("Output unavailable") :
             view.api.translate(view.api.state.default_output ? "Default audio output" : "Use as default audio output")
         icon.name: view.api.state.default_output ? "emblem-ok-symbolic" : "audio-headphones"
         enabled: view.api.state.volume != null && !view.api.state.default_output
+        PairPressGuard { api: view.api; button: output }
         onClicked: view.api.send("output", 1)
     }
     HardwareToggle {

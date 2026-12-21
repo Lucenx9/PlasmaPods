@@ -102,9 +102,11 @@ ColumnLayout {
         text: details.api.translate("Serial number unavailable")
     }
     QQC.Button {
+        id: serialToggle
         objectName: "serialToggle"
         flat: true
         text: details.api.translate(details.serials.length ? "Hide serial numbers" : "Show serial numbers")
+        PairPressGuard { api: details.api; button: serialToggle }
         onClicked: {
             const id = ++details.requestId
             if (details.serials.length) {

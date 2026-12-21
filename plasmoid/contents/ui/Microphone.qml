@@ -196,10 +196,12 @@ ColumnLayout {
         })
     }
     SettingsButton {
+        id: forgetHD
         objectName: "forgetHD"
         visible: !!mic.api.state.rememberedHD && !mic.enabledHD
         enabled: visible
         title: mic.api.translate("Forget automatic HD for these AirPods")
+        PairPressGuard { api: mic.api; button: forgetHD }
         onClicked: mic.forget("hdMic", 0)
     }
     QQC.Label {
