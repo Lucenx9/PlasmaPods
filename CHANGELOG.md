@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Releasing a held checkbox or **Apply** in the listening mode cycle no longer changes a new session or confirms a selection that changed during the press ([#282](https://github.com/Lucenx9/PlasmaPods/pull/282)).
 - Automatic resume now skips players that disappear or become ambiguous while PlasmaPods checks the paused track ([#280](https://github.com/Lucenx9/PlasmaPods/pull/280)).
 - If Bluetooth takes too long to disconnect, the widget explains the timeout in English or Italian ([#278](https://github.com/Lucenx9/PlasmaPods/pull/278)).
 - A service restart no longer announces the first listening mode as a change when the same pair reconnects ([#277](https://github.com/Lucenx9/PlasmaPods/pull/277)).

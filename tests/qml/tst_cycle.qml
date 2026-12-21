@@ -192,6 +192,56 @@ TestCase {
         check(14, false, "sent")
     }
 
+    function test_held_option_data() {
+        return [{tag: "pair", pair: "demo-1", revision: 41},
+                {tag: "reading", revision: 41, reading: 14},
+                {tag: "restart", revision: 1},
+                {tag: "keyboard", revision: 1, keyboard: true}]
+    }
+
+    function test_held_option(data) {
+        const adaptive = findChild(page, "cycle8")
+        adaptive.forceActiveFocus()
+        if (data.keyboard) keyPress(Qt.Key_Space)
+        else mousePress(adaptive)
+        verify(adaptive.pressed)
+        const reading = data.reading ?? 6
+        snapshot(data.revision, reading, {pair: data.pair})
+        if (data.keyboard) keyRelease(Qt.Key_Space)
+        else mouseRelease(adaptive)
+        check(reading, false)
+        toggle(8)
+        apply()
+        compare(commands, [[bridge.current, "remember.cycle", reading === 6 ? "14" : "6"]])
+    }
+
+    function test_held_apply_loses_off_permission() {
+        snapshot(41, 7, {mask: 15})
+        toggle(8)
+        verify(findChild(page, "cycle1").checked)
+        const button = findChild(page, "applyCycle")
+        mousePress(button)
+        verify(button.pressed)
+        snapshot(42, 7)
+        mouseRelease(button)
+        compare(commands, [])
+        check(14, true)
+        apply()
+        compare(commands, [["demo-0", "remember.cycle", "14"]])
+    }
+
+    function test_held_press_survives_unrelated_updates() {
+        const adaptive = findChild(page, "cycle8")
+        mousePress(adaptive)
+        snapshot(41, 7, {mask: 15})
+        mouseRelease(adaptive)
+        const button = findChild(page, "applyCycle")
+        mousePress(button)
+        snapshot(42, 6, {mask: 15})
+        mouseRelease(button)
+        compare(commands, [["demo-0", "remember.cycle", "15"]])
+    }
+
     function test_pair_switch() {
         toggle(8)
         apply()

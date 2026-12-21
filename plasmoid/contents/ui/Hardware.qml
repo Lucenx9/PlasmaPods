@@ -73,6 +73,7 @@ ColumnLayout {
                     visible: (cycle.available & bit) !== 0
                     text: view.api.translate(modelData[1])
                     checked: (cycle.selection & bit) !== 0
+                    PairPressGuard { api: view.api; button: option; target: String(cycle.selection & option.bit) }
                     // Qt's default accessible toggle changes checked without updating the draft.
                     Accessible.onToggleAction: if (option.visible && option.enabled) option.clicked()
                     onClicked: {
@@ -89,7 +90,9 @@ ColumnLayout {
                 text: view.api.translate("Select at least two modes.")
             }
             QQC.Button {
+                id: applyButton
                 objectName: "applyCycle"
+                PairPressGuard { api: view.api; button: applyButton; target: String(cycle.selection) }
                 text: view.api.translate("Apply")
                 enabled: cycle.draft >= 0 && cycle.changed &&
                     (cycle.selection & (cycle.selection - 1)) !== 0
