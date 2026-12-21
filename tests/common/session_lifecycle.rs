@@ -384,7 +384,7 @@ fn preset_for(model: Model, mode: u8) -> Result<crate::preferences::Preset> {
     crate::preferences::Preset::capture(&capture)
 }
 
-fn ready_pair(app: &mut App<'_>, model: Model) -> Pair {
+pub(super) fn ready_pair(app: &mut App<'_>, model: Model) -> Pair {
     let pair = Pair::simulated(0, model);
     app.state.pairs = vec![pair.clone()];
     app.state.current = Some(pair.id.clone());
