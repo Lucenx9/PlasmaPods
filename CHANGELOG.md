@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Rerunning the installer restores missing per-user commands, service units and the update certificate without downgrading PlasmaPods ([#291](https://github.com/Lucenx9/PlasmaPods/pull/291)).
 - Settings now show the selected pair’s number when several pairs share a name ([#290](https://github.com/Lucenx9/PlasmaPods/pull/290)).
 - PlasmaPods marks battery history with percentages above 100% as unavailable and leaves the affected file intact ([#289](https://github.com/Lucenx9/PlasmaPods/pull/289)).
 - D-Bus clients get a consistent, translatable message when PlasmaPods cannot start an update check ([#288](https://github.com/Lucenx9/PlasmaPods/pull/288)).
