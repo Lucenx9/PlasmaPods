@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A Bluetooth reconnect detected while switching pairs once again restores the returning pair’s settings and listening profiles ([#307](https://github.com/Lucenx9/PlasmaPods/pull/307)).
 - A startup retry no longer undoes an app’s listening profile or a setting already sent before a later profile write failed ([#306](https://github.com/Lucenx9/PlasmaPods/pull/306)).
 - Dragging back to an unconfirmed Adaptive Audio or tone volume value retries it without sending an intermediate value ([#305](https://github.com/Lucenx9/PlasmaPods/pull/305)).
 - Retrying a failed restore no longer overwrites listening settings from a profile you just applied ([#304](https://github.com/Lucenx9/PlasmaPods/pull/304)).

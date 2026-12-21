@@ -21,7 +21,7 @@ pub(super) struct LinkRetry {
 }
 
 impl LinkRetry {
-    pub(super) fn observe(&mut self, address: Option<bluer::Address>) {
+    fn observe(&mut self, address: Option<bluer::Address>) {
         if self.address != address {
             *self = Self {
                 address,
@@ -190,18 +190,34 @@ impl App<'_> {
                 Ok(())
             };
             timeout(Duration::from_secs(5), retry.attempt(round_trip)).await??;
-            while retry.device_ready().now_or_never().is_some() {}
         }
         self.rearm_restore(retry);
         Ok(())
     }
 
-    // A reconnect queued during a catalog read or socket opening belongs to
-    // this session. Consume it before startup decides whether to apply a preset.
+    pub(super) fn select_link(
+        &mut self,
+        pairs: Option<Vec<Pair>>,
+        retry: &mut LinkRetry,
+    ) -> Option<bluer::Device> {
+        // Forget earlier discovery before draining signals queued during the scan.
+        retry.discovered = false;
+        // The subscription still belongs to the previous selection.
+        self.rearm_restore(retry);
+        let device = self.use_pairs(pairs);
+        retry.observe(device.as_ref().map(bluer::Device::address));
+        device
+    }
+
     fn rearm_restore(&mut self, retry: &mut LinkRetry) {
-        if std::mem::take(&mut retry.reconnected)
-            && let Some(id) = self.state.current.as_deref()
-        {
+        while retry.device_ready().now_or_never().is_some() {}
+        if std::mem::take(&mut retry.reconnected) {
+            self.reset_connection_state();
+        }
+    }
+
+    fn reset_connection_state(&mut self) {
+        if let Some(id) = self.state.current.as_deref() {
             self.restore.rearm(id);
             self.state.session.rearm_alerts();
             self.restore.refreshing = None;
@@ -241,8 +257,6 @@ impl App<'_> {
         catalog: &mut Catalog<'_>,
         retry: &mut LinkRetry,
     ) -> Result<()> {
-        self.rearm_restore(retry);
-        retry.discovered = false;
         let events = device.events().await?;
         let disconnected = bluetooth::disconnected(
             events,
@@ -317,7 +331,11 @@ impl App<'_> {
         if let Ok(pairs) = &update {
             self.restore.observe(pairs.as_deref().unwrap_or_default());
         }
-        self.state.update_pairs(update)
+        let connected = self.state.update_pairs(update);
+        if !connected {
+            self.reset_connection_state();
+        }
+        connected
     }
 
     pub(super) async fn bluez_changed(&mut self) -> Result<()> {
@@ -351,7 +369,7 @@ impl App<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::lifecycle::{app, private_bus_address, request};
+    use super::super::lifecycle::{app, private_bus, private_bus_address, request};
     use super::*;
 
     #[test]
@@ -507,6 +525,60 @@ mod tests {
     async fn reconnect(bus: &Connection) -> Result<()> {
         change(bus, DEVICE, "Connected", false).await?;
         change(bus, DEVICE, "Connected", true).await
+    }
+
+    #[tokio::test]
+    async fn catalog_disconnect_ends_the_active_app_override() -> Result<()> {
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        app.state.demo = false;
+        let first = Pair::simulated(0, plasmapods::Model::lookup("A3048").unwrap());
+        app.use_pairs(Some(vec![first.clone()]));
+        app.trigger.change(Some("music".into()));
+        let mut offline = first.clone();
+        offline.connected = false;
+        assert!(!app.refresh_pairs(Ok(Some(vec![offline]))));
+        // Connected again by the time the outer loop refreshes the catalog.
+        app.use_pairs(Some(vec![first]));
+        assert_eq!(app.trigger.change(Some("music".into())), Some("music"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn switch_preserves_the_app_override_only_without_a_reconnect() -> Result<()> {
+        let model = plasmapods::Model::lookup("A3048").unwrap();
+        let first = Pair::simulated(0, model);
+        let mut second = Pair::simulated(1, model);
+        second.connected = true;
+        let pairs = || Some(vec![first.clone(), second.clone()]);
+        let music = || Some("music".to_owned());
+
+        for reconnected in [false, true] {
+            let (_daemon, bus, mut retry) = listen(Device::Connected).await?;
+            retry.address = Some(bluer::Address([1; 6]));
+            let mut app = app(&bus);
+            app.state.demo = false;
+            app.state.current = Some(first.id.clone());
+            app.trigger.change(music());
+            app.trigger.manual();
+            app.restore.claim(&first.id);
+            app.restore.claim(&second.id);
+            app.preferred = Some(second.id.clone());
+            if reconnected {
+                reconnect(&bus).await?;
+                timeout(WAIT, retry.device_ready()).await?;
+            }
+
+            // The refreshed catalog still shows both pairs connected.
+            app.select_link(pairs(), &mut retry);
+            assert_eq!(app.state.current.as_ref(), Some(&second.id));
+            assert!(!app.restore.claim(&second.id));
+            app.preferred = Some(first.id.clone());
+            app.select_link(pairs(), &mut retry);
+            assert_eq!(app.trigger.change(music()), reconnected.then_some("music"));
+            assert_eq!(app.restore.claim(&first.id), reconnected);
+        }
+        Ok(())
     }
 
     #[tokio::test]
