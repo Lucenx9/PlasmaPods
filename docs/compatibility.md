@@ -12,7 +12,7 @@ All profiles are **experimental**. The checks use synthetic packets, including e
 | AirPods 5 | A3531 A3532 A3533 | Adaptive | Simulated |
 | AirPods 5 with Wireless Charging Case | A3439 A3440 A3441 | Adaptive | Simulated |
 | AirPods Pro 1 | A2084 A2083 | ANC and Transparency | Simulated |
-| AirPods Pro 2 | A2931 A2699 A2698 A3047 A3048 A3049 | Adaptive | Simulated |
+| AirPods Pro 2 | A2931 A2699 A2698 A3047 A3048 A3049 | Adaptive | Simulated and [one-AirPod controls on A3047](#noise-cancellation-with-one-airpod) |
 | AirPods Pro 3 | A3063 A3064 A3065 | Adaptive | Simulated |
 | AirPods Max 1 | A2096 A3184 | ANC and Transparency | Simulated |
 | AirPods Max 2 | A3454 | Adaptive | Simulated |
@@ -72,7 +72,15 @@ The [0x34 permission and 0x0D mode](https://github.com/librepods-org/librepods/b
 
 ![Audio and playback in the demo with Noise Cancellation with One AirPod enabled](images/off-mode.png)
 
-**Saved**, **sent** and **unconfirmed** describe a choice that the AirPods have yet to confirm in this session. Without a report or a choice, the switch defaults to off in the widget, matching the [demo](../src/session.rs). Apple’s guide does not specify a macOS default. We have tested the [0x1B setting](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md#L111-L113) only with synthetic packets.
+**Saved**, **sent** and **unconfirmed** describe a choice that the AirPods have yet to confirm in this session. Without a report or a choice, the switch defaults to off in the widget, matching the [demo](../src/session.rs). Apple’s guide does not specify a macOS default.
+
+If the switch stays **unconfirmed**, choose [**Refresh controls**](images/one-airpod-refresh.png) in **Audio and playback**. This opens a fresh AACP session for the connected pair. It clears live Readings and Pending edits, keeps your saved choices and leaves the Bluetooth connection in place. The button waits for outstanding writes to time out and stays hidden while HD microphone mode is enabled or remembered. With an older service, reconnect the AirPods to check the switch.
+
+On AirPods Pro 2 (A3047, BlueZ 5.88, 2026-12-20), requesting notifications after enabling the switch produced a wear Reading and no [0x1B Reading](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md#L111-L113) in 22 seconds. Repeating the [opening exchange](https://github.com/madeitdisfar/podsd/blob/e4325ab6c85187e7d7bb37e3d56d2ba695c9467c/src/bluetooth/aacp.rs#L471-L481) on the same channel also failed to elicit a Reading. On reconnect the AirPods reported the enabled setting 319 ms before the service restored it. PlasmaPods now gives that initial Reading up to 350 ms after model identification and skips a matching write.
+
+On the same pair with the HD microphone disabled, a tester invoked the **Refresh controls** command (`refreshOne`) over D-Bus after each change became **unconfirmed**. The Bluetooth monitor saw the matching 0x1B Reading 146 ms after the refresh request when disabling the setting and 105 ms after the request when enabling it. Both sessions returned to **ready** in about 1.1 seconds with no Pending edit for the switch. PlasmaPods sent no further 0x1B write, and BlueZ stayed connected. The widget button was tested separately in simulation.
+
+Removing one AirPod switched Adaptive to Transparency even with the setting enabled. After manual selection, the AirPods reported ANC for over 12 seconds with one AirPod worn. The listener could not confirm the acoustic effect.
 
 ## HD microphone evidence
 

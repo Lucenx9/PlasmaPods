@@ -4,6 +4,7 @@ Toggle {
     id: control
     required property string setting
     required property string title
+    readonly property bool unconfirmed: choice.pending?.state === "unconfirmed"
     objectName: setting
     visible: api.supports(setting)
     text: choice.label

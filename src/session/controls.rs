@@ -30,6 +30,9 @@ impl Request {
 impl Startup {
     pub(super) fn cancel_deferred(&mut self, key: &str) {
         self.deferred.remove(key);
+        if key == "one" {
+            self.one_at = None;
+        }
         if key == "allowOff" {
             self.deferred.remove("cycle");
         }
@@ -102,6 +105,23 @@ impl App<'_> {
         self.state.session.expire_edits(std::time::Instant::now());
     }
 
+    // A fresh control session must leave HD alone and keep the Bluetooth
+    // connection's replay history. Recheck when handling the button press.
+    pub(super) fn can_refresh_one(&self) -> bool {
+        let state = &self.state;
+        let session = &state.session;
+        !state.demo
+            && session.status == "ready"
+            && session.device.pending_edits.is_unconfirmed("one")
+            && session.edit_deadline().is_none()
+            && state.remembered_hd.is_none()
+            && (!state.microphone.offered() || state.microphone.can_enable())
+            && state
+                .current
+                .as_ref()
+                .is_some_and(|id| self.restore.controls.contains_key(id))
+    }
+
     // Requesting notifications again may elicit otherwise missing reports.
     // Coalesce a reconnect batch or slider changes into one readback per burst.
     pub(super) fn schedule_readback(&mut self, key: &str) {
@@ -122,6 +142,7 @@ impl App<'_> {
     pub(super) async fn after_request(&mut self, req: &Request, quit: bool, startup: &mut Startup) {
         if req.key == "forgetPair" {
             startup.deferred.clear();
+            startup.one_at = None;
             self.finish_replay(startup);
             self.consume_restore(startup);
             return;
@@ -197,12 +218,29 @@ impl App<'_> {
             self.state.session.device.stem = *stem;
             startup.deferred.clone_from(deferred);
             startup.replaying = true;
-            return self.retry_deferred(startup, link).await;
+        } else {
+            // A failed microphone write leaves the next AACP session to replay again.
+            startup.replaying = self.restore_microphone_side(link).await;
+            startup.deferred = self.saved_device_controls();
         }
-        let microphone = self.restore_microphone_side(link).await;
-        startup.deferred = self.restore_controls(link).await;
-        // A failed microphone write leaves the next AACP session to replay again.
-        startup.replaying = microphone;
+        // The initial one-AirPod Reading can already be queued behind the model.
+        if startup.deferred.contains_key("one") && self.state.session.device.supports("one") {
+            startup.one_at = Some(Instant::now() + Duration::from_millis(350));
+        }
+        self.retry_deferred(startup, link).await;
+    }
+
+    pub(super) async fn restore_one(&mut self, startup: &mut Startup, link: Option<&Link>) {
+        startup.one_at = None;
+        if let Some((key, value)) = startup.deferred.remove_entry("one")
+            && self.state.saved_controls.get(&key) == Some(&value)
+        {
+            let retry = self
+                .replay_controls(Controls::from([(key, value)]), link)
+                .await;
+            startup.deferred.extend(retry);
+        }
+        self.finish_replay(startup);
     }
 
     // An AACP retry on this Bluetooth link may retry only the remaining choices.
@@ -218,18 +256,28 @@ impl App<'_> {
         }
     }
 
-    pub(super) async fn restore_controls(&mut self, link: Option<&Link>) -> Controls {
+    fn saved_device_controls(&self) -> Controls {
         let mut choices = self.state.saved_controls.clone();
         // Mode waits for initial readings and yields to a pinned listening snapshot.
         choices.remove("mode");
-        self.replay_controls(choices, link).await
+        choices
+    }
+
+    pub(super) async fn restore_controls(&mut self, link: Option<&Link>) -> Controls {
+        self.replay_controls(self.saved_device_controls(), link)
+            .await
     }
 
     pub(super) async fn retry_deferred(&mut self, startup: &mut Startup, link: Option<&Link>) {
         let mut choices = std::mem::take(&mut startup.deferred);
         // Preferences can be erased even if deleting a separate history file failed.
         choices.retain(|key, value| self.state.saved_controls.get(key) == Some(value));
+        if self.state.session.device.settings.contains_key("one") {
+            startup.one_at = None;
+        }
+        let waiting = startup.one_at.and_then(|_| choices.remove_entry("one"));
         startup.deferred = self.replay_controls(choices, link).await;
+        startup.deferred.extend(waiting);
     }
 
     fn can_defer(&self, key: &str, value: u8) -> bool {

@@ -114,16 +114,17 @@ impl App<'_> {
         }
     }
 
-    fn use_pairs(&mut self, pairs: Option<Vec<Pair>>) -> Option<bluer::Device> {
+    pub(super) fn use_pairs(&mut self, pairs: Option<Vec<Pair>>) -> Option<bluer::Device> {
         let powered = pairs.is_some();
         self.state.pairs = pairs.unwrap_or_default();
         self.restore.observe(&self.state.pairs);
+        let preferred = self.restore.refreshing.as_ref().or(self.preferred.as_ref());
         let chosen = self
             .state
             .pairs
             .iter()
             .filter(|p| p.connected)
-            .min_by_key(|p| Some(&p.id) != self.preferred.as_ref())
+            .min_by_key(|p| Some(&p.id) != preferred)
             .or(match self.state.pairs.as_slice() {
                 [one] => Some(one),
                 _ => None,

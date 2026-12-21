@@ -142,7 +142,10 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: root.api.modePending ? root.api.translate("Waiting for AirPods…") :
               root.api.state.device?.worn === 1 && root.unconfirmedPermission("one") ?
-                  root.api.translate("AirPods haven’t confirmed noise cancellation with one AirPod.") :
+                  (root.api.state.device?.pendingEdits?.one?.state !== "unconfirmed" ?
+                      root.api.translate("AirPods haven’t confirmed noise cancellation with one AirPod.") :
+                   root.api.state.canRefreshOne ? root.api.translate("Choose Refresh controls in Audio and playback to check noise cancellation with one AirPod.")
+                      : root.api.oneRefreshUnavailable) :
               root.unconfirmedPermission("allowOff") ?
                   root.api.translate("AirPods haven’t confirmed that Off mode is available.") :
               root.api.ready && root.api.supports("one") && !(root.api.state.modes ?? []).includes(2) ?
