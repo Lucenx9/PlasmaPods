@@ -278,6 +278,7 @@ const italian = {
     "Session ended": "Sessione terminata",
     "AirPods disconnected": "AirPods non connesse",
     "Connection timed out": "Connessione scaduta",
+    "Disconnection timed out": "Tempo scaduto per la disconnessione",
     "Bluetooth connection failed": "Connessione Bluetooth fallita",
     "Controls unavailable": "Controlli non disponibili",
     "Could not disconnect": "Disconnessione fallita",
