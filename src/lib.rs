@@ -91,6 +91,7 @@ enum Format {
     Chime,
     Calls,
     Cycle,
+    SwipeInterval,
     Stem,
     Flag,
     Number(u8, u8),
@@ -106,8 +107,7 @@ const CONTROLS: &[(&str, u8, Format)] = &[
     ("one", 0x1b, Flag),
     ("crown", 0x1c, Flag),
     ("chime", 0x1f, Chime),
-    // Android AccessibilitySettingsScreen sends 1–3, unlike the older protocol table.
-    ("swipeInterval", 0x23, Number(1, 3)),
+    ("swipeInterval", 0x23, SwipeInterval),
     ("calls", 0x24, Calls),
     ("swipe", 0x25, Flag),
     ("personal", 0x26, Flag),
@@ -194,6 +194,7 @@ impl Format {
     fn single_byte(&self, value: u8) -> Option<u8> {
         Some(match self {
             Cycle if value <= 15 && value.count_ones() >= 2 => value,
+            SwipeInterval if (1..=3).contains(&value) => value,
             Stem if value <= 1 => 6 * value,
             Flag if value <= 1 => 2 - value,
             Number(min, max) if (*min..=*max).contains(&value) => value,
@@ -206,7 +207,9 @@ impl Format {
             (Chime, [volume @ 0..=100, 0x50 | 0]) => Some(volume),
             (Calls, [0, action @ 2..=3]) => Some(3 - action),
             (Flag, [byte @ 1..=2, 0]) => Some(2 - byte),
-            (Number(..) | Cycle, [value, 0]) => self.encode(value).map(|_| value),
+            // Pro 3 can report Standard as zero before the first change (see docs/compatibility.md).
+            (SwipeInterval, [0, 0]) => Some(1),
+            (Number(..) | Cycle | SwipeInterval, [value, 0]) => self.encode(value).map(|_| value),
             _ => None,
         }
     }
