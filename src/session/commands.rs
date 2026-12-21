@@ -47,7 +47,7 @@ impl App<'_> {
             }
             "forget" => self.forget(req.text.as_deref()),
             "select" => self.select(req).await,
-            "disconnect" if self.state.session.status == "sync" => {
+            "disconnect" if matches!(self.state.session.status, "sync" | "unavailable") => {
                 let device = self
                     .pair(req.target.as_deref())?
                     .device
