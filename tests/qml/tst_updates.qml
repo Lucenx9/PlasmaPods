@@ -12,11 +12,16 @@ TestCase {
     property var info
     property var requests
     property bool reject: false
+    property var statusReply
     Pods.Bridge {
         id: bridge
         function watch() {}
         function call(method, args, callback) {
             test.requests.push(method)
+            if (test.info === null && method === "UpdateStatus") {
+                test.statusReply = callback
+                return
+            }
             callback({isError: test.reject, value: JSON.stringify(test.info)})
         }
     }
@@ -32,6 +37,7 @@ TestCase {
         compare(requests, [])
     }
     function cleanup() {
+        statusReply = null
         panel.preferences = false
         bridge.state = {}
     }
@@ -57,6 +63,27 @@ TestCase {
         verify(!panel.preferences)
         verify(button.visualFocus)
     }
+    function test_restart_between_status_reports_data() {
+        return [{tag: "restart", revision: 1}, {tag: "downgrade"}, {tag: "checking", revision: 1, checking: true}]
+    }
+    function test_restart_between_status_reports(data) {
+        if (data.checking) info.update.status = "checking"
+        bridge.state = Object.assign({}, bridge.state, {revision: 42})
+        item("openUpdates").clicked()
+        verify(item("installedVersion").text.includes(info.version))
+        bridge.state = Object.assign({}, bridge.state, {revision: 43})
+        compare(requests, ["UpdateStatus"])
+        info = null
+        bridge.state = Object.assign({}, bridge.state, {revision: data.revision})
+        verify(!item("checkUpdates").enabled)
+        info = {method: "system", version: data.revision ? "2.0.0" : "1.1.0"}
+        statusReply({value: JSON.stringify(info)})
+        compare(item("installedVersion").text, bridge.translate("Version") + " " + info.version)
+        verify(!item("checkUpdates").visible)
+        if (data.checking) wait(2300) // The previous service's scheduled poll should be gone.
+        compare(requests, ["UpdateStatus", "UpdateStatus"])
+    }
+
     function test_manual_check() {
         item("openUpdates").clicked()
         compare(requests, ["UpdateStatus"])
