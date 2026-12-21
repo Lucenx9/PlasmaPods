@@ -21,12 +21,14 @@ ERRORS = {
     "AirPods output unavailable", "AirPods selected a different listening mode",
     "Application already assigned", "Audio output unavailable", "Bluetooth connection failed",
     "Command unavailable", "Connection timed out", "Controls unavailable",
-    "Could not apply listening profile", "Could not disconnect", "Could not request proximity keys",
+    "Could not apply listening profile", "Could not check for updates.", "Could not disconnect",
+    "Could not request proximity keys",
     "Could not restore listening settings", "Could not save settings", "Could not send command",
     "Device changed", "Device unavailable", "Disconnection timed out", "Invalid AirPods name",
     "Invalid application ID",
     "Invalid audio value", "Invalid path", "Invalid value", "Listening mode change in progress",
-    "Listening mode unavailable", "No response", "Play audio from a single app on these AirPods",
+    "Listening mode unavailable", "No per-user updater", "No response",
+    "Play audio from a single app on these AirPods",
     "Save this profile first", "Service busy", "Session ended", "Settings unavailable",
 }
 

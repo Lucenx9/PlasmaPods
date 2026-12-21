@@ -119,7 +119,7 @@ cat > "$HOME/.local/bin/systemctl" <<'STUB'
 case "$*" in
     "--user show "*)
         printf 'LoadState=loaded\nActiveState=inactive\nStatusText=\n\nActiveState=inactive\n' ;;
-    "--user start --no-block plasmapods-update.service") touch "$HOME/check" ;;
+    "--user start --no-block plasmapods-update.service") test ! -e "$HOME/check" && touch "$HOME/check" ;;
     *) exit 1 ;;
 esac
 STUB
@@ -140,6 +140,9 @@ assert info["method"]=="user" and info["update"]["status"]=="current" and not in
 test ! -e "$HOME/check"
 busctl --user call "$name" /PlasmaPods "$name.Updates" CheckUpdates
 test -e "$HOME/check"
+# The stub rejects the next start. D-Bus clients need a translatable error.
+if error=$(busctl --user call "$name" /PlasmaPods "$name.Updates" CheckUpdates 2>&1); then exit 1; fi
+[[ $error == *"Could not check for updates." ]] || { echo "$error" >&2; exit 1; }
 stop_service
 echo 'Offline startup, preferences migration and language persistence verified'
 TEST

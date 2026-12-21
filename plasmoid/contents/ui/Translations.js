@@ -34,6 +34,7 @@ const italian = {
     "Check for updates": "Controlla aggiornamenti",
     "Checking for updates…": "Controllo aggiornamenti…",
     "Could not check for updates.": "Impossibile controllare gli aggiornamenti.",
+    "No per-user updater": "Nessun programma di aggiornamento per questo utente",
     "Last check": "Ultimo controllo",
     "The last update check failed.": "L’ultimo controllo degli aggiornamenti non è riuscito.",
     "No check recorded in this session.": "Nessun controllo in questa sessione.",
