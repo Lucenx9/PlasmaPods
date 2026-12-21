@@ -52,11 +52,13 @@ fn press_swipe_and_crown_follow_the_physical_controls() {
     ] {
         let mut d = device(model);
         let [press, swipe, crown] = expected;
+        let standard = u8::from(model != "A3048");
         for (supported, key, value, code, byte, invalid) in [
             (press, "press", 2, 0x17, 2, 3),
             (swipe, "swipe", 0, 0x25, 2, 2),
-            (swipe, "swipeInterval", 3, 0x23, 3, 0),
-            (swipe, "swipeInterval", 1, 0x23, 1, 4),
+            (swipe, "swipeInterval", 1, 0x23, standard, 0),
+            (swipe, "swipeInterval", 2, 0x23, standard + 1, 4),
+            (swipe, "swipeInterval", 3, 0x23, standard + 2, 255),
             (false, "sleep", 1, 0x35, 1, 2),
             (crown, "crown", 0, 0x1c, 2, 2),
         ] {

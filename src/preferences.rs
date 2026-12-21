@@ -415,6 +415,20 @@ mod tests {
     }
 
     #[test]
+    fn reloading_swipe_intervals_validates_widget_choices() {
+        for value in 0..=4 {
+            let mut prefs = Preferences::default();
+            prefs.remember_control("pair".into(), "swipeInterval", value);
+            let saved = Preferences::parse(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+            let controls = saved.controls(Some("pair"));
+            assert_eq!(
+                controls.get("swipeInterval").copied(),
+                (1..=3).contains(&value).then_some(value)
+            );
+        }
+    }
+
+    #[test]
     fn wear_opt_outs_survive_reload_for_each_pair() {
         let mut prefs = Preferences::default();
         prefs.update(Some("first".into()), "resume", 0).unwrap();

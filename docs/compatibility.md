@@ -110,6 +110,14 @@ By default, [one press mutes and two end the call](https://support.apple.com/gui
 
 The other **widget defaults** follow the [demo](../src/session.rs) and [LibrePods accessibility controls](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/android/app/src/main/java/me/kavishdevar/librepods/presentation/screens/AccessibilitySettingsScreen.kt#L130-L170). Press speed, hold duration and swipe interval start at Standard, tone volume at 75%, volume swipe on and crown reversal off. These hints never trigger a write.
 
+[Apple’s AirPods guide](https://support.apple.com/guide/airpods/dev68116dd52/web) describes the swipe duration setting. PlasmaPods uses 1, 2 and 3 for Standard, Longer and Longest in the widget, D-Bus and saved choices.
+
+On **AirPods Pro 2** (A3047), switching from macOS 27.0 to Linux gave **Swipe interval** Readings of 1 for Longer and 2 for Longest with [service 863eef2](https://github.com/Lucenx9/PlasmaPods/blob/863eef2/src/lib.rs#L109-L110). For Default the service published no Reading. It discarded zero, so that observation cannot establish the byte for Default.
+
+PlasmaPods follows the [LibrePods protocol table at 89356c0](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md#L134-L136) and uses 0, 1 and 2 on the wire for Pro 2. Zero for Default, outgoing commands and the mapping on other Pro 2 variants are inferences tested with synthetic packets.
+
+Other models retain the [LibrePods Android scale at 89356c0](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/android/app/src/main/java/me/kavishdevar/librepods/presentation/screens/AccessibilitySettingsScreen.kt#L163-L170) of 1, 2 and 3. A zero Reading also means Standard, based on [podsd at e4325ab](https://github.com/madeitdisfar/podsd/blob/e4325ab6c85187e7d7bb37e3d56d2ba695c9467c/src/settings.rs#L114-L120), which reports zero on AirPods Pro 3 before the first change. These models still need hardware verification.
+
 The [LibrePods feature list](https://github.com/librepods-org/librepods#feature-availability) distinguishes Android support from Linux support. Sleep detection remains experimental until a reliable event and playback response can be verified on Linux. Head gestures need motion events and an action target. Spatial audio needs motion tracking and an audio renderer. Multipoint and transparency tuning may require host identity changes. PlasmaPods does not change the Bluetooth identity, replace the system audio pipeline or offer those experimental features.
 
 ## Nearby auto-connect

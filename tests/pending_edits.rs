@@ -305,6 +305,61 @@ fn a_repeated_reading_replaces_the_later_choice_even_if_wait_skips_both_writes()
 }
 
 #[test]
+fn pro_two_swipe_readings_confirm_the_latest_choice_for_both_widget_versions() {
+    for (byte, choice) in [(1, 2), (2, 3)] {
+        let mut session = session();
+        session.device.model = Model::lookup("A3047");
+        session.sent("swipeInterval", choice - 1);
+        session.sent("swipeInterval", choice);
+        session.report(&[4, 0, 4, 0, 9, 0, 0x23, byte, 0, 0, 0]);
+        let device = &serde_json::to_value(&session).unwrap()["device"];
+        assert_eq!(device["settings"]["swipeInterval"], choice);
+        assert_eq!(device["pendingEdits"], json!({}));
+        assert_eq!(device["sent"], json!({}));
+    }
+}
+
+#[test]
+fn out_of_range_swipe_interval_does_not_settle_a_pro_two_choice() {
+    let mut session = session();
+    session.report(&[4, 0, 4, 0, 9, 0, 0x23, 1, 0, 0, 0]);
+    session.sent("swipeInterval", 3);
+    assert!(
+        session
+            .report(&[4, 0, 4, 0, 9, 0, 0x23, 3, 0, 0, 0])
+            .is_none()
+    );
+    assert_eq!(session.device.settings["swipeInterval"], 2);
+    assert_eq!(published(&session)["swipeInterval"]["value"], 3);
+}
+
+#[test]
+fn zero_swipe_interval_confirms_standard_for_both_widget_versions() {
+    let mut session = session();
+    session.device.model = Model::lookup("A3063");
+    session.report(&[4, 0, 4, 0, 9, 0, 0x23, 3, 0, 0, 0]);
+    session.sent("swipeInterval", 1);
+    session.report(&[4, 0, 4, 0, 9, 0, 0x23, 0, 0, 0, 0]);
+    let device = &serde_json::to_value(&session).unwrap()["device"];
+    assert_eq!(device["settings"]["swipeInterval"], 1);
+    assert_eq!(device["pendingEdits"], json!({}));
+    assert_eq!(device["sent"], json!({}));
+}
+
+#[test]
+fn a_late_swipe_reading_keeps_the_newer_interval_pending() {
+    for (number, earlier, byte) in [("A3048", 1, 0), ("A3047", 2, 1), ("A3063", 1, 0)] {
+        let mut session = session();
+        session.device.model = Model::lookup(number);
+        session.sent("swipeInterval", earlier);
+        session.sent("swipeInterval", 3);
+        session.report(&[4, 0, 4, 0, 9, 0, 0x23, byte, 0, 0, 0]);
+        assert_eq!(session.device.settings["swipeInterval"], earlier);
+        assert_eq!(published(&session)["swipeInterval"]["value"], 3);
+    }
+}
+
+#[test]
 fn slider_readings_confirm_level_and_replace_a_rounded_chime() {
     let mut session = session();
     session.sent("level", 49);
