@@ -248,6 +248,12 @@ impl App<'_> {
         if !startup.replaying {
             return;
         }
+        let device = &self.state.session.device;
+        // Choices the AirPods cannot take yet never raised the warning.
+        let unsent = |(key, value): (&String, &u8)| device.command(key, *value).is_some();
+        if !startup.deferred.iter().any(unsent) {
+            self.state.session.resolve_error("Could not send command");
+        }
         let replay = (startup.deferred.clone(), self.state.session.device.stem);
         if let Some(id) = &self.state.current
             && self.restore.controls.get(id) != Some(&replay)

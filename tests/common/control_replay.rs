@@ -378,3 +378,31 @@ async fn swipe_replay_compares_saved_choices_with_the_identified_interval() -> R
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_successful_retry_clears_the_failed_replay_warning() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.prefs
+        .remember_control(pair.preference_key(), "press", 0);
+    app.apply_preferences();
+    let failed = |replaying| Startup {
+        deferred: [("press".into(), 0)].into(),
+        replaying,
+        ..Startup::default()
+    };
+    // A failed microphone side is not retried on this link, so its warning stays.
+    for (replaying, error) in [(false, "Could not send command"), (true, "")] {
+        app.state.session.device.settings.clear();
+        app.state.session.report_error("Could not send command");
+        let mut startup = failed(replaying);
+        app.finish_replay(&mut startup);
+        assert_eq!(app.state.session.error, "Could not send command");
+        app.retry_deferred(&mut startup, None).await;
+        app.finish_replay(&mut startup);
+        assert_eq!(app.state.session.device.settings["press"], 0);
+        assert_eq!(app.state.session.error, error);
+    }
+    Ok(())
+}
