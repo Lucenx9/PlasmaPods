@@ -102,12 +102,14 @@ impl LinkRetry {
 }
 
 // Bluetooth sessions outlive AACP sockets. Only a new connection can apply a
-// preset or replay saved controls over changes made since the last replay.
+// preset, replay saved controls over changes made since the last replay or
+// announce the pair again.
 #[derive(Default)]
 pub(super) struct Restore {
     pub(super) refreshing: Option<String>,
     pub(super) inactive_triggers: HashMap<String, crate::profiles::Trigger>,
     pub(super) presets: std::collections::HashSet<String>,
+    pub(super) noticed: std::collections::HashSet<String>,
     pub(super) controls: HashMap<String, (crate::preferences::Controls, bool)>,
 }
 
@@ -117,6 +119,7 @@ impl Restore {
         self.refreshing.take_if(|id| !connected(id));
         self.inactive_triggers.retain(|id, _| connected(id));
         self.presets.retain(connected);
+        self.noticed.retain(connected);
         self.controls.retain(|id, _| connected(id));
     }
 
@@ -126,6 +129,7 @@ impl Restore {
 
     pub(super) fn rearm(&mut self, id: &str) {
         self.presets.remove(id);
+        self.noticed.remove(id);
         self.controls.remove(id);
     }
 }
