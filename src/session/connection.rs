@@ -165,8 +165,10 @@ impl App<'_> {
         let restore = std::mem::take(&mut self.restore);
         let trigger = std::mem::take(&mut self.trigger);
         let current = self.state.current.take();
+        let session = self.state.session.retry("radio");
         retry.attempt(self.retry_bluez(error)).await?;
         (self.restore, self.trigger, self.state.current) = (restore, trigger, current);
+        self.state.session = session;
         Ok(())
     }
 
@@ -199,6 +201,7 @@ impl App<'_> {
             && let Some(id) = self.state.current.as_deref()
         {
             self.restore.rearm(id);
+            self.state.session.rearm_alerts();
             self.restore.refreshing = None;
             self.playback.cancel_resume();
             self.trigger = Default::default();

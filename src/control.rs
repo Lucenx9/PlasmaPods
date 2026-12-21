@@ -35,8 +35,21 @@ impl Session {
 
     pub fn set_alerts(&mut self, enabled: bool) {
         if enabled != self.alerts {
-            self.thresholds = Default::default();
+            self.rearm_alerts();
             self.alerts = enabled;
+        }
+    }
+
+    pub fn rearm_alerts(&mut self) {
+        self.thresholds = Default::default();
+    }
+
+    // A control channel retry clears Readings but does not cross a battery threshold.
+    pub fn retry(&mut self, status: &'static str) -> Self {
+        Self {
+            alerts: self.alerts,
+            thresholds: std::mem::take(&mut self.thresholds),
+            ..Self::new(status, false)
         }
     }
 
