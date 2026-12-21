@@ -29,12 +29,14 @@ ColumnLayout {
     readonly property int stereoMode: 2
     // A reply to Forget can arrive after the user edits the open chooser.
     property var rememberChoice: null
-    readonly property bool remember: rememberChoice ?? (!!rememberedHD && !forgetting)
+    readonly property bool remember: rememberChoice ?? (!!rememberedHD && !forgetting && api.revision >= forgetRevision)
     onChoosingChanged: rememberChoice = null
     property bool forgetting: false
     property int forgetId: 0
+    property int clearedThrough: 0
+    property double forgetRevision: 0
     readonly property var rememberedHD: api.state.rememberedHD
-    onRememberedHDChanged: if (!rememberedHD) forgetting = false
+    onRememberedHDChanged: if (!rememberedHD) clearForget()
     visible: sides || phase !== "" || !!rememberedHD
         || (recording && api.ready && api.state.hdMic === null)
     onPhaseChanged: choosing = false
@@ -43,7 +45,7 @@ ColumnLayout {
 
     Connections {
         target: mic.api
-        function onPickerSessionChanged() { mic.forgetting = false; mic.choosing = false; options.close() }
+        function onPickerSessionChanged() { mic.clearForget(); mic.choosing = false; options.close() }
     }
     onVisibleChanged: if (!visible) { choosing = false; options.close() }
     RowLayout {
@@ -179,11 +181,19 @@ ColumnLayout {
         const persist = remember
         choosing = false
         if (persist) {
+            const previous = forgetId
             forgetting = false
-            api.send("rememberHD", mode)
+            api.send("rememberHD", mode, done => {
+                if (done && previous === forgetId) clearForget()
+            })
         } else {
             forget("sessionHD", mode)
         }
+    }
+    function clearForget() {
+        clearedThrough = forgetId
+        forgetting = false
+        forgetRevision = 0
     }
     // Both Forget and a session-only start clear the saved mode. The chooser
     // can reopen before the service publishes that change.
@@ -191,8 +201,12 @@ ColumnLayout {
         const id = ++forgetId
         rememberChoice = null
         forgetting = !!rememberedHD
-        api.send(command, value, done => {
-            if (!done && id === forgetId) forgetting = false
+        api.send(command, value, (done, published) => {
+            if (id <= clearedThrough) return
+            // A rejected retry cannot undo an accepted opt-out. Older services
+            // reply without a revision, so wait for rememberedHD to clear.
+            if (done && rememberedHD) forgetRevision = Math.max(forgetRevision, published || Infinity)
+            if (id === forgetId) forgetting = false
         })
     }
     SettingsButton {
