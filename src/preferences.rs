@@ -40,7 +40,7 @@ pub struct DevicePrefs {
     pub resume: bool,
     #[serde(default)]
     pub duck: u8,
-    #[serde(default, deserialize_with = "Preset::pinned")]
+    #[serde(default, deserialize_with = "Preset::saved")]
     pub preset: Option<Preset>,
     #[serde(default)]
     pub remembered_hd: Option<crate::microphone::Mode>,
@@ -49,7 +49,7 @@ pub struct DevicePrefs {
 }
 
 /// Only the listening settings explicitly confirmed by a device are saved.
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, Serialize)]
 pub struct Preset {
     pub mode: u8,
     level: Option<u8>,
@@ -58,9 +58,10 @@ pub struct Preset {
 }
 
 impl Preset {
-    // Validate pins before they can hide manual choices. An invalid mode
-    // prevents scheduling the entire preset, but other fields are optional.
-    fn pinned<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Self>, D::Error> {
+    // Pins and profiles require a valid mode. All other settings are optional.
+    pub(crate) fn saved<'de, D: serde::Deserializer<'de>>(
+        input: D,
+    ) -> Result<Option<Self>, D::Error> {
         let raw = Option::<BTreeMap<String, serde_json::Value>>::deserialize(input)?;
         let mut settings: Controls = raw
             .unwrap_or_default()
@@ -216,6 +217,9 @@ impl Preferences {
         for controls in prefs.controls.values_mut() {
             controls.remove("microphone");
             plasmapods::Device::validate_settings(controls);
+        }
+        for profiles in prefs.profiles.values_mut() {
+            profiles.clear_orphaned_rules();
         }
         if prefs.language > 2 {
             prefs.language = 0
@@ -437,6 +441,28 @@ mod tests {
             );
             assert!(prefs.get(Some("other")).preset.is_none());
             assert_eq!(prefs.controls(Some("other"))["mode"], 3);
+        }
+    }
+
+    #[test]
+    fn invalid_listening_profiles_release_their_apps() {
+        let data = br#"{"pause":true,"popup":false,"profiles":{"buds":[
+            {"settings":{"mode":-1},"app":"music"},
+            {"settings":{"mode":9},"app":"work"},
+            {"settings":null,"app":"game"},
+            {"settings":{"mode":4,"level":0,"personal":3}}
+        ]}}"#;
+        let mut prefs = Preferences::parse(data).unwrap();
+        let profiles = prefs.profiles.get_mut("buds").unwrap();
+        assert!(!profiles.automated());
+        for id in 1..=3 {
+            assert!(profiles.get(id).is_err());
+        }
+        for app in ["music", "work", "game"] {
+            profiles.bind(&format!("4:{app}")).unwrap();
+            let saved = profiles.for_app(app).unwrap();
+            assert_eq!(saved.level, Some(0));
+            assert_eq!(saved.personal, None);
         }
     }
 
