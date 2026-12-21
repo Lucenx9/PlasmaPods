@@ -45,6 +45,7 @@ ColumnLayout {
 
     function refresh() {
         poll.stop()
+        failed = false
         // A click on a stale Check button would invalidate this status request.
         if (!busy) info = {}
         const id = ++requestId
@@ -60,7 +61,6 @@ ColumnLayout {
             retryingStatus = false
             try {
                 info = JSON.parse(String(reply.value))
-                failed = false
             } catch (error) {
                 info = {}
             }
@@ -71,7 +71,6 @@ ColumnLayout {
 
     onVisibleChanged: {
         if (visible) {
-            failed = false
             refresh()
         } else {
             requestId++

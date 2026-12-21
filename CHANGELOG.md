@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The About and updates page clears a failed check from the previous service even when the new service cannot report its update status ([#295](https://github.com/Lucenx9/PlasmaPods/pull/295)).
 - The About and updates page now refreshes the installed version and update method when the service restarts between status reports ([#294](https://github.com/Lucenx9/PlasmaPods/pull/294)).
 - Releasing a settings button held across a service restart no longer triggers actions such as deleting a profile or clearing battery history ([#293](https://github.com/Lucenx9/PlasmaPods/pull/293)).
 - An invalid listening mode in a saved profile no longer hides other preferences or prevents assigning its app to a valid profile ([#292](https://github.com/Lucenx9/PlasmaPods/pull/292)).
