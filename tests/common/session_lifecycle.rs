@@ -134,10 +134,18 @@ async fn each_pair_keeps_its_own_volume_restore() -> Result<()> {
 }
 
 #[tokio::test]
-async fn failed_bluez_read_keeps_the_link_preset_and_app_profile() -> Result<()> {
+async fn control_retries_keep_alerts_preset_and_app_profile_until_disconnect() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
-    app.state.current = Some("demo-0".into());
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.preference("alerts", 1)?;
+    let low = [4, 0, 4, 0, 4, 0, 1, 2, 1, 20, 2, 0];
+    assert_eq!(app.state.session.report(&low).unwrap().low_charge, Some(20));
+    app.reset("unavailable");
+    app.use_pairs(Some(vec![pair.clone()]));
+    app.reset("sync");
+    assert_eq!(app.state.session.report(&low).unwrap().low_charge, None);
+
     app.restore.claim("demo-0");
     assert_eq!(app.trigger.change(Some("music".into())), Some("music"));
     let (tx, rx) = mpsc::channel(1);
@@ -155,6 +163,24 @@ async fn failed_bluez_read_keeps_the_link_preset_and_app_profile() -> Result<()>
     assert_eq!(app.state.current.as_deref(), Some("demo-0"));
     assert!(!app.restore.claim("demo-0"));
     assert_eq!(app.trigger.change(Some("music".into())), None);
+    app.use_pairs(Some(vec![pair.clone()]));
+    app.reset("sync");
+    assert_eq!(app.state.session.report(&low).unwrap().low_charge, None);
+
+    let mut offline = pair.clone();
+    offline.connected = false;
+    app.use_pairs(Some(vec![offline]));
+    app.use_pairs(Some(vec![pair]));
+    app.reset("sync");
+    assert_eq!(app.state.session.report(&low).unwrap().low_charge, Some(20));
+
+    let mut other = Pair::simulated(1, Model::lookup("A3048").unwrap());
+    other.connected = true;
+    app.prefs
+        .update(Some(other.preference_key()), "alerts", 1)?;
+    app.use_pairs(Some(vec![other]));
+    app.reset("sync");
+    assert_eq!(app.state.session.report(&low).unwrap().low_charge, Some(20));
     Ok(())
 }
 
