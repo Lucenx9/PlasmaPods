@@ -367,6 +367,38 @@ TestCase {
         compare(commands.length, 2)
     }
 
+    function test_restart_cancels_held_action_data() {
+        return [
+            {tag: "deleteProfile", page: "Profiles"},
+            {tag: "applyProfile", page: "Profiles"},
+            {tag: "saveProfile", page: "Profiles"},
+            {tag: "detectApp", page: "Profiles"},
+            {tag: "removeRule", page: "Profiles"},
+            {tag: "output", page: "Audio"},
+            {tag: "forgetHD", page: "Audio"},
+            {tag: "clearHistory", page: "History", mouse: true},
+            {tag: "serialToggle", page: "Diagnostics"}
+        ]
+    }
+    function test_restart_cancels_held_action(data) {
+        function snapshot(revision) {
+            report({revision, modes: [2, 3], profiles: [{settings: {mode: 2}, app: "org.example.Music"}],
+                    volume: 60, rememberedHD: 1, history: {unavailable: true}})
+        }
+        snapshot(42)
+        const button = open(data.page, data.tag)
+        button.forceActiveFocus(Qt.TabFocusReason)
+        if (data.mouse) mousePress(button)
+        else keyPress(Qt.Key_Space)
+        verify(button.pressed)
+        snapshot(1)
+        if (data.mouse) mouseRelease(button)
+        else keyRelease(Qt.Key_Space)
+        compare(commands.length, 0)
+        mouseClick(button)
+        compare(commands.length, 1)
+    }
+
     function test_apply_profile_over_pending_personal_volume() {
         const profiles = [{settings: {mode: 2, personal: 1}}]
         function publish(revision, value) {
