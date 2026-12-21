@@ -2,8 +2,13 @@ use super::{App, Link, Request, Startup, State};
 use anyhow::{Context, Result, ensure};
 
 impl State {
-    pub(super) fn already_selected(&self, req: &Request) -> bool {
-        req.key == "select" && self.session.status == "ready" && self.current == req.text
+    // A second click can wait in the queue until the first one has connected the pair.
+    pub(super) fn already_connected(&self, req: &Request) -> bool {
+        match (req.key.as_str(), self.session.status) {
+            ("connect", "sync" | "unavailable" | "ready") => true,
+            ("select", "ready") => self.current == req.text,
+            _ => false,
+        }
     }
 }
 
@@ -33,6 +38,9 @@ impl App<'_> {
 
     pub(super) async fn idle_request(&mut self, req: &Request) -> Result<()> {
         self.check_target(req)?;
+        if self.state.already_connected(req) {
+            return Ok(());
+        }
         match req.key.as_str() {
             "history" | "clearHistory" | "eraseAllHistory" => {
                 // Consent can be saved even when removing the readings fails.
@@ -117,7 +125,7 @@ impl App<'_> {
             self.restore.refreshing.clone_from(&req.target);
             return Ok(true);
         }
-        if self.state.already_selected(req) {
+        if self.state.already_connected(req) {
             return Ok(false);
         }
         if req.key == "select" {
@@ -277,5 +285,34 @@ impl App<'_> {
             self.state.session.report(&frame);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        Model,
+        lifecycle::{app, private_bus, ready_pair, request},
+    };
+
+    #[tokio::test]
+    async fn a_repeated_connect_succeeds_once_the_pair_is_connected() {
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        // The second click waits in the queue while BlueZ connects.
+        let (mut connect, _reply) = request("connect", 1);
+        connect.target = Some(pair.id);
+        for status in ["sync", "unavailable"] {
+            app.state.session.status = status;
+            assert!(app.idle_request(&connect).await.is_ok(), "{status}");
+        }
+        for status in ["sync", "ready"] {
+            app.state.session.status = status;
+            let quit = app.link_request(&connect, None, None).await;
+            assert!(matches!(quit, Ok(false)), "{status}");
+        }
+        connect.target = Some("other".into());
+        assert!(app.idle_request(&connect).await.is_err());
     }
 }

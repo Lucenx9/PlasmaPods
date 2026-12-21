@@ -121,7 +121,7 @@ impl App<'_> {
             "history" | "clearHistory" | "eraseAllHistory" => self.history_command(req),
             "forgetPair" | "retryKeys" => self.erase_pair(req, None).await,
             "forget" if self.state.session.status != "ready" => self.forget(req.text.as_deref()),
-            "select" if self.state.already_selected(req) => Ok(()),
+            "select" | "connect" if self.state.already_connected(req) => Ok(()),
             "select" => self.show_demo(req.text.as_deref()).await,
             "connect" => self.show_demo(req.target.as_deref()).await,
             "language" | "indicator" => self.preference(&req.key, req.value),
