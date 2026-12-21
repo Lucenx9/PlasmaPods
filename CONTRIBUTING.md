@@ -14,6 +14,11 @@ cd PlasmaPods
 
 ## Bug fixes
 
+For a read-only review, run the [shared skill](.agents/skills/plasmapods-bughunter/SKILL.md) from the repository root.
+
+- Codex — `$plasmapods-bughunter Review the current diff for functional regressions.`
+- Claude Code — `/plasmapods-bughunter Review the current diff for functional regressions.`
+
 Reproduce the problem with a synthetic packet, private D-Bus service or demo widget. Add a failing test, make one focused change and prove the test now passes. Use a short-lived branch from current main named as [Conventional Branch 1.1.0](https://conventionalbranch.org/), such as `bugfix/stale-warning`, and write commit subjects and PR titles as [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/), for example `fix(service): keep pending edits on reconnect`. Automated contributors follow [the agent guide](docs/agents/automation.md). Reviewers should inspect the regression itself and what the CI logs actually ran.
 
 1. Install the [build requirements](README.md#requirements), Git, rustup and Python 3.11 or later. Rust is pinned in `rust-toolchain.toml`.
