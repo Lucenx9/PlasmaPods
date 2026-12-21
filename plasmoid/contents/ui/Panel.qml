@@ -275,6 +275,7 @@ Flickable {
                     session: output.session
                 }
                 PairSlider {
+                    id: volumeSlider
                     objectName: "volume"
                     Layout.fillWidth: true
                     api: panel.api
@@ -291,7 +292,8 @@ Flickable {
                     // Reserve the widest reading so the slider keeps its length as the volume changes.
                     Layout.minimumWidth: Math.ceil(widestVolume.advanceWidth)
                     horizontalAlignment: Text.AlignRight
-                    text: !output.available ? panel.api.translate("Output unavailable") : panel.state.volume+"%"
+                    text: !output.available ? panel.api.translate("Output unavailable")
+                        : Math.round(volumeSlider.canceled ? volumeSlider.targetValue : volumeSlider.value) + "%"
                     TextMetrics { id: widestVolume; font: volumeLabel.font; text: "100%" }
                 }
             }

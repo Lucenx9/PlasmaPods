@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The listening mode cycle ignores keyboard input on hidden options and cancels held presses when the session or selection changes ([#282](https://github.com/Lucenx9/PlasmaPods/pull/282)).
 - The widget hides the charging icon and Optimized label when the battery level is missing, while keeping them available at 0% ([#284](https://github.com/Lucenx9/PlasmaPods/pull/284)).
+- The volume percentage follows the slider while you drag it and while the widget waits for the audio output to update ([#287](https://github.com/Lucenx9/PlasmaPods/pull/287)).
 - Automatic resume now skips players that disappear or become ambiguous while PlasmaPods checks the paused track ([#280](https://github.com/Lucenx9/PlasmaPods/pull/280)).
 - If Bluetooth takes too long to disconnect, the widget explains the timeout in English or Italian ([#278](https://github.com/Lucenx9/PlasmaPods/pull/278)).
 - A service restart no longer announces the first listening mode as a change when the same pair reconnects ([#277](https://github.com/Lucenx9/PlasmaPods/pull/277)).
