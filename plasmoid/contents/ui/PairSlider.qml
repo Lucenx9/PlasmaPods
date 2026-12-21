@@ -3,9 +3,9 @@ import QtQuick.Controls as QQC
 
 QQC.Slider {
     required property Bridge api
-    required property string setting
     required property real targetValue
     property bool known: true
+    property bool canReselect: false
     property bool available: true
     readonly property string pair: api.ready && available ? api.current : ""
     property var inputSession: pair
@@ -37,7 +37,7 @@ QQC.Slider {
     }
     function commit(amount) {
         if (!visible || !enabled || !api.ready) return
-        if (known && amount === targetValue && !api.isDefault(setting)) return
+        if (known && amount === targetValue && !canReselect) return
         selected(amount)
     }
 
@@ -59,7 +59,8 @@ QQC.Slider {
             canceled = false
         }
     }
-    onMoved: if (pressed) modified = true
+    // A click on the handle can move it by a fraction of a step.
+    onMoved: if (pressed && Math.round(valueAt(position)) !== targetValue) modified = true
     onValueChanged: {
         // AT-SPI writes value directly. Bound Readings already match targetValue.
         if (pressed || value === targetValue) return

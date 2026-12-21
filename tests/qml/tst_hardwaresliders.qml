@@ -194,9 +194,13 @@ TestCase {
         compare(commands[1].args[2], String(wire(61)))
         reject(1)
         check(60, "unconfirmed")
+        reselect()
+        compare(commands[2].args[2], String(wire(60)))
+        commands[2].reply({value: "ok"})
+        check(60, "sent")
         snapshot(undefined, 59)
         check(59)
-        compare(commands.length, 2)
+        compare(commands.length, 3)
     }
 
     function test_drag_data() { return rows() }
@@ -229,6 +233,45 @@ TestCase {
         mouseRelease(slider, slider.width * 0.25, y)
         check(35)
         compare(commands.length, 0)
+    }
+
+    function reselect(drag = true) {
+        const x = slider.leftPadding + slider.handle.width / 2 +
+            slider.position * (slider.availableWidth - slider.handle.width)
+        const y = slider.height / 2
+        mousePress(slider, x, y)
+        if (drag) mouseMove(slider, slider.width * 0.9, y)
+        mouseRelease(slider, x, y)
+    }
+
+    function test_retry_unconfirmed_value_data() { return rows() }
+    function test_retry_unconfirmed_value(data) {
+        start(data)
+        reselect()
+        snapshot(11, 40, {value: 50, state: "sent"})
+        reselect()
+        compare(commands.length, 0)
+        snapshot(12, 40, {value: 60, state: "unconfirmed"})
+        check(60, "unconfirmed")
+        reselect(false)
+        compare(commands.length, 0)
+        reselect()
+        compare(commands.length, 1)
+        compare(commands[0].args, ["demo-0", "remember." + setting, String(wire(60))])
+        reselect()
+        compare(commands.length, 1)
+    }
+
+    function test_retry_without_reading_data() { return rows() }
+    function test_retry_without_reading(data) {
+        start(data)
+        snapshot(11, undefined)
+        slider.value = 60
+        reselect()
+        compare(commands.length, 1)
+        commands[0].reply({value: "12"})
+        reselect()
+        compare(commands.length, 1)
     }
 
     function test_release_at_initial_value() {

@@ -145,8 +145,8 @@ ColumnLayout {
             Accessible.name: chime.label
             Accessible.description: known ? "" : view.api.translate("Status unavailable")
             api: view.api
-            setting: chime.setting
             inputSession: chime.session
+            canReselect: chime.canReselect
             known: chime.value !== undefined
             opacity: known || modified ? 1 : 0.6
             targetValue: chime.value ?? 0

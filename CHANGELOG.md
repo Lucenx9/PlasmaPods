@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dragging back to an unconfirmed Adaptive Audio or tone volume value retries it without sending an intermediate value ([#305](https://github.com/Lucenx9/PlasmaPods/pull/305)).
 - Retrying a failed restore no longer overwrites listening settings from a profile you just applied ([#304](https://github.com/Lucenx9/PlasmaPods/pull/304)).
 - A late reply to Forget pair no longer reports success after a newer attempt fails or the session changes ([#303](https://github.com/Lucenx9/PlasmaPods/pull/303)).
 - A failed HD microphone retry no longer checks Remember again while the widget waits for an accepted opt-out ([#302](https://github.com/Lucenx9/PlasmaPods/pull/302)).

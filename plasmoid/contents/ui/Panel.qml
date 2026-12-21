@@ -281,7 +281,6 @@ Flickable {
                     api: panel.api
                     targetValue: volume.draft ?? panel.state.volume ?? 0
                     Accessible.name: panel.api.translate("AirPods volume")
-                    setting: volume.setting
                     available: output.available
                     inputSession: output.session
                     onSelected: amount => volume.select(amount)
