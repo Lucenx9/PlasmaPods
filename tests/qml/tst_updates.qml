@@ -154,6 +154,21 @@ TestCase {
         verify(button.visible)
         verify(item("installedVersion").text.includes("1.2.3"))
     }
+    function test_rejected_check_then_downgrade() {
+        const original = bridge.state
+        bridge.state = Object.assign({}, original, {revision: 42})
+        item("openUpdates").clicked()
+        reject = true
+        item("checkUpdates").clicked()
+        const status = item("updateStatus")
+        compare(status.text, bridge.translate("Could not check for updates."))
+
+        info = null
+        bridge.state = original
+        compare(status.text, bridge.translate("Update status unavailable."))
+        statusReply({isError: true})
+        compare(status.text, bridge.translate("Update status unavailable."))
+    }
     function test_rejected_check() {
         item("openUpdates").clicked()
         reject = true
