@@ -42,6 +42,11 @@ impl App<'_> {
             self.state.history_enabled,
             self.state.demo,
         );
+        if !self.state.history.unavailable {
+            self.state
+                .session
+                .resolve_error("Battery history unavailable");
+        }
         self.state.can_refresh_one = self.can_refresh_one();
         self.state.publish(&self.tx)
     }

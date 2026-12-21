@@ -289,6 +289,38 @@ async fn failed_offline_history_removal_publishes_saved_opt_out() -> Result<()> 
 }
 
 #[tokio::test]
+async fn clearing_failed_history_removes_its_warning() -> Result<()> {
+    let Some(store) = private_store().await? else {
+        return Ok(());
+    };
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.pairs[0].id = "00:11:22:33:44:55".into();
+    app.state.current = Some(app.state.pairs[0].id.clone());
+    app.state.demo = false;
+    app.state.history_enabled = true;
+    // A dangling link reads as no history but cannot be written.
+    let blocker = store.join("history");
+    fs::create_dir_all(&store)?;
+    std::os::unix::fs::symlink("missing", &blocker)?;
+    let frame = [4, 0, 4, 0, 4, 0, 1, 4, 1, 70, 2, 0];
+    app.state.session.report(&frame).unwrap();
+    app.update_readings(&frame);
+    app.publish()?;
+    let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
+    assert_eq!(state["error"], "Battery history unavailable");
+
+    fs::remove_file(blocker)?;
+    app.history_command(&request("clearHistory", 1).0)?;
+    app.publish()?;
+    let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
+    assert_eq!(state["history"]["unavailable"], false);
+    assert_eq!(state["error"], "");
+    Ok(())
+}
+
+#[tokio::test]
 async fn recovered_store_clears_only_choices_it_persisted() -> Result<()> {
     let Some(blocker) = private_store().await? else {
         return Ok(());

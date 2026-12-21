@@ -24,7 +24,7 @@ pub struct View {
     samples: VecDeque<Sample>,
     consumption: [Option<u64>; 2],
     minutes: [Option<u64>; 2],
-    unavailable: bool,
+    pub unavailable: bool,
     #[serde(skip)]
     expiry: Option<std::time::Duration>,
 }
