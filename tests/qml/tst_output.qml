@@ -13,6 +13,7 @@ TestCase {
     property var commands: []
     property var deliver
     readonly property var slider: findChild(panel, "volume")
+    readonly property var percentage: findChild(panel, "volumeLabel")
     readonly property var mute: findChild(panel, "mute")
     Pods.Bridge {
         id: bridge
@@ -40,6 +41,7 @@ TestCase {
     function reject(index) { commands[index].reply({isError: true, error: {message: "Command failed"}}) }
     function check(volume, muted) {
         compare(slider.value, volume)
+        compare(percentage.text, volume + "%")
         compare(mute.Accessible.name, bridge.translate(muted ? "Unmute" : "Mute"))
     }
 
@@ -250,6 +252,7 @@ TestCase {
         compare(commands.length, 0)
         if (data.tag === "loss") {
             snapshot(12, null)
+            compare(percentage.text, bridge.translate("Output unavailable"))
             snapshot(13, 0)
         } else if (data.tag === "switch") snapshot(12, 0, false, "demo-1")
         else if (data.tag === "restart") snapshot(1, 0)
@@ -257,6 +260,7 @@ TestCase {
             snapshot(12, 15)
             compare(slider.position, position)
         }
+        compare(percentage.text, data.tag === "reading" ? Math.round(position * 100) + "%" : "0%")
         mouseRelease(slider, slider.width * 0.75, y)
         if (data.tag === "reading") {
             compare(commands[0].args, ["demo-0", "volume", String(Math.round(position * 100))])
