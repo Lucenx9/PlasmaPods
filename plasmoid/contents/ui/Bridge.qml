@@ -27,6 +27,11 @@ QtObject {
     }
     // A present Pending edit map wins even when empty.
     readonly property var sent: state.device?.pendingEdits === undefined ? state.device?.sent : undefined
+    readonly property string oneRefreshUnavailable: state.canRefreshOne === undefined
+        ? translate("Reconnect your AirPods to check noise cancellation with one AirPod.")
+        : Object.values(state.device?.pendingEdits ?? {}).some(edit => edit.state === "sent")
+            ? translate("Waiting for AirPods…")
+            : translate("AirPods haven’t confirmed noise cancellation with one AirPod.")
     readonly property string offModeWarning: ready && supports("allowOff")
         ? translate("Selecting Off turns off Hearing Protection where available.") : ""
     // Display hints only. Capabilities and profile capture require real reports.
@@ -90,10 +95,43 @@ QtObject {
         : design === "open" ? Qt.resolvedUrl("../images/case-compact.svg") : Qt.resolvedUrl("../images/case.svg")
     readonly property int batteryCount: headphones ? 1 :
         (state.device?.model || state.device?.levels?.some(n => n != null)) ? 3 : 0
+    readonly property var nearbyTooltip: {
+        if (state.status !== "offline" && state.status !== "multiple") return null
+        // With no selected pair, show one complete reading. The popup lists them all.
+        let latest = null
+        for (const [index, pair] of (state.pairs ?? []).entries()) {
+            if (current && pair.id !== current) continue
+            if (state.nearby_ids && !state.nearby_ids.includes(pair.id)) continue
+            const sample = state.nearby?.[pair.id]
+            if (sample?.seenAt > (latest?.sample.seenAt ?? 0))
+                latest = {name: pairName(index), sample}
+        }
+        return latest
+    }
+    readonly property string currentPairName: {
+        const index = state.pairs?.findIndex(pair => pair.id === current) ?? -1
+        const label = pairName(index, state.name)
+        // A device report can match another pair's Bluetooth alias or numbered picker label.
+        if (index >= 0 && state.name !== state.pairs[index].name &&
+                state.pairs.some((pair, i) => i !== index && pairName(i) === label))
+            return pairName(index)
+        return label
+    }
+    readonly property string tooltipTitle: captureStatus || nearbyTooltip?.name ||
+        (state.name ? currentPairName : "PlasmaPods")
     readonly property string batteryTooltip: {
-        const device = state.device
-        if (!device || !ready || !batteryCount) return translate("Open PlasmaPods")
-        const parts = headphones ? [translate("Headphones")] :
+        if (nearbyTooltip) {
+            const sample = nearbyTooltip.sample
+            return nearbyTime(sample) + "\n" + batteryLines(sample, false)
+        }
+        if (!state.device || !ready || !batteryCount) return translate("Open PlasmaPods")
+        return batteryLines(state.device, headphones)
+    }
+    function nearbyTime(sample) {
+        return translate("Last BLE reading") + " · " + Qt.formatDateTime(new Date(sample.seenAt), "HH:mm:ss")
+    }
+    function batteryLines(device, single) {
+        const parts = single ? [translate("Headphones")] :
             [translate("Left"), translate("Right"), translate("Case")]
         return parts.map((name, slot) => {
             const level = device.levels?.[slot]

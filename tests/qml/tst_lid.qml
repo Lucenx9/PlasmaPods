@@ -84,6 +84,10 @@ TestCase {
             bridge.send("demoLid", 0)
             tryVerify(() => offline.visible && findChild(offline, "bleLevel0") !== null)
             compare(findChild(offline, "bleLevel0").text, "47%")
+            const seenAt = bridge.state.nearby[bridge.current].seenAt
+            const time = Qt.formatDateTime(new Date(seenAt), "HH:mm:ss")
+            verify(bridge.batteryTooltip.startsWith(bridge.translate("Last BLE reading") + " · " + time + "\n"))
+            verify(bridge.batteryTooltip.includes("47%"))
             compare(bridge.panelLevel, -1)
             verify(!popup.visible)
             bridge.send("demoLid", 1)
@@ -92,6 +96,7 @@ TestCase {
             bridge.send("forget", bridge.current)
             tryCompare(popup, "visible", false)
             tryCompare(offline, "visible", false)
+            compare(bridge.batteryTooltip, bridge.translate("Open PlasmaPods"))
         } finally {
             bridge.send("connect", 1)
             tryCompare(bridge, "ready", true)

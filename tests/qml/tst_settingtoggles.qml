@@ -291,6 +291,7 @@ TestCase {
         snapshot(1)
         verify(one.enabledValue && one.text.endsWith(bridge.translate("sent")))
         tryVerify(() => one.text.endsWith(bridge.translate("unconfirmed")), 5500)
+        compare(one.Accessible.description, bridge.translate("Reconnect your AirPods to check noise cancellation with one AirPod."))
         snapshot(1)
         verify(one.enabledValue && one.text.endsWith(bridge.translate("unconfirmed")))
         mouseClick(one)
@@ -301,6 +302,32 @@ TestCase {
         report()
         compare(one.text, bridge.translate("Noise Cancellation with One AirPod"))
         compare(commands.length, 2)
+    }
+
+    function test_refresh_one_only_on_a_service_that_offers_it() {
+        const one = open("Audio", "one")
+        const button = findChild(panel, "refreshOne")
+        const device = {settings: {one: 0}, pendingEdits: {one: {value: 1, state: "unconfirmed"}}}
+        report({device})
+        verify(!button.visible)
+        report({device, canRefreshOne: true})
+        tryVerify(() => button.visible && button.enabled && button.width > 0)
+        waitForRendering(button, 150)
+        compare(one.Accessible.description, bridge.translate("Refresh the controls to check this setting."))
+        mousePress(button)
+        verify(button.pressed)
+        report({device, canRefreshOne: true, current: "demo-1"})
+        mouseRelease(button)
+        compare(commands.length, 0)
+        mouseClick(open("Audio", "refreshOne"))
+        compare(commands, [["demo-1", "refreshOne", "1"]])
+        replies[0]({value: "4"})
+        report({current: "demo-1", revision: 4, status: "starting"})
+        verify(!button.visible)
+        report({current: "demo-1", revision: 5, device: {settings: {one: 1}}})
+        verify(open("Audio", "one").enabledValue)
+        verify(!button.visible)
+        compare(commands.length, 1)
     }
 
     function test_unconfirmed_audio_choices() {
@@ -322,7 +349,10 @@ TestCase {
         replies[1]({value: "3"})
         const buttons = [off, one]
         verify(buttons.every(button => button.text.endsWith(bridge.translate("sent"))))
+        const hint = bridge.translate("To use it, select ANC under Noise Control.")
+        compare(one.Accessible.description, hint)
         publish(4, 0, "unconfirmed")
+        compare(one.Accessible.description, bridge.translate("Reconnect your AirPods to check noise cancellation with one AirPod."))
         report(Object.assign({}, bridge.state, {revision: 5, volume: 70}))
         verify(buttons.every(button => button.text.endsWith(bridge.translate("unconfirmed"))))
         verify(buttons.every(button => !button.enabledValue))
@@ -333,6 +363,7 @@ TestCase {
         compare(one.text, bridge.translate("Noise Cancellation with One AirPod"))
         compare(off.text, bridge.translate("Allow Off Mode"))
         verify(!one.enabledValue && off.enabledValue)
+        compare(one.Accessible.description, hint)
         compare(commands.length, 2)
     }
 

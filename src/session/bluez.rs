@@ -114,27 +114,28 @@ impl App<'_> {
         }
     }
 
-    fn use_pairs(&mut self, pairs: Option<Vec<Pair>>) -> Option<bluer::Device> {
+    pub(super) fn use_pairs(&mut self, pairs: Option<Vec<Pair>>) -> Option<bluer::Device> {
         let powered = pairs.is_some();
         self.state.pairs = pairs.unwrap_or_default();
         self.restore.observe(&self.state.pairs);
+        let preferred = self.restore.refreshing.as_ref().or(self.preferred.as_ref());
         let chosen = self
             .state
             .pairs
             .iter()
             .filter(|p| p.connected)
-            .min_by_key(|p| Some(&p.id) != self.preferred.as_ref())
+            .min_by_key(|p| Some(&p.id) != preferred)
             .or(match self.state.pairs.as_slice() {
                 [one] => Some(one),
                 _ => None,
             });
-        let active = chosen
-            .filter(|p| p.connected)
-            .and_then(|p| p.device.clone());
+        let active = chosen.filter(|p| p.connected);
+        let device = active.and_then(|pair| pair.device.clone());
         // Preserve manual overrides across an AACP retry on the same Bluetooth link.
         let current = chosen.map(|p| p.id.clone());
         if active.is_none() || current != self.state.current {
             self.trigger = Default::default();
+            self.state.session.rearm_alerts();
         }
         self.state.current = current;
         let name = chosen.map(|p| p.name.clone()).unwrap_or_default();
@@ -147,7 +148,7 @@ impl App<'_> {
         self.reset(status);
         self.state.name = name;
         self.apply_preferences();
-        active
+        device
     }
 
     async fn manage_link(

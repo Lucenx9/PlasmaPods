@@ -90,14 +90,30 @@ TestCase {
         let revision = 1
         const on = {value: 1, state: "sent"}
         const off = {value: 0, state: "sent"}
-        function report(settings, pendingEdits, modes) {
-            bridge.state = {status:"ready", current:"demo-0", revision: revision++, modes, device:{
+        function report(settings, pendingEdits, modes, canRefreshOne) {
+            bridge.state = {status:"ready", current:"demo-0", revision: revision++, modes, canRefreshOne, device:{
                 model:{controls:["mode","one","allowOff","level"]}, worn:1, settings, pendingEdits}}
         }
         try {
             report({one:0, mode:3}, {one:on}, [3])
             verify(hasMessage(oneUnconfirmed))
             verify(!findChild(listening, "mode2").enabled)
+            const reconnect = "Reconnect your AirPods to check noise cancellation with one AirPod."
+            const enable = {value:1, state:"unconfirmed"}
+            report({one:0, mode:3}, {one:enable}, [3])
+            verify(hasMessage(reconnect))
+            verify(!findChild(listening, "mode2").enabled)
+            report({one:0, mode:3}, {one:enable, level:{value:50, state:"sent"}}, [3], false)
+            verify(hasMessage("Waiting for AirPods…"))
+            compare(findChild(playback, "one").Accessible.description, bridge.translate("Waiting for AirPods…"))
+            report({one:0, mode:3}, {one:enable}, [3], true)
+            verify(hasMessage("Choose Refresh controls in Audio and playback to check noise cancellation with one AirPod."))
+            report({one:1, mode:3}, {one:{value:0, state:"unconfirmed"}, allowOff:enable}, [3], true)
+            verify(hasMessage(offUnconfirmed))
+            report({one:1, mode:3}, {}, [3,2,4])
+            verify(!hasMessage(reconnect))
+            verify(findChild(listening, "mode2").enabled)
+            verify(findChild(listening, "mode3").selected)
             report({one:1, mode:3}, {allowOff:on}, [3,2,4])
             verify(findChild(listening, "mode2").enabled)
             verify(!findChild(listening, "mode1").enabled)

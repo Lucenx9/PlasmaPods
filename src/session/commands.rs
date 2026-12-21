@@ -17,6 +17,7 @@ impl App<'_> {
         let pair = self.pair(req.text.as_deref())?;
         pair.connect().await?;
         self.preferred = Some(pair.id.clone());
+        self.restore.refreshing = None;
         Ok(())
     }
 
@@ -106,6 +107,15 @@ impl App<'_> {
         link: Option<&Link>,
     ) -> Result<bool> {
         self.check_target(req)?;
+        if req.key == "refreshOne" {
+            // Return to the catalog without asking BlueZ to disconnect the pair.
+            ensure!(
+                req.value == 1 && self.can_refresh_one(),
+                "Command unavailable"
+            );
+            self.restore.refreshing.clone_from(&req.target);
+            return Ok(true);
+        }
         if self.state.already_selected(req) {
             return Ok(false);
         }

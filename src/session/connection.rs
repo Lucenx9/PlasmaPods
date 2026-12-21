@@ -105,6 +105,7 @@ impl LinkRetry {
 // preset or replay saved controls over changes made since the last replay.
 #[derive(Default)]
 pub(super) struct Restore {
+    pub(super) refreshing: Option<String>,
     pub(super) presets: std::collections::HashSet<String>,
     pub(super) controls: HashMap<String, (crate::preferences::Controls, bool)>,
 }
@@ -112,6 +113,7 @@ pub(super) struct Restore {
 impl Restore {
     pub(super) fn observe(&mut self, pairs: &[Pair]) {
         let connected = |id: &String| pairs.iter().any(|pair| pair.connected && pair.id == *id);
+        self.refreshing.take_if(|id| !connected(id));
         self.presets.retain(connected);
         self.controls.retain(|id, _| connected(id));
     }
@@ -163,8 +165,10 @@ impl App<'_> {
         let restore = std::mem::take(&mut self.restore);
         let trigger = std::mem::take(&mut self.trigger);
         let current = self.state.current.take();
+        let session = self.state.session.retry("radio");
         retry.attempt(self.retry_bluez(error)).await?;
         (self.restore, self.trigger, self.state.current) = (restore, trigger, current);
+        self.state.session = session;
         Ok(())
     }
 
@@ -197,6 +201,9 @@ impl App<'_> {
             && let Some(id) = self.state.current.as_deref()
         {
             self.restore.rearm(id);
+            self.state.session.rearm_alerts();
+            self.restore.refreshing = None;
+            self.playback.cancel_resume();
             self.trigger = Default::default();
         }
     }
@@ -297,7 +304,8 @@ impl App<'_> {
 
     pub(super) async fn disconnect(&mut self, device: &bluer::Device) -> Result<()> {
         timeout(Duration::from_secs(7), device.disconnect())
-            .await?
+            .await
+            .context("Disconnection timed out")?
             .context("Could not disconnect")?;
         self.nearby.inhibit(device.address());
         Ok(())
@@ -383,6 +391,10 @@ mod tests {
 
     #[zbus::interface(name = "org.bluez.Device1")]
     impl Device {
+        async fn disconnect(&self) {
+            pending::<()>().await
+        }
+
         #[zbus(property)]
         async fn connected(&self, #[zbus(connection)] bus: &Connection) -> bool {
             // BlueZ flushes pending property changes before replying to Get.
@@ -391,6 +403,37 @@ mod tests {
             }
             true
         }
+    }
+
+    #[tokio::test]
+    async fn disconnect_timeout_has_a_translatable_error() -> Result<()> {
+        // bluer reads the system bus address from the environment, so isolate this test.
+        if let Ok(address) = std::env::var("PLASMAPODS_TEST_DISCONNECT_BUS") {
+            assert_eq!(std::env::var("DBUS_SYSTEM_BUS_ADDRESS")?, address);
+            let bus = zbus::connection::Builder::address(address.as_str())
+                .build()
+                .await?;
+            let session = bluer::Session::new().await?;
+            let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+            let error = app(&bus).disconnect(&device).await.unwrap_err();
+            assert_eq!(error.to_string(), "Disconnection timed out");
+            return Ok(());
+        }
+        let (_daemon, address) = private_bus_address().await;
+        let _bluez = zbus::connection::Builder::address(address.as_str())
+            .name("org.bluez")
+            .serve_at(PATH, Device::Connected)
+            .build()
+            .await?;
+        let status = tokio::process::Command::new(std::env::current_exe()?)
+            .arg("--exact")
+            .arg(std::thread::current().name().unwrap())
+            .env("PLASMAPODS_TEST_DISCONNECT_BUS", &address)
+            .env("DBUS_SYSTEM_BUS_ADDRESS", &address)
+            .status()
+            .await?;
+        assert!(status.success());
+        Ok(())
     }
 
     async fn listen(device: Device) -> Result<(tokio::process::Child, Connection, LinkRetry)> {

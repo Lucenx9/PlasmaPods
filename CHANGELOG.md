@@ -9,9 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The tray tooltip shows the pair name, time and [last nearby battery levels](docs/battery-observations.md#tray-tooltip) while disconnected ([#273](https://github.com/Lucenx9/PlasmaPods/pull/273)).
 - A notification after an update when PlasmaPods finds legacy preferences ([#221](https://github.com/Lucenx9/PlasmaPods/pull/221)).
 - A retry for the HD microphone after a reconnect times out ([#215](https://github.com/Lucenx9/PlasmaPods/pull/215)).
 - A link to the KDE Store listing in the README ([#192](https://github.com/Lucenx9/PlasmaPods/pull/192)).
+- When several pairs are listed, the panel identifies the selected pair if it’s the default audio output ([#274](https://github.com/Lucenx9/PlasmaPods/pull/274)).
 
 ### Changed
 
@@ -25,10 +27,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The widget hides the charging icon and Optimized label when the battery level is missing, while keeping them available at 0% ([#284](https://github.com/Lucenx9/PlasmaPods/pull/284)).
+- Automatic resume now skips players that disappear or become ambiguous while PlasmaPods checks the paused track ([#280](https://github.com/Lucenx9/PlasmaPods/pull/280)).
+- If Bluetooth takes too long to disconnect, the widget explains the timeout in English or Italian ([#278](https://github.com/Lucenx9/PlasmaPods/pull/278)).
+- A service restart no longer announces the first listening mode as a change when the same pair reconnects ([#277](https://github.com/Lucenx9/PlasmaPods/pull/277)).
+- You can refresh an unconfirmed Noise Cancellation with One AirPod setting without disconnecting Bluetooth. PlasmaPods skips a redundant write when the initial reading matches ([#276](https://github.com/Lucenx9/PlasmaPods/pull/276)).
+- **Enable HD and keep stereo** no longer crashes WirePlumber 0.5.21 or earlier. On those versions it leaves headset switching to the system ([#275](https://github.com/Lucenx9/PlasmaPods/pull/275)).
+- Low battery alerts no longer repeat when the control channel retries on the same Bluetooth connection ([#279](https://github.com/Lucenx9/PlasmaPods/pull/279)).
 - Battery runtime estimates now use fresh readings between minute samples and reset when the charge rises ([#265](https://github.com/Lucenx9/PlasmaPods/pull/265)).
 - Uninstalling stops a manual update even if the daily timer file is missing ([#257](https://github.com/Lucenx9/PlasmaPods/pull/257)).
 - The app rule editor keeps the latest assignment during a save and shows later changes from another client even after a quick reversal ([#256](https://github.com/Lucenx9/PlasmaPods/pull/256)).
 - Invalid CLI commands show usage even when the PlasmaPods service is stopped ([#258](https://github.com/Lucenx9/PlasmaPods/pull/258)).
+- Enabling nearby readings no longer brings back stale auto-connect or case popup settings saved while proximity was off ([#281](https://github.com/Lucenx9/PlasmaPods/pull/281)).
 - A service restart cancels held button presses and closes open toggle menus, microphone choices and the Forget pair confirmation ([#255](https://github.com/Lucenx9/PlasmaPods/pull/255)).
 - After you quickly switch a setting off and back on, the widget shows later changes from another client immediately ([#254](https://github.com/Lucenx9/PlasmaPods/pull/254)).
 - You can reselect and apply an unconfirmed press-and-hold cycle without first sending a different cycle ([#272](https://github.com/Lucenx9/PlasmaPods/pull/272)).
