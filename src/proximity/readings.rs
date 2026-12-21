@@ -73,12 +73,18 @@ impl Snapshot {
     }
 }
 
+/// Unlike the monotonic clock, this one includes suspend. Setting the date does not move it.
+pub(super) fn since_boot() -> Duration {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
+    now.try_into().unwrap_or_default()
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Observation<'a> {
     pub reading: &'a Reading,
     pub live: bool,
     pub observed_at: tokio::time::Instant,
-    pub wall_time: SystemTime,
+    pub since_boot: Duration,
 }
 
 impl<'a> Observation<'a> {
@@ -87,7 +93,7 @@ impl<'a> Observation<'a> {
             reading,
             live,
             observed_at: tokio::time::Instant::now(),
-            wall_time: SystemTime::now(),
+            since_boot: since_boot(),
         }
     }
 }
