@@ -506,19 +506,21 @@ impl Paused {
         if !self.active() {
             return Ok(());
         }
-        let players = players(bus).await?;
-        if !players.local.contains_key(&self.owner) {
+        let owners = media_owners(&DBusProxy::new(bus).await?).await?;
+        if owners.get(&self.owner).is_none_or(|owner| owner.remote) {
             return Ok(());
         }
-        // Chromium can feed silence for ten seconds after reporting Paused.
-        let chromium =
-            matches!(trigger, ResumeTrigger::Reinsertion) && players.chromium.contains(&self.owner);
         let proxy = transport(bus, &self.owner).await?;
         if proxy.get_property::<String>("PlaybackStatus").await? != "Paused"
             || track_id(&proxy).await? != self.track
         {
             return Ok(());
         }
+        // Players can withdraw or appear while status and metadata are in flight.
+        let players = players(bus).await?;
+        // Chromium can feed silence for ten seconds after reporting Paused.
+        let chromium =
+            matches!(trigger, ResumeTrigger::Reinsertion) && players.chromium.contains(&self.owner);
         // The paused input may move while the MPRIS calls are in flight.
         let (sink, streams) = route.await?;
         if let Some(stream) = self.paused_stream(&sink, &streams, chromium)
