@@ -427,6 +427,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn disconnect_works_while_controls_are_unavailable() {
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        let pair = Pair::simulated(0, plasmapods::Model::lookup("A3048").unwrap());
+        app.state.current = Some(pair.id.clone());
+        app.state.pairs = vec![pair.clone()];
+        // A simulated pair has no BlueZ device, so an accepted command stops there.
+        for (status, error) in [
+            ("sync", "Device unavailable"),
+            ("unavailable", "Device unavailable"),
+            ("offline", "AirPods disconnected"),
+        ] {
+            app.reset(status);
+            let (mut req, _reply) = request("disconnect", 1);
+            req.target = Some(pair.id.clone());
+            let result = app.idle_request(&req).await.unwrap_err();
+            assert_eq!(result.to_string(), error, "{status}");
+        }
+    }
+
+    #[tokio::test]
     async fn disconnect_timeout_has_a_translatable_error() -> Result<()> {
         // bluer reads the system bus address from the environment, so isolate this test.
         if let Ok(address) = std::env::var("PLASMAPODS_TEST_DISCONNECT_BUS") {
