@@ -10,6 +10,18 @@ struct Reading {
 }
 
 impl Reading {
+    fn parse_report(data: &[u8], components: &[u8]) -> Option<[Option<Self>; 3]> {
+        let mut readings = [None, None, None];
+        for entry in data.as_chunks::<5>().0 {
+            let reading = Self::parse(entry, components)?;
+            let slot = reading.slot;
+            if readings[slot].replace(reading).is_some() {
+                return None;
+            }
+        }
+        Some(readings)
+    }
+
     fn parse(entry: &[u8], components: &[u8]) -> Option<Self> {
         let slot = components.iter().position(|&id| id == entry[0])?;
         let valid = matches!(entry[3], 1 | 2 | 5) && entry[2] <= 100;
@@ -50,18 +62,12 @@ impl Device {
         }
         let components: &[u8] = if headphones { &[1] } else { &[4, 2, 8] };
         // A bad component invalidates the entire report, including any shape change.
-        let readings: Option<Vec<_>> = data
-            .as_chunks::<5>()
-            .0
-            .iter()
-            .map(|entry| Reading::parse(entry, components))
-            .collect();
-        let Some(readings) = readings else {
+        let Some(readings) = Reading::parse_report(data, components) else {
             return false;
         };
         self.set_shape(headphones);
         self.reported = [false; 3];
-        for reading in readings {
+        for reading in readings.into_iter().flatten() {
             self.reported[reading.slot] = true;
             self.levels[reading.slot] = reading.level;
             self.charging[reading.slot] = reading.charging;
