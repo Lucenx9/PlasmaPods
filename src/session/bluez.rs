@@ -129,13 +129,13 @@ impl App<'_> {
                 [one] => Some(one),
                 _ => None,
             });
-        let active = chosen
-            .filter(|p| p.connected)
-            .and_then(|p| p.device.clone());
+        let active = chosen.filter(|p| p.connected);
+        let device = active.and_then(|pair| pair.device.clone());
         // Preserve manual overrides across an AACP retry on the same Bluetooth link.
         let current = chosen.map(|p| p.id.clone());
         if active.is_none() || current != self.state.current {
             self.trigger = Default::default();
+            self.state.session.rearm_alerts();
         }
         self.state.current = current;
         let name = chosen.map(|p| p.name.clone()).unwrap_or_default();
@@ -148,7 +148,7 @@ impl App<'_> {
         self.reset(status);
         self.state.name = name;
         self.apply_preferences();
-        active
+        device
     }
 
     async fn manage_link(
