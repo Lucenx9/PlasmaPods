@@ -40,7 +40,7 @@ pub struct DevicePrefs {
     pub resume: bool,
     #[serde(default)]
     pub duck: u8,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "Preset::pinned")]
     pub preset: Option<Preset>,
     #[serde(default)]
     pub remembered_hd: Option<crate::microphone::Mode>,
@@ -58,6 +58,24 @@ pub struct Preset {
 }
 
 impl Preset {
+    // Validate pins before they can hide manual choices. An invalid mode
+    // prevents scheduling the entire preset, but other fields are optional.
+    fn pinned<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Self>, D::Error> {
+        let raw = Option::<BTreeMap<String, serde_json::Value>>::deserialize(input)?;
+        let mut settings: Controls = raw
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(key, value)| Some((key, u8::try_from(value.as_u64()?).ok()?)))
+            .collect();
+        plasmapods::Device::validate_settings(&mut settings);
+        Ok(settings.remove("mode").map(|mode| Self {
+            mode,
+            level: settings.remove("level"),
+            personal: settings.remove("personal"),
+            conversation: settings.remove("conversation"),
+        }))
+    }
+
     fn entries(self) -> [(&'static str, Option<u8>); 4] {
         [
             ("personal", self.personal),
@@ -398,6 +416,28 @@ mod tests {
         assert!(!other.proximity && !other.auto_connect && !other.export_battery);
         assert!(other.preset.is_none());
         assert!(other.pause && !other.popup);
+    }
+
+    #[test]
+    fn invalid_pinned_values_do_not_hide_saved_choices() {
+        for (level, mode) in [(101, 9), (-1, 256)] {
+            let data = serde_json::json!({
+                "pause": true, "popup": false,
+                "devices": {
+                    "buds": {"pause": true, "popup": false,
+                        "preset": {"mode": 4, "level": level, "personal": 1, "future": true}},
+                    "other": {"pause": true, "popup": false, "preset": {"mode": mode}}
+                },
+                "controls": {"buds": {"level": 0, "personal": 0}, "other": {"mode": 3}}
+            });
+            let prefs = Preferences::parse(&serde_json::to_vec(&data).unwrap()).unwrap();
+            assert_eq!(
+                prefs.controls(Some("buds")),
+                Controls::from([("level".into(), 0)])
+            );
+            assert!(prefs.get(Some("other")).preset.is_none());
+            assert_eq!(prefs.controls(Some("other"))["mode"], 3);
+        }
     }
 
     #[test]

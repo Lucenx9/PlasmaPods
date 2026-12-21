@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The app rule editor keeps the latest assignment during a save and shows later changes from another client even after a quick reversal ([#256](https://github.com/Lucenx9/PlasmaPods/pull/256)).
 - Invalid CLI commands show usage even when the PlasmaPods service is stopped ([#258](https://github.com/Lucenx9/PlasmaPods/pull/258)).
 - Enabling nearby readings no longer brings back stale auto-connect or case popup settings saved while proximity was off ([#281](https://github.com/Lucenx9/PlasmaPods/pull/281)).
+- Invalid values in a saved listening preset no longer block valid manual choices when the AirPods reconnect ([#285](https://github.com/Lucenx9/PlasmaPods/pull/285)).
 - A service restart cancels held button presses and closes open toggle menus, microphone choices and the Forget pair confirmation ([#255](https://github.com/Lucenx9/PlasmaPods/pull/255)).
 - After you quickly switch a setting off and back on, the widget shows later changes from another client immediately ([#254](https://github.com/Lucenx9/PlasmaPods/pull/254)).
 - You can reselect and apply an unconfirmed press-and-hold cycle without first sending a different cycle ([#272](https://github.com/Lucenx9/PlasmaPods/pull/272)).
