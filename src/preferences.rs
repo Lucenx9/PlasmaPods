@@ -62,13 +62,8 @@ impl Preset {
     pub(crate) fn saved<'de, D: serde::Deserializer<'de>>(
         input: D,
     ) -> Result<Option<Self>, D::Error> {
-        let raw = Option::<BTreeMap<String, serde_json::Value>>::deserialize(input)?;
-        let mut settings: Controls = raw
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|(key, value)| Some((key, u8::try_from(value.as_u64()?).ok()?)))
-            .collect();
-        plasmapods::Device::validate_settings(&mut settings);
+        let raw = Option::<RawControls>::deserialize(input)?;
+        let mut settings = validated_controls(raw.unwrap_or_default());
         Ok(settings.remove("mode").map(|mode| Self {
             mode,
             level: settings.remove("level"),
@@ -165,6 +160,29 @@ impl Default for DevicePrefs {
 }
 
 pub type Controls = BTreeMap<String, u8>;
+type RawControls = BTreeMap<String, serde_json::Value>;
+
+fn validated_controls(raw: RawControls) -> Controls {
+    let mut settings = raw
+        .into_iter()
+        .filter_map(|(key, value)| Some((key, u8::try_from(value.as_u64()?).ok()?)))
+        .collect();
+    plasmapods::Device::validate_settings(&mut settings);
+    settings
+}
+
+fn saved_controls<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<BTreeMap<String, Controls>, D::Error> {
+    let pairs = BTreeMap::<String, RawControls>::deserialize(input)?;
+    Ok(pairs
+        .into_iter()
+        .map(|(id, mut raw)| {
+            raw.remove("microphone");
+            (id, validated_controls(raw))
+        })
+        .collect())
+}
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Preferences {
@@ -180,7 +198,7 @@ pub struct Preferences {
     pub indicator: bool,
     #[serde(default)]
     devices: BTreeMap<String, DevicePrefs>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_controls")]
     controls: BTreeMap<String, Controls>,
     #[serde(default)]
     pub profiles: BTreeMap<String, crate::profiles::Profiles>,
@@ -214,10 +232,6 @@ impl Preferences {
         prefs.defaults.preset = None;
         prefs.defaults.remembered_hd = None;
         prefs.defaults.microphone_side = None;
-        for controls in prefs.controls.values_mut() {
-            controls.remove("microphone");
-            plasmapods::Device::validate_settings(controls);
-        }
         for profiles in prefs.profiles.values_mut() {
             profiles.clear_orphaned_rules();
         }
@@ -478,6 +492,26 @@ mod tests {
         assert!(enabled.proximity && !enabled.auto_connect && !enabled.lid_popup);
         let other = prefs.get(Some("on"));
         assert!(other.proximity && other.auto_connect && other.lid_popup);
+    }
+
+    #[test]
+    fn invalid_manual_controls_do_not_block_other_choices() -> Result<()> {
+        let prefs = Preferences::parse(
+            br#"{"pause":true,"popup":false,"language":2,
+            "controls":{"buds":{"level":-1,"chime":256,"microphone":1,"personal":0},
+                        "other":{"mode":3,"stem":"1"}}
+        }"#,
+        )?;
+        assert_eq!(
+            prefs.controls(Some("buds")),
+            Controls::from([("personal".into(), 0)])
+        );
+        assert_eq!(
+            prefs.controls(Some("other")),
+            Controls::from([("mode".into(), 3)])
+        );
+        assert_eq!(prefs.language, 2);
+        Ok(())
     }
 
     #[test]
