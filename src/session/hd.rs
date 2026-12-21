@@ -142,6 +142,16 @@ impl super::State {
         self.microphone.advance(phase, link).await;
     }
 
+    // The link stays up if switching or disconnecting fails. Let the saved choice return then.
+    pub(super) async fn pause_hd(
+        &mut self,
+        link: &impl crate::microphone::Transport,
+        pending: &mut bool,
+    ) {
+        *pending |= !self.microphone.can_enable();
+        self.microphone.stop(link).await;
+    }
+
     // Losing stereo removes the source without forgetting a saved choice.
     // Try it again whenever stereo returns on the same connection.
     pub(super) fn due_hd(&mut self, pending: &mut bool) -> Option<Mode> {
