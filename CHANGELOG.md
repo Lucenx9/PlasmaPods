@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Battery history keeps recording after the computer’s clock is set back ([#312](https://github.com/Lucenx9/PlasmaPods/pull/312)).
 - The battery history warning goes away after you clear the history or turn it off ([#313](https://github.com/Lucenx9/PlasmaPods/pull/313)).
+- A remembered HD microphone comes back after switching pairs or disconnecting fails ([#316](https://github.com/Lucenx9/PlasmaPods/pull/316)).
 - An app rule blocked while only one AirPod is worn now applies once its listening mode is available, and its warning goes away ([#314](https://github.com/Lucenx9/PlasmaPods/pull/314)).
 
 ## [0.1.0-beta.6] - 2026-12-21

@@ -122,8 +122,8 @@ impl App<'_> {
         }
         if req.key == "select" {
             self.pair(req.text.as_deref())?;
-            if let Some(link) = link {
-                self.state.microphone.stop(link).await;
+            if let (Some(link), Some(startup)) = (link, startup) {
+                self.state.pause_hd(link, &mut startup.restore_hd).await;
             }
             self.select(req).await?;
             return Ok(true);
@@ -181,7 +181,9 @@ impl App<'_> {
                 _,
             ) => self.preference(&req.key, req.value),
             ("disconnect", Some(link)) => {
-                self.state.microphone.stop(link).await;
+                if let Some(startup) = startup {
+                    self.state.pause_hd(link, &mut startup.restore_hd).await;
+                }
                 self.disconnect(&link.device).await
             }
             (key @ ("volume" | "mute" | "output"), audio) => match audio {

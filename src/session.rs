@@ -155,6 +155,7 @@ struct Startup {
     allow_restore: bool,
     restore_at: Option<Instant>,
     replaying: bool,
+    restore_hd: bool,
 }
 
 struct App<'a> {
@@ -231,7 +232,6 @@ impl App<'_> {
         futures_util::pin_mut!(updates);
         let mut frame = [0; 4096];
         let mut stereo = false;
-        let mut restore_hd = true;
         self.state.wait_for_ear_report();
         self.start_conversation(link.device.address());
         let mut battery = crate::battery_provider::Provider::new(&link.device);
@@ -280,7 +280,7 @@ impl App<'_> {
                 _ = tokio::time::sleep_until(sync_deadline), if self.state.session.status == "sync" => self.state.session.expire()?,
             }
             self.state.refresh_microphone(link, stereo).await?;
-            self.restore_hd(link, &mut restore_hd).await?;
+            self.restore_hd(link, &mut startup.restore_hd).await?;
             battery.update(self.state.export_battery, &self.state.session.device);
             self.publish()?;
         }
@@ -361,6 +361,31 @@ mod tests {
             state.refresh_microphone(&SilentLink, stereo).await.unwrap();
             assert_eq!(state.due_hd(&mut pending), stereo.then_some(Mode::Stereo));
             assert_eq!(state.due_hd(&mut pending), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn saved_hd_returns_after_a_failed_switch() {
+        use crate::microphone::{Mode, Request, Transport};
+        struct StopLink;
+        impl Transport for StopLink {
+            async fn transmit(&self, _: &[u8]) -> Result<()> {
+                Ok(())
+            }
+        }
+        let mut state = State {
+            remembered_hd: Some(Mode::Stereo),
+            ..Default::default()
+        };
+        state.session.status = "ready";
+        state.session.device.model = Model::lookup("A3048");
+        state.refresh_microphone(&SilentLink, true).await.unwrap();
+        for (request, expected) in [(Request::Off, None), (Request::Enable, Some(Mode::Stereo))] {
+            state.microphone.set(request, None).await.unwrap();
+            let mut pending = false;
+            state.pause_hd(&StopLink, &mut pending).await;
+            // The switch failed, so the same link keeps running.
+            assert_eq!(state.due_hd(&mut pending), expected);
         }
     }
 
