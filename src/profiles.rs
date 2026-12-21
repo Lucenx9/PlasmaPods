@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Profile {
+    #[serde(default, deserialize_with = "Preset::saved")]
     pub settings: Option<Preset>,
     pub app: Option<String>,
 }
@@ -19,6 +20,14 @@ fn slot(id: u8) -> Result<usize> {
 }
 
 impl Profiles {
+    pub fn clear_orphaned_rules(&mut self) {
+        for profile in &mut self.0 {
+            if profile.settings.is_none() {
+                profile.app = None;
+            }
+        }
+    }
+
     pub fn get(&self, id: u8) -> Result<Preset> {
         self.0[slot(id)?]
             .settings
