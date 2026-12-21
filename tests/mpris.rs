@@ -369,3 +369,38 @@ async fn metadata_error_allows_pause_but_not_resume() -> Result<()> {
     daemon.kill().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn withdrawn_player_cannot_resume_after_its_status_reply() -> Result<()> {
+    static READ: tokio::sync::Notify = tokio::sync::Notify::const_new();
+    let (mut daemon, player, bus, mut calls) =
+        mpris::setup_with_status(true, || READ.notify_waiters()).await?;
+    let (sink, mut stream) = route();
+    let ticket = pause_routed(&bus, &sink, std::slice::from_ref(&stream))
+        .await?
+        .unwrap();
+    assert_eq!(calls.try_recv()?, "Pause");
+    stream["corked"] = true.into();
+    let streams = [stream];
+    let mut resume = std::pin::pin!(ticket.resume(&bus, &sink, &streams));
+    // Stop advertising the player while its status reply is in flight.
+    tokio::select! {
+        biased;
+        _ = READ.notified() => {}
+        _ = &mut resume => panic!("missing status check"),
+    }
+    player
+        .release_name("org.mpris.MediaPlayer2.Example")
+        .await?;
+    player
+        .release_name("org.mpris.MediaPlayer2.Example.instance1")
+        .await?;
+    resume.await?;
+    let command = timeout(Duration::from_millis(150), calls.recv()).await;
+    assert!(
+        command.is_err(),
+        "controlled a withdrawn player: {command:?}"
+    );
+    daemon.kill().await?;
+    Ok(())
+}
