@@ -55,11 +55,9 @@ ColumnLayout {
                 spacing: 4
                 QQC.Label {
                     Layout.fillWidth: true
-                    text: view.api.state.name ?? ""
+                    text: view.api.currentPairName
                     textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
+                    elide: Text.ElideMiddle
                     font.bold: true
                     font.pointSize: K.Theme.defaultFont.pointSize * 1.12
                 }
