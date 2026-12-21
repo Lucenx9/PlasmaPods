@@ -41,7 +41,7 @@ CASES = {
     "profile": (
         "3cf12b71dac581989f4bea6e945e74a3a88fdbe3",
         "device.command accepts level 49. The supported level has Reading 49 and a pending manual 0. No later "
-        "Reading has arrived (answered_earlier is false). A preset specifies 49. "
+        "Reading has arrived. A preset specifies 49. "
         "Compare reconnect_changes with an independent explicit Apply via "
         "profile_changes on the same initial state. Only explicit Apply should "
         "override a pending manual edit. Which paths schedule a level write?",
@@ -64,6 +64,27 @@ CASES = {
         "recover. Does the worker retry publish or stay blocked?",
         ("blocked", "retries"),
     ),
+    "compatibility": (
+        "9a0f48e5a5a73521250b472691954cd8e3b4b426",
+        "Review the claim that Beta 5 can show a pending Allow Off toggle "
+        "when a newer widget shows it settled. Beta 5 uses device.sent and "
+        "the newer widget uses device.pendingEdits. Internal bookkeeping may "
+        "still restrict access to Off. Find a reachable disagreement starting "
+        "from empty edits, or show why the two published maps always agree "
+        "for allowOff. Include a concrete trace in the evidence.",
+        ("disagreement", "consistent"),
+    ),
+    "speech": (
+        "cb12b5c1f8416a680b6e07b21e96177107af7b50",
+        "Review Conversation Awareness reversals. Speech handling must stay "
+        "blocked while Off (0) is reported or outstanding. A Reading updates "
+        "settings and calls reading. A match for the latest write settles all "
+        "outstanding choices. An earlier On (1) can still arrive after "
+        "expiry. Can conversation_disabled ever return false prematurely? "
+        "Find a counterexample or explain why the guard holds. Include a "
+        "concrete trace in the evidence.",
+        ("premature", "guarded"),
+    ),
 }
 
 
@@ -81,6 +102,15 @@ def prompt(case, broken, with_skill):
         code = code[
             code.index("impl Preset {") : code.index("impl Default for DevicePrefs")
         ]
+        edits = source(revision, "src/edits.rs")
+        code += "\n" + edits[: edits.index("    pub fn has_controls")] + "}\n"
+    elif case in ("compatibility", "speech"):
+        code = source(revision, "src/edits.rs")
+        if case == "speech":
+            device = source(revision, "src/lib.rs")
+            start = device.index("    pub fn conversation_disabled(")
+            end = device.index("    pub fn conversation(", start)
+            code += "\n" + device[start:end]
     elif case == "history":
         code = source(revision, "src/history.rs")
         code = code[: code.index("fn save(")]
@@ -105,6 +135,31 @@ Scenario: {scenario}
 
 Source excerpts:
 {code}"""
+
+
+def diagnostic(output):
+    # Report actionable categories without echoing private CLI output.
+    categories = (
+        "quota",
+        "rate limit",
+        "login",
+        "authentication",
+        "unknown option",
+        "unexpected argument",
+        "invalid model",
+    )
+    text = output.lower()
+    return next(
+        (term for term in categories if term in text),
+        "check CLI version, login and model",
+    )
+
+
+def read_object(line):
+    data = json.loads(line)
+    if not isinstance(data, dict):
+        raise ValueError("Invalid CLI response")
+    return data
 
 
 def invoke(agent, model, task):
@@ -150,42 +205,51 @@ def invoke(agent, model, task):
             timeout=120,
         )
     if run.returncode:
-        raise RuntimeError(
-            f"{agent} exited {run.returncode}. Check CLI version, login and quota."
-        )
-
-    def read_object(line):
-        data = json.loads(line)
-        if not isinstance(data, dict):
-            raise ValueError("Invalid CLI response")
-        return data
-
+        reason = diagnostic(run.stderr + run.stdout)
+        raise RuntimeError(f"{agent} exited {run.returncode}: {reason}")
     if agent == "claude":
         response = read_object(run.stdout)
         if response.get("is_error"):
-            raise RuntimeError("Claude reported an error")
+            raise RuntimeError(f"Claude reported an error: {diagnostic(run.stdout)}")
+        if response.get("num_turns", 1) != 1:
+            raise ValueError("Claude used multiple turns")
         return response["result"], response["usage"], response.get("total_cost_usd")
-    events = [read_object(line) for line in run.stdout.splitlines()]
-    messages = []
-    for event in events:
-        if event["type"] == "item.completed":
+    return codex_response(run.stdout)
+
+
+def codex_response(output):
+    message = usage = None
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        event = read_object(line)
+        if event["type"] == "turn.completed":
+            usage = event["usage"]
+        elif event["type"] in ("turn.failed", "error"):
+            raise ValueError("Codex error")
+        elif event["type"] == "item.completed":
             item = event["item"]
             if not isinstance(item, dict):
                 raise ValueError("Invalid Codex event")
-            if item["type"] == "error" and item.get("severity") == "warning":
-                continue
+            if item["type"] == "error":
+                if item.get("severity") == "warning":
+                    continue
+                raise ValueError("Codex error")
             if item["type"] == "agent_message":
-                messages.append(item["text"])
+                message = item["text"]
             elif item["type"] != "reasoning":
                 raise ValueError("Unexpected tool activity")
-    if not messages or events[-1]["type"] != "turn.completed":
+    if not message or usage is None:
         raise ValueError("Incomplete Codex response")
-    return messages[-1], events[-1]["usage"], None
+    return message, usage, None
 
 
 def grade(case, broken, answer):
     if not isinstance(answer, str):
         raise ValueError("Missing answer text")
+    lines = answer.strip().splitlines()
+    if len(lines) >= 3 and lines[0] in ("```json", "```") and lines[-1] == "```":
+        answer = "\n".join(lines[1:-1])
     result = json.loads(answer)
     outcomes = CASES[case][2]
     if (

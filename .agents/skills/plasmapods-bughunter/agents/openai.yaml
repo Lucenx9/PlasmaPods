@@ -1,4 +1,4 @@
 interface:
   display_name: "PlasmaPods Bug Hunter"
   short_description: "Trace functional regressions in PlasmaPods"
-  default_prompt: "Use $plasmapods-bughunter to investigate functional regressions in the current diff and report reproducible evidence."
+  default_prompt: "Use $plasmapods-bughunter to investigate functional regressions in the current diff and report reproducible evidence without editing files."

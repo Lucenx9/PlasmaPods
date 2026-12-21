@@ -41,7 +41,18 @@ class Benchmark(unittest.TestCase):
                 "history", False, '{"outcome":"accepted","bug":"false","evidence":"x"}'
             )
 
-    @patch("sys.argv", ["bughunter", "--agent", "claude", "--case", "history"])
+    @patch(
+        "sys.argv",
+        [
+            "bughunter",
+            "--agent",
+            "claude",
+            "--case",
+            "history",
+            "--model",
+            "test-model",
+        ],
+    )
     @patch("sys.stdout", new_callable=io.StringIO)
     @patch("sys.stderr", new_callable=io.StringIO)
     @patch("bughunter.source", return_value="fn load() {} fn save() {}")
@@ -76,6 +87,32 @@ class Benchmark(unittest.TestCase):
             2,
         )
         self.assertEqual(rows[0]["cost_usd"], 0.01)
+        self.assertEqual(run.call_args.args[0][2:4], ["--model", "test-model"])
+
+    @patch("bughunter.subprocess.run")
+    def test_claude_extra_turn_is_invalid(self, run):
+        run.return_value.returncode = 0
+        run.return_value.stdout = json.dumps(
+            dict(num_turns=2, result="answer", usage={})
+        )
+        with self.assertRaisesRegex(ValueError, "multiple turns"):
+            bench.invoke("claude", None, "test")
+
+    @patch("bughunter.subprocess.run")
+    def test_diagnostics_do_not_repeat_cli_output(self, run):
+        run.return_value.returncode = 0
+        run.return_value.stdout = json.dumps(
+            dict(is_error=True, result="quota exceeded for private-id")
+        )
+        with self.assertRaisesRegex(RuntimeError, "quota") as raised:
+            bench.invoke("claude", None, "test")
+        self.assertNotIn("private-id", str(raised.exception))
+
+    def test_single_json_fence(self):
+        answer = '```json\n{"outcome":"accepted","bug":true,"evidence":"load"}\n```'
+        self.assertEqual(bench.grade("history", True, answer)[:2], ("TP", True))
+        with self.assertRaises(ValueError):
+            bench.grade("history", True, answer + " extra text")
 
     @patch(
         "sys.argv",
@@ -107,7 +144,7 @@ class Benchmark(unittest.TestCase):
         run.return_value.returncode = 0
 
         def invoke(item):
-            run.return_value.stdout = "\n".join(
+            run.return_value.stdout = "\n\n".join(
                 map(
                     json.dumps,
                     [
@@ -117,13 +154,16 @@ class Benchmark(unittest.TestCase):
                             item=dict(type="agent_message", text="answer"),
                         ),
                         dict(type="turn.completed", usage={"output_tokens": 1}),
+                        dict(type="thread.closed"),
                     ],
                 )
             )
             return bench.invoke("codex", None, "test")
 
         self.assertEqual(invoke(dict(type="error", severity="warning"))[0], "answer")
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Codex error"):
+            invoke(dict(type="error", severity="error"))
+        with self.assertRaisesRegex(ValueError, "tool activity"):
             invoke(dict(type="command_execution"))
 
 
