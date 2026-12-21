@@ -42,9 +42,8 @@ pub struct Device {
     #[serde(rename = "pendingEdits")]
     pub pending_edits: PendingEdits,
     pub settings: std::collections::BTreeMap<&'static str, u8>,
-    /// Keep the wire byte until identification selects the interval scale.
     #[serde(skip)]
-    pub early_swipe_interval: Option<u8>,
+    pub early_swipe_interval: EarlySwipeInterval,
     pub stem: bool,
     pub worn: Option<u8>,
     /// AACP reports primary and secondary. Their physical sides can swap.
@@ -55,6 +54,30 @@ pub struct Device {
     /// Components in the most recent report, excluding cached readings.
     #[serde(skip)]
     pub reported: [bool; 3],
+}
+
+/// Until identification, a byte valid on one scale can be invalid on the other.
+#[derive(Default, Debug, PartialEq)]
+pub struct EarlySwipeInterval {
+    pro2: Option<u8>,
+    other: Option<u8>,
+}
+
+impl EarlySwipeInterval {
+    fn record(&mut self, bytes: [u8; 2]) {
+        self.other = Some(bytes[0]);
+        if Pro2SwipeInterval.decode(bytes).is_some() {
+            self.pro2 = Some(bytes[0]);
+        }
+    }
+
+    fn take(&mut self, model: Model) -> Option<u8> {
+        let early = std::mem::take(self);
+        match SwipeInterval.for_model(Some(model)) {
+            Pro2SwipeInterval => early.pro2,
+            _ => early.other,
+        }
+    }
 }
 
 impl Device {
@@ -238,7 +261,7 @@ impl Device {
             return false;
         };
         if code == SWIPE_INTERVAL && self.model.is_none() {
-            self.early_swipe_interval = Some(bytes[0]);
+            self.early_swipe_interval.record(bytes);
             return true;
         }
         self.settings.insert(key, value);

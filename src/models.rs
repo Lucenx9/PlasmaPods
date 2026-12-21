@@ -203,7 +203,7 @@ impl crate::Device {
         }
         self.set_shape(model.headphones);
         self.model = Some(model);
-        if let Some(byte) = self.early_swipe_interval.take() {
+        if let Some(byte) = self.early_swipe_interval.take(model) {
             self.update(crate::SWIPE_INTERVAL, [byte, 0]);
         }
         self.details.alias = read(0).map(str::to_owned);
