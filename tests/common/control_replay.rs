@@ -1,6 +1,51 @@
 use super::*;
 
 #[tokio::test]
+async fn applying_a_profile_supersedes_deferred_listening_settings() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    for key in ["level", "personal", "conversation", "press"] {
+        app.prefs.remember_control(pair.preference_key(), key, 0);
+    }
+    app.apply_preferences();
+    let session = &mut app.state.session;
+    let frame = |id, value| [4, 0, 4, 0, 9, 0, id, value, 0, 0, 0];
+    for (id, value) in [(0x0d, 4), (0x2e, 80), (0x26, 1), (0x28, 1)] {
+        session.report(&frame(id, value)).unwrap();
+    }
+    app.state.profiles.save(1, session)?;
+    session.report(&frame(0x2e, 49)).unwrap();
+    session.device.settings.remove("conversation");
+    session.report(&frame(0x17, 2)).unwrap();
+
+    // Startup writes failed. The next frame will retry them.
+    let mut startup = Startup {
+        deferred: app.state.saved_controls.clone(),
+        replaying: true,
+        ..app.startup()?
+    };
+    let (mut apply, reply) = request("profileApply", 1);
+    apply.target = Some(pair.id.clone());
+    app.request(apply, None, &mut startup).await?;
+    reply.await??;
+    assert_eq!(app.state.session.device.settings["level"], 80);
+
+    app.retry_deferred(&mut startup, None).await;
+    for (key, expected) in [
+        ("level", 80),
+        ("personal", 1),
+        ("conversation", 0),
+        ("press", 0),
+    ] {
+        assert_eq!(app.state.session.device.settings[key], expected, "{key}");
+    }
+    assert_eq!(app.state.saved_controls["level"], 0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn deferred_optimization_does_not_repeat_other_controls_on_retry() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
