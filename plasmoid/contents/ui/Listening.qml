@@ -129,8 +129,8 @@ ColumnLayout {
             Accessible.name: adaptive.label
             targetValue: 100 - (adaptive.value ?? 0)
             live: false
-            setting: adaptive.setting
             inputSession: adaptive.session
+            canReselect: adaptive.canReselect
             onSelected: amount => adaptive.select(100 - amount)
         }
         QQC.Label { text: root.api.translate("More noise"); font.pixelSize: 12 }
