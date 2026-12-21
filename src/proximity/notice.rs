@@ -1,9 +1,13 @@
-use super::{readings::Observation, wire::Reading};
+use super::{
+    readings::{Observation, since_boot},
+    wire::Reading,
+};
 use bluer::Address;
 use std::collections::{HashMap, VecDeque};
 use tokio::time::{Duration, Instant, timeout};
 use zbus::{Connection, Variant};
 
+const SIGHTING_GAP: Duration = Duration::from_secs(90);
 const DEFERRED_CONNECT_WINDOW: Duration = Duration::from_secs(120);
 
 pub struct Popup<'a> {
@@ -15,33 +19,27 @@ pub struct Popup<'a> {
 
 struct PendingConnect {
     generation: u64,
-    started: Instant,
-    wall_time: std::time::SystemTime,
+    started: Duration,
 }
 
 impl PendingConnect {
     fn valid_at(&self, report: Observation<'_>) -> bool {
-        // Linux pauses the monotonic clock during suspend. Check both clocks so
-        // neither a long sleep nor a clock adjustment can extend the window.
-        report.observed_at.duration_since(self.started) < DEFERRED_CONNECT_WINDOW
-            && report
-                .wall_time
-                .duration_since(self.wall_time)
-                .is_ok_and(|age| age < DEFERRED_CONNECT_WINDOW)
+        // This clock keeps running during suspend, so a long sleep cannot extend the window.
+        report.since_boot.saturating_sub(self.started) < DEFERRED_CONNECT_WINDOW
     }
 }
 
 #[derive(Default)]
 pub struct History {
-    last_seen: Option<Instant>,
+    last_seen: Option<(Instant, Duration)>,
     pending_connect: Option<PendingConnect>,
-    last_attempt: Option<Instant>,
+    last_attempt: Option<Duration>,
     attempted: VecDeque<Address>,
 }
 
 impl History {
     pub fn disconnected(&mut self) {
-        self.last_seen = Some(Instant::now());
+        self.last_seen = Some((Instant::now(), since_boot()));
         self.pending_connect = None;
     }
 
@@ -51,21 +49,17 @@ impl History {
         addr: Address,
         observation: Observation<'_>,
     ) -> bool {
-        let now = observation.observed_at;
-        let fresh = self
-            .last_seen
-            .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(90));
+        let fresh = self.starts_sighting(observation);
         if !fresh && !observation.live {
             // BlueZ may replay ManufacturerData after a restart or address change.
             // Even on a new address, wait for a live update before acting.
             return false;
         }
-        self.last_seen = Some(now);
+        self.last_seen = Some((observation.observed_at, observation.since_boot));
         if fresh {
             self.pending_connect = popup.connect_generation.map(|generation| PendingConnect {
                 generation,
-                started: now,
-                wall_time: observation.wall_time,
+                started: observation.since_boot,
             });
             popup.show(observation.reading).await;
         } else if !observation.reading.lid_open {
@@ -73,7 +67,19 @@ impl History {
         }
         observation.reading.free
             && self.take_pending(popup.connect_generation, observation)
-            && self.reserve(addr, now)
+            && self.reserve(addr, observation.since_boot)
+    }
+
+    fn starts_sighting(&self, report: Observation<'_>) -> bool {
+        self.last_seen.is_none_or(|(seen, since_boot)| {
+            // Only a live report proves that the pair is still nearby after a suspend.
+            let gap = if report.live {
+                report.since_boot.saturating_sub(since_boot)
+            } else {
+                report.observed_at.duration_since(seen)
+            };
+            gap >= SIGHTING_GAP
+        })
     }
 
     fn take_pending(&mut self, current: Option<u64>, report: Observation<'_>) -> bool {
@@ -82,15 +88,15 @@ impl History {
             .is_some_and(|pending| current == Some(pending.generation) && pending.valid_at(report))
     }
 
-    fn reserve(&mut self, addr: Address, now: Instant) -> bool {
+    fn reserve(&mut self, addr: Address, since_boot: Duration) -> bool {
         let cooling_down = self
             .last_attempt
-            .is_some_and(|t| now.duration_since(t) < Duration::from_secs(120));
+            .is_some_and(|t| since_boot.saturating_sub(t) < Duration::from_secs(120));
         if self.attempted.contains(&addr) || cooling_down {
             return false;
         }
         // BLE provides no authenticated counter. Never retry the same recent private address.
-        self.last_attempt = Some(now);
+        self.last_attempt = Some(since_boot);
         self.attempted.push_front(addr);
         self.attempted.truncate(64);
         true
