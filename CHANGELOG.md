@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A startup retry no longer undoes an app’s listening profile or a setting already sent before a later profile write failed ([#306](https://github.com/Lucenx9/PlasmaPods/pull/306)).
 - Dragging back to an unconfirmed Adaptive Audio or tone volume value retries it without sending an intermediate value ([#305](https://github.com/Lucenx9/PlasmaPods/pull/305)).
 - Retrying a failed restore no longer overwrites listening settings from a profile you just applied ([#304](https://github.com/Lucenx9/PlasmaPods/pull/304)).
 - A late reply to Forget pair no longer reports success after a newer attempt fails or the session changes ([#303](https://github.com/Lucenx9/PlasmaPods/pull/303)).
