@@ -324,7 +324,11 @@ fn out_of_range_swipe_interval_does_not_settle_a_pro_two_choice() {
     let mut session = session();
     session.report(&[4, 0, 4, 0, 9, 0, 0x23, 1, 0, 0, 0]);
     session.sent("swipeInterval", 3);
-    session.report(&[4, 0, 4, 0, 9, 0, 0x23, 3, 0, 0, 0]);
+    assert!(
+        session
+            .report(&[4, 0, 4, 0, 9, 0, 0x23, 3, 0, 0, 0])
+            .is_none()
+    );
     assert_eq!(session.device.settings["swipeInterval"], 2);
     assert_eq!(published(&session)["swipeInterval"]["value"], 3);
 }
@@ -343,13 +347,16 @@ fn zero_swipe_interval_confirms_standard_for_both_widget_versions() {
 }
 
 #[test]
-fn a_late_standard_swipe_reading_keeps_the_newer_interval_pending() {
-    let mut session = session();
-    session.sent("swipeInterval", 1);
-    session.sent("swipeInterval", 3);
-    session.report(&[4, 0, 4, 0, 9, 0, 0x23, 0, 0, 0, 0]);
-    assert_eq!(session.device.settings["swipeInterval"], 1);
-    assert_eq!(published(&session)["swipeInterval"]["value"], 3);
+fn a_late_swipe_reading_keeps_the_newer_interval_pending() {
+    for (number, earlier, byte) in [("A3048", 1, 0), ("A3047", 2, 1), ("A3063", 1, 0)] {
+        let mut session = session();
+        session.device.model = Model::lookup(number);
+        session.sent("swipeInterval", earlier);
+        session.sent("swipeInterval", 3);
+        session.report(&[4, 0, 4, 0, 9, 0, 0x23, byte, 0, 0, 0]);
+        assert_eq!(session.device.settings["swipeInterval"], earlier);
+        assert_eq!(published(&session)["swipeInterval"]["value"], 3);
+    }
 }
 
 #[test]

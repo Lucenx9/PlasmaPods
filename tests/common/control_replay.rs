@@ -282,3 +282,30 @@ async fn refresh_one_rechecks_the_pair_microphone_and_other_edits() -> Result<()
     assert!(app.link_request(&req, None).await.is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn swipe_replay_compares_saved_choices_with_the_identified_interval() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    for (saved, expected) in [(2, None), (3, Some(3))] {
+        let mut app = app(&bus);
+        let pair = ready_pair(&mut app, Model::lookup("A3047").unwrap());
+        app.prefs
+            .remember_control(pair.preference_key(), "swipeInterval", saved);
+        app.apply_preferences();
+        app.state.demo = false;
+        app.state.session = Session::new("sync", false);
+        let mut startup = app.startup()?;
+        app.state
+            .session
+            .report(&[4, 0, 4, 0, 9, 0, 0x23, 1, 0, 0, 0])
+            .unwrap();
+        let mut info = vec![4, 0, 4, 0, 0x1d, 0, 2, 0xd5, 0, 4, 0];
+        info.extend_from_slice(b"Demo\0A3047\0Test\0");
+        app.state.session.report(&info).unwrap();
+        app.replay_saved(None, &mut startup).await;
+        let device = &app.state.session.device;
+        assert_eq!(device.settings["swipeInterval"], 2);
+        assert_eq!(device.pending_edits.control("swipeInterval"), expected);
+    }
+    Ok(())
+}
