@@ -42,6 +42,19 @@ TestCase {
         messages.clear()
     }
 
+    function test_restart_with_same_pair_data() {
+        return [{tag: "restart", revision: 1}, {tag: "downgrade"}]
+    }
+    function test_restart_with_same_pair(data) {
+        report(4, {revision: 42})
+        report(2, {revision: data.revision})
+        wait(10)
+        compare(messages.count, 0)
+        report(3, {revision: 2})
+        tryCompare(messages, "count", 1)
+        compare(messages.signalArguments[0][0], "Transparency")
+    }
+
     function test_no_osd_on_connect_or_when_disabled() {
         report(3)
         report(1, {osd: false})
