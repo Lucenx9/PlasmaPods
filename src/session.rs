@@ -197,7 +197,7 @@ impl App<'_> {
             demo: self.state.demo,
             pairs: std::mem::take(&mut self.state.pairs),
             current: self.state.current.take(),
-            session: Session::new(status, false),
+            session: self.state.session.retry(status),
             ..Default::default()
         };
         if status == "unavailable"
