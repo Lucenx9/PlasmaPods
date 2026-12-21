@@ -11,12 +11,15 @@ QtObject {
     readonly property string activePair: ready ? current : ""
     property int pickerSession: 0
     property double revision: 0
+    signal revisionReset()
     onActivePairChanged: pickerSession++
     onStateChanged: {
         // An offline picker has no active pair, but its choices still belong to one service.
         const next = state.revision ?? 0
-        if (!state.status || next < revision) pickerSession++
+        const reset = next < revision
+        if (!state.status || reset) pickerSession++
         revision = next
+        if (state.status && reset) revisionReset()
     }
     readonly property bool capturing: ready && ["starting","active"].includes(state.hdMic)
     readonly property bool micEnabled: ready && ["opening", "ready", "unmanaged", "starting", "active"].includes(state.hdMic)

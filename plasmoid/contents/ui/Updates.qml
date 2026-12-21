@@ -14,6 +14,11 @@ ColumnLayout {
     property bool retryingStatus: false
     readonly property bool serviceAvailable: !!api.state.status
     onServiceAvailableChanged: if (visible && serviceAvailable) refresh()
+    // A replacement service can answer Wait without a gap in availability.
+    Connections {
+        target: root.api
+        function onRevisionReset() { if (root.visible) root.refresh() }
+    }
     property int requestId: 0
     readonly property var update: info.update
     readonly property bool busy: starting || ["checking", "retry"].includes(update?.status)
@@ -39,6 +44,9 @@ ColumnLayout {
     }
 
     function refresh() {
+        poll.stop()
+        // A click on a stale Check button would invalidate this status request.
+        if (!busy) info = {}
         const id = ++requestId
         api.call("UpdateStatus", [], reply => {
             if (id !== requestId) return
