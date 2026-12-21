@@ -182,16 +182,15 @@ impl Preferences {
             });
         }
         let mut prefs: Self = serde_json::from_slice(data)?;
+        // Legacy defaults apply to every pair. Sharing, proximity and writes require a device opt-in.
+        prefs.defaults.proximity = false;
         for device in prefs.devices.values_mut().chain([&mut prefs.defaults]) {
             device.validate_conversation();
+            device.validate_proximity();
         }
-        // Legacy defaults apply to every pair. Sharing, proximity and writes require a device opt-in.
-        prefs.defaults.lid_popup = false;
         prefs.defaults.history = false;
         prefs.defaults.duck_mode = 0;
         prefs.defaults.duck_resume = false;
-        prefs.defaults.proximity = false;
-        prefs.defaults.auto_connect = false;
         prefs.defaults.export_battery = false;
         prefs.defaults.preset = None;
         prefs.defaults.remembered_hd = None;
@@ -326,6 +325,11 @@ impl Preferences {
 }
 
 impl DevicePrefs {
+    fn validate_proximity(&mut self) {
+        self.auto_connect &= self.proximity;
+        self.lid_popup &= self.proximity;
+    }
+
     fn validate_conversation(&mut self) {
         // An unknown mode authorizes neither a pause nor a volume change.
         if self.duck_mode > 2 {
@@ -357,8 +361,7 @@ impl DevicePrefs {
             "resume" if self.pause => self.resume = enabled,
             "proximity" => {
                 self.proximity = enabled;
-                self.auto_connect &= enabled;
-                self.lid_popup &= enabled;
+                self.validate_proximity();
             }
             "autoConnect" if self.proximity => self.auto_connect = enabled,
             "lidPopup" if self.proximity => self.lid_popup = enabled,
@@ -395,6 +398,20 @@ mod tests {
         assert!(!other.proximity && !other.auto_connect && !other.export_battery);
         assert!(other.preset.is_none());
         assert!(other.pause && !other.popup);
+    }
+
+    #[test]
+    fn enabling_proximity_does_not_restore_stale_opt_ins() {
+        let data = br#"{"pause":true,"popup":false,"devices":{
+            "off":{"pause":true,"popup":false,"proximity":false,"auto_connect":true,"lid_popup":true},
+            "on":{"pause":true,"popup":false,"proximity":true,"auto_connect":true,"lid_popup":true}
+        }}"#;
+        let mut prefs = Preferences::parse(data).unwrap();
+        prefs.update(Some("off".into()), "proximity", 1).unwrap();
+        let enabled = prefs.get(Some("off"));
+        assert!(enabled.proximity && !enabled.auto_connect && !enabled.lid_popup);
+        let other = prefs.get(Some("on"));
+        assert!(other.proximity && other.auto_connect && other.lid_popup);
     }
 
     #[test]
