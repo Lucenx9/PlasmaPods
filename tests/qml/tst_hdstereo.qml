@@ -461,6 +461,39 @@ TestCase {
         compare(bridge.commands[2], [pair, current ? "rememberHD" : "sessionHD", "1"])
     }
 
+    function test_rejected_retry_keeps_accepted_opt_out_data() {
+        return [{tag: "reply-first"}, {tag: "late-success"}, {tag: "legacy"}, {tag: "rejected-save"}]
+    }
+
+    function test_rejected_retry_keeps_accepted_opt_out(data) {
+        const legacy = data.tag === "legacy"
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: legacy ? undefined : 10, rememberedHD: "plain"}))
+        mouseClick(findChild(mic, "forgetHD"))
+        if (data.tag !== "late-success") bridge.replies[0]({value: legacy ? "ok" : "12"})
+        if (!legacy) bridge.publish(test, Object.assign({}, bridge.state, {revision: 11}))
+        chooseHD()
+        const save = data.tag === "rejected-save"
+        if (save) mouseClick(findChild(mic, "rememberHD"))
+        mouseClick(findChild(mic, "plainHD"))
+        compare(bridge.commands[1], ["first", save ? "rememberHD" : "sessionHD", "1"])
+        bridge.replies[1](failure)
+        if (data.tag === "late-success") bridge.replies[0]({value: "12"})
+        chooseHD()
+        mouseClick(findChild(mic, "plainHD"))
+        compare(bridge.commands[2], ["first", "sessionHD", "1"])
+    }
+
+    function test_newer_saved_mode_after_skipped_opt_out() {
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 10, rememberedHD: "plain"}))
+        mouseClick(findChild(mic, "forgetHD"))
+        bridge.replies[0]({value: "11"})
+        chooseHD()
+        const remember = findChild(mic, "rememberHD")
+        verify(!remember.enabledValue)
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 12, rememberedHD: "stereo"}))
+        verify(remember.enabledValue)
+    }
+
     function test_forget_holds_when_chooser_opens_before_update() {
         bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "plain"}))
         wait(Qt.styleHints.mouseDoubleClickInterval)
