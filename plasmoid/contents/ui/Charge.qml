@@ -12,9 +12,9 @@ ColumnLayout {
     property bool compact: false
     readonly property int ringSize: 76
     readonly property real extraRingSpace: Math.max(0, Math.min(width - 10, 124) - ringSize)
-    readonly property var level: device?.levels[slot] ?? null
-    readonly property bool charging: device?.charging[slot] ?? false
-    readonly property bool optimized: device?.optimized?.[slot] ?? false
+    readonly property var level: device?.levels?.[slot] ?? null
+    readonly property bool charging: level !== null && !!device?.charging?.[slot]
+    readonly property bool optimized: level !== null && !!device?.optimized?.[slot]
     readonly property color ink: level !== null && level < 20 ? K.Theme.neutralTextColor : K.Theme.positiveTextColor
     readonly property string title: api.headphones ? api.translate("Headphones") : [root.api.translate("Left"), root.api.translate("Right"), root.api.translate("Case")][slot]
     spacing: 3
@@ -112,7 +112,8 @@ ColumnLayout {
         id: status
         objectName: "optimizedStatus"
         // Keep the ring columns aligned when only one AirPod reports optimized charging.
-        visible: root.compact ? root.optimized : !!root.device?.optimized?.some(Boolean)
+        visible: root.compact ? root.optimized :
+            !!root.device?.optimized?.some((on, index) => on && root.device.levels?.[index] != null)
         text: root.optimized ? root.api.translate("Optimized") : ""
         color: BatteryText.readable(root.ink, K.Theme.backgroundColor, K.Theme.textColor)
         font.pixelSize: root.compact ? part.font.pixelSize : 12

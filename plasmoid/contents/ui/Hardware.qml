@@ -71,6 +71,7 @@ ColumnLayout {
                     objectName: "cycle" + bit
                     Layout.fillWidth: true
                     visible: (cycle.available & bit) !== 0
+                    enabled: visible
                     text: view.api.translate(modelData[1])
                     checked: (cycle.selection & bit) !== 0
                     PairPressGuard { api: view.api; button: option; target: String(cycle.selection & option.bit) }

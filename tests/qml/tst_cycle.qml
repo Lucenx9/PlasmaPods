@@ -215,15 +215,47 @@ TestCase {
         compare(commands, [[bridge.current, "remember.cycle", reading === 6 ? "14" : "6"]])
     }
 
-    function test_held_apply_loses_off_permission() {
+    function test_hidden_off_cannot_toggle_from_keyboard_data() {
+        return [{tag: "held", held: true}, {tag: "focused", held: false}]
+    }
+
+    function test_hidden_off_cannot_toggle_from_keyboard(data) {
+        snapshot(41, 6, {mask: 15})
+        const off = findChild(page, "cycle1")
+        off.forceActiveFocus()
+        verify(off.activeFocus && !off.checked)
+        if (data.held) keyPress(Qt.Key_Space)
+        snapshot(42, 6)
+        verify(!off.visible)
+        if (data.held) keyRelease(Qt.Key_Space)
+        else keyClick(Qt.Key_Space)
+        snapshot(43, 6, {mask: 15})
+        verify(!off.checked)
+        check(6, false)
+        compare(commands, [])
+        toggle(1)
+        verify(off.checked)
+        check(7, true)
+    }
+
+    function test_held_apply_loses_off_permission_data() {
+        return [{tag: "mouse", keyboard: false}, {tag: "keyboard", keyboard: true}]
+    }
+
+    function test_held_apply_loses_off_permission(data) {
         snapshot(41, 7, {mask: 15})
         toggle(8)
         verify(findChild(page, "cycle1").checked)
         const button = findChild(page, "applyCycle")
-        mousePress(button)
+        button.forceActiveFocus()
+        if (data.keyboard) keyPress(Qt.Key_Space)
+        else mousePress(button)
         verify(button.pressed)
         snapshot(42, 7)
-        mouseRelease(button)
+        if (data.keyboard) {
+            keyRelease(Qt.Key_Space)
+            keyClick(Qt.Key_Space)
+        } else mouseRelease(button)
         compare(commands, [])
         check(14, true)
         apply()

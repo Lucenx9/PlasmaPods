@@ -13,7 +13,7 @@ RowLayout {
             id: slot
             required property int index
             required property string modelData
-            readonly property var level: row.reading?.levels[index] ?? null
+            readonly property var level: row.reading?.levels?.[index] ?? null
             Layout.fillWidth: true
             Layout.preferredWidth: 84
             spacing: 4
@@ -33,7 +33,7 @@ RowLayout {
                     font.pixelSize: 16
                 }
                 SymbolIcon {
-                    visible: row.reading?.charging[slot.index] ?? false
+                    visible: slot.level !== null && !!row.reading?.charging?.[slot.index]
                     symbol: Qt.resolvedUrl("../images/bolt.svg")
                     size: 16
                     color: bar.ink
