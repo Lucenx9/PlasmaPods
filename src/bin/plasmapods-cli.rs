@@ -34,10 +34,14 @@ fn command(args: &[&str]) -> Result<(&'static str, String)> {
             };
             (key, slot(profile)?)
         }
-        ["rule", profile, app] if !app.trim().is_empty() => (
-            "profileRule",
-            format!("{}:{}", slot(profile)?, if *app == "-" { "" } else { *app }),
-        ),
+        ["rule", profile, app] => {
+            let app = match *app {
+                "-" => "",
+                id if plasmapods::audio::application_id(id).is_some() => id,
+                _ => bail!(USAGE),
+            };
+            ("profileRule", format!("{}:{app}", slot(profile)?))
+        }
         ["history", "clear"] => ("clearHistory", "1".into()),
         ["history", "off"] => ("history", "0".into()),
         ["history", "erase-all"] => ("eraseAllHistory", "1".into()),
