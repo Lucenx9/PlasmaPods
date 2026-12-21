@@ -19,22 +19,26 @@ impl App<'_> {
         }
     }
 
+    fn mode_available(&self, preset: crate::preferences::Preset) -> bool {
+        let device = &self.state.session.device;
+        device.settings.contains_key("mode") && device.command("mode", preset.mode).is_some()
+    }
+
     pub(super) async fn apply_preset(
         &mut self,
         preset: crate::preferences::Preset,
         link: Option<&Link>,
         mut startup: Option<&mut Startup>,
     ) -> Result<()> {
-        let session = &self.state.session;
-        session.ensure_mode_idle()?;
-        ensure!(
-            session.device.settings.contains_key("mode")
-                && session.device.command("mode", preset.mode).is_some(),
-            "Listening mode unavailable"
-        );
-        let changes = preset.profile_changes(&session.device);
+        self.state.session.ensure_mode_idle()?;
+        ensure!(self.mode_available(preset), "Listening mode unavailable");
+        let changes = preset.profile_changes(&self.state.session.device);
         self.send_changes(changes, link, startup.as_deref_mut())
             .await?;
+        // A matching profile sends no mode write that would clear the warning.
+        self.state
+            .session
+            .resolve_error("Could not apply listening profile");
         if let Some(startup) = startup {
             // A successful profile also supersedes restores for matching Readings.
             let device = &self.state.session.device;
@@ -92,6 +96,7 @@ impl App<'_> {
         }
         let newly_assigned = self.trigger.newly_assigned(&self.state.profiles, profiles);
         self.commit_preferences(next)?;
+        self.trigger.blocked = None;
         if newly_assigned {
             self.trigger = Default::default();
         }
@@ -104,13 +109,16 @@ impl App<'_> {
         link: Option<&Link>,
         mut startup: Option<&mut Startup>,
     ) {
-        let Some(preset) = self
+        let playing = app.is_some();
+        let rule = self
             .trigger
             .change(app)
-            .and_then(|app| self.state.profiles.for_app(app))
-        else {
+            .and_then(|app| self.state.profiles.for_app(app));
+        let first = rule.is_some();
+        let Some(preset) = rule.or(self.trigger.blocked.filter(|_| playing)) else {
             return;
         };
+        self.trigger.blocked = None;
         let preset = preset.without_pending(&self.state.session.device.pending_edits);
         if self
             .apply_preset(preset, link, startup.as_deref_mut())
@@ -121,9 +129,18 @@ impl App<'_> {
                 self.consume_restore(startup);
             }
         } else {
-            self.state
-                .session
-                .report_error("Could not apply listening profile");
+            // Never retry a failed write or a rule that met a pending manual mode.
+            let blocked =
+                self.state.session.pending_mode().is_none() && !self.mode_available(preset);
+            if blocked {
+                self.trigger.blocked = Some(preset);
+            }
+            // Warn once while the rule waits, then again if its write fails.
+            if first || !blocked {
+                self.state
+                    .session
+                    .report_error("Could not apply listening profile");
+            }
         }
     }
 }

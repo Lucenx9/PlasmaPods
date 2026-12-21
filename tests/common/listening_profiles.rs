@@ -155,3 +155,126 @@ async fn returning_to_a_connected_pair_preserves_its_manual_override() -> Result
     assert_eq!(app.trigger.change(music()), Some("music"));
     Ok(())
 }
+
+#[tokio::test]
+async fn an_applied_profile_removes_the_warning_from_a_failed_rule() -> Result<()> {
+    for automatic in [true, false] {
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        let session = &mut app.state.session;
+        for (slot, mode) in [(1, 2), (2, 3)] {
+            session.report(&[4, 0, 4, 0, 9, 0, 0x0d, mode, 0, 0, 0]);
+            app.state.profiles.save(slot, session)?;
+        }
+        app.state.profiles.bind("1:music")?;
+        app.state.profiles.bind("2:game")?;
+        // Noise Cancellation is unavailable while only one AirPod is worn.
+        app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
+        app.on_application(Some("music".into()), None, None).await;
+        let error = "Could not apply listening profile";
+        assert_eq!(app.state.session.error, error);
+
+        // Transparency already matches the Reading, so nothing needs a write.
+        if automatic {
+            app.on_application(Some("game".into()), None, None).await;
+        } else {
+            app.apply(&request("profileApply", 2).0, None, None).await?;
+        }
+        assert_eq!(app.state.session.error, "", "automatic: {automatic}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_blocked_rule_applies_once_its_mode_is_available() -> Result<()> {
+    for manual in [false, true] {
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        app.state.demo = false;
+        let session = &mut app.state.session;
+        session.report(&[4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0]);
+        app.state.profiles.save(1, session)?;
+        app.state.profiles.bind("1:music")?;
+        session.report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0]);
+        // Music starts between putting in the first and the second AirPod.
+        session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
+        let music = || Some("music".to_owned());
+        app.on_application(music(), None, None).await;
+        assert_eq!(app.state.session.pending_mode(), None);
+        if manual {
+            let (mut choice, _) = request("mode", 3);
+            choice.target.clone_from(&app.state.current);
+            app.link_request(&choice, None, None).await?;
+        }
+
+        app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
+        app.on_application(music(), None, None).await;
+        let expected = (!manual).then_some(2);
+        assert_eq!(app.state.session.pending_mode(), expected);
+        // The rule still applies only once while the same app plays.
+        app.state
+            .session
+            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0]);
+        app.on_application(music(), None, None).await;
+        assert_eq!(app.state.session.pending_mode(), None);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn retrying_a_blocked_rule_respects_manual_choices_and_newer_warnings() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.demo = false;
+    let setting = |id, value| [4, 0, 4, 0, 9, 0, id, value, 0, 0, 0];
+    let session = &mut app.state.session;
+    session.report(&setting(0x0d, 2));
+    session.report(&setting(0x26, 1));
+    app.state.profiles.save(1, session)?;
+    app.state.profiles.bind("1:music")?;
+    session.report(&setting(0x0d, 3));
+    app.state.profiles.save(2, session)?;
+    app.state.profiles.bind("2:game")?;
+    session.report(&setting(0x0d, 4));
+    session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
+    session.sent("personal", 0);
+    let play = |name: &str| Some(name.to_owned());
+    app.on_application(play("music"), None, None).await;
+
+    // The choice made before Music started settles while the rule waits.
+    let session = &mut app.state.session;
+    session.report(&setting(0x26, 2));
+    session.report_error("Battery history unavailable");
+    app.on_application(play("music"), None, None).await;
+    assert_eq!(app.state.session.error, "Battery history unavailable");
+    app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
+    app.on_application(None, None, None).await;
+    assert_eq!(app.state.session.pending_mode(), None);
+    app.on_application(play("music"), None, None).await;
+    let session = &app.state.session;
+    assert_eq!(session.pending_mode(), Some(2));
+    assert_eq!(session.device.pending_edits.control("personal"), None);
+
+    // A pending manual mode wins for good. The next app still follows its rule.
+    app.state.session.report(&setting(0x0d, 4));
+    app.on_application(play("game"), None, None).await;
+    assert_eq!(app.state.session.pending_mode(), Some(3));
+    app.state.session.report(&setting(0x0d, 3));
+    app.state.session.sent("mode", 4);
+    app.on_application(play("music"), None, None).await;
+    app.state.session.report(&setting(0x0d, 4));
+    app.on_application(play("music"), None, None).await;
+    assert_eq!(app.state.session.pending_mode(), None);
+
+    // A manual choice cancels only the blocked app's retry.
+    app.on_application(play("other"), None, None).await;
+    app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
+    app.on_application(play("music"), None, None).await;
+    app.trigger.manual();
+    app.on_application(play("game"), None, None).await;
+    assert_eq!(app.state.session.pending_mode(), Some(3));
+    Ok(())
+}
