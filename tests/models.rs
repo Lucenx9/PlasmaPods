@@ -16,6 +16,21 @@ fn identify_by_number_not_name_without_exposing_serials() {
 }
 
 #[test]
+fn swipe_interval_can_precede_identification() {
+    for (number, expected) in [("A3047", 2), ("A3063", 1), ("A3439", 1)] {
+        let mut d = Device::default();
+        d.receive(&[4, 0, 4, 0, 9, 0, 0x23, 1, 0, 0, 0]);
+        d.receive(&[4, 0, 4, 0, 9, 0, 0x23, 2, 1, 0, 0]);
+        assert!(!d.settings.contains_key("swipeInterval"));
+        d.receive(&info(number));
+        assert_eq!(d.settings["swipeInterval"], expected, "{number}");
+        d.receive(&[4, 0, 4, 0, 9, 0, 0x23, 0, 0, 0, 0]);
+        d.receive(&info(number));
+        assert_eq!(d.settings["swipeInterval"], 1, "{number}");
+    }
+}
+
+#[test]
 fn headset_battery_can_precede_model_and_is_not_a_left_bud() {
     let mut d = Device::default();
     let battery = [4, 0, 4, 0, 4, 0, 1, 1, 1, 81, 1, 0];

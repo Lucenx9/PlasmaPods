@@ -66,6 +66,8 @@ struct Family {
     recording: bool,
 }
 
+pub(crate) const PRO_2: &str = "AirPods Pro 2";
+
 const FAMILIES: &[Family] = &[
     Family {
         name: "AirPods 1",
@@ -124,7 +126,7 @@ const FAMILIES: &[Family] = &[
         recording: false,
     },
     Family {
-        name: "AirPods Pro 2",
+        name: PRO_2,
         numbers: &["A2931", "A2699", "A2698", "A3047", "A3048", "A3049"],
         controls: PRO_ADAPTIVE,
         design: Design::Pro,
@@ -201,6 +203,9 @@ impl crate::Device {
         }
         self.set_shape(model.headphones);
         self.model = Some(model);
+        if let Some(byte) = self.early_swipe_interval.take() {
+            self.update(crate::SWIPE_INTERVAL, [byte, 0]);
+        }
         self.details.alias = read(0).map(str::to_owned);
         self.details.serials = [3, 8, 9].map(|i| read(i).map(str::to_owned));
         self.firmware = read(4).map(str::to_owned);

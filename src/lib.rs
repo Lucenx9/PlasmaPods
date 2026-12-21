@@ -42,6 +42,9 @@ pub struct Device {
     #[serde(rename = "pendingEdits")]
     pub pending_edits: PendingEdits,
     pub settings: std::collections::BTreeMap<&'static str, u8>,
+    /// Keep the wire byte until identification selects the interval scale.
+    #[serde(skip)]
+    pub early_swipe_interval: Option<u8>,
     pub stem: bool,
     pub worn: Option<u8>,
     /// AACP reports primary and secondary. Their physical sides can swap.
@@ -92,12 +95,14 @@ enum Format {
     Calls,
     Cycle,
     SwipeInterval,
+    Pro2SwipeInterval,
     Stem,
     Flag,
     Number(u8, u8),
 }
 use Format::*;
 const MODE: u8 = 0x0d;
+const SWIPE_INTERVAL: u8 = 0x23;
 const CONTROLS: &[(&str, u8, Format)] = &[
     ("microphone", 0x01, Number(0, 2)),
     ("mode", MODE, Number(1, 4)),
@@ -107,7 +112,7 @@ const CONTROLS: &[(&str, u8, Format)] = &[
     ("one", 0x1b, Flag),
     ("crown", 0x1c, Flag),
     ("chime", 0x1f, Chime),
-    ("swipeInterval", 0x23, SwipeInterval),
+    ("swipeInterval", SWIPE_INTERVAL, SwipeInterval),
     ("calls", 0x24, Calls),
     ("swipe", 0x25, Flag),
     ("personal", 0x26, Flag),
@@ -176,17 +181,26 @@ impl Device {
             return None;
         }
         let (_, id, format) = CONTROLS.iter().find(|c| c.0 == key)?;
-        let [a, b] = format.encode(value)?;
+        let [a, b] = format.for_model(self.model).encode(value)?;
         Some([4, 0, 4, 0, 9, 0, *id, a, b, 0, 0])
     }
 }
 
 impl Format {
+    fn for_model(&self, model: Option<Model>) -> &Self {
+        match (self, model) {
+            (SwipeInterval, Some(model)) if model.name == models::PRO_2 => &Pro2SwipeInterval,
+            _ => self,
+        }
+    }
+
     fn encode(&self, value: u8) -> Option<[u8; 2]> {
         // LibrePods Android writes both data bytes for tones and in-call gestures.
         match (self, value) {
             (Chime, 0..=100) => Some([value, 0x50]),
             (Calls, 0..=1) => Some([0, 3 - value]),
+            (SwipeInterval, 1..=3) => Some([value, 0]),
+            (Pro2SwipeInterval, 1..=3) => Some([value - 1, 0]),
             _ => self.single_byte(value).map(|byte| [byte, 0]),
         }
     }
@@ -194,7 +208,6 @@ impl Format {
     fn single_byte(&self, value: u8) -> Option<u8> {
         Some(match self {
             Cycle if value <= 15 && value.count_ones() >= 2 => value,
-            SwipeInterval if (1..=3).contains(&value) => value,
             Stem if value <= 1 => 6 * value,
             Flag if value <= 1 => 2 - value,
             Number(min, max) if (*min..=*max).contains(&value) => value,
@@ -207,6 +220,7 @@ impl Format {
             (Chime, [volume @ 0..=100, 0x50 | 0]) => Some(volume),
             (Calls, [0, action @ 2..=3]) => Some(3 - action),
             (Flag, [byte @ 1..=2, 0]) => Some(2 - byte),
+            (Pro2SwipeInterval, [byte @ 0..=2, 0]) => Some(byte + 1),
             // Pro 3 can report Standard as zero before the first change (see docs/compatibility.md).
             (SwipeInterval, [0, 0]) => Some(1),
             (Number(..) | Cycle | SwipeInterval, [value, 0]) => self.encode(value).map(|_| value),
@@ -220,9 +234,13 @@ impl Device {
         let Some((key, _, format)) = CONTROLS.iter().find(|c| c.1 == code) else {
             return false;
         };
-        let Some(value) = format.decode(bytes) else {
+        let Some(value) = format.for_model(self.model).decode(bytes) else {
             return false;
         };
+        if code == SWIPE_INTERVAL && self.model.is_none() {
+            self.early_swipe_interval = Some(bytes[0]);
+            return true;
+        }
         self.settings.insert(key, value);
         self.pending_edits.reading(key, value);
         true
