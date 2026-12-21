@@ -81,18 +81,55 @@ impl App<'_> {
                 .session
                 .report_error("Could not request proximity keys");
         }
-        if self.state.popup {
-            self.notify_once(link.device.address());
+        if self.connection_notice_due(link.device.address()) {
+            tokio::spawn(audio::notify(self.state.language, None));
         }
     }
 
-    fn notify_once(&mut self, address: bluer::Address) {
+    fn connection_notice_due(&mut self, address: bluer::Address) -> bool {
+        // Refreshing controls or retrying AACP keeps the same Bluetooth connection.
+        let id = self.state.current.clone().unwrap_or_default();
+        if !self.restore.noticed.insert(id) || !self.state.popup {
+            return false;
+        }
         if self.last_notice.is_some_and(|(previous, time)| {
             previous == address && time.elapsed() < Duration::from_secs(30)
         }) {
-            return;
+            return false;
         }
         self.last_notice = Some((address, Instant::now()));
-        tokio::spawn(audio::notify(self.state.language, None));
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        App, Model,
+        lifecycle::{app, private_bus, ready_pair},
+    };
+
+    #[tokio::test]
+    async fn only_a_bluetooth_connection_repeats_the_connected_notice() {
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        let address = bluer::Address([1; 6]);
+        // Pretend that the notice for a quick reconnect no longer applies.
+        let due = |app: &mut App<'_>| {
+            app.last_notice = None;
+            app.connection_notice_due(address)
+        };
+        assert!(due(&mut app));
+        // Refresh controls and an AACP retry open another session on the same connection.
+        app.reset("unavailable");
+        app.use_pairs(Some(vec![pair.clone()]));
+        assert!(!due(&mut app));
+
+        let mut offline = pair.clone();
+        offline.connected = false;
+        app.use_pairs(Some(vec![offline]));
+        app.use_pairs(Some(vec![pair]));
+        assert!(due(&mut app));
     }
 }
