@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A failed volume slider change during a conversation no longer leaves the volume lowered after speech ends ([#270](https://github.com/Lucenx9/PlasmaPods/pull/270)).
 - A lowered conversation volume is restored after the link drops, the output vanishes or the mixer fails repeatedly ([#205](https://github.com/Lucenx9/PlasmaPods/pull/205), [#208](https://github.com/Lucenx9/PlasmaPods/pull/208), [#219](https://github.com/Lucenx9/PlasmaPods/pull/219)).
 - Rerunning the installer restores a missing per-user updater, including for the KDE Store service ([#262](https://github.com/Lucenx9/PlasmaPods/pull/262)).
+- Rerunning the installer restores a missing update service unit without downgrading PlasmaPods or replacing the KDE Store widget ([#286](https://github.com/Lucenx9/PlasmaPods/pull/286)).
 - Volume, mute and output changes now report when the audio mixer cannot start, times out or returns unreadable output ([#266](https://github.com/Lucenx9/PlasmaPods/pull/266)).
 - Volume and mute controls reset when the audio output disappears ([#206](https://github.com/Lucenx9/PlasmaPods/pull/206)).
 - Reconnect presets stay in step with the Bluetooth link ([#202](https://github.com/Lucenx9/PlasmaPods/pull/202)).

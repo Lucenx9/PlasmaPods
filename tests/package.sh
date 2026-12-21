@@ -448,15 +448,18 @@ rm "$CURL_LOG"
 grep -F 'AirPods for KDE Plasma' "$tmp/banner"
 grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
 test ! -s "$CURL_LOG"
-# A leftover unit cannot start a missing updater.
-"${runner[@]}" rm "$HOME/.local/bin/plasmapods-update"
-"${runner[@]}" cp "$widget/metadata.json" "$HOME/previous.json"
-"${runner[@]}" sed -i 's/"Version": "[^"]*"/"Version": "99.0.0-beta.1"/' "$widget/metadata.json"
-if "${runner[@]}" bash <"$tmp/get"; then exit 1; fi
-grep -Fq '"Version": "99.0.0-beta.1"' "$widget/metadata.json"
-"${runner[@]}" mv "$HOME/previous.json" "$widget/metadata.json"
-"${runner[@]}" bash <"$tmp/get"
-test -x "$HOME/.local/bin/plasmapods-update"
+# Missing either half of the updater requires a repair with downgrade protection.
+for missing in "$HOME/.local/bin/plasmapods-update" "$XDG_CONFIG_HOME/systemd/user/plasmapods-update.service"; do
+    "${runner[@]}" rm "$missing"
+    "${runner[@]}" cp "$widget/metadata.json" "$HOME/previous.json"
+    "${runner[@]}" sed -i 's/"Version": "[^"]*"/"Version": "99.0.0-beta.1"/' "$widget/metadata.json"
+    if "${runner[@]}" bash <"$tmp/get"; then exit 1; fi
+    grep -Fq '"Version": "99.0.0-beta.1"' "$widget/metadata.json"
+    "${runner[@]}" mv "$HOME/previous.json" "$widget/metadata.json"
+    "${runner[@]}" bash <"$tmp/get"
+    test -x "$HOME/.local/bin/plasmapods-update"
+    test -f "$missing"
+done
 # Beta 4 has no installed signing key to bootstrap an update.
 "${runner[@]}" rm "$HOME/.local/bin/plasmapods-update" "$XDG_DATA_HOME/plasmapods-update.gpg"
 "${runner[@]}" sed -i 's/"Version": "[^"]*"/"Version": "0.1.0-beta.4"/' "$widget/metadata.json"
@@ -489,6 +492,10 @@ diff -r plasmoid "$widget"
     "${runner[@]}" bash <"$tmp/get"
     grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
     test ! -s "$CURL_LOG"
+    unit=$XDG_CONFIG_HOME/systemd/user/plasmapods-update.service
+    "${runner[@]}" rm "$unit"
+    "${runner[@]}" bash <"$tmp/get"
+    cmp packaging/plasmapods-update.service "$unit"
     "${runner[@]}" rm "$HOME/.local/bin/plasmapods-update"
     "${runner[@]}" bash <"$tmp/get"
     test -x "$HOME/.local/bin/plasmapods-update"
