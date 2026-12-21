@@ -152,7 +152,17 @@ impl App<'_> {
         } else if !quit {
             self.schedule_restore(startup);
         }
-        startup.cancel_deferred(req.control_key());
+        if req.key == "profileApply"
+            && let Ok(preset) = self.state.profiles.get(req.value)
+        {
+            // Apply owns settings with a Reading, even when the value already matched.
+            let readings = &self.state.session.device.settings;
+            startup
+                .deferred
+                .retain(|key, _| !preset.covers(key) || !readings.contains_key(key.as_str()));
+        } else {
+            startup.cancel_deferred(req.control_key());
+        }
         self.finish_replay(startup);
         match req.key.as_str() {
             "duck" | "duckMode" | "duckResume" => self.restore_volume().await,
