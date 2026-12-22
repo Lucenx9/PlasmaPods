@@ -45,7 +45,7 @@ impl App<'_> {
         self.state.microphone_side = microphone.filter(|side| *side <= 2);
         self.state
             .session
-            .reconcile_control_saves(&self.state.saved_controls, self.state.microphone_side);
+            .reconcile_control_saves(&self.saved_choices(), self.state.microphone_side);
     }
 
     pub(super) async fn choose_control(
@@ -247,11 +247,17 @@ impl App<'_> {
         }
     }
 
-    fn saved_device_controls(&self) -> Controls {
+    // A pinned preset hides the manual choices it covers.
+    fn saved_choices(&self) -> Controls {
         let mut choices = self.state.saved_controls.clone();
         if let Some(preset) = self.prefs.get(self.preference_key().as_deref()).preset {
             choices.extend(preset.controls());
         }
+        choices
+    }
+
+    fn saved_device_controls(&self) -> Controls {
+        let mut choices = self.saved_choices();
         // Mode waits for initial readings and can stay unavailable. The rest cannot wait for it.
         choices.remove("mode");
         choices
