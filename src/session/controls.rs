@@ -183,7 +183,7 @@ impl App<'_> {
         Some(mode)
     }
 
-    fn restore_mode(&self) -> Option<u8> {
+    pub(super) fn restore_mode(&self) -> Option<u8> {
         let mode = self
             .prefs
             .get(self.preference_key().as_deref())
@@ -191,21 +191,6 @@ impl App<'_> {
             .map(|preset| preset.mode)
             .or_else(|| self.state.saved_controls.get("mode").copied())?;
         self.mode_ready(mode)
-    }
-
-    fn manual_mode(&self) -> Option<u8> {
-        self.state
-            .saved_controls
-            .get("mode")
-            .copied()
-            .and_then(|mode| self.mode_ready(mode))
-    }
-
-    pub(super) async fn restore_manual_mode(&mut self, link: Option<&Link>) -> Result<()> {
-        if let Some(mode) = self.manual_mode() {
-            self.control("mode", mode, link).await?;
-        }
-        Ok(())
     }
 
     // An AACP retry on the same Bluetooth link keeps profile and device changes.
@@ -264,7 +249,10 @@ impl App<'_> {
 
     fn saved_device_controls(&self) -> Controls {
         let mut choices = self.state.saved_controls.clone();
-        // Mode waits for initial readings and yields to a pinned listening snapshot.
+        if let Some(preset) = self.prefs.get(self.preference_key().as_deref()).preset {
+            choices.extend(preset.controls());
+        }
+        // Mode waits for initial readings and can stay unavailable. The rest cannot wait for it.
         choices.remove("mode");
         choices
     }
@@ -277,7 +265,8 @@ impl App<'_> {
     pub(super) async fn retry_deferred(&mut self, startup: &mut Startup, link: Option<&Link>) {
         let mut choices = std::mem::take(&mut startup.deferred);
         // Preferences can be erased even if deleting a separate history file failed.
-        choices.retain(|key, value| self.state.saved_controls.get(key) == Some(value));
+        let saved = self.saved_device_controls();
+        choices.retain(|key, value| saved.get(key) == Some(value));
         if self.state.session.device.settings.contains_key("one") {
             startup.one_at = None;
         }

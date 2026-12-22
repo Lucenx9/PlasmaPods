@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Screen readers can announce the selected option in settings pickers and the selected pair in the pair picker ([#336](https://github.com/Lucenx9/PlasmaPods/pull/336)).
+- Pinned listening settings return on reconnect even if their listening mode is unavailable, for example with one AirPod in ([#335](https://github.com/Lucenx9/PlasmaPods/pull/335)).
 - An app rule waiting for its listening mode still applies after you edit another listening profile ([#334](https://github.com/Lucenx9/PlasmaPods/pull/334)).
 - Rerunning the per-user installer replaces empty service, CLI or updater executables ([#332](https://github.com/Lucenx9/PlasmaPods/pull/332)).
 - Rerunning the per-user installer restores a missing or empty widget entry point or keyboard shortcut file ([#331](https://github.com/Lucenx9/PlasmaPods/pull/331)).
