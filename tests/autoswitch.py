@@ -119,6 +119,56 @@ esac
         assert value.read_text().strip() == ("true" if after_failure == "false" else after_failure)
 
 
+def failed_policy_write(write, applied=False, reads=0, shell=("sh",)):
+    # A timed-out wpctl can exit nonzero before or after the change applies.
+    # Three failed reads in a row exhaust one lookup.
+    with tempfile.TemporaryDirectory() as tmp:
+        stub = Path(tmp, "wpctl")
+        stub.write_text("""#!/bin/sh
+set -eu
+if [ -z "${3:-}" ]; then
+    echo read >>log
+    if [ -e failed ] && [ -s reads ]; then
+        read -r left <reads
+        if [ "$left" -gt 0 ]; then echo $((left - 1)) >reads; exit 2; fi
+    fi
+    echo "Value: $(cat value)"
+    # After confirming the pause, the next read starts the restore.
+    if [ "$WRITE" = none ] && [ -e writes ]; then touch failed; fi
+    exit
+fi
+echo "$3" >>log
+echo "$3" >>writes
+if [ "$3" = "$WRITE" ] && [ ! -e failed ]; then
+    touch failed
+    if [ "$APPLIED" = 1 ]; then echo "$3" >value; fi
+    exit 2
+fi
+echo "$3" >value
+""")
+        stub.chmod(0o700)
+        value = Path(tmp, "value")
+        value.write_text("true")
+        Path(tmp, "reads").write_text(f"{reads}\n")
+        stub_manager(tmp, "0.5.22")
+        env = dict(PATH=tmp + os.pathsep + os.environ["PATH"], XDG_RUNTIME_DIR=tmp,
+                   WRITE=write, APPLIED=str(int(applied)))
+        result = sp.run([*shell, GUARD], input="pause\n", capture_output=True, text=True,
+                        env=env, cwd=tmp, timeout=5)
+        case = (*shell, write, applied, reads)
+        assert value.read_text().strip() == "true", (case, "autoswitch stayed off")
+        writes = Path(tmp, "writes").read_text().split()
+        # HD can stop while the pause is failing, so only the restore retries.
+        paused = write != "false"
+        assert result.stdout == ("locked\nready\n" if paused else "locked\n"), (case, result)
+        assert writes.count("false") == 1, (case, writes)
+        # Any further read could delay the pause until after HD has stopped.
+        log = Path(tmp, "log").read_text().split()
+        assert log[:3] == ["read", "read", "false"], (case, log)
+        if write == "true":
+            assert writes.count("true") == (1 if applied else 2), (case, writes)
+
+
 def startup_timeout():
     with sp.Popen([os.environ["POLICY_TEST"], "--ignored", "--exact", "--nocapture",
                    "microphone::pipewire::tests::microphone_gap::no_audio_at_startup"]) as client:
@@ -238,6 +288,14 @@ if __name__ == "__main__":
     released_manager("0.5.21", False, initial="false")
     interrupted_policy("false")
     interrupted_policy("false (Saved: false)")
+    # sh is dash on Debian and Bash on Fedora, Arch and openSUSE.
+    for shell in [("sh",), ("bash", "--posix")]:
+        for write in ["false", "true"]:
+            failed_policy_write(write, shell=shell)
+            failed_policy_write(write, applied=True, shell=shell)
+            failed_policy_write(write, reads=3, shell=shell)
+            failed_policy_write(write, applied=True, reads=3, shell=shell)
+        failed_policy_write("none", reads=3, shell=shell)
     build = sp.check_output(["cargo", "test", "--locked", "--bin", "plasmapods",
                              "--no-run", "--message-format=json-render-diagnostics"],
                             cwd=GUARD.parents[2], text=True)

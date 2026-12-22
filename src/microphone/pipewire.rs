@@ -160,10 +160,12 @@ async fn serve(
         };
         // A short-lived app can leave before the session processes Starting.
         demand.send_replace(false);
+        // Sending waits for a busy session, and a new app can start reading
+        // meanwhile. Discard first so it cannot hear the previous call.
+        discard_pcm(&output).context("Could not clear idle microphone")?;
         // Keep the source and WirePlumber guard, but drop the decoder and
         // ask the transport to stop before accepting a new consumer.
         events.send(ready).await?;
-        discard_pcm(&output).context("Could not clear idle microphone")?;
         wait_for_transition(&mut lines, "paused -> streaming").await?;
     }
 }
