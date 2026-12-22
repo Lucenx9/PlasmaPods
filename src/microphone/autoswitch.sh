@@ -11,18 +11,26 @@ setting() {
         value=$(control) || continue
         if [ "$value" != "Setting '$key' not found" ]; then
             printf '%s\n' "$value"
-            return
+            # In an EXIT trap, a bare return gives Bash the script's exit status.
+            return 0
         fi
     done
     return 1
 }
 
+# Only a restore retries errors. HD can stop while a pause is failing, and a
+# late pause would still change the policy for every headset.
 change() {
     for attempt in 1 2 3; do
-        # A user may have changed either the runtime or the saved value.
-        if [ "$attempt" != 1 ] && [ "$(setting)" != "$2" ]; then return 0; fi
+        # A failed write may still have applied. A user may also have changed
+        # either the runtime or the saved value. A failed read shows neither.
+        # Skip this before the first pause, which has just read the setting.
+        if [ "$1" = true ] || [ "$attempt" != 1 ]; then
+            current=$(setting) || { [ "$1" = true ] && continue; return 1; }
+            [ "$current" = "$2" ] || return 0
+        fi
         if [ "$1" = false ]; then trap restore EXIT; fi
-        result=$(control "$1") || return 1
+        result=$(control "$1") || { [ "$1" = true ] && continue; return 1; }
         [ "$result" = "Failed to set setting '$key' to: $1" ] || return 0
         # A refused write left no override to undo. A timeout is ambiguous.
         trap - EXIT
@@ -57,11 +65,7 @@ initial=$(setting)
 case "$initial" in
     "Value: true"|"Value: true (Saved: "*")")
         expected="Value: false${initial#Value: true}"
-        restore() {
-            if [ "$(setting)" = "$expected" ]; then
-                change true "$expected"
-            fi
-        }
+        restore() { change true "$expected"; }
         change false "$initial"
         [ "$(setting)" = "$expected" ]
         ;;
