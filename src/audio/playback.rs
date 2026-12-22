@@ -39,6 +39,10 @@ fn audio_helper(pid: u32, player: u32) -> bool {
         && read(pid, "comm").is_some_and(|name| Some(name) == read(player, "comm"))
 }
 
+fn process_id(props: &Value) -> Option<u32> {
+    props["application.process.id"].as_str()?.parse().ok()
+}
+
 impl Player {
     fn desktop_id(&self) -> &str {
         self.desktop.trim_end_matches(".desktop")
@@ -61,10 +65,7 @@ impl Player {
     }
 
     fn matches_native(&self, props: &Value, fallback: bool, app: &str) -> bool {
-        let pid = props["application.process.id"]
-            .as_str()
-            .and_then(|id| id.parse::<u32>().ok());
-        if pid.is_some_and(|pid| pid == self.pid || audio_helper(pid, self.pid)) {
+        if process_id(props).is_some_and(|pid| pid == self.pid || audio_helper(pid, self.pid)) {
             return true;
         }
         let Some(binary) = props["application.process.binary"].as_str() else {
@@ -157,11 +158,21 @@ async fn transport<'a>(bus: &'a Connection, owner: &'a str) -> zbus::Result<Prox
 }
 
 fn owner_of(players: &BTreeMap<String, Player>, stream: &Value) -> Option<String> {
-    // A native process ID can identify one instance even when desktop entries coincide.
-    for fallback in [false, true] {
-        let mut matched = players
-            .iter()
-            .filter(|(_, player)| player.matches(&stream["properties"], fallback));
+    let props = &stream["properties"];
+    // A child with its own player takes precedence over its parent. Keep the
+    // normal stream checks even for an exact PID because portal PIDs are local.
+    let pid = process_id(props);
+    enum Match {
+        Exact,
+        Native,
+        Application,
+    }
+    for by in [Match::Exact, Match::Native, Match::Application] {
+        let mut matched = players.iter().filter(|(_, player)| match by {
+            Match::Exact => Some(player.pid) == pid && player.matches(props, false),
+            Match::Native => player.matches(props, false),
+            Match::Application => player.matches(props, true),
+        });
         if let Some((owner, _)) = matched.next() {
             return matched.next().is_none().then(|| owner.clone());
         }
