@@ -109,17 +109,25 @@ fn scaled(levels: [u32; 2], peak: u32) -> [u32; 2] {
 }
 
 impl Sink {
-    pub async fn find(address: bluer::Address) -> Result<Self> {
+    // An error says nothing about the output. Only None means it is missing.
+    async fn lookup(address: bluer::Address) -> Result<Option<Self>> {
         let data = pactl(&["--format=json", "list", "sinks"]).await?;
         let list: Vec<Value> = serde_json::from_slice(&data).context(AUDIO_UNAVAILABLE)?;
-        Self::select(&list, &address.to_string()).context("AirPods output unavailable")
+        Ok(Self::select(&list, &address.to_string()))
+    }
+    pub async fn find(address: bluer::Address) -> Result<Self> {
+        Self::lookup(address)
+            .await?
+            .context("AirPods output unavailable")
     }
     pub async fn monitored(address: bluer::Address) -> Result<Self> {
-        let mut sink = Self::find(address).await?;
+        Ok(Self::find(address).await?.with_default().await)
+    }
+    async fn with_default(mut self) -> Self {
         if let Ok(name) = pactl(&["get-default-sink"]).await {
-            sink.default_output = name.trim_ascii() == sink.name.as_bytes();
+            self.default_output = name.trim_ascii() == self.name.as_bytes();
         }
-        Ok(sink)
+        self
     }
     pub fn select(list: &[Value], address: &str) -> Option<Self> {
         let id = address.replace(':', "_").to_ascii_uppercase();
@@ -366,12 +374,14 @@ impl Output {
         if self.sink == current {
             return false;
         }
-        let stereo = self.stereo();
-        self.sink = current;
         // A slow receiver can miss both a loss and a recovery between reads.
-        if stereo && !self.stereo() {
+        // So can a slow read here, but a recreated output has a new index.
+        let kept = matches!((&self.sink, &current), (Some(old), Some(new))
+            if new.stereo_a2dp && new.index == old.index);
+        if self.stereo() && !kept {
             self.stereo_losses += 1;
         }
+        self.sink = current;
         true
     }
 }
@@ -404,16 +414,35 @@ async fn listen(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<(
         .spawn()?;
     let output = child.stdout.take().context("No output from pactl")?;
     let mut events = BufReader::new(output).lines();
-    let initial = Sink::monitored(address).await.ok();
-    tx.send_if_modified(|output| output.update(initial));
+    refresh(address, tx).await?;
     while let Some(event) = events.next_line().await? {
         if ["on sink #", "on card #", "on server"]
             .iter()
             .any(|kind| event.contains(kind))
         {
-            let current = Sink::monitored(address).await.ok();
-            tx.send_if_modified(|output| output.update(current));
+            refresh(address, tx).await?;
         }
     }
+    Ok(())
+}
+
+// Reporting a failed read as a missing output would end an HD microphone call,
+// and no later event is guaranteed to correct it. If retries fail too, the
+// error restarts the subscriber, which reads the output again.
+async fn refresh(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<()> {
+    let mut attempt = 1;
+    let sink = loop {
+        match Sink::lookup(address).await {
+            Ok(sink) => break sink,
+            Err(error) if attempt == 3 => return Err(error),
+            Err(_) => attempt += 1,
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let sink = match sink {
+        Some(sink) => Some(sink.with_default().await),
+        None => None,
+    };
+    tx.send_if_modified(|output| output.update(sink));
     Ok(())
 }

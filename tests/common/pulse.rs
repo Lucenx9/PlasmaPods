@@ -26,6 +26,12 @@ case "$1" in
     if test -f mute; then read -r muted <mute; fi
     read -r right left <volume
     printf '[{"index":%s,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":%s}]' "$index" "${left:-$right}" "$right" "$muted";;
+subscribe)
+    for flag in event gone; do
+        until test -f "$flag"; do /bin/sleep 0.01; done
+        printf "Event 'change' on sink #42\n"
+    done
+    exec /bin/sleep 30;;
 get-default-sink)
     read -r name <default
     printf '%s\n' "$name";;

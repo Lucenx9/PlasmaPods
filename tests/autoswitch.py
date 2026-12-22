@@ -245,7 +245,9 @@ if __name__ == "__main__":
                  if item.get("executable")]
     with tempfile.TemporaryDirectory() as tmp:
         pactl = Path(tmp, "pactl")
+        # The first read fails, as it can while the audio server is busy.
         pactl.write_text("""#!/bin/sh
+if mkdir "$HOME/pactl-failed" 2>/dev/null; then exit 1; fi
 cat "$HOME/sources.json"
 """)
         pactl.chmod(0o700)

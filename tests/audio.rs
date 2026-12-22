@@ -1,5 +1,12 @@
-use plasmapods::audio::{Player, Sink};
+use anyhow::{Context, Result};
+use plasmapods::audio::{Output, Player, Sink, monitor};
 use serde_json::json;
+use std::fs;
+use tokio::time::{Duration, timeout};
+
+#[path = "common/pulse.rs"]
+#[allow(dead_code)]
+mod pulse;
 
 #[test]
 fn match_the_exact_airpods_sink_not_the_first_or_default() {
@@ -305,4 +312,66 @@ fn desktop_suffix_does_not_change_application_identity() {
         );
         assert!(!out.routes_player(&[stream], &player, false));
     }
+}
+
+#[test]
+fn a_recreated_stereo_output_counts_as_a_loss() {
+    let sink = |index, volume| {
+        let data = json!({"index":index,"name":"bluez_output.00_11_22_33_44_55.1","mute":false,
+            "properties":{"bluetooth.protocol":"a2dp_sink"},
+            "volume":{"left":{"value":volume},"right":{"value":volume}}});
+        Sink::select(&[data], "00:11:22:33:44:55")
+    };
+    let mut output = Output::default();
+    for (current, losses) in [
+        (sink(42, 40000), 0),
+        (sink(42, 50000), 0),
+        // The old output can be gone and replaced before the next read.
+        (sink(43, 50000), 1),
+        (None, 2),
+        (sink(44, 50000), 2),
+    ] {
+        output.update(current);
+        assert_eq!(output.stereo_losses, losses);
+    }
+}
+
+#[test]
+fn a_failed_output_read_is_not_a_lost_output() -> Result<()> {
+    pulse::isolated(failed_output_read)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn failed_output_read() -> Result<()> {
+    let recovered = async |sink: &mut tokio::sync::watch::Receiver<Output>| {
+        let stereo = sink.wait_for(Output::stereo);
+        timeout(Duration::from_secs(3), stereo).await?.map(drop)?;
+        anyhow::Ok(())
+    };
+    fs::write("volume", "40000\n")?;
+    fs::write("fail-read", "")?;
+    // PulseAudio may send no event after the first read fails.
+    let mut sink = monitor("00:11:22:33:44:55".parse()?);
+    recovered(&mut sink).await.context("first read")?;
+
+    fs::remove_file("failed")?;
+    fs::write("volume", "50000\n")?;
+    fs::write("event", "")?;
+    timeout(Duration::from_secs(3), async {
+        while sink.borrow().sink.as_ref().is_none_or(|s| s.volume != 76) {
+            sink.changed().await?;
+        }
+        anyhow::Ok(())
+    })
+    .await
+    .context("read after an event")??;
+    assert!(fs::exists("failed")?);
+    // HD microphone capture stops on every counted loss.
+    assert_eq!(sink.borrow().stereo_losses, 0);
+
+    fs::write("gone", "")?;
+    let missing = sink.wait_for(|output| output.sink.is_none());
+    timeout(Duration::from_secs(3), missing).await??;
+    assert_eq!(sink.borrow().stereo_losses, 1);
+    Ok(())
 }

@@ -40,11 +40,11 @@ pub async fn acquire(pair: Option<Address>) -> Policy {
 
 // A2DP can appear several seconds before WirePlumber publishes the input.
 // Never use another headset's loopback as consent to change global policy.
-async fn wait_for_loopback(address: Address) -> Result<()> {
-    while !plasmapods::audio::headset_loopback(address).await? {
+async fn wait_for_loopback(address: Address) {
+    // The caller's deadline also bounds retries after a failed read.
+    while !matches!(plasmapods::audio::headset_loopback(address).await, Ok(true)) {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    Ok(())
 }
 
 async fn protect(address: Address) -> Result<Option<Child>> {
@@ -63,7 +63,7 @@ async fn protect(address: Address) -> Result<Option<Child>> {
     }
     // A device-specific opt-out removes this loopback. In that case leave
     // policy alone, including the setting for other Bluetooth headsets.
-    timeout(Duration::from_secs(5), wait_for_loopback(address)).await??;
+    timeout(Duration::from_secs(5), wait_for_loopback(address)).await?;
     helper.stdin.as_mut().unwrap().write_all(b"pause\n").await?;
     ensure!(lines.next_line().await?.as_deref() == Some("ready"));
     Ok(Some(helper))
