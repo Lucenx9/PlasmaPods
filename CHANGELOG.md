@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Holding an arrow key on a slider no longer fails with “Service busy” when the computer is slow to apply each step ([#343](https://github.com/Lucenx9/PlasmaPods/pull/343)).
 - The Left and Right arrow keys move sliders the right way in right-to-left languages ([#337](https://github.com/Lucenx9/PlasmaPods/pull/337)).
 - Screen readers can announce the selected option in settings pickers and the selected pair in the pair picker ([#336](https://github.com/Lucenx9/PlasmaPods/pull/336)).
 - Pinned listening settings return on reconnect even if their listening mode is unavailable, for example with one AirPod in ([#335](https://github.com/Lucenx9/PlasmaPods/pull/335)).
@@ -46,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `plasmapods-cli disconnect` works while the AirPods’ controls are unavailable ([#315](https://github.com/Lucenx9/PlasmaPods/pull/315)).
 - Clicking **Connect** again while the AirPods are connecting no longer reports them as disconnected ([#320](https://github.com/Lucenx9/PlasmaPods/pull/320)).
 - Scrolling with the mouse wheel over a picker or **Tone volume** no longer changes or sends AirPods settings or switches pairs ([#324](https://github.com/Lucenx9/PlasmaPods/pull/324)).
+- Screen readers announce which listening mode is active in the panel ([#344](https://github.com/Lucenx9/PlasmaPods/pull/344)).
 
 ## [0.1.0-beta.6] - 2026-12-21
 

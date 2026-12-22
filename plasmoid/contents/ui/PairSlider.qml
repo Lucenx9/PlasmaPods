@@ -22,6 +22,8 @@ QQC.Slider {
     // Releasing at the original value can otherwise leave the handle at the last touch move.
     snapMode: QQC.Slider.SnapOnRelease
     property int repeatStep: 0
+    // A held key can repeat faster than the service applies each value and fill its queue.
+    property int inFlight: 0
     // Like Qt's own sliders, the handle follows the arrow in right-to-left layouts.
     Keys.onLeftPressed: event => step(mirrored ? 1 : -1, event.isAutoRepeat)
     Keys.onRightPressed: event => step(mirrored ? -1 : 1, event.isAutoRepeat)
@@ -30,7 +32,7 @@ QQC.Slider {
     value: targetValue
 
     function step(delta, repeat) {
-        if (pressed || (repeat && repeatStep !== delta)) return
+        if (pressed || (repeat && (repeatStep !== delta || inFlight > 1))) return
         repeatStep = delta
         const next = Math.max(0, Math.min(100, Math.round(value) + delta))
         if (next !== value) commit(next)
