@@ -462,9 +462,14 @@ check_repair() {
     for file in "$@"; do test -f "$file"; done
 }
 for missing in "$HOME"/.local/bin/plasmapods{,-cli,-update} \
-    "$XDG_CONFIG_HOME"/systemd/user/plasmapods{,-update}.service "$XDG_DATA_HOME/plasmapods-update.gpg"; do
+    "$XDG_CONFIG_HOME"/systemd/user/plasmapods{,-update}.service "$XDG_DATA_HOME/plasmapods-update.gpg" \
+    "$XDG_DATA_HOME/kglobalaccel/$id.desktop"; do
     check_repair "$missing"
 done
+cmp "packaging/$id.desktop" "$XDG_DATA_HOME/kglobalaccel/$id.desktop"
+"${runner[@]}" truncate -s 0 "$widget/contents/ui/main.qml"
+"${runner[@]}" bash <"$tmp/get"
+cmp plasmoid/contents/ui/main.qml "$widget/contents/ui/main.qml"
 # Losing both updater files must not turn a repair into a fresh install.
 check_repair "$HOME/.local/bin/plasmapods-update" "$XDG_CONFIG_HOME/systemd/user/plasmapods-update.service"
 # Beta 4 has no installed signing key to bootstrap an update.
@@ -503,6 +508,10 @@ diff -r plasmoid "$widget"
     "${runner[@]}" bash <"$tmp/get"
     grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
     test ! -s "$CURL_LOG"
+    # The per-user service supplies the shortcuts even when the Store owns the widget.
+    "${runner[@]}" truncate -s 0 "$XDG_DATA_HOME/kglobalaccel/$id.desktop"
+    "${runner[@]}" bash <"$tmp/get"
+    cmp "packaging/$id.desktop" "$XDG_DATA_HOME/kglobalaccel/$id.desktop"
     "${runner[@]}" rm "$HOME/.local/bin/plasmapods"
     "${runner[@]}" bash <"$tmp/get"
     test -x "$HOME/.local/bin/plasmapods"
