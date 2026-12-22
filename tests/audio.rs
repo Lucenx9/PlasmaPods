@@ -337,6 +337,25 @@ fn a_recreated_stereo_output_counts_as_a_loss() {
 }
 
 #[test]
+fn a_retried_read_reports_an_unchanged_output() -> Result<()> {
+    pulse::isolated(retried_unchanged_read)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn retried_unchanged_read() -> Result<()> {
+    fs::write("volume", "40000\n")?;
+    let mut sink = monitor("00:11:22:33:44:55".parse()?);
+    timeout(Duration::from_secs(3), sink.wait_for(Output::stereo)).await??;
+    // A mixer can undo a widget command before the retry reads the output.
+    fs::write("fail-read", "")?;
+    fs::write("event", "")?;
+    timeout(Duration::from_secs(3), sink.changed()).await??;
+    assert!(fs::exists("failed")?);
+    assert_eq!(sink.borrow().stereo_losses, 0);
+    Ok(())
+}
+
+#[test]
 fn a_failed_output_read_is_not_a_lost_output() -> Result<()> {
     pulse::isolated(failed_output_read)
 }

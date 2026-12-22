@@ -439,6 +439,8 @@ async fn refresh(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    tx.send_if_modified(|output| output.update(sink));
+    // The session may have read back a command's result during the retries. If the
+    // output has since changed back, it equals the last one sent here.
+    tx.send_if_modified(|output| output.update(sink) || attempt > 1);
     Ok(())
 }
