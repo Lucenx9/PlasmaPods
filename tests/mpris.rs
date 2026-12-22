@@ -54,6 +54,38 @@ async fn pause_a_player_once_even_when_it_has_two_mpris_names() -> Result<()> {
     Ok(())
 }
 
+// Chrome 158 plays from an audio helper and publishes no DesktopEntry.
+#[tokio::test]
+async fn pause_a_player_whose_helper_process_plays_the_audio() -> Result<()> {
+    use std::process::{Command, Stdio};
+    if std::env::var_os("PLASMAPODS_AUDIO_HELPER").is_some() {
+        std::io::stdin().read_line(&mut String::new())?;
+        return Ok(());
+    }
+    let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
+    let (sink, mut stream) = route();
+    let mut helper = Command::new(std::env::current_exe()?);
+    helper
+        .args(["--exact", std::thread::current().name().unwrap()])
+        .env("PLASMAPODS_AUDIO_HELPER", "1");
+    // A player can also launch another app, such as an external video player.
+    for (mut command, expected) in [(Command::new("cat"), None), (helper, Some("Pause"))] {
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()?;
+        stream["properties"] = json!({"application.process.id": child.id().to_string(),
+            "application.process.binary": "chrome"});
+        let ticket = pause_routed(&client, &sink, std::slice::from_ref(&stream)).await;
+        drop(child.stdin.take());
+        child.wait()?;
+        assert_eq!(ticket?.is_some(), expected.is_some());
+        assert_eq!(calls.try_recv().ok(), expected);
+    }
+    daemon.kill().await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn kde_connect_player_is_never_controlled_even_under_another_alias() -> Result<()> {
     let (mut daemon, player, client, mut calls) = mpris::setup(true).await?;
