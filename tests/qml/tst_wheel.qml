@@ -9,7 +9,8 @@ TestCase {
     when: windowShown
     visible: true
     width: 380
-    height: 420
+    // Shorter than the controls page with any font.
+    height: 250
     property var commands: []
 
     Pods.Bridge {
@@ -27,28 +28,32 @@ TestCase {
             device: {model: {name: "AirPods Pro 3", number: "A3063", controls}, settings, pendingEdits}}
     }
     function cleanup() { bridge.state = {} }
-    function openHardware() {
+    function openHardware(name) {
         panel.preferences = true
         findChild(panel, "openHardware").clicked()
-        tryVerify(() => findChild(panel, "chime").visible && panel.contentHeight > panel.height)
+        const item = findChild(panel, name)
+        tryVerify(() => item.visible && panel.contentHeight > panel.height)
         waitForRendering(panel, 100)
-        panel.contentY = 0
+        const top = item.mapToItem(panel.contentItem, 0, 0).y
+        panel.contentY = Math.min(top - 100, panel.contentHeight - panel.height)
+        verify(panel.contentY > 0)
+        return item
     }
-    function wheelDown(item) {
+    function wheel(item, delta) {
         commands = []
-        mouseWheel(item, item.width / 2, item.height / 2, 0, -120)
+        mouseWheel(item, item.width / 2, item.height / 2, 0, delta)
     }
 
     function test_scrolling_over_a_picker_moves_the_page_data() {
         return [{tag: "swipeInterval"}, {tag: "hold"}, {tag: "press"}, {tag: "calls"}]
     }
     function test_scrolling_over_a_picker_moves_the_page(data) {
-        report({swipeInterval: 1, hold: 0, press: 0, calls: 0})
-        openHardware()
-        const field = findChild(panel, data.tag)
+        report({swipeInterval: 2, hold: 1, press: 1, calls: 1})
+        const field = openHardware(data.tag)
         const index = field.currentIndex
-        wheelDown(field)
-        tryVerify(() => panel.contentY > 0)
+        const position = panel.contentY
+        wheel(field, 120)
+        tryVerify(() => panel.contentY < position)
         compare(field.currentIndex, index)
         compare(commands, [])
     }
@@ -59,7 +64,7 @@ TestCase {
         const field = findChild(panel, "pairPicker")
         tryVerify(() => field.visible)
         waitForRendering(panel, 100)
-        wheelDown(field)
+        wheel(field, -120)
         compare(commands, [])
     }
 
@@ -69,9 +74,8 @@ TestCase {
     }
     function test_scrolling_over_tone_volume_sends_nothing(data) {
         report({}, data.pending)
-        openHardware()
-        const slider = findChild(panel, "chime")
-        wheelDown(slider)
+        const slider = openHardware("chime")
+        wheel(slider, -120)
         compare(commands, [])
         compare(slider.value, data.value)
         slider.value = data.value + 1
