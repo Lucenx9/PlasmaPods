@@ -45,12 +45,12 @@ async fn check_output_controls(pair: bluer::Address) -> Result<()> {
         Sink::find(pair).await?.set("volume", 25).await?;
         assert_eq!(fs::read_to_string("volume")?, "16384 8192\n");
     }
-    let sink = Sink::monitored(pair).await?;
+    let sink = Sink::monitored(pair).await?.context("missing")?;
     assert_eq!(sink.volume, 25);
     sink.set("mute", 1).await?;
-    assert!(Sink::monitored(pair).await?.muted);
+    assert!(Sink::monitored(pair).await?.context("missing")?.muted);
     sink.set("mute", 0).await?;
-    assert!(!Sink::monitored(pair).await?.muted);
+    assert!(!Sink::monitored(pair).await?.context("missing")?.muted);
 
     fs::write("volume", "0 32768\n")?;
     let worker = Conversation::new(pair);
@@ -137,13 +137,14 @@ async fn exercise() -> Result<()> {
     check_output_vanishing_mid_fade(pair).await?;
     fs::write("volume", "40000\n")?;
     fs::write("default", "alsa_output.builtin\n")?;
-    let sink = Sink::monitored(pair).await?;
+    let sink = Sink::monitored(pair).await?.context("missing")?;
     assert!(!sink.default_output);
     assert!(sink.set("output", 0).await.is_err());
     assert!(Sink::find("00:11:22:33:44:56".parse()?).await.is_err());
     assert_eq!(fs::read_to_string("default")?, "alsa_output.builtin\n");
     sink.set("output", 1).await?;
-    assert!(Sink::monitored(pair).await?.default_output);
+    let sink = Sink::monitored(pair).await?.context("missing")?;
+    assert!(sink.default_output);
     check_change_during_route_check(pair, "Pause").await?;
     check_change_during_route_check(pair, "Next").await?;
     check_moved_player(pair).await?;

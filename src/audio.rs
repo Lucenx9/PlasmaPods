@@ -120,14 +120,14 @@ impl Sink {
             .await?
             .context("AirPods output unavailable")
     }
-    pub async fn monitored(address: bluer::Address) -> Result<Self> {
-        Ok(Self::find(address).await?.with_default().await)
-    }
-    async fn with_default(mut self) -> Self {
-        if let Ok(name) = pactl(&["get-default-sink"]).await {
-            self.default_output = name.trim_ascii() == self.name.as_bytes();
+    pub async fn monitored(address: bluer::Address) -> Result<Option<Self>> {
+        let mut sink = Self::lookup(address).await?;
+        if let Some(sink) = &mut sink
+            && let Ok(name) = pactl(&["get-default-sink"]).await
+        {
+            sink.default_output = name.trim_ascii() == sink.name.as_bytes();
         }
-        self
+        Ok(sink)
     }
     pub fn select(list: &[Value], address: &str) -> Option<Self> {
         let id = address.replace(':', "_").to_ascii_uppercase();
@@ -432,16 +432,12 @@ async fn listen(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<(
 async fn refresh(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<()> {
     let mut attempt = 1;
     let sink = loop {
-        match Sink::lookup(address).await {
+        match Sink::monitored(address).await {
             Ok(sink) => break sink,
             Err(error) if attempt == 3 => return Err(error),
             Err(_) => attempt += 1,
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
-    };
-    let sink = match sink {
-        Some(sink) => Some(sink.with_default().await),
-        None => None,
     };
     tx.send_if_modified(|output| output.update(sink));
     Ok(())

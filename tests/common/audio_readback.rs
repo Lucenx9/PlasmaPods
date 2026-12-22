@@ -18,5 +18,9 @@ async fn failed_audio_readback() -> Result<()> {
     app.read_back_audio(pair).await;
     assert!(std::fs::exists("failed")?);
     assert_eq!(app.state.volume, Some(50));
+    // If the monitor never saw this output, it does not report the loss.
+    std::fs::write("gone", "")?;
+    app.read_back_audio(pair).await;
+    assert_eq!(app.state.volume, None);
     Ok(())
 }
