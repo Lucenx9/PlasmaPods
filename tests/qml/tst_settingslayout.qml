@@ -81,6 +81,9 @@ TestCase {
                 verify(heading && reading, parts[index])
                 fuzzyCompare(heading.mapToItem(panel, heading.width / 2, 0).x,
                              reading.mapToItem(panel, reading.width / 2, 0).x, 1, parts[index])
+                // The labels fill their cells, so equal bounds alone do not center the text.
+                compare(heading.horizontalAlignment, Text.AlignHCenter)
+                compare(reading.horizontalAlignment, Text.AlignHCenter)
             }
         } finally {
             bridge.state = original
