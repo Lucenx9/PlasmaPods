@@ -148,6 +148,54 @@ async fn canceled_deferred_cycle_stays_canceled_until_bluetooth_reconnect() -> R
     Ok(())
 }
 
+#[tokio::test]
+async fn pinned_settings_return_once_while_their_mode_waits() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    app.prefs
+        .set_preset(pair.preference_key(), Some(preset_for(model, 2)?));
+    app.apply_preferences();
+
+    let mut startup = app.startup()?;
+    app.replay_saved(None, &mut startup).await;
+    app.finish_replay(&mut startup);
+    // Noise Cancellation is unavailable with one AirPod.
+    let session = &mut app.state.session;
+    session.report(&[4, 0, 4, 0, 6, 0, 0, 1]).unwrap();
+    session
+        .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
+        .unwrap();
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_none());
+    let settings = &app.state.session.device.settings;
+    for (key, pinned) in [("level", 50), ("personal", 1), ("conversation", 0)] {
+        assert_eq!(settings.get(key), Some(&pinned), "{key}");
+    }
+    assert_eq!(settings["mode"], 3);
+
+    // The level changes elsewhere before AACP retries on the same connection.
+    app.reset("ready");
+    app.state.session.device.model = Some(model);
+    let mut retry = app.startup()?;
+    app.replay_saved(None, &mut retry).await;
+    let session = &mut app.state.session;
+    assert!(!session.device.settings.contains_key("level"));
+    for (id, value) in [(0x0d, 3), (0x2e, 80)] {
+        session
+            .report(&[4, 0, 4, 0, 9, 0, id, value, 0, 0, 0])
+            .unwrap();
+    }
+    session.report(&[4, 0, 4, 0, 6, 0, 0, 0]).unwrap();
+    app.schedule_restore(&mut retry);
+    assert!(retry.restore_at.is_some());
+    app.restore_listening(None).await;
+    let settings = &app.state.session.device.settings;
+    assert_eq!((settings["mode"], settings["level"]), (2, 80));
+    Ok(())
+}
+
 const ONE_ON: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x1b, 1, 0, 0, 0];
 const ONE_OFF: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x1b, 2, 0, 0, 0];
 
