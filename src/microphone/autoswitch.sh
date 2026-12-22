@@ -19,10 +19,12 @@ setting() {
 
 change() {
     for attempt in 1 2 3; do
-        # A user may have changed either the runtime or the saved value.
-        if [ "$attempt" != 1 ] && [ "$(setting)" != "$2" ]; then return 0; fi
+        # A failed write may still have applied. A user may also have changed
+        # either the runtime or the saved value. A failed read shows neither.
+        current=$(setting) || continue
+        [ "$current" = "$2" ] || return 0
         if [ "$1" = false ]; then trap restore EXIT; fi
-        result=$(control "$1") || return 1
+        result=$(control "$1") || continue
         [ "$result" = "Failed to set setting '$key' to: $1" ] || return 0
         # A refused write left no override to undo. A timeout is ambiguous.
         trap - EXIT
@@ -57,11 +59,7 @@ initial=$(setting)
 case "$initial" in
     "Value: true"|"Value: true (Saved: "*")")
         expected="Value: false${initial#Value: true}"
-        restore() {
-            if [ "$(setting)" = "$expected" ]; then
-                change true "$expected"
-            fi
-        }
+        restore() { change true "$expected"; }
         change false "$initial"
         [ "$(setting)" = "$expected" ]
         ;;
