@@ -283,6 +283,7 @@ Flickable {
                     Accessible.name: panel.api.translate("AirPods volume")
                     available: output.available
                     inputSession: output.session
+                    inFlight: volume.inFlight.length
                     onSelected: amount => volume.select(amount)
                 }
                 QQC.Label {
