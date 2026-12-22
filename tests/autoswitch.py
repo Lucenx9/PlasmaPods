@@ -127,6 +127,7 @@ def failed_policy_write(write, applied=False, reads=0, shell=("sh",)):
         stub.write_text("""#!/bin/sh
 set -eu
 if [ -z "${3:-}" ]; then
+    echo read >>log
     if [ -e failed ] && [ -s reads ]; then
         read -r left <reads
         if [ "$left" -gt 0 ]; then echo $((left - 1)) >reads; exit 2; fi
@@ -136,6 +137,7 @@ if [ -z "${3:-}" ]; then
     if [ "$WRITE" = none ] && [ -e writes ]; then touch failed; fi
     exit
 fi
+echo "$3" >>log
 echo "$3" >>writes
 if [ "$3" = "$WRITE" ] && [ ! -e failed ]; then
     touch failed
@@ -160,6 +162,9 @@ echo "$3" >value
         paused = write != "false"
         assert result.stdout == ("locked\nready\n" if paused else "locked\n"), (case, result)
         assert writes.count("false") == 1, (case, writes)
+        # Any further read could delay the pause until after HD has stopped.
+        log = Path(tmp, "log").read_text().split()
+        assert log[:3] == ["read", "read", "false"], (case, log)
         if write == "true":
             assert writes.count("true") == (1 if applied else 2), (case, writes)
 
@@ -289,6 +294,7 @@ if __name__ == "__main__":
             failed_policy_write(write, shell=shell)
             failed_policy_write(write, applied=True, shell=shell)
             failed_policy_write(write, reads=3, shell=shell)
+            failed_policy_write(write, applied=True, reads=3, shell=shell)
         failed_policy_write("none", reads=3, shell=shell)
     build = sp.check_output(["cargo", "test", "--locked", "--bin", "plasmapods",
                              "--no-run", "--message-format=json-render-diagnostics"],

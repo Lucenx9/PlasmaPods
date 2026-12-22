@@ -24,8 +24,11 @@ change() {
     for attempt in 1 2 3; do
         # A failed write may still have applied. A user may also have changed
         # either the runtime or the saved value. A failed read shows neither.
-        current=$(setting) || { [ "$1" = true ] && continue; return 1; }
-        [ "$current" = "$2" ] || return 0
+        # Skip this before the first pause, which has just read the setting.
+        if [ "$1" = true ] || [ "$attempt" != 1 ]; then
+            current=$(setting) || { [ "$1" = true ] && continue; return 1; }
+            [ "$current" = "$2" ] || return 0
+        fi
         if [ "$1" = false ]; then trap restore EXIT; fi
         result=$(control "$1") || { [ "$1" = true ] && continue; return 1; }
         [ "$result" = "Failed to set setting '$key' to: $1" ] || return 0
