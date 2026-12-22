@@ -12,6 +12,7 @@ expect_usage() {
 }
 expect_usage mode unknown
 expect_usage rule music bad/id
+expect_usage volume +5
 call() { busctl --user --json=short call "$name" /PlasmaPods "$name" "$@" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"][0])'; }
 target/debug/plasmapods --demo &
 pid=$!
