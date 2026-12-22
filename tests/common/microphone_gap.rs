@@ -122,7 +122,9 @@ async fn next_reader_does_not_get_the_previous_call() -> Result<()> {
     assert_eq!(phases.recv().await, Some(Phase::Ready));
     let mut reader = consumer(64000).await?;
     assert_eq!(phases.recv().await, Some(Phase::Starting));
-    let voice = tokio::spawn(async move { send_tone(&input, 0).await });
+    // Keep the original sender, or the worker stops when the call ends.
+    let call = input.clone();
+    let voice = tokio::spawn(async move { send_tone(&call, 0).await });
     // A busy session leaves Active unread, so the worker cannot report Ready.
     sleep(Duration::from_millis(900)).await;
     reader.kill().await?;
@@ -144,6 +146,7 @@ async fn next_reader_does_not_get_the_previous_call() -> Result<()> {
     eprintln!("{voiced} samples from the previous call");
     // PipeWire itself can keep under 1 ms while its source is paused.
     assert!(voiced < 64, "heard {voiced} samples from the previous call");
+    assert!(!worker.is_finished());
     reader.kill().await?;
     worker.abort();
     Ok(())
