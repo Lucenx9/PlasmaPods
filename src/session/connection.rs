@@ -348,12 +348,14 @@ impl App<'_> {
     }
 
     pub(super) async fn disconnect(&mut self, device: &bluer::Device) -> Result<()> {
-        timeout(Duration::from_secs(7), device.disconnect())
-            .await
+        let result = timeout(Duration::from_secs(7), device.disconnect()).await;
+        // BlueZ can still finish a request that timed out here.
+        if !matches!(result, Ok(Err(_))) {
+            self.nearby.inhibit(device.address());
+        }
+        result
             .context("Disconnection timed out")?
-            .context("Could not disconnect")?;
-        self.nearby.inhibit(device.address());
-        Ok(())
+            .context("Could not disconnect")
     }
 
     pub(super) fn refresh_pairs(&mut self, update: Result<Option<Vec<Pair>>>) -> bool {
@@ -510,8 +512,11 @@ mod tests {
             return Ok(());
         };
         let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
-        let error = app(&bus).disconnect(&device).await.unwrap_err();
+        let mut app = app(&bus);
+        let error = app.disconnect(&device).await.unwrap_err();
         assert_eq!(error.to_string(), "Disconnection timed out");
+        // BlueZ can still finish the request, so auto-connect must stay held.
+        assert!(app.nearby.inhibited.contains(&device.address()));
         Ok(())
     }
 
