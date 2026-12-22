@@ -12,6 +12,9 @@ QQC.Slider {
     property bool canceled: false
     property bool modified: false
     signal selected(int amount)
+    // Qt's own accessible actions move by stepSize, which is zero here. Use the arrow keys' step.
+    Accessible.onIncreaseAction: step(1, false)
+    Accessible.onDecreaseAction: step(-1, false)
 
     from: 0
     to: 100

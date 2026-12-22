@@ -42,11 +42,15 @@ TestCase {
         verify(original > 0 && original < 100)
         compare(slider.value, original)
         slider.forceActiveFocus(Qt.TabFocusReason)
-        keyClick(data.up)
-        tryVerify(() => reported() === original + 1, 1000, "One press should change the confirmed value")
-        tryCompare(slider, "value", original + 1)
-        keyClick(data.down)
-        tryCompare(slider, "value", original)
-        tryVerify(() => reported() === original)
+        const steps = [[() => keyClick(data.up), () => keyClick(data.down)],
+                       [slider.Accessible.increaseAction, slider.Accessible.decreaseAction]]
+        for (const [up, down] of steps) {
+            up()
+            tryVerify(() => reported() === original + 1, 1000, "One step should change the confirmed value")
+            tryCompare(slider, "value", original + 1)
+            down()
+            tryCompare(slider, "value", original)
+            tryVerify(() => reported() === original)
+        }
     }
 }
