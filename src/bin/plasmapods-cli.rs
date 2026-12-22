@@ -48,7 +48,10 @@ fn command(args: &[&str]) -> Result<(&'static str, String)> {
         ["connect"] => ("connect", "1".into()),
         ["disconnect"] => ("disconnect", "1".into()),
         ["output"] => ("output", "1".into()),
-        ["volume", value] if value.parse::<u8>().is_ok_and(|n| n <= 100) => {
+        // Rust parses "+5" as 5, but other mixers read it as a relative change.
+        ["volume", value]
+            if !value.starts_with('+') && value.parse::<u8>().is_ok_and(|n| n <= 100) =>
+        {
             ("volume", value.to_string())
         }
         ["mute", value @ ("0" | "1")] => ("mute", value.to_string()),
