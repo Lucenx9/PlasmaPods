@@ -103,8 +103,12 @@ impl App<'_> {
             _ => anyhow::bail!("Command unavailable"),
         }
         let newly_assigned = self.trigger.newly_assigned(&self.state.profiles, profiles);
+        let rule_changed = self.trigger.rule_changed(&self.state.profiles, profiles);
         self.commit_preferences(next)?;
-        self.cancel_blocked_rule();
+        // Editing another profile leaves the current app's rule waiting.
+        if rule_changed {
+            self.cancel_blocked_rule();
+        }
         if newly_assigned {
             self.trigger = Default::default();
         }

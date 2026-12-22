@@ -106,6 +106,12 @@ impl Trigger {
             .is_some_and(|app| before.for_app(app).is_none() && after.for_app(app).is_some())
     }
 
+    pub fn rule_changed(&self, before: &Profiles, after: &Profiles) -> bool {
+        self.last
+            .as_deref()
+            .is_some_and(|app| before.for_app(app) != after.for_app(app))
+    }
+
     pub fn manual(&mut self) {
         // An identified app already stays suppressed until a different one plays.
         self.manual = self.last.is_none();
