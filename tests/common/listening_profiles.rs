@@ -314,3 +314,50 @@ async fn cancelling_a_blocked_app_rule_clears_its_warning() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn editing_another_profile_keeps_a_blocked_app_rule() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    for (action, slot, expected) in [
+        ("profileSave", 2, Some(2)),
+        ("profileRule", 2, Some(2)),
+        ("profileDelete", 2, Some(2)),
+        ("profileSave", 1, None),
+        ("profileRule", 1, None),
+        ("profileDelete", 1, None),
+    ] {
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        app.state
+            .session
+            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0]);
+        for id in [1, 2] {
+            app.apply(&request("profileSave", id).0, None, None).await?;
+        }
+        let (mut rule, _) = request("profileRule", 0);
+        rule.text = Some("1:music".into());
+        app.apply(&rule, None, None).await?;
+        app.state
+            .session
+            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0]);
+        app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
+        let music = || Some("music".to_owned());
+        app.on_application(music(), None, None).await;
+
+        let (mut edit, _) = request(action, slot);
+        edit.text = Some(format!("{slot}:game"));
+        app.apply(&edit, None, None).await?;
+        let warning = expected.map_or("", |_| "Could not apply listening profile");
+        assert_eq!(app.state.session.error, warning, "{action} {slot}");
+
+        app.state.demo = false;
+        app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
+        app.on_application(music(), None, None).await;
+        assert_eq!(
+            app.state.session.pending_mode(),
+            expected,
+            "{action} {slot}"
+        );
+    }
+    Ok(())
+}
