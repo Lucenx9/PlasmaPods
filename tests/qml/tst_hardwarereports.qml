@@ -67,6 +67,24 @@ TestCase {
         compare(field.Accessible.description, bridge.translate("End call"))
     }
 
+    function test_pickers_work_from_assistive_tools() {
+        const field = findChild(page, "press")
+        for (const blocked of ["enabled", "visible"]) {
+            field[blocked] = false
+            field.Accessible.pressAction()
+            verify(!field.popup.visible, blocked)
+            field[blocked] = true
+        }
+        field.Accessible.pressAction()
+        tryCompare(field.popup, "opened", true, 1000)
+        const content = field.popup.contentItem
+        const list = content instanceof ListView ? content : content.contentItem
+        tryVerify(() => !!list.itemAtIndex(2))
+        list.itemAtIndex(2).Accessible.pressAction()
+        compare(commands, [["demo-0", "remember.press", "2"]])
+        tryCompare(field.popup, "visible", false, 1000)
+    }
+
     function test_picker_intermediate_reading_and_rejected_follow_up() {
         delay = true
         const field = findChild(page, "press")
