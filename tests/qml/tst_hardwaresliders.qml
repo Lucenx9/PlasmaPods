@@ -127,6 +127,18 @@ TestCase {
         check(51)
     }
 
+    function test_held_key_waits_for_replies_data() { return rows() }
+    function test_held_key_waits_for_replies(data) {
+        start(data)
+        keyPress(Qt.Key_Right)
+        for (let i = 0; i < 20; i++) slider.step(1, true)
+        compare(slider.value, 52)
+        reject(0)
+        slider.step(1, true)
+        keyRelease(Qt.Key_Right)
+        compare(commands.map(c => Number(c.args[2])), [51, 52, 53].map(wire))
+    }
+
     function test_sessions_data() { return rows() }
     function test_sessions(data) {
         start(data)

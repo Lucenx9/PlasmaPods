@@ -146,6 +146,7 @@ ColumnLayout {
             Accessible.description: known ? "" : view.api.translate("Status unavailable")
             api: view.api
             inputSession: chime.session
+            inFlight: chime.inFlight.length
             canReselect: chime.canReselect
             known: chime.value !== undefined
             opacity: known || modified ? 1 : 0.6

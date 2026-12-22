@@ -130,6 +130,7 @@ ColumnLayout {
             targetValue: 100 - (adaptive.value ?? 0)
             live: false
             inputSession: adaptive.session
+            inFlight: adaptive.inFlight.length
             canReselect: adaptive.canReselect
             onSelected: amount => adaptive.select(100 - amount)
         }
