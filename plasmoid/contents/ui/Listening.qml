@@ -78,9 +78,15 @@ ColumnLayout {
                 Layout.preferredHeight: 67
                 enabled: !root.api.modePending && (root.api.state.modes ?? []).includes(mode)
                 opacity: enabled ? 1 : 0.65
+                // Screen readers never announce the checked state of a plain button.
+                Accessible.role: Accessible.RadioButton
                 Accessible.name: mode === 2 ? root.api.translate("Noise Cancellation") : text
                 Accessible.description: mode === 1 ? root.api.offModeWarning : ""
-                Accessible.checked: selected
+                // Qt copies the native checked state when accessibility starts.
+                checked: selected
+                Accessible.checked: checked
+                // Qt's default accessible toggle marks a second mode without sending it.
+                Accessible.onToggleAction: if (choice.visible && choice.enabled) choice.clicked()
                 PairPressGuard { api: root.api; button: choice }
                 onClicked: root.api.modeChoice.select(mode)
                 background: Rectangle {
