@@ -18,9 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Left and Right arrow keys move sliders the right way in right-to-left languages ([#337](https://github.com/Lucenx9/PlasmaPods/pull/337)).
 - Screen readers can announce the selected option in settings pickers and the selected pair in the pair picker ([#336](https://github.com/Lucenx9/PlasmaPods/pull/336)).
 - Pinned listening settings return on reconnect even if their listening mode is unavailable, for example with one AirPod in ([#335](https://github.com/Lucenx9/PlasmaPods/pull/335)).
+- Auto-connect no longer brings back AirPods you disconnected if the disconnection took too long to confirm ([#338](https://github.com/Lucenx9/PlasmaPods/pull/338)).
 - An app rule waiting for its listening mode still applies after you edit another listening profile ([#334](https://github.com/Lucenx9/PlasmaPods/pull/334)).
 - Rerunning the per-user installer replaces empty service, CLI or updater executables ([#332](https://github.com/Lucenx9/PlasmaPods/pull/332)).
 - Rerunning the per-user installer restores a missing or empty widget entry point or keyboard shortcut file ([#331](https://github.com/Lucenx9/PlasmaPods/pull/331)).
+- The listening profile warning stays while an app rule is still waiting for its listening mode ([#339](https://github.com/Lucenx9/PlasmaPods/pull/339)).
 - Controls recover when the same AirPods reconnect through a different Bluetooth adapter between scans ([#330](https://github.com/Lucenx9/PlasmaPods/pull/330)).
 - The listening profile warning goes away when a blocked app rule is cancelled ([#329](https://github.com/Lucenx9/PlasmaPods/pull/329)).
 - An HD microphone enabled for the current session returns if switching pairs or disconnecting fails ([#328](https://github.com/Lucenx9/PlasmaPods/pull/328)).

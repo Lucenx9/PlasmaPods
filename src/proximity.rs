@@ -76,7 +76,7 @@ pub struct Service {
     save: mpsc::Sender<(Address, Keys, u64)>,
     delete: mpsc::UnboundedSender<DeleteKeys>,
     removals: BTreeMap<Address, watch::Receiver<Removal>>,
-    inhibited: HashSet<Address>,
+    pub(super) inhibited: HashSet<Address>,
 }
 impl Service {
     pub fn new(bus: &Connection) -> Self {
