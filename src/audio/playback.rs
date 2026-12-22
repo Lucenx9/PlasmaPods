@@ -66,9 +66,13 @@ impl Player {
             .get_connection_unix_process_id(owner.try_into()?)
             .await?;
         let root = Proxy::new(bus, owner, MPRIS, "org.mpris.MediaPlayer2").await?;
-        let desktop = root
-            .get_property::<String>("DesktopEntry")
+        // One frozen player must not use up the time to pause or skip another.
+        // Reads are sequential, so several frozen players can still use it up.
+        let entry = root.get_property::<String>("DesktopEntry");
+        let desktop = tokio::time::timeout(Duration::from_millis(500), entry)
             .await
+            .ok()
+            .and_then(Result::ok)
             .unwrap_or_default();
         Ok(Self { pid, desktop })
     }

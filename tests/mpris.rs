@@ -54,6 +54,33 @@ async fn pause_a_player_once_even_when_it_has_two_mpris_names() -> Result<()> {
     Ok(())
 }
 
+struct Frozen;
+#[zbus::interface(name = "org.mpris.MediaPlayer2")]
+impl Frozen {
+    #[zbus(property)]
+    async fn desktop_entry(&self) -> String {
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn an_unrelated_frozen_player_does_not_block_auto_pause() -> Result<()> {
+    let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
+    client
+        .object_server()
+        .at("/org/mpris/MediaPlayer2", Frozen)
+        .await?;
+    client.request_name("org.mpris.MediaPlayer2.Frozen").await?;
+    let (sink, stream) = route();
+    // The service gives each wear or stem event two seconds in total.
+    let pause = pause_routed(&client, &sink, std::slice::from_ref(&stream));
+    let ticket = timeout(Duration::from_secs(2), pause).await??;
+    assert!(ticket.is_some());
+    assert_eq!(calls.try_recv()?, "Pause");
+    daemon.kill().await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn kde_connect_player_is_never_controlled_even_under_another_alias() -> Result<()> {
     let (mut daemon, player, client, mut calls) = mpris::setup(true).await?;

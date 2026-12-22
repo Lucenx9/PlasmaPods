@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Left, Right and Case headings in the battery history line up with their readings ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
 - The “Could not send command” warning goes away once saved controls reach the AirPods on a retry ([#317](https://github.com/Lucenx9/PlasmaPods/pull/317)).
 - The connection notification no longer repeats when PlasmaPods refreshes or retries the controls of AirPods that stayed connected ([#319](https://github.com/Lucenx9/PlasmaPods/pull/319)).
+- A media player that stops responding no longer blocks Auto Pause and stem presses for the other players ([#326](https://github.com/Lucenx9/PlasmaPods/pull/326)).
 - Battery history keeps recording after the computer’s clock is set back ([#312](https://github.com/Lucenx9/PlasmaPods/pull/312)).
 - After a long suspend, AirPods seen shortly before it trigger the nearby notice and auto-connect again ([#318](https://github.com/Lucenx9/PlasmaPods/pull/318)).
 - The battery history warning goes away after you clear the history or turn it off ([#313](https://github.com/Lucenx9/PlasmaPods/pull/313)).
