@@ -40,6 +40,8 @@ With **Auto Pause** on, removing an AirPod pauses one local player using the sel
 
 **Resume when worn again** waits for the previous number of AirPods to be back in ear within 30 seconds. PlasmaPods checks that the same player confirmed the pause and the same stream is still on that output. Changing tracks while paused cancels resume when the player reports a different [MPRIS track ID](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html#Property:Metadata). Players that omit or reuse IDs can hide track changes. If a player closes its stream or fails to answer the metadata request, resume playback manually.
 
+Chromium plays audio from a child of the process that controls playback. PlasmaPods matches that child by its parent and process name. This was checked with Google Chrome 158.0.8127.36 on a private PipeWire 1.4.2 server and D-Bus session, with synthetic wear and speech events. Chrome can keep its stream open for about ten seconds after pausing, so playback paused by a shorter conversation stays paused.
+
 [Apple enables Automatic Ear Detection by default](https://support.apple.com/en-us/108764). On a fresh setup, the [widget defaults](../src/preferences.rs) enable Auto Pause and Resume and leave the last-removal option off. Apple documents that removing both AirPods stops automatic resume. PlasmaPods can resume when both are back. Turning Auto Pause off preserves the saved resume choice for that pair.
 
 ### Conversation Awareness
