@@ -27,6 +27,18 @@ fn matches_without_process(props: &Value, app: &str) -> bool {
         && name.eq_ignore_ascii_case(app.rsplit_once('.').map_or(app, |(_, label)| label))
 }
 
+// Chromium plays audio from a child of the process that owns the MPRIS name.
+// The shared process name excludes other apps launched by the player.
+fn audio_helper(pid: u32, player: u32) -> bool {
+    let read = |pid, file| std::fs::read_to_string(format!("/proc/{pid}/{file}")).ok();
+    let parent = read(pid, "status").and_then(|status| {
+        let id = status.lines().find_map(|line| line.strip_prefix("PPid:"))?;
+        id.trim().parse().ok()
+    });
+    parent == Some(player)
+        && read(pid, "comm").is_some_and(|name| Some(name) == read(player, "comm"))
+}
+
 impl Player {
     fn desktop_id(&self) -> &str {
         self.desktop.trim_end_matches(".desktop")
@@ -51,8 +63,8 @@ impl Player {
     fn matches_native(&self, props: &Value, fallback: bool, app: &str) -> bool {
         let pid = props["application.process.id"]
             .as_str()
-            .and_then(|id| id.parse().ok());
-        if pid == Some(self.pid) {
+            .and_then(|id| id.parse::<u32>().ok());
+        if pid.is_some_and(|pid| pid == self.pid || audio_helper(pid, self.pid)) {
             return true;
         }
         let Some(binary) = props["application.process.binary"].as_str() else {

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Auto Pause, resume, stem presses and pausing during conversations now work with Google Chrome, which plays audio from a separate process ([#324](https://github.com/Lucenx9/PlasmaPods/pull/324)).
 - The PlasmaPods logo in **About and updates** is visible on dark themes ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
 - The Left, Right and Case headings in the battery history line up with their readings ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
 - The “Could not send command” warning goes away once saved controls reach the AirPods on a retry ([#317](https://github.com/Lucenx9/PlasmaPods/pull/317)).
