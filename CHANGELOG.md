@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The widget prepares the main panel faster by loading four settings pages on demand ([#333](https://github.com/Lucenx9/PlasmaPods/pull/333)).
 - While the AirPods are disconnected, the widget shows AirPods instead of over-ear headphones, and **Connect** is as prominent as **Forget pair…** ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
 - **Show serial numbers** looks like a button, and switches fade between colors as they move ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
 

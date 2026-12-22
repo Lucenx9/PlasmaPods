@@ -214,16 +214,22 @@ TestCase {
     }
 
     Component { id: lazyPage; Pods.Hardware {} }
+    Component { id: preferences; Pods.Preferences { visible: false } }
 
     function test_picker_opened_after_legacy_write() {
+        const menu = createTemporaryObject(preferences, test, {api: bridge})
         bridge.state = {status: "ready", current: "demo-0", device: {
-            model: {controls: ["press"]}, settings: {press: 1}, sent: {press: 2}}}
+            model: {name: "AirPods", controls: ["press"]}, settings: {press: 1}, sent: {press: 2}}}
         const popup = createTemporaryObject(lazyPage, test, {api: bridge})
         const field = findChild(popup, "press")
         compare(field.currentIndex, 2)
         verify(field.Accessible.name.endsWith(bridge.translate("sent")))
         tryVerify(() => field.Accessible.name.endsWith(bridge.translate("unconfirmed")), 5500)
         compare(field.currentIndex, 2)
+        // Opening settings must not restart the old service's confirmation window.
+        menu.visible = true
+        findChild(menu, "openHardware").clicked()
+        compare(findChild(menu, "press").Accessible.name, field.Accessible.name)
         compare(commands.length, 0)
     }
 
