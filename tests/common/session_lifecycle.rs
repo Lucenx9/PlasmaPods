@@ -927,6 +927,7 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
     app.preference("restore", 1)?;
     let mut startup = app.startup()?;
     app.state.session.device.settings.clear();
+    app.replay_saved(None, &mut startup).await;
     app.control("mode", 3, None).await?;
     app.schedule_restore(&mut startup);
     assert!(startup.restore_at.is_some());

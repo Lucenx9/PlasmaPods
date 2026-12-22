@@ -81,6 +81,12 @@ impl Preset {
         ]
     }
 
+    pub fn controls(self) -> impl Iterator<Item = (String, u8)> {
+        self.entries()
+            .into_iter()
+            .filter_map(|(key, value)| Some((key.to_owned(), value?)))
+    }
+
     pub fn covers(self, key: &str) -> bool {
         self.entries()
             .iter()
@@ -119,14 +125,6 @@ impl Preset {
     }
 
     pub fn profile_changes(self, device: &plasmapods::Device) -> Vec<(&'static str, u8)> {
-        self.changes(device, false)
-    }
-
-    pub fn reconnect_changes(self, device: &plasmapods::Device) -> Vec<(&'static str, u8)> {
-        self.changes(device, true)
-    }
-
-    fn changes(self, device: &plasmapods::Device, reconnect: bool) -> Vec<(&'static str, u8)> {
         self.entries()
             .into_iter()
             .filter_map(|(key, desired)| {
@@ -136,9 +134,6 @@ impl Preset {
                 let needed = if key == "mode" {
                     // A matching mode supersedes an expired choice without a write.
                     reading? != value || device.pending_edits.is_unconfirmed(key)
-                } else if reconnect {
-                    // Only a pinned snapshot may fill gaps, and pending choices win.
-                    edit.is_none() && reading != Some(value)
                 } else {
                     // An opposite write can still land after a matching Reading.
                     reading? != value || edit.is_some_and(|choice| choice != value)
@@ -586,7 +581,7 @@ mod tests {
     }
 
     #[test]
-    fn only_pinned_confirmed_values_fill_gaps_on_reconnect() {
+    fn a_preset_keeps_only_confirmed_values() {
         let mut session = plasmapods::Session::new("ready", false);
         session.device.model = plasmapods::Model::lookup("A3048");
         session
@@ -594,18 +589,13 @@ mod tests {
             .settings
             .extend([("mode", 3), ("level", 0), ("personal", 1)]);
         session.device.mark_sent("personal", 0);
-        let pinned = Preset::capture(&session).unwrap();
+        let preset = Preset::capture(&session).unwrap();
+        assert_eq!((preset.level, preset.personal), (Some(0), None));
         let device = &mut session.device;
         device.settings.clear();
         device.pending_edits = Default::default();
         device.settings.insert("mode", 3);
-        assert!(pinned.profile_changes(device).is_empty());
-        assert_eq!(pinned.reconnect_changes(device), [("level", 0)]);
-        device.mark_sent("level", 0);
-        assert!(pinned.reconnect_changes(device).is_empty());
-        device.pending_edits = Default::default();
-        device.model = plasmapods::Model::lookup("A2084");
-        assert!(pinned.reconnect_changes(device).is_empty());
+        assert!(preset.profile_changes(device).is_empty());
     }
 
     fn listening_session() -> plasmapods::Session {
@@ -669,7 +659,6 @@ mod tests {
                 level: Some(level),
                 ..pinned
             };
-            assert!(preset.reconnect_changes(&session.device).is_empty());
             assert_eq!(preset.profile_changes(&session.device), [("level", level)]);
         }
         session
@@ -699,7 +688,6 @@ mod tests {
                 preset.profile_changes(device),
                 [("personal", 1), ("level", level)]
             );
-            assert!(preset.reconnect_changes(device).is_empty());
         }
     }
 }
