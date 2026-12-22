@@ -74,21 +74,24 @@ impl Player {
         fallback && (app == binary || app == format!("{binary}_{binary}"))
     }
 
-    async fn lookup(bus: &Connection, dbus: &DBusProxy<'_>, owner: &str) -> Result<Self> {
+    async fn lookup(bus: &Connection, dbus: &DBusProxy<'_>, owner: &str) -> Result<(Self, bool)> {
         let pid = dbus
             .get_connection_unix_process_id(owner.try_into()?)
             .await?;
         let root = Proxy::new(bus, owner, MPRIS, "org.mpris.MediaPlayer2").await?;
-        let desktop = root
-            .get_property::<String>("DesktopEntry")
-            .await
-            .unwrap_or_default();
-        Ok(Self { pid, desktop })
+        // One frozen player must not use up the time to pause or skip another.
+        // Reads are sequential, so several frozen players can still use it up.
+        let entry = root.get_property::<String>("DesktopEntry");
+        let reply = tokio::time::timeout(Duration::from_millis(500), entry).await;
+        let timed_out = reply.is_err();
+        let desktop = reply.ok().and_then(Result::ok).unwrap_or_default();
+        Ok((Self { pid, desktop }, timed_out))
     }
 }
 
 #[derive(Default)]
 struct MediaOwner {
+    applications: BTreeSet<String>,
     remote: bool,
     chromium: bool,
 }
@@ -96,16 +99,22 @@ struct MediaOwner {
 async fn media_owners(proxy: &DBusProxy<'_>) -> Result<BTreeMap<String, MediaOwner>> {
     let names = proxy.list_names().await?;
     let mut owners = BTreeMap::new();
-    for name in names
-        .iter()
-        .filter(|n| n.starts_with("org.mpris.MediaPlayer2."))
-    {
+    for name in &names {
+        let Some(application) = name.strip_prefix("org.mpris.MediaPlayer2.") else {
+            continue;
+        };
         let owner = match proxy.get_name_owner(name.as_ref()).await {
             Ok(owner) => owner.to_string(),
             Err(zbus::fdo::Error::NameHasNoOwner(_)) => continue,
             Err(error) => return Err(error.into()),
         };
         let service = owners.entry(owner).or_insert_with(MediaOwner::default);
+        // MPRIS 2.2 allows an extra instance to append one component to the
+        // usual name. Keep both forms because the usual name can contain dots.
+        service.applications.insert(application.to_owned());
+        if let Some((base, _)) = application.rsplit_once('.') {
+            service.applications.insert(base.to_owned());
+        }
         service.remote |= remote_player(name.as_str());
         service.chromium |= name
             .strip_prefix("org.mpris.MediaPlayer2.chromium.instance")
@@ -123,11 +132,13 @@ struct Players {
 async fn players(bus: &Connection) -> Result<Players> {
     let proxy = DBusProxy::new(bus).await?;
     let mut players = Players::default();
-    for (owner, service) in media_owners(&proxy).await? {
+    let services = media_owners(&proxy).await?;
+    let mut timed_out = BTreeSet::new();
+    for (owner, service) in &services {
         if service.remote {
             continue;
         }
-        let player = match Player::lookup(bus, &proxy, &owner).await {
+        let (player, timeout) = match Player::lookup(bus, &proxy, owner).await {
             Ok(player) => player,
             Err(_) if !proxy.name_has_owner(owner.as_str().try_into()?).await? => continue,
             Err(error) => return Err(error),
@@ -135,9 +146,31 @@ async fn players(bus: &Connection) -> Result<Players> {
         if service.chromium {
             players.chromium.insert(owner.clone());
         }
-        players.local.insert(owner, player);
+        if timeout {
+            timed_out.extend(service.applications.iter().cloned());
+        }
+        players.local.insert(owner.clone(), player);
     }
+    players.exclude_ambiguous_entries(&services, &timed_out);
     Ok(players)
+}
+
+impl Players {
+    // A slow instance can share a DesktopEntry with a responsive one.
+    // Keep PID matches and preserve the exclusion of remote players.
+    fn exclude_ambiguous_entries(
+        &mut self,
+        services: &BTreeMap<String, MediaOwner>,
+        timed_out: &BTreeSet<String>,
+    ) {
+        for (owner, player) in &mut self.local {
+            if !services[owner].applications.is_disjoint(timed_out)
+                && !remote_player(&player.desktop)
+            {
+                player.desktop.clear();
+            }
+        }
+    }
 }
 
 pub async fn streams() -> Result<Vec<Value>> {

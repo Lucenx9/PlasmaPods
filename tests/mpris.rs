@@ -436,3 +436,59 @@ async fn withdrawn_player_cannot_resume_after_its_status_reply() -> Result<()> {
     daemon.kill().await?;
     Ok(())
 }
+
+struct Frozen;
+#[zbus::interface(name = "org.mpris.MediaPlayer2")]
+impl Frozen {
+    #[zbus(property)]
+    async fn desktop_entry(&self) -> String {
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn an_unrelated_frozen_player_does_not_block_auto_pause() -> Result<()> {
+    let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
+    client
+        .object_server()
+        .at("/org/mpris/MediaPlayer2", Frozen)
+        .await?;
+    client.request_name("org.mpris.MediaPlayer2.Frozen").await?;
+    let (sink, stream) = route();
+    // The service gives each wear or stem event two seconds in total.
+    let pause = pause_routed(&client, &sink, std::slice::from_ref(&stream));
+    let ticket = timeout(Duration::from_secs(2), pause).await??;
+    assert!(ticket.is_some());
+    assert_eq!(calls.try_recv()?, "Pause");
+    daemon.kill().await?;
+    Ok(())
+}
+
+struct Slow;
+#[zbus::interface(name = "org.mpris.MediaPlayer2")]
+impl Slow {
+    #[zbus(property)]
+    async fn desktop_entry(&self) -> &str {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        "com.example.Music"
+    }
+}
+
+#[tokio::test]
+async fn a_slow_second_instance_does_not_make_a_portal_stream_unique() -> Result<()> {
+    let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
+    client
+        .object_server()
+        .at("/org/mpris/MediaPlayer2", Slow)
+        .await?;
+    client
+        .request_name("org.mpris.MediaPlayer2.Example.instance2")
+        .await?;
+    let (sink, stream) = route();
+    let pause = pause_routed(&client, &sink, std::slice::from_ref(&stream));
+    let ticket = timeout(Duration::from_secs(2), pause).await??;
+    assert!(ticket.is_none(), "multiple instances could own this stream");
+    assert!(calls.try_recv().is_err());
+    daemon.kill().await?;
+    Ok(())
+}
