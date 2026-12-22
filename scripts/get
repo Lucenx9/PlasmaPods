@@ -50,7 +50,7 @@ ART
         # A current release skips installation, so the updater cannot replace missing files.
         local program
         for program in "$bin"/plasmapods{,-cli,-update}; do
-            [[ -f $program && -x $program ]] || return 1
+            [[ -f $program && -s $program && -x $program ]] || return 1
         done
         # Both installs supply shortcuts. The Store owns its widget separately.
         [[ -s $data/kglobalaccel/$id.desktop &&
