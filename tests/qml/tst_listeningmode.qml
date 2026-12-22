@@ -42,6 +42,8 @@ TestCase {
         for (const mode of [1,2,3,4]) {
             const button = findChild(page, "mode" + mode)
             compare(button.Accessible.checked, mode === value, button.objectName)
+            // Qt copies this value to Accessible when a screen reader starts later.
+            compare(button.checked, mode === value, button.objectName)
             compare(button.enabled, !waiting)
         }
         compare(anc.checked, value === 2)
@@ -53,6 +55,17 @@ TestCase {
         mouseClick(findChild(page, "mode2"))
         compare(commands, [["a", "remember.mode", "2"]])
         checkMode(2, true)
+    }
+
+    function test_accessible_choice() {
+        // AT-SPI announces the checked state of radio buttons, never of plain buttons.
+        for (const mode of [1,2,3,4])
+            compare(findChild(page, "mode" + mode).Accessible.role, Accessible.RadioButton)
+        findChild(page, "mode2").Accessible.toggleAction()
+        compare(commands, [["a", "remember.mode", "2"]])
+        checkMode(2, true)
+        findChild(page, "mode1").Accessible.toggleAction()
+        compare(commands.length, 1)
     }
 
     function test_reply_first() {

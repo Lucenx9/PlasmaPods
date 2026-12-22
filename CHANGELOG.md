@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `plasmapods-cli disconnect` works while the AirPods’ controls are unavailable ([#315](https://github.com/Lucenx9/PlasmaPods/pull/315)).
 - Clicking **Connect** again while the AirPods are connecting no longer reports them as disconnected ([#320](https://github.com/Lucenx9/PlasmaPods/pull/320)).
 - Scrolling with the mouse wheel over a picker or **Tone volume** no longer changes or sends AirPods settings or switches pairs ([#324](https://github.com/Lucenx9/PlasmaPods/pull/324)).
+- Screen readers announce which listening mode is active in the panel ([#344](https://github.com/Lucenx9/PlasmaPods/pull/344)).
 
 ## [0.1.0-beta.6] - 2026-12-21
 
