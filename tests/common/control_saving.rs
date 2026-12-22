@@ -476,3 +476,36 @@ async fn forgetting_another_pair_preserves_an_unsaved_hd_opt_out() -> Result<()>
     assert_eq!(saved.get(Some(&first)).remembered_hd, None);
     Ok(())
 }
+
+#[tokio::test]
+async fn pinning_a_choice_clears_its_save_warning() -> Result<()> {
+    let Some(blocker) = private_store().await? else {
+        return Ok(());
+    };
+    let (_daemon, bus) = private_bus().await;
+    let level = |value| [4, 0, 4, 0, 9, 0, 0x2e, value, 0, 0, 0];
+    for (confirmed, expected) in [(0, ""), (50, "Could not save settings")] {
+        let _ = fs::remove_dir_all(&blocker);
+        fs::File::create_new(&blocker)?;
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        app.state.demo = false;
+        let mode = [4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0];
+        app.state.session.report(&mode).unwrap();
+        app.choose_control("level", 0, None).await?;
+        app.state.session.report(&level(confirmed)).unwrap();
+        assert_eq!(app.state.session.error, "Could not save settings");
+        fs::remove_file(&blocker)?;
+
+        // The pin saves what the AirPods confirmed, which can differ from the choice.
+        app.preference("restore", 1)?;
+        assert_eq!(app.state.session.error, expected, "{confirmed}");
+
+        // Only choosing the pinned value withdraws the unsaved choice.
+        app.choose_control("level", 70, None).await?;
+        assert_eq!(app.state.session.error, expected, "{confirmed}");
+        app.choose_control("level", confirmed, None).await?;
+        assert_eq!(app.state.session.error, "", "{confirmed}");
+    }
+    Ok(())
+}

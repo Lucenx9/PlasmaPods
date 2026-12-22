@@ -45,7 +45,7 @@ impl App<'_> {
         self.state.microphone_side = microphone.filter(|side| *side <= 2);
         self.state
             .session
-            .reconcile_control_saves(&self.state.saved_controls, self.state.microphone_side);
+            .reconcile_control_saves(&self.saved_choices(), self.state.microphone_side);
     }
 
     pub(super) async fn choose_control(
@@ -66,7 +66,7 @@ impl App<'_> {
     fn save_manual_choice(&mut self, key: &str, value: u8) {
         let saved = self.remember_control(key, value);
         // A pinned preset can skip the save without resolving a manual choice.
-        if saved.is_err() || self.state.saved_controls.get(key) == Some(&value) {
+        if saved.is_err() || self.saved_choices().get(key) == Some(&value) {
             self.state.session.report_control_save(key, value, saved);
         }
     }
@@ -247,11 +247,17 @@ impl App<'_> {
         }
     }
 
-    fn saved_device_controls(&self) -> Controls {
+    // A pinned preset hides the manual choices it covers.
+    fn saved_choices(&self) -> Controls {
         let mut choices = self.state.saved_controls.clone();
         if let Some(preset) = self.prefs.get(self.preference_key().as_deref()).preset {
             choices.extend(preset.controls());
         }
+        choices
+    }
+
+    fn saved_device_controls(&self) -> Controls {
+        let mut choices = self.saved_choices();
         // Mode waits for initial readings and can stay unavailable. The rest cannot wait for it.
         choices.remove("mode");
         choices
