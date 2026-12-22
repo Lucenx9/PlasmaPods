@@ -252,8 +252,18 @@ TestCase {
         bridge.publish(test, Object.assign({}, state, {revision: 3, microphoneSide: 2, device: {model, pendingEdits}}))
         compare(picker.text, bridge.translate("Left"))
         verify(label.text.endsWith(bridge.translate("unconfirmed")))
+        // Saving the side does not prove that the AirPods received it.
         selectSide(2)
-        compare(bridge.commands, [["first", "microphone", "2"]])
+        compare(bridge.commands, [["first", "microphone", "2"], ["first", "microphone", "2"]])
+        bridge.replies[1]({value: "4"})
+        selectSide(2)
+        compare(bridge.commands.length, 2)
+        // A Reading settles the choice, so selecting it again sends nothing.
+        bridge.publish(test, Object.assign({}, state, {revision: 5, microphoneSide: 2,
+            device: {model, settings: {microphone: 2}, pendingEdits: {}}}))
+        compare(label.text, bridge.translate("Microphone"))
+        selectSide(2)
+        compare(bridge.commands.length, 2)
     }
 
     // AirPods 2 and other models without studio recording never offer HD.
