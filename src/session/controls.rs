@@ -66,7 +66,7 @@ impl App<'_> {
     fn save_manual_choice(&mut self, key: &str, value: u8) {
         let saved = self.remember_control(key, value);
         // A pinned preset can skip the save without resolving a manual choice.
-        if saved.is_err() || self.state.saved_controls.get(key) == Some(&value) {
+        if saved.is_err() || self.saved_choices().get(key) == Some(&value) {
             self.state.session.report_control_save(key, value, saved);
         }
     }

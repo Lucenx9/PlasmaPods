@@ -500,6 +500,12 @@ async fn pinning_a_choice_clears_its_save_warning() -> Result<()> {
         // The pin saves what the AirPods confirmed, which can differ from the choice.
         app.preference("restore", 1)?;
         assert_eq!(app.state.session.error, expected, "{confirmed}");
+
+        // Only choosing the pinned value withdraws the unsaved choice.
+        app.choose_control("level", 70, None).await?;
+        assert_eq!(app.state.session.error, expected, "{confirmed}");
+        app.choose_control("level", confirmed, None).await?;
+        assert_eq!(app.state.session.error, "", "{confirmed}");
     }
     Ok(())
 }
