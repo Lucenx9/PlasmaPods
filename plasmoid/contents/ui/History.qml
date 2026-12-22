@@ -51,6 +51,7 @@ ColumnLayout {
         GridLayout {
             Layout.fillWidth: true
             columns: 1 + page.buds
+            columnSpacing: 12
             QQC.Label { text: ""; Layout.fillWidth: true }
             Repeater {
                 model: page.buds
@@ -124,7 +125,8 @@ ColumnLayout {
                         Layout.preferredWidth: 1
                         spacing: 2
                         QQC.Label {
-                            Layout.alignment: Qt.AlignHCenter
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
                             font.pixelSize: 12
                             font.bold: !row.modelData
                             text: !row.modelData ? cell.modelData : cell.level == null ? "—" : cell.level + "%"

@@ -87,10 +87,11 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: 12
-        K.Icon {
-            source: Qt.resolvedUrl("../images/coppia.svg")
-            implicitWidth: 42
-            implicitHeight: 42
+        SymbolIcon {
+            objectName: "logo"
+            symbol: Qt.resolvedUrl("../images/coppia.svg")
+            size: 42
+            color: K.Theme.textColor
             Accessible.ignored: true
         }
         ColumnLayout {

@@ -324,7 +324,13 @@ Flickable {
             Layout.fillWidth: true
             Layout.topMargin: 35
             spacing: 16
-            K.Icon { source: "audio-headphones"; implicitHeight: 64; implicitWidth: 64; Layout.alignment: Qt.AlignHCenter }
+            SymbolIcon {
+                symbol: Qt.resolvedUrl("../images/coppia.svg")
+                size: 64
+                color: K.Theme.textColor
+                Layout.alignment: Qt.AlignHCenter
+                Accessible.ignored: true
+            }
             QQC.Label {
                 objectName: "offlineTitle"
                 text: panel.title
@@ -377,7 +383,9 @@ Flickable {
                     button: reconnect
                     target: reconnect.command + ":" + api.current
                 }
-                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: true
+                Layout.minimumHeight: 34
+                icon.name: command === "connect" ? "network-connect" : "view-refresh"
                 visible: ["offline","unpaired","radio","unavailable"].includes(panel.state.status)
                 enabled: visible
                 text: command === "connect" ? panel.api.translate("Connect") : panel.api.translate("Retry")

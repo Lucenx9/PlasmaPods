@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- While the AirPods are disconnected, the widget shows AirPods instead of over-ear headphones, and **Connect** is as prominent as **Forget pair…** ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
+- **Show serial numbers** looks like a button, and switches fade between colors as they move ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
+
 ### Fixed
 
+- The PlasmaPods logo in **About and updates** is visible on dark themes ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
+- The Left, Right and Case headings in the battery history line up with their readings ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
 - The “Could not send command” warning goes away once saved controls reach the AirPods on a retry ([#317](https://github.com/Lucenx9/PlasmaPods/pull/317)).
 - The connection notification no longer repeats when PlasmaPods refreshes or retries the controls of AirPods that stayed connected ([#319](https://github.com/Lucenx9/PlasmaPods/pull/319)).
 - Battery history keeps recording after the computer’s clock is set back ([#312](https://github.com/Lucenx9/PlasmaPods/pull/312)).

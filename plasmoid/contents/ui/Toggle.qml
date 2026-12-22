@@ -88,12 +88,18 @@ QQC.AbstractButton {
             implicitHeight: 21
             radius: 11
             color: root.enabledValue ? K.Theme.highlightColor : Qt.alpha(K.Theme.textColor,0.28)
+            Behavior on color {
+                enabled: knob.animated
+                ColorAnimation { duration: K.Units.shortDuration; easing.type: Easing.OutCubic }
+            }
             Rectangle {
+                id: knob
+                readonly property bool animated: root.visible && !root.visualFocus && K.Units.shortDuration > 0
                 width: 15; height: 15; radius: 8; y: 3
                 x: root.enabledValue ? 18 : 3
                 color: "white"
                 Behavior on x {
-                    enabled: root.visible && !root.visualFocus && K.Units.shortDuration > 0
+                    enabled: knob.animated
                     NumberAnimation { duration: K.Units.shortDuration; easing.type: Easing.OutCubic }
                 }
             }

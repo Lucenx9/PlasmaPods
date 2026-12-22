@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import org.kde.kirigami as K
 import "../../plasmoid/contents/ui" as Pods
 
 TestCase {
@@ -61,6 +62,36 @@ TestCase {
         } finally {
             bridge.state = original
         }
+    }
+
+    function test_history_headings_sit_over_their_columns() {
+        const original = bridge.state
+        try {
+            bridge.state = Object.assign({}, original, {
+                history_enabled: true, history: {samples: [{at: 1700000000, levels: [81, 92, 63]}]}
+            })
+            findChild(panel, "openHistory").clicked()
+            waitForRendering(panel, 250)
+            // The usage table repeats Left and Right. Only the readings list has Case.
+            const headings = visibleText(panel, bridge.translate("Case")).parent.parent
+            const parts = ["Left", "Right", "Case"].map(part => bridge.translate(part))
+            for (const [index, level] of [81, 92, 63].entries()) {
+                const heading = visibleText(headings, parts[index])
+                const reading = visibleText(panel, level + "%")
+                verify(heading && reading, parts[index])
+                fuzzyCompare(heading.mapToItem(panel, heading.width / 2, 0).x,
+                             reading.mapToItem(panel, reading.width / 2, 0).x, 1, parts[index])
+            }
+        } finally {
+            bridge.state = original
+        }
+    }
+
+    function test_logo_follows_the_text_color() {
+        findChild(panel, "openUpdates").clicked()
+        const logo = findChild(panel, "logo")
+        verify(logo?.visible)
+        compare(logo.color, logo.K.Theme.textColor)
     }
 
     function test_call_action_fits() {
