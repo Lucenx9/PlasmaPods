@@ -470,6 +470,10 @@ cmp "packaging/$id.desktop" "$XDG_DATA_HOME/kglobalaccel/$id.desktop"
 "${runner[@]}" truncate -s 0 "$widget/contents/ui/main.qml"
 "${runner[@]}" bash <"$tmp/get"
 cmp plasmoid/contents/ui/main.qml "$widget/contents/ui/main.qml"
+# An empty updater still has its execute bit but cannot repair itself.
+"${runner[@]}" truncate -s 0 "$HOME/.local/bin/plasmapods-update"
+"${runner[@]}" bash <"$tmp/get"
+cmp scripts/update "$HOME/.local/bin/plasmapods-update"
 # Losing both updater files must not turn a repair into a fresh install.
 check_repair "$HOME/.local/bin/plasmapods-update" "$XDG_CONFIG_HOME/systemd/user/plasmapods-update.service"
 # Beta 4 has no installed signing key to bootstrap an update.
