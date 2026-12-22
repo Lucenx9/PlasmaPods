@@ -24,8 +24,10 @@ TestCase {
 
     function test_arrow_steps_data() {
         return [
-            {tag: "volume", label: "AirPods volume"},
-            {tag: "level", label: "Ambient noise allowed"}
+            {tag: "volume", label: "AirPods volume", up: Qt.Key_Right, down: Qt.Key_Left},
+            {tag: "level", label: "Ambient noise allowed", up: Qt.Key_Right, down: Qt.Key_Left},
+            // Plasma mirrors the popup in right-to-left languages.
+            {tag: "volume mirrored", label: "AirPods volume", up: Qt.Key_Left, down: Qt.Key_Right}
         ]
     }
 
@@ -34,15 +36,16 @@ TestCase {
         verify(bridge.state.demo)
         const slider = sliderFor(panel, bridge.translate(data.label))
         tryCompare(slider, "visible", true)
-        const reported = () => data.tag === "volume" ? bridge.state.volume : 100 - bridge.settings.level
+        slider.LayoutMirroring.enabled = data.up === Qt.Key_Left
+        const reported = () => data.tag.startsWith("volume") ? bridge.state.volume : 100 - bridge.settings.level
         const original = reported()
         verify(original > 0 && original < 100)
         compare(slider.value, original)
         slider.forceActiveFocus(Qt.TabFocusReason)
-        keyClick(Qt.Key_Right)
-        tryVerify(() => reported() === original + 1, 1000, "One Right press should change the confirmed value")
+        keyClick(data.up)
+        tryVerify(() => reported() === original + 1, 1000, "One press should change the confirmed value")
         tryCompare(slider, "value", original + 1)
-        keyClick(Qt.Key_Left)
+        keyClick(data.down)
         tryCompare(slider, "value", original)
         tryVerify(() => reported() === original)
     }

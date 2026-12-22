@@ -19,8 +19,9 @@ QQC.Slider {
     // Releasing at the original value can otherwise leave the handle at the last touch move.
     snapMode: QQC.Slider.SnapOnRelease
     property int repeatStep: 0
-    Keys.onLeftPressed: event => step(-1, event.isAutoRepeat)
-    Keys.onRightPressed: event => step(1, event.isAutoRepeat)
+    // Like Qt's own sliders, the handle follows the arrow in right-to-left layouts.
+    Keys.onLeftPressed: event => step(mirrored ? 1 : -1, event.isAutoRepeat)
+    Keys.onRightPressed: event => step(mirrored ? -1 : 1, event.isAutoRepeat)
     // Qt clears pressed on any key release, even while the pointer still owns the drag.
     Keys.onReleased: event => { if (pressed) event.accepted = true }
     value: targetValue
