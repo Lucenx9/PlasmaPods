@@ -428,7 +428,7 @@ async fn listen(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<(
 
 // Reporting a failed read as a missing output would end an HD microphone call,
 // and no later event is guaranteed to correct it. If retries fail too, the
-// error restarts the subscriber, which reads the output again.
+// monitor reports the output missing, then restarts and reads it again.
 async fn refresh(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<()> {
     let mut attempt = 1;
     let sink = loop {

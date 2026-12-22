@@ -943,6 +943,7 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
     Ok(())
 }
 
+mod audio_readback;
 mod listening_profiles;
 mod mpris;
 mod pulse;

@@ -69,7 +69,15 @@ impl App<'_> {
         } else {
             Sink::find(address).await?.set(&req.key, req.value).await?;
         }
-        self.sync_audio(Sink::monitored(address).await.ok().as_ref());
+        self.read_back_audio(address).await;
         Ok(())
+    }
+
+    pub(super) async fn read_back_audio(&mut self, address: bluer::Address) {
+        // Leave a missing output to the monitor. It sends no update that could
+        // correct a failed read here if the command changed nothing.
+        if let Ok(sink) = Sink::monitored(address).await {
+            self.sync_audio(Some(&sink));
+        }
     }
 }
