@@ -22,8 +22,9 @@ impl Request {
         )
     }
 
+    // Restoring the mode leaves other listening settings alone, so they can change meanwhile.
     pub(super) fn consumes_restore(&self) -> bool {
-        self.is_listening() || self.key == "restore"
+        matches!(self.control_key(), "mode" | "profileApply" | "restore")
     }
 }
 

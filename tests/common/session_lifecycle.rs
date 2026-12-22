@@ -826,6 +826,9 @@ async fn unrelated_requests_keep_pending_listening_restore() -> Result<()> {
         ("language", 2, None),
         ("clearHistory", 1, None),
         ("select", 0, Some(pair.id.clone())),
+        ("remember.level", 80, None),
+        ("remember.personal", 0, None),
+        ("conversation", 0, None),
     ] {
         let (mut req, reply) = request(key, value);
         req.target = Some(pair.id.clone());
