@@ -351,16 +351,41 @@ use tokio::{
     sync::watch,
 };
 
+#[derive(Default)]
+pub struct Output {
+    pub sink: Option<Sink>,
+    pub stereo_losses: u64,
+}
+
+impl Output {
+    pub fn stereo(&self) -> bool {
+        self.sink.as_ref().is_some_and(|s| s.stereo_a2dp)
+    }
+
+    pub fn update(&mut self, current: Option<Sink>) -> bool {
+        if self.sink == current {
+            return false;
+        }
+        let stereo = self.stereo();
+        self.sink = current;
+        // A slow receiver can miss both a loss and a recovery between reads.
+        if stereo && !self.stereo() {
+            self.stereo_losses += 1;
+        }
+        true
+    }
+}
+
 /// Stop the subscriber (and its child) when the Bluetooth session goes away.
-pub fn monitor(address: bluer::Address) -> watch::Receiver<Option<Sink>> {
-    let (tx, rx) = watch::channel(None);
+pub fn monitor(address: bluer::Address) -> watch::Receiver<Output> {
+    let (tx, rx) = watch::channel(Output::default());
     tokio::spawn(async move {
         loop {
             tokio::select! {
                 _=tx.closed()=>return,
                 _=listen(address,&tx)=>{}
             }
-            tx.send_replace(None);
+            tx.send_if_modified(|output| output.update(None));
             tokio::select! {
                 _=tx.closed()=>return,
                 _=tokio::time::sleep(Duration::from_secs(8))=>{}
@@ -370,7 +395,7 @@ pub fn monitor(address: bluer::Address) -> watch::Receiver<Option<Sink>> {
     rx
 }
 
-async fn listen(address: bluer::Address, tx: &watch::Sender<Option<Sink>>) -> Result<()> {
+async fn listen(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<()> {
     let mut child = Command::new("pactl")
         .arg("subscribe")
         .env("LC_ALL", "C")
@@ -379,20 +404,15 @@ async fn listen(address: bluer::Address, tx: &watch::Sender<Option<Sink>>) -> Re
         .spawn()?;
     let output = child.stdout.take().context("No output from pactl")?;
     let mut events = BufReader::new(output).lines();
-    tx.send_replace(Sink::monitored(address).await.ok());
+    let initial = Sink::monitored(address).await.ok();
+    tx.send_if_modified(|output| output.update(initial));
     while let Some(event) = events.next_line().await? {
         if ["on sink #", "on card #", "on server"]
             .iter()
             .any(|kind| event.contains(kind))
         {
             let current = Sink::monitored(address).await.ok();
-            tx.send_if_modified(|previous| {
-                if *previous == current {
-                    return false;
-                }
-                *previous = current;
-                true
-            });
+            tx.send_if_modified(|output| output.update(current));
         }
     }
     Ok(())

@@ -1,4 +1,4 @@
-use super::{App, Duration, Instant, Link, Request, Sink, watch};
+use super::{App, Duration, Instant, Link, Request, audio::Output, watch};
 use crate::microphone::{Mode, Phase, Request as HdRequest};
 use anyhow::{Context, Result, ensure};
 
@@ -95,6 +95,27 @@ impl App<'_> {
 }
 
 impl super::State {
+    pub(super) async fn refresh_hd_output(
+        &mut self,
+        link: &impl crate::microphone::Transport,
+        output: &watch::Receiver<Output>,
+        losses: &mut u64,
+        pending: &mut bool,
+    ) -> Result<()> {
+        let (stereo, observed) = {
+            let current = output.borrow();
+            (current.stereo(), current.stereo_losses)
+        };
+        // A loss during a blocking request still ends session-only HD, even
+        // when stereo has already returned by the time the request fails.
+        if observed != *losses {
+            *losses = observed;
+            self.refresh_microphone(link, false).await?;
+            *pending = true;
+        }
+        self.refresh_microphone(link, stereo).await
+    }
+
     pub(super) async fn refresh_microphone(
         &mut self,
         link: &impl crate::microphone::Transport,
@@ -120,9 +141,13 @@ impl super::State {
         &mut self,
         phase: Phase,
         link: &Link,
-        sink: &watch::Receiver<Option<Sink>>,
+        sink: &watch::Receiver<Output>,
     ) {
-        let playback = sink.borrow().as_ref().map_or("unknown", |s| s.playback);
+        let playback = sink
+            .borrow()
+            .sink
+            .as_ref()
+            .map_or("unknown", |s| s.playback);
         match phase {
             Phase::Starting => self.hd_playback = playback,
             Phase::NoAudio if !self.microphone.requested() => {
@@ -142,14 +167,14 @@ impl super::State {
         self.microphone.advance(phase, link).await;
     }
 
-    // The link stays up if switching or disconnecting fails. Let the saved choice return then.
+    // The link stays up if switching or disconnecting fails. Keep the mode for this link only.
     pub(super) async fn pause_hd(
         &mut self,
         link: &impl crate::microphone::Transport,
         pending: &mut bool,
     ) {
         *pending |= !self.microphone.can_enable();
-        self.microphone.stop(link).await;
+        self.microphone.pause(link).await;
     }
 
     // Losing stereo removes the source without forgetting a saved choice.
@@ -160,10 +185,19 @@ impl super::State {
             *pending = !self.microphone.offered();
             return None;
         }
+        if !*pending {
+            return None;
+        }
+        // A session-only source was already enabled on this link. Restore it
+        // immediately so it cannot silently return when a bud is put back in.
+        if self.remembered_hd.is_none() {
+            *pending = false;
+            return self.microphone.session_mode();
+        }
         // An app can open the restored input before the AACP handshake settles.
         // A missing report gets a deadline. An explicit zero waits for a bud.
         let worn = self.session.device.worn;
-        if !*pending || worn == Some(0) || (worn.is_none() && self.hd_ear_deadline.is_some()) {
+        if worn == Some(0) || (worn.is_none() && self.hd_ear_deadline.is_some()) {
             return None;
         }
         self.hd_ear_deadline = None;

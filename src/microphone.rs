@@ -80,6 +80,7 @@ pub enum Request {
 #[derive(Default)]
 pub struct Microphone {
     phase: Option<Phase>,
+    session_mode: Option<Mode>,
     worker: Option<Worker>,
     startup: Option<Arc<StartupPackets>>,
     uncertain_stop: bool,
@@ -173,11 +174,16 @@ impl Microphone {
 
     pub async fn set(&mut self, request: Request, link: Option<&Link>) -> Result<()> {
         ensure!(self.phase.is_some(), "Command unavailable");
+        if self.worker.is_none() {
+            self.session_mode = match request {
+                Request::Session(mode) => Some(mode),
+                _ => None,
+            };
+        }
         let Some(link) = link else {
-            self.phase = Some(if matches!(request, Request::Enable) {
-                Phase::Active
-            } else {
-                Phase::Off
+            self.phase = Some(match request {
+                Request::Enable | Request::Session(_) => Phase::Active,
+                _ => Phase::Off,
             });
             return Ok(());
         };
@@ -192,7 +198,7 @@ impl Microphone {
                     Request::KeepStereo | Request::Session(Mode::Stereo)
                 )
                 .then(|| link.device.address()),
-                matches!(request, Request::Session(_)),
+                self.session_mode.is_some(),
             ));
         }
         Ok(())
@@ -208,7 +214,16 @@ impl Microphone {
         }
     }
 
+    pub fn session_mode(&self) -> Option<Mode> {
+        self.session_mode
+    }
+
     pub async fn stop(&mut self, link: &impl Transport) {
+        self.session_mode = None;
+        self.pause(link).await;
+    }
+
+    pub async fn pause(&mut self, link: &impl Transport) {
         self.startup = None;
         if let Some(mut worker) = self.worker.take() {
             worker.task.abort();
