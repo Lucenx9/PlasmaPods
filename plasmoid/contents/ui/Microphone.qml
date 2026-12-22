@@ -108,8 +108,9 @@ ColumnLayout {
                         onTriggered: {
                             checked = Qt.binding(() => mic.sideIndex === index)
                             // A displayed fallback still needs an explicit choice to be saved.
-                            const unchanged = sideChoice.value === index &&
-                                (sideChoice.inFlight.length || sideChoice.pending?.state === "sent" || mic.savedSide === index)
+                            // An unconfirmed side can be sent again even if it is already saved.
+                            const unchanged = sideChoice.value === index && !sideChoice.canReselect &&
+                                (sideChoice.inFlight.length || sideChoice.pending || mic.savedSide === index)
                             if (!unchanged) sideChoice.select(index)
                         }
                     }

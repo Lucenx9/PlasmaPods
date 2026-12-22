@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A remembered HD microphone comes back after switching pairs or disconnecting fails ([#316](https://github.com/Lucenx9/PlasmaPods/pull/316)).
 - An app rule blocked while only one AirPod is worn now applies once its listening mode is available, and its warning goes away ([#314](https://github.com/Lucenx9/PlasmaPods/pull/314)).
 - `plasmapods-cli volume +5` is rejected instead of setting the volume to 5% ([#321](https://github.com/Lucenx9/PlasmaPods/pull/321)).
+- Choosing an unconfirmed microphone side again sends it to the AirPods even when it is already saved ([#327](https://github.com/Lucenx9/PlasmaPods/pull/327)).
 - `plasmapods-cli disconnect` works while the AirPods’ controls are unavailable ([#315](https://github.com/Lucenx9/PlasmaPods/pull/315)).
 - Clicking **Connect** again while the AirPods are connecting no longer reports them as disconnected ([#320](https://github.com/Lucenx9/PlasmaPods/pull/320)).
 
