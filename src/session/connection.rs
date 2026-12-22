@@ -106,6 +106,7 @@ impl LinkRetry {
 // announce the pair again.
 #[derive(Default)]
 pub(super) struct Restore {
+    adapter: Option<String>,
     pub(super) refreshing: Option<String>,
     pub(super) inactive_triggers: HashMap<String, crate::profiles::Trigger>,
     pub(super) presets: std::collections::HashSet<String>,
@@ -114,6 +115,14 @@ pub(super) struct Restore {
 }
 
 impl Restore {
+    // All pairs in a scan come from the same default adapter. Their IDs follow
+    // the headphones, but Device1 paths and Bluetooth connections do not.
+    fn changed_adapter(&self, pairs: Option<&[Pair]>) -> bool {
+        let first = pairs.unwrap_or_default().first();
+        let device = first.and_then(|pair| pair.device.as_ref());
+        matches!((self.adapter.as_deref(), device), (Some(old), Some(d)) if old != d.adapter_name())
+    }
+
     pub(super) fn observe(&mut self, pairs: &[Pair]) {
         let connected = |id: &String| pairs.iter().any(|pair| pair.connected && pair.id == *id);
         self.refreshing.take_if(|id| !connected(id));
@@ -208,9 +217,18 @@ impl App<'_> {
         retry.discovered = false;
         // The subscription still belongs to the previous selection.
         self.rearm_restore(retry);
+        if self.restore.changed_adapter(pairs.as_deref()) {
+            self.release_adapter(retry);
+        }
         let device = self.use_pairs(pairs);
+        self.restore.adapter = device.as_ref().map(|d| d.adapter_name().to_owned());
         retry.observe(device.as_ref().map(bluer::Device::address));
         device
+    }
+
+    fn release_adapter(&mut self, retry: &mut LinkRetry) {
+        *retry = LinkRetry::default();
+        self.reset("radio");
     }
 
     fn rearm_restore(&mut self, retry: &mut LinkRetry) {
@@ -282,7 +300,14 @@ impl App<'_> {
             .attempt(self.run_link(&link, disconnected, catalog))
             .await;
         self.state.microphone.stop(&link).await;
+        self.finish_link(retry);
         result
+    }
+
+    fn finish_link(&mut self, retry: &mut LinkRetry) {
+        if self.restore.adapter.is_none() {
+            self.release_adapter(retry);
+        }
     }
 
     pub(super) async fn open_link(
@@ -333,6 +358,11 @@ impl App<'_> {
 
     pub(super) fn refresh_pairs(&mut self, update: Result<Option<Vec<Pair>>>) -> bool {
         if let Ok(pairs) = &update {
+            if self.restore.changed_adapter(pairs.as_deref()) {
+                // Release the old subscription as soon as the microphone stops.
+                self.restore.adapter = None;
+                return false;
+            }
             self.restore.observe(pairs.as_deref().unwrap_or_default());
         }
         let connected = self.state.update_pairs(update);
@@ -451,34 +481,73 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn disconnect_timeout_has_a_translatable_error() -> Result<()> {
-        // bluer reads the system bus address from the environment, so isolate this test.
-        if let Ok(address) = std::env::var("PLASMAPODS_TEST_DISCONNECT_BUS") {
+    // bluer reads the system bus address from the environment, so isolate these tests.
+    async fn isolated_bluez() -> Result<Option<(Connection, bluer::Session)>> {
+        if let Ok(address) = std::env::var("PLASMAPODS_TEST_BLUEZ_BUS") {
             assert_eq!(std::env::var("DBUS_SYSTEM_BUS_ADDRESS")?, address);
             let bus = zbus::connection::Builder::address(address.as_str())
+                .name("org.bluez")
+                .serve_at(PATH, Device::Connected)
                 .build()
                 .await?;
-            let session = bluer::Session::new().await?;
-            let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
-            let error = app(&bus).disconnect(&device).await.unwrap_err();
-            assert_eq!(error.to_string(), "Disconnection timed out");
-            return Ok(());
+            return Ok(Some((bus, bluer::Session::new().await?)));
         }
         let (_daemon, address) = private_bus_address().await;
-        let _bluez = zbus::connection::Builder::address(address.as_str())
-            .name("org.bluez")
-            .serve_at(PATH, Device::Connected)
-            .build()
-            .await?;
         let status = tokio::process::Command::new(std::env::current_exe()?)
             .arg("--exact")
             .arg(std::thread::current().name().unwrap())
-            .env("PLASMAPODS_TEST_DISCONNECT_BUS", &address)
+            .env("PLASMAPODS_TEST_BLUEZ_BUS", &address)
             .env("DBUS_SYSTEM_BUS_ADDRESS", &address)
             .status()
             .await?;
         assert!(status.success());
+        Ok(None)
+    }
+
+    #[tokio::test]
+    async fn disconnect_timeout_has_a_translatable_error() -> Result<()> {
+        let Some((bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+        let error = app(&bus).disconnect(&device).await.unwrap_err();
+        assert_eq!(error.to_string(), "Disconnection timed out");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn same_pair_on_another_adapter_uses_the_new_device() -> Result<()> {
+        let Some((bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let mut app = app(&bus);
+        app.state.demo = false;
+        let mut retry = LinkRetry::default();
+        let mut pair = Pair::simulated(0, plasmapods::Model::lookup("A3048").unwrap());
+        for (adapter, fresh) in [("hci0", true), ("hci0", false), ("hci1", true)] {
+            if adapter == "hci1" {
+                bus.object_server().remove::<Device, _>(PATH).await?;
+                bus.object_server()
+                    .at(PATH.replace("hci0", "hci1"), Device::Connected)
+                    .await?;
+            }
+            pair.device = Some(session.adapter(adapter)?.device(bluer::Address([1; 6]))?);
+            let device = app
+                .select_link(Some(vec![pair.clone()]), &mut retry)
+                .unwrap();
+            retry.listen(&bus, &device).await;
+            assert!(retry.events.is_some());
+            app.sync_restore(&mut retry).await?;
+            assert_eq!(app.restore.claim(&pair.id), fresh);
+        }
+
+        // A live scan must release the old adapter even if the next scan fails.
+        assert!(app.refresh_pairs(Ok(Some(vec![pair.clone()]))));
+        pair.device = Some(session.adapter("hci0")?.device(bluer::Address([1; 6]))?);
+        assert!(!app.refresh_pairs(Ok(Some(vec![pair.clone()]))));
+        app.finish_link(&mut retry);
+        assert!(retry.events.is_none());
+        assert!(app.restore.claim(&pair.id));
         Ok(())
     }
 
