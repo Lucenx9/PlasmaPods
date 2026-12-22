@@ -109,7 +109,6 @@ impl Trigger {
     pub fn manual(&mut self) {
         // An identified app already stays suppressed until a different one plays.
         self.manual = self.last.is_none();
-        self.blocked = None;
     }
 
     pub fn change(&mut self, current: Option<String>) -> Option<&str> {
@@ -119,7 +118,6 @@ impl Trigger {
             return None;
         }
         self.last = Some(app);
-        self.blocked = None;
         self.last.as_deref().filter(|_| !manual)
     }
 }
