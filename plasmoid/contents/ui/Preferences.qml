@@ -159,13 +159,40 @@ ColumnLayout {
         text: settings.api.translate("Waiting for AirPods…")
         wrapMode: Text.Wrap
     }
+    // Keep visited pages alive for pending replies. A Loader adds a focus scope
+    // that breaks focus restoration after closing the Forget pair dialog.
+    component DeferredPage: Repeater {
+        required property bool selected
+        property bool needed: selected
+        model: 0
+        onNeededChanged: if (needed) model = 1
+    }
+
     // Hidden items can retain keyboard focus and act on the newly selected pair.
     Playback { api: settings.api; enabled: visible; visible: settings.page === "Audio"; Layout.fillWidth: true }
-    Profiles { api: settings.api; enabled: visible; visible: settings.page === "Profiles"; Layout.fillWidth: true }
-    Diagnostics { api: settings.api; enabled: visible; visible: settings.page === "Diagnostics"; Layout.fillWidth: true }
+    DeferredPage {
+        id: profiles
+        selected: settings.page === "Profiles"
+        Profiles { api: settings.api; enabled: visible; visible: profiles.selected; Layout.fillWidth: true }
+    }
+    DeferredPage {
+        id: diagnostics
+        selected: settings.page === "Diagnostics"
+        Diagnostics { api: settings.api; enabled: visible; visible: diagnostics.selected; Layout.fillWidth: true }
+    }
     Updates { api: settings.api; enabled: visible; visible: settings.page === "Updates"; Layout.fillWidth: true }
     History { api: settings.api; enabled: visible; visible: settings.page === "History"; Layout.fillWidth: true }
-    Hardware { api: settings.api; enabled: visible; visible: settings.page === "Hardware"; Layout.fillWidth: true }
-    Desktop { api: settings.api; enabled: visible; visible: settings.page === "Desktop"; Layout.fillWidth: true }
+    DeferredPage {
+        id: hardware
+        selected: settings.page === "Hardware"
+        // Older services rely on the controls to start the confirmation timers.
+        needed: selected || (!!settings.api.sent && Object.keys(settings.api.sent).length > 0)
+        Hardware { api: settings.api; enabled: visible; visible: hardware.selected; Layout.fillWidth: true }
+    }
+    DeferredPage {
+        id: desktop
+        selected: settings.page === "Desktop"
+        Desktop { api: settings.api; enabled: visible; visible: desktop.selected; Layout.fillWidth: true }
+    }
     Nearby { api: settings.api; enabled: visible; visible: settings.page === "Nearby"; Layout.fillWidth: true }
 }

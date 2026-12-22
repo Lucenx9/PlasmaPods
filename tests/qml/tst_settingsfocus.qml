@@ -70,6 +70,20 @@ TestCase {
         checkFocus("openDiagnostics")
     }
 
+    function test_dismiss_forget_returns_focus_to_button() {
+        findChild(panel, "openDiagnostics").forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        const forget = findChild(panel, "forgetPair")
+        forget.forceActiveFocus(Qt.TabFocusReason)
+        checkFocus("forgetPair")
+        keyClick(Qt.Key_Space)
+        const dialog = findChild(forget.parent, "confirmForget")
+        tryVerify(() => findChild(dialog, "cancelForget").activeFocus)
+        keyClick(Qt.Key_Escape)
+        tryCompare(dialog, "visible", false)
+        checkFocus("forgetPair")
+    }
+
     function test_return_from_short_section() {
         const entry = findChild(panel, "openHistory")
         entry.forceActiveFocus(Qt.TabFocusReason)

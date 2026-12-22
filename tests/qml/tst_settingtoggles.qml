@@ -85,6 +85,20 @@ TestCase {
         }
     }
 
+    function test_indicator_reply_while_page_is_hidden() {
+        report({revision: 1, indicator: false})
+        mouseClick(open("Desktop", "indicator"))
+        findChild(panel, "preferences").clicked()
+        replies[0]({value: "3"})
+        report({revision: 2, indicator: false})
+        const indicator = open("Desktop", "indicator")
+        verify(indicator.enabledValue)
+        report({revision: 3, indicator: true})
+        report({revision: 4, indicator: false})
+        verify(!indicator.enabledValue)
+        compare(commands, [["demo-0", "indicator", "1"]])
+    }
+
     function test_history_intermediate_report() {
         const button = open("History", "history")
         mouseClick(button)
