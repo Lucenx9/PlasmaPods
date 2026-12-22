@@ -64,7 +64,9 @@ QQC.Slider {
     onValueChanged: {
         // AT-SPI writes value directly. Bound Readings already match targetValue.
         if (pressed || value === targetValue) return
-        if (enabled && visible && pair) commit(Math.round(value))
+        // The wheel moves an unstepped slider by a fraction. That is not a new choice.
+        const amount = Math.round(value)
+        if (amount !== targetValue && enabled && visible && pair) commit(amount)
         restore()
     }
 }
