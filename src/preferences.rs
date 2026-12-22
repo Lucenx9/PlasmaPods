@@ -49,7 +49,7 @@ pub struct DevicePrefs {
 }
 
 /// Only the listening settings explicitly confirmed by a device are saved.
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 pub struct Preset {
     pub mode: u8,
     level: Option<u8>,
