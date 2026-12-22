@@ -119,7 +119,7 @@ esac
         assert value.read_text().strip() == ("true" if after_failure == "false" else after_failure)
 
 
-def failed_policy_write(write, applied=False, reads=0):
+def failed_policy_write(write, applied=False, reads=0, shell=("sh",)):
     # A timed-out wpctl can exit nonzero before or after the change applies.
     # Three failed reads in a row exhaust one lookup.
     with tempfile.TemporaryDirectory() as tmp:
@@ -151,13 +151,17 @@ echo "$3" >value
         stub_manager(tmp, "0.5.22")
         env = dict(PATH=tmp + os.pathsep + os.environ["PATH"], XDG_RUNTIME_DIR=tmp,
                    WRITE=write, APPLIED=str(int(applied)))
-        result = sp.run(["sh", GUARD], input="pause\n", capture_output=True, text=True,
+        result = sp.run([*shell, GUARD], input="pause\n", capture_output=True, text=True,
                         env=env, cwd=tmp, timeout=5)
-        case = (write, applied, reads)
+        case = (*shell, write, applied, reads)
         assert value.read_text().strip() == "true", (case, "autoswitch stayed off")
-        assert result.stdout == "locked\nready\n", (case, result)
         writes = Path(tmp, "writes").read_text().split()
-        assert write == "none" or writes.count(write) == (1 if applied else 2), (case, writes)
+        # HD can stop while the pause is failing, so only the restore retries.
+        paused = write != "false"
+        assert result.stdout == ("locked\nready\n" if paused else "locked\n"), (case, result)
+        assert writes.count("false") == 1, (case, writes)
+        if write == "true":
+            assert writes.count("true") == (1 if applied else 2), (case, writes)
 
 
 def startup_timeout():
@@ -279,11 +283,13 @@ if __name__ == "__main__":
     released_manager("0.5.21", False, initial="false")
     interrupted_policy("false")
     interrupted_policy("false (Saved: false)")
-    for write in ["false", "true"]:
-        failed_policy_write(write)
-        failed_policy_write(write, applied=True)
-        failed_policy_write(write, reads=3)
-    failed_policy_write("none", reads=3)
+    # sh is dash on Debian and Bash on Fedora, Arch and openSUSE.
+    for shell in [("sh",), ("bash", "--posix")]:
+        for write in ["false", "true"]:
+            failed_policy_write(write, shell=shell)
+            failed_policy_write(write, applied=True, shell=shell)
+            failed_policy_write(write, reads=3, shell=shell)
+        failed_policy_write("none", reads=3, shell=shell)
     build = sp.check_output(["cargo", "test", "--locked", "--bin", "plasmapods",
                              "--no-run", "--message-format=json-render-diagnostics"],
                             cwd=GUARD.parents[2], text=True)

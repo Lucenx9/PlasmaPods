@@ -11,20 +11,23 @@ setting() {
         value=$(control) || continue
         if [ "$value" != "Setting '$key' not found" ]; then
             printf '%s\n' "$value"
-            return
+            # In an EXIT trap, a bare return gives Bash the script's exit status.
+            return 0
         fi
     done
     return 1
 }
 
+# Only a restore retries errors. HD can stop while a pause is failing, and a
+# late pause would still change the policy for every headset.
 change() {
     for attempt in 1 2 3; do
         # A failed write may still have applied. A user may also have changed
         # either the runtime or the saved value. A failed read shows neither.
-        current=$(setting) || continue
+        current=$(setting) || { [ "$1" = true ] && continue; return 1; }
         [ "$current" = "$2" ] || return 0
         if [ "$1" = false ]; then trap restore EXIT; fi
-        result=$(control "$1") || continue
+        result=$(control "$1") || { [ "$1" = true ] && continue; return 1; }
         [ "$result" = "Failed to set setting '$key' to: $1" ] || return 0
         # A refused write left no override to undo. A timeout is ambiguous.
         trap - EXIT
