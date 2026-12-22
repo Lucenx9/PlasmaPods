@@ -231,7 +231,7 @@ impl App<'_> {
         let updates = catalog.updates();
         futures_util::pin_mut!(updates);
         let mut frame = [0; 4096];
-        let mut stereo = false;
+        let mut stereo_losses = 0;
         self.state.wait_for_ear_report();
         self.start_conversation(link.device.address());
         let mut battery = crate::battery_provider::Provider::new(&link.device);
@@ -275,11 +275,13 @@ impl App<'_> {
                 unavailable = battery.unavailable() => self.state.battery_unavailable = unavailable,
                 result = sink.changed() => {
                     result.context("Audio monitor stopped")?;
-                    stereo = self.sync_audio(sink.borrow_and_update().as_ref());
+                    self.sync_audio(sink.borrow_and_update().sink.as_ref());
                 }
                 _ = tokio::time::sleep_until(sync_deadline), if self.state.session.status == "sync" => self.state.session.expire()?,
             }
-            self.state.refresh_microphone(link, stereo).await?;
+            self.state
+                .refresh_hd_output(link, &sink, &mut stereo_losses, &mut startup.restore_hd)
+                .await?;
             self.restore_hd(link, &mut startup.restore_hd).await?;
             battery.update(self.state.export_battery, &self.state.session.device);
             self.publish()?;
@@ -390,7 +392,18 @@ mod tests {
 
         state.remembered_hd = None;
         state.session.device.worn = Some(0);
-        for mode in [Mode::Plain, Mode::Stereo] {
+        let data = serde_json::json!({"index":42,"name":"bluez_output.00_11_22_33_44_55.1",
+            "properties":{"bluetooth.protocol":"a2dp_sink"},"mute":false,
+            "volume":{"left":{"value":100},"right":{"value":100}}});
+        let mut output = Sink::select(&[data], "00:11:22:33:44:55").unwrap();
+        let (tx, rx) = watch::channel(audio::Output::default());
+        let mut losses = 0;
+        tx.send_if_modified(|s| s.update(Some(output.clone())));
+        for (mode, lost) in [
+            (Mode::Plain, false),
+            (Mode::Stereo, false),
+            (Mode::Plain, true),
+        ] {
             state
                 .microphone
                 .set(Request::Session(mode), None)
@@ -398,13 +411,19 @@ mod tests {
                 .unwrap();
             let mut pending = false;
             state.pause_hd(&StopLink, &mut pending).await;
-            assert_eq!(state.due_hd(&mut pending), Some(mode));
-            assert_eq!(state.due_hd(&mut pending), None);
-
-            // Losing stereo ends session-only permission.
-            state.refresh_microphone(&SilentLink, false).await.unwrap();
-            assert_eq!(state.due_hd(&mut pending), None);
-            state.refresh_microphone(&SilentLink, true).await.unwrap();
+            // A volume change is harmless. Losing stereo and getting it back
+            // while the switch is in flight ends session-only permission.
+            if lost {
+                tx.send_if_modified(|s| s.update(None));
+            }
+            output.volume += 1;
+            tx.send_if_modified(|s| s.update(Some(output.clone())));
+            state
+                .refresh_hd_output(&SilentLink, &rx, &mut losses, &mut pending)
+                .await
+                .unwrap();
+            assert!(state.microphone.can_enable());
+            assert_eq!(state.due_hd(&mut pending), (!lost).then_some(mode));
             assert_eq!(state.due_hd(&mut pending), None);
         }
     }

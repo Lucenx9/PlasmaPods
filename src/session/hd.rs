@@ -1,4 +1,4 @@
-use super::{App, Duration, Instant, Link, Request, Sink, watch};
+use super::{App, Duration, Instant, Link, Request, audio::Output, watch};
 use crate::microphone::{Mode, Phase, Request as HdRequest};
 use anyhow::{Context, Result, ensure};
 
@@ -95,6 +95,27 @@ impl App<'_> {
 }
 
 impl super::State {
+    pub(super) async fn refresh_hd_output(
+        &mut self,
+        link: &impl crate::microphone::Transport,
+        output: &watch::Receiver<Output>,
+        losses: &mut u64,
+        pending: &mut bool,
+    ) -> Result<()> {
+        let (stereo, observed) = {
+            let current = output.borrow();
+            (current.stereo(), current.stereo_losses)
+        };
+        // A loss during a blocking request still ends session-only HD, even
+        // when stereo has already returned by the time the request fails.
+        if observed != *losses {
+            *losses = observed;
+            self.refresh_microphone(link, false).await?;
+            *pending = true;
+        }
+        self.refresh_microphone(link, stereo).await
+    }
+
     pub(super) async fn refresh_microphone(
         &mut self,
         link: &impl crate::microphone::Transport,
@@ -120,9 +141,13 @@ impl super::State {
         &mut self,
         phase: Phase,
         link: &Link,
-        sink: &watch::Receiver<Option<Sink>>,
+        sink: &watch::Receiver<Output>,
     ) {
-        let playback = sink.borrow().as_ref().map_or("unknown", |s| s.playback);
+        let playback = sink
+            .borrow()
+            .sink
+            .as_ref()
+            .map_or("unknown", |s| s.playback);
         match phase {
             Phase::Starting => self.hd_playback = playback,
             Phase::NoAudio if !self.microphone.requested() => {

@@ -54,13 +54,11 @@ impl App<'_> {
         }
     }
 
-    /// Returns whether the output plays stereo A2DP.
-    pub(super) fn sync_audio(&mut self, sink: Option<&Sink>) -> bool {
+    pub(super) fn sync_audio(&mut self, sink: Option<&Sink>) {
         self.state.default_output = sink.is_some_and(|s| s.default_output);
         self.state.volume = sink.map(|s| s.volume);
         self.state.muted = sink.is_some_and(|s| s.muted);
         self.state.codec = sink.map(|s| s.codec.clone()).unwrap_or_default();
-        sink.is_some_and(|s| s.stereo_a2dp)
     }
 
     pub(super) async fn change_audio(&mut self, req: &Request, link: &Link) -> Result<()> {
