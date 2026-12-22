@@ -142,14 +142,14 @@ impl super::State {
         self.microphone.advance(phase, link).await;
     }
 
-    // The link stays up if switching or disconnecting fails. Let the saved choice return then.
+    // The link stays up if switching or disconnecting fails. Keep the mode for this link only.
     pub(super) async fn pause_hd(
         &mut self,
         link: &impl crate::microphone::Transport,
         pending: &mut bool,
     ) {
         *pending |= !self.microphone.can_enable();
-        self.microphone.stop(link).await;
+        self.microphone.pause(link).await;
     }
 
     // Losing stereo removes the source without forgetting a saved choice.
@@ -160,10 +160,19 @@ impl super::State {
             *pending = !self.microphone.offered();
             return None;
         }
+        if !*pending {
+            return None;
+        }
+        // A session-only source was already enabled on this link. Restore it
+        // immediately so it cannot silently return when a bud is put back in.
+        if self.remembered_hd.is_none() {
+            *pending = false;
+            return self.microphone.session_mode();
+        }
         // An app can open the restored input before the AACP handshake settles.
         // A missing report gets a deadline. An explicit zero waits for a bud.
         let worn = self.session.device.worn;
-        if !*pending || worn == Some(0) || (worn.is_none() && self.hd_ear_deadline.is_some()) {
+        if worn == Some(0) || (worn.is_none() && self.hd_ear_deadline.is_some()) {
             return None;
         }
         self.hd_ear_deadline = None;

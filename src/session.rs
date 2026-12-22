@@ -365,7 +365,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn saved_hd_returns_after_a_failed_switch() {
+    async fn hd_returns_after_a_failed_switch() {
         use crate::microphone::{Mode, Request, Transport};
         struct StopLink;
         impl Transport for StopLink {
@@ -386,6 +386,26 @@ mod tests {
             state.pause_hd(&StopLink, &mut pending).await;
             // The switch failed, so the same link keeps running.
             assert_eq!(state.due_hd(&mut pending), expected);
+        }
+
+        state.remembered_hd = None;
+        state.session.device.worn = Some(0);
+        for mode in [Mode::Plain, Mode::Stereo] {
+            state
+                .microphone
+                .set(Request::Session(mode), None)
+                .await
+                .unwrap();
+            let mut pending = false;
+            state.pause_hd(&StopLink, &mut pending).await;
+            assert_eq!(state.due_hd(&mut pending), Some(mode));
+            assert_eq!(state.due_hd(&mut pending), None);
+
+            // Losing stereo ends session-only permission.
+            state.refresh_microphone(&SilentLink, false).await.unwrap();
+            assert_eq!(state.due_hd(&mut pending), None);
+            state.refresh_microphone(&SilentLink, true).await.unwrap();
+            assert_eq!(state.due_hd(&mut pending), None);
         }
     }
 
