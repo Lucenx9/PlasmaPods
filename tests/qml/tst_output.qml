@@ -104,6 +104,16 @@ TestCase {
         compare(commands.length, 2)
     }
 
+    function test_held_key_waits_for_replies() {
+        keyPress(Qt.Key_Right)
+        for (let i = 0; i < 20; i++) slider.step(1, true)
+        check(52, false)
+        accept(0, 11)
+        slider.step(1, true)
+        keyRelease(Qt.Key_Right)
+        compare(commands.map(c => c.args[2]), ["51", "52", "53"])
+    }
+
     function test_sessions_data() {
         return [{tag: "switch"}, {tag: "reconnect"}, {tag: "restart"}, {tag: "output-loss"}]
     }
@@ -289,6 +299,7 @@ TestCase {
         keyPress(Qt.Key_Right)
         // Qt Quick Test cannot set the auto-repeat flag on keyPress.
         slider.step(1, true)
+        accept(0, 11)
         if (data.tag === "reconnect") snapshot(13, null, false, "demo-0", "offline")
         const pair = data.tag === "switch" ? "demo-1" : "demo-0"
         snapshot(data.tag === "restart" ? 1 : 14, 50, false, pair)
