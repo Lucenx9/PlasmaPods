@@ -59,6 +59,14 @@ TestCase {
         compare(field.Accessible.name, bridge.translate("Single press on a call"))
     }
 
+    // A custom name replaces the selected text that Qt exposes to screen readers.
+    function test_pickers_describe_their_choice() {
+        const field = findChild(page, "calls")
+        compare(field.Accessible.description, bridge.translate("Mute/unmute"))
+        report({}, {calls: 1})
+        compare(field.Accessible.description, bridge.translate("End call"))
+    }
+
     function test_picker_intermediate_reading_and_rejected_follow_up() {
         delay = true
         const field = findChild(page, "press")
