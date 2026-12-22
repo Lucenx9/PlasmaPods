@@ -268,13 +268,49 @@ async fn retrying_a_blocked_rule_respects_manual_choices_and_newer_warnings() ->
     app.state.session.report(&setting(0x0d, 4));
     app.on_application(play("music"), None, None).await;
     assert_eq!(app.state.session.pending_mode(), None);
+    Ok(())
+}
 
-    // A manual choice cancels only the blocked app's retry.
-    app.on_application(play("other"), None, None).await;
-    app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
-    app.on_application(play("music"), None, None).await;
-    app.trigger.manual();
-    app.on_application(play("game"), None, None).await;
-    assert_eq!(app.state.session.pending_mode(), Some(3));
+#[tokio::test]
+async fn cancelling_a_blocked_app_rule_clears_its_warning() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    for (action, value, expected) in [
+        ("profileDelete", 1, ""),
+        ("switch", 0, ""),
+        ("personal", 0, ""),
+        ("forgetPair", 1, ""),
+        ("profileDelete", 1, "Battery history unavailable"),
+    ] {
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        app.state
+            .session
+            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0]);
+        app.apply(&request("profileSave", 1).0, None, None).await?;
+        let (mut rule, _) = request("profileRule", 0);
+        rule.text = Some("1:music".into());
+        app.apply(&rule, None, None).await?;
+        app.state
+            .session
+            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0]);
+        app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
+        app.on_application(Some("music".into()), None, None).await;
+        assert_eq!(app.state.session.error, "Could not apply listening profile");
+
+        if !expected.is_empty() {
+            app.state.session.report_error(expected);
+        }
+        if action == "switch" {
+            app.on_application(Some("other".into()), None, None).await;
+        } else {
+            let (mut req, _) = request(action, value);
+            req.target.clone_from(&app.state.current);
+            if action == "forgetPair" {
+                req.text.clone_from(&req.target);
+            }
+            app.link_request(&req, None, None).await?;
+        }
+        assert_eq!(app.state.session.error, expected, "{action}");
+    }
     Ok(())
 }

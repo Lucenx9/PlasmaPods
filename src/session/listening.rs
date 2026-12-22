@@ -68,6 +68,14 @@ impl App<'_> {
         Ok(())
     }
 
+    pub(super) fn cancel_blocked_rule(&mut self) {
+        if self.trigger.blocked.take().is_some() {
+            self.state
+                .session
+                .resolve_error("Could not apply listening profile");
+        }
+    }
+
     pub(super) async fn edit_profile(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
         let address = self.preference_key().context("Device unavailable")?;
         let mut next = self.prefs.clone();
@@ -96,11 +104,19 @@ impl App<'_> {
         }
         let newly_assigned = self.trigger.newly_assigned(&self.state.profiles, profiles);
         self.commit_preferences(next)?;
-        self.trigger.blocked = None;
+        self.cancel_blocked_rule();
         if newly_assigned {
             self.trigger = Default::default();
         }
         Ok(())
+    }
+
+    fn new_app_rule(&mut self, app: Option<String>) -> Option<crate::preferences::Preset> {
+        let app = self.trigger.change(app)?;
+        let rule = self.state.profiles.for_app(app);
+        // A different app cancels the previous retry even if it has no rule.
+        self.cancel_blocked_rule();
+        rule
     }
 
     pub(super) async fn on_application(
@@ -110,10 +126,7 @@ impl App<'_> {
         mut startup: Option<&mut Startup>,
     ) {
         let playing = app.is_some();
-        let rule = self
-            .trigger
-            .change(app)
-            .and_then(|app| self.state.profiles.for_app(app));
+        let rule = self.new_app_rule(app);
         let first = rule.is_some();
         let Some(preset) = rule.or(self.trigger.blocked.filter(|_| playing)) else {
             return;
