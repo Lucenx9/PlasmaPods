@@ -12,11 +12,6 @@ Picker {
     onSelectionContextChanged: if (popup?.visible) popup.close()
     objectName: "pairPicker"
     Accessible.name: api.translate("Choose AirPods")
-    Accessible.onPressAction: {
-        if (!enabled || popup.visible) return
-        forceActiveFocus()
-        popup.open()
-    }
     enabled: visible && !switching
     flat: api.ready
     textRole: "name"
