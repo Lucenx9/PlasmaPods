@@ -141,18 +141,21 @@ impl App<'_> {
                 self.consume_restore(startup);
             }
         } else {
-            // Never retry a failed write or a rule that met a pending manual mode.
-            let blocked =
-                self.state.session.pending_mode().is_none() && !self.mode_available(preset);
-            if blocked {
-                self.trigger.blocked = Some(preset);
-            }
-            // Warn once while the rule waits, then again if its write fails.
-            if first || !blocked {
-                self.state
-                    .session
-                    .report_error("Could not apply listening profile");
-            }
+            self.rule_failed(preset, first);
+        }
+    }
+
+    fn rule_failed(&mut self, preset: crate::preferences::Preset, first: bool) {
+        // Never retry a failed write or a rule that met a pending manual mode.
+        let blocked = self.state.session.pending_mode().is_none() && !self.mode_available(preset);
+        self.trigger.blocked = blocked.then_some(preset);
+        // Leave newer warnings alone while the rule waits. A mode Reading clears
+        // the label, so show this one again.
+        let newer_warning = !first && !self.state.session.error.is_empty();
+        if !(blocked && newer_warning) {
+            self.state
+                .session
+                .report_error("Could not apply listening profile");
         }
     }
 }

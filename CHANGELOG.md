@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An app rule waiting for its listening mode still applies after you edit another listening profile ([#334](https://github.com/Lucenx9/PlasmaPods/pull/334)).
 - Rerunning the per-user installer replaces empty service, CLI or updater executables ([#332](https://github.com/Lucenx9/PlasmaPods/pull/332)).
 - Rerunning the per-user installer restores a missing or empty widget entry point or keyboard shortcut file ([#331](https://github.com/Lucenx9/PlasmaPods/pull/331)).
+- The listening profile warning stays while an app rule is still waiting for its listening mode ([#339](https://github.com/Lucenx9/PlasmaPods/pull/339)).
 - Controls recover when the same AirPods reconnect through a different Bluetooth adapter between scans ([#330](https://github.com/Lucenx9/PlasmaPods/pull/330)).
 - The listening profile warning goes away when a blocked app rule is cancelled ([#329](https://github.com/Lucenx9/PlasmaPods/pull/329)).
 - An HD microphone enabled for the current session returns if switching pairs or disconnecting fails ([#328](https://github.com/Lucenx9/PlasmaPods/pull/328)).

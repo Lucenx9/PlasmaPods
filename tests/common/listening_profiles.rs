@@ -361,3 +361,28 @@ async fn editing_another_profile_keeps_a_blocked_app_rule() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_blocked_rule_keeps_its_warning_after_a_mode_reading() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    let mode = |value| [4, 0, 4, 0, 9, 0, 0x0d, value, 0, 0, 0];
+    app.state.session.report(&mode(2));
+    app.apply(&request("profileSave", 1).0, None, None).await?;
+    let (mut rule, _) = request("profileRule", 0);
+    rule.text = Some("1:music".into());
+    app.apply(&rule, None, None).await?;
+    app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
+    let warning = "Could not apply listening profile";
+    // The AirPods switch to Transparency on their own with one bud in.
+    for _ in 0..2 {
+        app.state.session.report(&mode(3));
+        app.on_application(Some("music".into()), None, None).await;
+        assert_eq!(app.state.session.error, warning);
+    }
+    app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
+    app.on_application(Some("music".into()), None, None).await;
+    assert_eq!(app.state.session.error, "");
+    Ok(())
+}
