@@ -28,14 +28,13 @@ TestCase {
     }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
     Pods.Preferences { id: index; api: bridge; visible: false }
-    SignalSpy { id: clicks; signalName: "clicked" }
 
     function initTestCase() { tryCompare(demo, "ready", true) }
     function cleanup() { answer = true; bridge.state = {}; panel.preferences = false }
 
     function views() {
         const rows = ["", "Settings", ...index.pages.map(page => page[0])].map(page => ["full", page])
-        return rows.concat([["demo", "Audio"], ["chooser", "Audio"], ["offline", ""]])
+        return rows.concat([["demo", "Audio"], ["chooser", "Audio"], ["recording", ""], ["offline", ""]])
             .map(([variant, page]) => ({tag: variant + " " + (page || "Panel"), variant, page}))
     }
 
@@ -44,6 +43,7 @@ TestCase {
         const state = JSON.parse(JSON.stringify(demo.state))
         state.revision = revision
         if (variant === "demo") return state
+        if (variant === "recording") return Object.assign(state, {hdMic: "active"})
         const id = state.current
         state.keyRemovals = {[id]: "failed"}
         state.nearby_ids = [id]
@@ -70,31 +70,39 @@ TestCase {
         return found
     }
     function label(item) { return item.Accessible.name || (item instanceof T.AbstractButton ? item.text : "") }
-    function describe(item) { return (item.objectName || item.toString()) + " \"" + label(item) + "\"" }
+    function describe(item) { return item.objectName + " \"" + label(item) + "\"" }
 
     function open(view) {
         bridge.state = {}
         panel.preferences = false
         bridge.state = snapshot(view.variant, 5)
         if (view.page) panel.preferences = true
-        if (view.page && view.page !== "Settings") findChild(panel, "open" + view.page).clicked()
+        const entry = findChild(panel, "open" + view.page)
+        if (entry) entry.clicked()
         if (view.variant === "chooser") findChild(panel, "retryHD").clicked()
         // Positions settle on polish. Rendering each frame would take most of the run.
         while (isPolishScheduled(panel.Window.window)) waitForPolish(panel.Window.window, 1000)
+        verify(!entry?.visible, "The page did not open")
+        verify(controls().some(item => item.objectName !== "preferences"), "The page has no controls of its own")
     }
+    // The replacement service reports the same pair from a lower revision.
+    function restart(view) { bridge.state = snapshot(view.variant, 1) }
     function each(view, use) {
         open(view)
         const items = controls()
-        verify(items.length > 0, "No controls found")
         for (let i = 0; i < items.length; i++) {
-            // The previous control can open another page or rebuild this one.
+            // Drop what the previous control left behind. It can also open another page or rebuild this one.
+            restart(view)
+            bridge.state = snapshot(view.variant, 5)
             const now = controls()
-            if (now.length === items.length && now.every((item, k) => item === items[k]))
-                bridge.state = snapshot(view.variant, 5)
-            else open(view)
+            if (now.length !== items.length || now.some((item, k) => item !== items[k])) open(view)
             const item = controls()[i]
             commands = []
-            if (item.enabled && !(item instanceof TextInput || item instanceof TextEdit)) use(item, describe(item))
+            if (item instanceof TextInput || item instanceof TextEdit) continue
+            if (item.enabled) use(item, describe(item))
+            // These wait for a draft. Any other disabled control would go unchecked.
+            else verify(["applyCycle", "saveRule", "rename"].includes(item.objectName) || view.variant === "demo",
+                        "Disabled: " + describe(item))
         }
     }
 
@@ -115,6 +123,8 @@ TestCase {
 
     function test_actions_data() { return views() }
     function test_actions(view) {
+        // Without a reply, the control keeps showing the new choice.
+        answer = false
         each(view, (item, name) => {
             if (item instanceof T.ComboBox) {
                 item.Accessible.pressAction()
@@ -122,17 +132,26 @@ TestCase {
                 item.popup.close()
                 tryCompare(item.popup, "visible", false, 1000)
             } else if (item instanceof T.Slider) {
+                const reported = item.value
                 item.Accessible.increaseAction()
+                compare(item.value, reported + 1, name)
                 item.Accessible.decreaseAction()
+                compare(item.value, reported, name)
                 compare(commands.length, 2, name)
-            } else {
-                // Qt itself presses a plain Button. Other types and roles need a handler.
-                if (item instanceof T.Button && [Accessible.NoRole, Accessible.Button].includes(item.Accessible.role)) return
-                clicks.target = item
-                clicks.clear()
-                if (isToggle(item)) item.Accessible.toggleAction()
-                else item.Accessible.pressAction()
-                compare(clicks.count, 1, name)
+            } else if (isToggle(item)) {
+                const checked = item.checked
+                item.Accessible.toggleAction()
+                compare(item.checked, item.Accessible.role === Accessible.RadioButton || !checked, name)
+            } else if (item.Accessible.role === Accessible.ButtonMenu) {
+                item.Accessible.pressAction()
+                const menu = Array.from(item.resources).find(child => child instanceof T.Menu)
+                tryCompare(menu, "opened", true, 1000, name)
+                menu.close()
+                tryCompare(menu, "visible", false, 1000)
+            } else if (!(item instanceof T.Button)) {
+                // Qt itself presses a plain Button. The entries that open a page need a handler.
+                item.Accessible.pressAction()
+                verify(!item.visible, name)
             }
         })
     }
@@ -142,28 +161,30 @@ TestCase {
         each(view, (item, name) => {
             mousePress(item)
             verify(item.pressed, "Not pressed: " + name)
-            // The replacement service reports the same pair from a lower revision.
-            bridge.state = snapshot(view.variant, 1)
+            restart(view)
             mouseRelease(item)
             compare(commands, [], name)
             if (item instanceof T.ComboBox) item.popup.close()
         })
     }
 
+    // Compare the whole page: a request can lock or change other controls too.
+    function shown() {
+        return controls().map(item => [describe(item), item.enabled, item.checked, item.value, item.currentIndex].join(" "))
+    }
     function test_restart_drops_unanswered_choices_data() { return views() }
     function test_restart_drops_unanswered_choices(view) {
         answer = false
+        open(view)
+        restart(view)
+        const expected = shown()
         each(view, (item, name) => {
-            const property = item instanceof T.ComboBox ? "currentIndex" : item instanceof T.Slider ? "value"
-                : isToggle(item) ? "checked" : ""
-            if (!property) return
-            const reported = item[property]
-            if (item instanceof T.ComboBox) item.activated((reported + 1) % item.count)
+            if (item instanceof T.ComboBox) item.activated((item.currentIndex + 1) % item.count)
             else if (item instanceof T.Slider) item.Accessible.increaseAction()
-            else item.Accessible.toggleAction()
+            else item.clicked()
             if (!commands.length) return
-            bridge.state = snapshot(view.variant, 1)
-            compare(item[property], reported, name)
+            restart(view)
+            compare(shown(), expected, name)
         })
     }
 }
