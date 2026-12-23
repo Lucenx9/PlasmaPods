@@ -205,16 +205,17 @@ impl App<'_> {
 
     // An AACP retry on the same Bluetooth link keeps profile and device changes.
     pub(super) async fn replay_saved(&mut self, link: Option<&Link>, startup: &mut Startup) {
+        if !self.pair_restore().microphone_done {
+            self.pair_restore().microphone_done = self.restore_microphone_side(link).await;
+        }
         let restore = self.restore.pair(self.state.current.as_deref());
         if restore.replayed {
             // Stem presses need local consent even when no write is due.
             self.state.session.device.stem = restore.stem;
         } else {
-            // A failed microphone write leaves the next AACP session to replay again.
-            let replayed = self.restore_microphone_side(link).await;
             let waiting = self.saved_device_controls();
             let restore = self.pair_restore();
-            restore.replayed = replayed;
+            restore.replayed = true;
             restore.waiting = waiting;
             // A full replay starts again from the saved choices.
             restore.stem = false;
@@ -253,6 +254,7 @@ impl App<'_> {
             self.state.session.resolve(Warning::Controls);
         }
         if side_done {
+            restore.microphone_done = true;
             self.state.session.resolve(Warning::MicrophoneSide);
         }
     }
