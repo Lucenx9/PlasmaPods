@@ -44,7 +44,7 @@ async fn save_failure_after_control_write() -> Result<()> {
         app.publish()?;
         let (mut req, reply) = request(command, 0);
         req.target = Some(pair.id);
-        let mut startup = app.startup()?;
+        let mut startup = Startup::default();
         app.request(req, None, &mut startup).await?;
         let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
         let result = reply.await?.map_err(|error| error.to_string());
@@ -136,15 +136,14 @@ async fn scheduled_mode_restore_keeps_the_microphone_save_warning() -> Result<()
         .session
         .report(&[4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0])
         .unwrap();
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     app.schedule_restore(&mut startup);
     let (mut req, reply) = request("microphone", 0);
     req.target = Some(pair.id);
     app.request(req, None, &mut startup).await?;
     assert_eq!(reply.await??, 1);
     assert!(startup.restore_at.is_some());
-    app.consume_restore(&mut startup);
-    app.restore_listening(None).await;
+    app.restore_listening(&mut startup, None).await;
     app.publish()?;
     let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
     assert_eq!(state["device"]["pendingEdits"]["microphone"]["value"], 0);
@@ -426,7 +425,7 @@ async fn forgetting_the_pair_clears_its_save_warnings() -> Result<()> {
     assert!(app.erase_pair(&req, None).await.is_err());
     assert_eq!(app.state.session.error, "Could not save settings");
     fs::remove_file(blocker)?;
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     app.request(req, None, &mut startup).await?;
     reply.await??;
     let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;

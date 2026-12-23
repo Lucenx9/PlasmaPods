@@ -1,5 +1,6 @@
 use super::{App, Preferences, Request};
 use anyhow::{Context, Result, ensure};
+use plasmapods::Warning;
 
 impl App<'_> {
     pub(super) fn apply_preferences(&mut self) {
@@ -19,6 +20,9 @@ impl App<'_> {
             .unwrap_or_default();
         self.state.osd = prefs.osd;
         self.state.proximity = prefs.proximity;
+        if !prefs.proximity {
+            self.state.session.resolve(Warning::ProximityKeys);
+        }
         self.state.lid_popup = prefs.proximity && prefs.lid_popup;
         self.state.pause_last = prefs.pause_last;
         self.state.duck_mode = prefs.duck_mode;

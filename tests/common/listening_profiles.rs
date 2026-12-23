@@ -1,4 +1,4 @@
-use super::{Model, Pair, Result, app, private_bus, ready_pair, request};
+use super::{Model, Pair, Result, Startup, app, private_bus, ready_pair, request};
 
 #[tokio::test]
 async fn profile_apply_replaces_pending_zero_without_saving_over_it() -> Result<()> {
@@ -53,7 +53,7 @@ async fn pinned_restore_preserves_pending_off_and_zero() -> Result<()> {
     session.expire_edits(session.edit_deadline().unwrap());
     session.sent("level", 0);
 
-    app.restore_listening(None).await;
+    app.restore_listening(&mut Startup::default(), None).await;
     let edits = &app.state.session.device.pending_edits;
     assert_eq!(edits.control("personal"), Some(0));
     assert!(edits.is_unconfirmed("personal"));
@@ -247,7 +247,7 @@ async fn retrying_a_blocked_rule_respects_manual_choices_and_newer_warnings() ->
     // The choice made before Music started settles while the rule waits.
     let session = &mut app.state.session;
     session.report(&setting(0x26, 2));
-    session.report_error("Battery history unavailable");
+    session.warn(plasmapods::Warning::History);
     app.on_application(play("music"), None, None).await;
     assert_eq!(app.state.session.error, "Battery history unavailable");
     app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
@@ -272,14 +272,19 @@ async fn retrying_a_blocked_rule_respects_manual_choices_and_newer_warnings() ->
 }
 
 #[tokio::test]
-async fn cancelling_a_blocked_app_rule_clears_its_warning() -> Result<()> {
+async fn cancelling_an_app_rule_clears_its_warning() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
-    for (action, value, expected) in [
-        ("profileDelete", 1, ""),
-        ("switch", 0, ""),
-        ("personal", 0, ""),
-        ("forgetPair", 1, ""),
-        ("profileDelete", 1, "Battery history unavailable"),
+    let history = "Battery history unavailable";
+    for (action, value, blocked, expected) in [
+        ("profileDelete", 1, true, ""),
+        ("switch", 0, true, ""),
+        ("personal", 0, true, ""),
+        ("forgetPair", 1, true, ""),
+        ("profileDelete", 1, true, history),
+        // A failed write is not retried, but its warning also belongs to the rule.
+        ("profileDelete", 1, false, ""),
+        ("switch", 0, false, ""),
+        ("forgetPair", 1, false, ""),
     ] {
         let mut app = app(&bus);
         ready_pair(&mut app, Model::lookup("A3048").unwrap());
@@ -297,8 +302,11 @@ async fn cancelling_a_blocked_app_rule_clears_its_warning() -> Result<()> {
         app.on_application(Some("music".into()), None, None).await;
         assert_eq!(app.state.session.error, "Could not apply listening profile");
 
+        if !blocked {
+            app.trigger.blocked = None;
+        }
         if !expected.is_empty() {
-            app.state.session.report_error(expected);
+            app.state.session.warn(plasmapods::Warning::History);
         }
         if action == "switch" {
             app.on_application(Some("other".into()), None, None).await;
@@ -310,7 +318,7 @@ async fn cancelling_a_blocked_app_rule_clears_its_warning() -> Result<()> {
             }
             app.link_request(&req, None, None).await?;
         }
-        assert_eq!(app.state.session.error, expected, "{action}");
+        assert_eq!(app.state.session.error, expected, "{action} {blocked}");
     }
     Ok(())
 }
@@ -376,13 +384,61 @@ async fn a_blocked_rule_keeps_its_warning_after_a_mode_reading() -> Result<()> {
     app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
     let warning = "Could not apply listening profile";
     // The AirPods switch to Transparency on their own with one bud in.
-    for _ in 0..2 {
-        app.state.session.report(&mode(3));
-        app.on_application(Some("music".into()), None, None).await;
-        assert_eq!(app.state.session.error, warning);
-    }
+    app.state.session.report(&mode(3));
+    app.on_application(Some("music".into()), None, None).await;
+    assert_eq!(app.state.session.error, warning);
+    // The next poll of the playing app is seconds away.
+    app.state.session.report(&mode(3));
+    assert_eq!(app.state.session.error, warning);
+    // Matching Readings do not end the retry, so they do not clear its warning.
     app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
+    app.state.session.report(&mode(2));
+    app.update_readings(&mode(2));
+    assert_eq!(app.state.session.error, warning);
     app.on_application(Some("music".into()), None, None).await;
     assert_eq!(app.state.session.error, "");
+    Ok(())
+}
+
+#[tokio::test]
+async fn choosing_the_settings_of_a_failed_rule_clears_its_warning() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let setting = |id, value| [4, 0, 4, 0, 9, 0, id, value, 0, 0, 0];
+    let (cancelling, transparency) = (setting(0x0d, 2), setting(0x0d, 3));
+    let (loud, quiet) = (setting(0x2e, 80), setting(0x2e, 20));
+    let warning = "Could not apply listening profile";
+    // The rule leaves out a level that is still being changed.
+    for level_pending in [false, true] {
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        app.state.session.report(&cancelling);
+        app.state.session.report(&loud);
+        app.apply(&request("profileSave", 1).0, None, None).await?;
+        let (mut rule, _) = request("profileRule", 0);
+        rule.text = Some("1:music".into());
+        app.apply(&rule, None, None).await?;
+        app.state.session.report(&quiet);
+        if level_pending {
+            app.state.session.sent("level", 20);
+        }
+        // A pending mode makes the rule fail for good.
+        app.state.session.sent("mode", 3);
+        app.on_application(Some("music".into()), None, None).await;
+        assert_eq!(app.state.session.error, warning);
+
+        let level = if level_pending { quiet } else { loud };
+        let steps = [
+            // Every Reading matches, but another mode is still on its way.
+            (level, warning),
+            (transparency, warning),
+            (cancelling, ""),
+        ];
+        for (step, (frame, error)) in steps.into_iter().enumerate() {
+            app.state.session.report(&frame);
+            app.update_readings(&frame);
+            let session = &app.state.session;
+            assert_eq!(session.error, error, "{level_pending} {step}");
+        }
+    }
     Ok(())
 }

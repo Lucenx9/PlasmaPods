@@ -1,6 +1,7 @@
 use super::{App, Link, Request, Startup};
 use crate::preferences::Controls;
 use anyhow::{Context, Result};
+use plasmapods::Warning;
 use tokio::time::{Duration, Instant};
 
 impl Request {
@@ -25,18 +26,6 @@ impl Request {
     // Restoring the mode leaves other listening settings alone, so they can change meanwhile.
     pub(super) fn consumes_restore(&self) -> bool {
         matches!(self.control_key(), "mode" | "profileApply" | "restore")
-    }
-}
-
-impl Startup {
-    pub(super) fn cancel_deferred(&mut self, key: &str) {
-        self.deferred.remove(key);
-        if key == "one" {
-            self.one_at = None;
-        }
-        if key == "allowOff" {
-            self.deferred.remove("cycle");
-        }
     }
 }
 
@@ -120,7 +109,8 @@ impl App<'_> {
             && state
                 .current
                 .as_ref()
-                .is_some_and(|id| self.restore.controls.contains_key(id))
+                .and_then(|id| self.restore.pairs.get(id))
+                .is_some_and(|pair| pair.replayed)
     }
 
     // Requesting notifications again may elicit otherwise missing reports.
@@ -142,9 +132,7 @@ impl App<'_> {
 
     pub(super) async fn after_request(&mut self, req: &Request, quit: bool, startup: &mut Startup) {
         if req.key == "forgetPair" {
-            startup.deferred.clear();
             startup.one_at = None;
-            self.finish_replay(startup);
             self.consume_restore(startup);
             return;
         }
@@ -153,8 +141,21 @@ impl App<'_> {
         } else if !quit {
             self.schedule_restore(startup);
         }
-        startup.cancel_deferred(req.control_key());
-        self.finish_replay(startup);
+        match req.control_key() {
+            "one" => startup.one_at = None,
+            // The saved cycle may need the Off permission just changed.
+            "allowOff" => {
+                self.pair_restore().waiting.remove("cycle");
+            }
+            // Pinning or unpinning can replace a choice that is still waiting.
+            "restore" => {
+                let saved = self.saved_choices();
+                let waiting = &mut self.pair_restore().waiting;
+                waiting.retain(|key, value| saved.get(key) == Some(value));
+            }
+            _ => {}
+        }
+        self.resolve_replay_warning();
         match req.key.as_str() {
             "duck" | "duckMode" | "duckResume" => self.restore_volume().await,
             "pauseLast" => self.playback.cancel_resume(),
@@ -162,8 +163,8 @@ impl App<'_> {
         }
     }
 
-    pub(super) fn schedule_restore(&self, startup: &mut Startup) {
-        if !startup.allow_restore || self.state.session.device.model.is_none() {
+    pub(super) fn schedule_restore(&mut self, startup: &mut Startup) {
+        if self.pair_restore().mode_done || self.state.session.device.model.is_none() {
             return;
         }
         // Late reports can unlock the saved mode. Start the settling interval once
@@ -196,55 +197,55 @@ impl App<'_> {
 
     // An AACP retry on the same Bluetooth link keeps profile and device changes.
     pub(super) async fn replay_saved(&mut self, link: Option<&Link>, startup: &mut Startup) {
-        let Some(id) = self.state.current.as_deref() else {
-            return;
-        };
-        if let Some((deferred, stem)) = self.restore.controls.get(id) {
+        let restore = self.restore.pair(self.state.current.as_deref());
+        if restore.replayed {
             // Stem presses need local consent even when no write is due.
-            self.state.session.device.stem = *stem;
-            startup.deferred.clone_from(deferred);
-            startup.replaying = true;
+            self.state.session.device.stem = restore.stem;
         } else {
             // A failed microphone write leaves the next AACP session to replay again.
-            startup.replaying = self.restore_microphone_side(link).await;
-            startup.deferred = self.saved_device_controls();
+            let replayed = self.restore_microphone_side(link).await;
+            let waiting = self.saved_device_controls();
+            let restore = self.pair_restore();
+            restore.replayed = replayed;
+            restore.waiting = waiting;
+            // A full replay starts again from the saved choices.
+            restore.stem = false;
         }
         // The initial one-AirPod Reading can already be queued behind the model.
-        if startup.deferred.contains_key("one") && self.state.session.device.supports("one") {
+        if self.pair_restore().waiting.contains_key("one")
+            && self.state.session.device.supports("one")
+        {
             startup.one_at = Some(Instant::now() + Duration::from_millis(350));
         }
-        self.retry_deferred(startup, link).await;
+        self.retry_waiting(startup, link).await;
     }
 
     pub(super) async fn restore_one(&mut self, startup: &mut Startup, link: Option<&Link>) {
         startup.one_at = None;
-        if let Some((key, value)) = startup.deferred.remove_entry("one")
+        if let Some((key, value)) = self.pair_restore().waiting.remove_entry("one")
             && self.state.saved_controls.get(&key) == Some(&value)
         {
-            let retry = self
+            let failed = self
                 .replay_controls(Controls::from([(key, value)]), link)
                 .await;
-            startup.deferred.extend(retry);
+            self.pair_restore().waiting.extend(failed);
         }
-        self.finish_replay(startup);
+        self.resolve_replay_warning();
     }
 
-    // An AACP retry on this Bluetooth link may retry only the remaining choices.
-    pub(super) fn finish_replay(&mut self, startup: &mut Startup) {
-        if !startup.replaying {
-            return;
-        }
+    pub(super) fn resolve_replay_warning(&mut self) {
         let device = &self.state.session.device;
-        // Choices the AirPods cannot take yet never raised the warning.
+        let restore = self.restore.pair(self.state.current.as_deref());
+        // A choice the AirPods cannot take right now waits without a warning.
         let unsent = |(key, value): (&String, &u8)| device.command(key, *value).is_some();
-        if !startup.deferred.iter().any(unsent) {
-            self.state.session.resolve_error("Could not send command");
+        let controls_done = !restore.waiting.iter().any(unsent);
+        let side = self.state.microphone_side;
+        let side_done = side.is_none() || device.settings.get("microphone") == side.as_ref();
+        if controls_done {
+            self.state.session.resolve(Warning::Controls);
         }
-        let replay = (startup.deferred.clone(), self.state.session.device.stem);
-        if let Some(id) = &self.state.current
-            && self.restore.controls.get(id) != Some(&replay)
-        {
-            self.restore.controls.insert(id.clone(), replay);
+        if side_done {
+            self.state.session.resolve(Warning::MicrophoneSide);
         }
     }
 
@@ -269,20 +270,24 @@ impl App<'_> {
             .await
     }
 
-    pub(super) async fn retry_deferred(&mut self, startup: &mut Startup, link: Option<&Link>) {
-        let mut choices = std::mem::take(&mut startup.deferred);
+    pub(super) async fn retry_waiting(&mut self, startup: &mut Startup, link: Option<&Link>) {
+        let mut choices = std::mem::take(&mut self.pair_restore().waiting);
+        if choices.is_empty() {
+            return;
+        }
         // Preferences can be erased even if deleting a separate history file failed.
         let saved = self.saved_device_controls();
         choices.retain(|key, value| saved.get(key) == Some(value));
         if self.state.session.device.settings.contains_key("one") {
             startup.one_at = None;
         }
-        let waiting = startup.one_at.and_then(|_| choices.remove_entry("one"));
-        startup.deferred = self.replay_controls(choices, link).await;
-        startup.deferred.extend(waiting);
+        let one = startup.one_at.and_then(|_| choices.remove_entry("one"));
+        let mut waiting = self.replay_controls(choices, link).await;
+        waiting.extend(one);
+        self.pair_restore().waiting = waiting;
     }
 
-    fn can_defer(&self, key: &str, value: u8) -> bool {
+    fn can_wait(&self, key: &str, value: u8) -> bool {
         const OFF: u8 = 1;
         let device = &self.state.session.device;
         match key {
@@ -301,14 +306,8 @@ impl App<'_> {
         }
     }
 
-    fn defer_control(&self, deferred: &mut Controls, key: String, value: u8) {
-        if self.can_defer(&key, value) {
-            deferred.insert(key, value);
-        }
-    }
-
     async fn replay_controls(&mut self, choices: Controls, link: Option<&Link>) -> Controls {
-        let mut deferred = Controls::new();
+        let mut waiting = Controls::new();
         // Sorted keys apply allowOff before cycle. Only a report can unlock Off or optimized.
         for (key, value) in choices {
             let device = &self.state.session.device;
@@ -316,15 +315,15 @@ impl App<'_> {
                 continue;
             }
             if device.command(&key, value).is_none() {
-                self.defer_control(&mut deferred, key, value);
+                waiting.extend(self.can_wait(&key, value).then_some((key, value)));
                 continue;
             }
             if self.control(&key, value, link).await.is_err() {
-                self.state.session.report_error("Could not send command");
+                self.state.session.warn(Warning::Controls);
                 // The next report or AACP session retries the write.
-                deferred.insert(key, value);
+                waiting.insert(key, value);
             }
         }
-        deferred
+        waiting
     }
 }

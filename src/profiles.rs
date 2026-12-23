@@ -97,6 +97,8 @@ pub struct Trigger {
     manual: bool,
     // What is left to apply for the current app once its mode is available.
     pub blocked: Option<Preset>,
+    // What the last failed rule tried to apply. It is never retried.
+    pub failed: Option<Preset>,
 }
 
 impl Trigger {

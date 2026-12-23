@@ -256,6 +256,20 @@ pub struct Link {
     socket: std::sync::Arc<SeqPacket>,
 }
 impl Link {
+    // Frames sent on this link reach the returned socket. Shutting it down makes every
+    // send fail at once. If it is dropped, later sends look unready and retry for a second.
+    #[cfg(test)]
+    pub fn local(device: Device) -> std::io::Result<(Self, std::os::unix::net::UnixDatagram)> {
+        use std::os::{fd::IntoRawFd, unix::net::UnixDatagram};
+        let (local, peer) = UnixDatagram::pair()?;
+        local.set_nonblocking(true)?;
+        peer.set_nonblocking(true)?;
+        // SAFETY: into_raw_fd hands over the only owner of this open descriptor.
+        let socket = unsafe { SeqPacket::from_raw_fd(local.into_raw_fd()) }?;
+        let socket = socket.into();
+        Ok((Self { device, socket }, peer))
+    }
+
     pub async fn open(device: Device) -> Result<Self> {
         let address = SocketAddr::new(device.address(), AddressType::BrEdr, 0x1001);
         let link = Self {

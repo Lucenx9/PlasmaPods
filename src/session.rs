@@ -150,11 +150,8 @@ async fn wait_until(deadline: Option<Instant>) {
 #[derive(Default)]
 struct Startup {
     subscribed: bool,
-    deferred: crate::preferences::Controls,
     one_at: Option<Instant>,
-    allow_restore: bool,
     restore_at: Option<Instant>,
-    replaying: bool,
     restore_hd: bool,
 }
 
@@ -239,7 +236,10 @@ impl App<'_> {
         let applications = crate::profiles::applications(self.bus, link.device.address());
         futures_util::pin_mut!(applications);
         let sync_deadline = Instant::now() + Duration::from_secs(12);
-        let mut startup = self.startup()?;
+        let mut startup = Startup {
+            restore_hd: true,
+            ..Startup::default()
+        };
         loop {
             tokio::select! {
                 n = self.state.microphone.input().control(link, &mut frame) => {
@@ -254,8 +254,7 @@ impl App<'_> {
                 _ = wait_until(self.edit_deadline()) => self.expire_edits(),
                 _ = wait_until(startup.one_at) => self.restore_one(&mut startup, Some(link)).await,
                 _ = wait_until(startup.restore_at) => {
-                    self.consume_restore(&mut startup);
-                    self.restore_listening(Some(link)).await;
+                    self.restore_listening(&mut startup, Some(link)).await;
                 }
                 Some(req) = self.rx.recv() => {
                     if self.request(req, Some(link), &mut startup).await? {return Ok(());}
@@ -303,7 +302,7 @@ impl App<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{lifecycle::claim, *};
 
     struct SilentLink;
     impl crate::microphone::Transport for SilentLink {
@@ -469,14 +468,14 @@ mod tests {
     fn only_a_bluetooth_reconnect_rearms_the_preset() {
         let mut pair = Pair::simulated(0, Model::lookup("A3048").unwrap());
         let mut presets = Restore::default();
-        assert!(presets.claim(&pair.id));
+        assert!(claim(&mut presets, &pair.id));
         presets.observe(std::slice::from_ref(&pair));
-        assert!(!presets.claim(&pair.id));
+        assert!(!claim(&mut presets, &pair.id));
         pair.connected = false;
         presets.observe(&[pair.clone()]);
         pair.connected = true;
         presets.observe(std::slice::from_ref(&pair));
-        assert!(presets.claim(&pair.id));
+        assert!(claim(&mut presets, &pair.id));
     }
 
     #[test]

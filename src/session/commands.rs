@@ -1,5 +1,6 @@
 use super::{App, Link, Request, Startup, State};
 use anyhow::{Context, Result, ensure};
+use plasmapods::Warning;
 
 impl State {
     // A second click can wait in the queue until the first one has connected the pair.
@@ -138,7 +139,7 @@ impl App<'_> {
         }
         self.apply(req, link, startup).await?;
         if self.state.profiles.automated() && req.is_listening() {
-            self.cancel_blocked_rule();
+            self.cancel_rule();
             self.trigger.manual();
         }
         Ok(req.key == "disconnect")
@@ -166,7 +167,7 @@ impl App<'_> {
                 self.hd_request(req, link).await
             }
             ("profileApply", _) => {
-                self.apply_preset(self.state.profiles.get(req.value)?, link, startup)
+                self.apply_preset(self.state.profiles.get(req.value)?, link)
                     .await
             }
             ("profileSave" | "profileDelete" | "profileRule" | "profileDetect", _) => {
@@ -181,6 +182,7 @@ impl App<'_> {
                 link.send(crate::proximity::REQUEST)
                     .await
                     .context("Could not request proximity keys")?;
+                self.state.session.resolve(Warning::ProximityKeys);
                 self.preference(&req.key, req.value)
             }
             (
@@ -278,6 +280,12 @@ impl App<'_> {
         send(&frame).await.context("Could not send command")?;
         if key == "mode" {
             self.state.save_pending_mode = None;
+        }
+        let restore = self.pair_restore();
+        // Any write that goes out replaces a saved choice still waiting to be restored.
+        restore.waiting.remove(key);
+        if key == "stem" {
+            restore.stem = value == 1;
         }
         if !self.state.demo || key == "stem" {
             self.state.session.sent(key, value);

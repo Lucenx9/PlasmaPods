@@ -1,0 +1,23 @@
+# One restore record per pair
+
+After a Bluetooth reconnect the session restores the saved listening mode and controls, once. The Bluetooth connection outlives the AACP sockets it carries, so a retried AACP session must send only what is still missing and leave later changes alone.
+
+That progress used to be split between maps kept for the Bluetooth connection and a working copy kept for each AACP session. Every step that sent, cancelled or replaced a choice had to copy one into the other. A forgotten copy brought back a setting that a profile had just replaced ([#304](https://github.com/Lucenx9/PlasmaPods/pull/304), [#306](https://github.com/Lucenx9/PlasmaPods/pull/306)).
+
+`Restore` now keeps one `PairRestore` for each connected pair. It is the only place that says what is left to restore, and it goes away when the pair disconnects or reconnects.
+
+- **`waiting`** holds the saved controls that failed to send or that the AirPods could not take yet. A control leaves it when any write for that control goes out. It also leaves when an applied profile matches its Reading, when the saved choice changes or when the pair is forgotten.
+- **`mode_done`** covers the saved mode. The mode waits for its Reading and permissions and for a short settling interval, so it is not in `waiting`. It is done once the write goes out, the Reading already matches or an explicit choice replaces it. A failed write leaves it due.
+
+`Startup` keeps only what ends with the AACP session: its timers, the subscription and the HD microphone restore.
+
+## Kept separate
+
+- A **Pending edit** starts when a write goes out, which is where a restore ends ([ADR-0002](0002-session-owns-pending-edits.md)).
+- `save_pending_mode` says whether to save a mode the user chose, not whether to restore one.
+- `Trigger.blocked` is an app rule waiting for its mode. It follows the playing application and can be retried several times on one connection.
+
+## Consequences
+
+- An unidentified model supports no controls. Nothing may read `waiting` as unsupported before the model is known, or the choices would be dropped.
+- A failed microphone side still leaves `replayed` unset, so the next AACP session replays every saved control and drops session-only stem consent.
