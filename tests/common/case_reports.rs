@@ -95,6 +95,7 @@ enum Step {
 const EAR: u8 = 0;
 const OUT: u8 = 1;
 const CASE: u8 = 2;
+const DISCONNECTED: u8 = 3;
 
 type Calls = &'static [(usize, &'static str)];
 
@@ -131,9 +132,26 @@ const TICKET_ROWS: &[(&str, &[Step], Calls)] = &[
         &[(6, "Play")],
     ),
     (
+        "the lid closes and opens after a notification, then the AirPod returns to the ear",
+        &[
+            Notification,
+            Wear(CASE, EAR),
+            Corked(true),
+            Wear(DISCONNECTED, EAR),
+            Wear(CASE, EAR),
+            Wear(EAR, EAR),
+        ],
+        &[(5, "Play")],
+    ),
+    (
         "refreshed before the AirPod goes in the case",
         &[Refresh, Wear(OUT, EAR), Wear(CASE, EAR)],
         &[(2, "Play")],
+    ),
+    (
+        "refreshed while the AirPod goes in the case",
+        &[Refresh, Wear(CASE, EAR)],
+        &[(1, "Play")],
     ),
     (
         "played by hand before the case, then paused by hand",
@@ -202,7 +220,9 @@ async fn ticket_steps() -> Result<()> {
         app.playback.cancel_resume();
         app.state.session.device.worn = None;
         app.state.session.device.positions = None;
-        transport.get_mut().await.playing = true;
+        let mut state = transport.get_mut().await;
+        (state.playing, state.metadata_error) = (true, false);
+        drop(state);
         pulse::music_stream(false)?;
         report_positions(&mut app, [EAR, EAR]).await;
         report_positions(&mut app, [OUT, EAR]).await;

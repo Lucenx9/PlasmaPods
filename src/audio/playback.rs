@@ -707,6 +707,8 @@ async fn pause_confirmed(
 #[derive(Default)]
 pub struct Playback {
     recent: Option<(u8, Paused)>,
+    /// `recent` has had its one attempt with the other AirPod in the case.
+    tried_in_case: bool,
     speech: Option<(Instant, Option<Paused>)>,
     last_press: Option<(crate::Press, Instant)>,
 }
@@ -731,7 +733,7 @@ pub enum Wear {
         before: u8,
         resume: bool,
     },
-    /// `in_case`: the other AirPod has just been put in the case.
+    /// `in_case`: the other AirPod is in the case.
     Reinserted {
         worn: u8,
         in_case: bool,
@@ -839,6 +841,7 @@ impl Playback {
             Wear::Removed { before, resume } => {
                 if let Some(ticket) = pause_on(bus, address, &mut self.recent).await? {
                     self.recent = resume.then_some((before, ticket));
+                    self.tried_in_case = false;
                 }
             }
             Wear::Reinserted { worn, in_case } => {
@@ -868,7 +871,11 @@ impl Playback {
 
     // The AirPod in the case can still return to the ear. Keep the ticket for that if the
     // output blocks this attempt, for example before the player stops its stream.
+    // Reports repeat after a refresh, a role swap or a lid change, so only the first one counts.
     async fn resume_in_case(&mut self, bus: &Connection, address: bluer::Address) -> Result<()> {
+        if std::mem::replace(&mut self.tried_in_case, true) {
+            return Ok(());
+        }
         if let Some((_, ticket)) = &self.recent
             && ticket
                 .resume_on(bus, address, ResumeTrigger::Reinsertion)

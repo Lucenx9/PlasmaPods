@@ -29,13 +29,11 @@ impl App<'_> {
     pub(super) async fn wear_change(
         &mut self,
         address: bluer::Address,
-        (before, was_in_case): (Option<u8>, bool),
+        before: Option<u8>,
         pause: bool,
     ) {
         let device = &self.state.session.device;
         let worn = device.worn;
-        // Other reports keep the last positions, and the two roles can swap. Neither is a move.
-        let put_in_case = !was_in_case && device.other_in_case();
         if before != worn {
             // A session can be ready before it reports wear. Keep the pair through retries until then.
             self.restore.refreshing = None;
@@ -48,8 +46,7 @@ impl App<'_> {
         };
         let change = match (before, worn) {
             // An AirPod in its case no longer holds back the worn one.
-            // The first report after a refresh cannot tell whether it has just moved there.
-            (Some(_), _) if policy.resume && put_in_case => Some(audio::Wear::Reinserted {
+            _ if policy.resume && device.other_in_case() => Some(audio::Wear::Reinserted {
                 worn: 1,
                 in_case: true,
             }),
