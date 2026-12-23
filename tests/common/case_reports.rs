@@ -76,3 +76,35 @@ async fn case_reports() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn a_blocked_resume_in_the_case_can_still_happen_in_ear() -> Result<()> {
+    pulse::isolated(blocked_in_case)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn blocked_in_case() -> Result<()> {
+    let (_daemon, _player, bus, mut calls) = mpris::setup(true).await?;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    std::fs::write("volume", "40000\n")?;
+    app.preference("resume", 1)?;
+    let [ear, out, case] = [0, 1, 2];
+    pulse::music_stream(false)?;
+    report_positions(&mut app, [ear, ear]).await;
+    report_positions(&mut app, [out, ear]).await;
+    assert_eq!(calls.try_recv()?, "Pause");
+    // The player has not stopped its stream yet, so the route check fails.
+    report_positions(&mut app, [case, ear]).await;
+    pulse::music_stream(true)?;
+    // Only a move may start playback, so the same positions change nothing.
+    report_positions(&mut app, [case, ear]).await;
+    let early = timeout(Duration::from_millis(150), calls.recv()).await;
+    assert!(early.is_err(), "resumed without a move: {early:?}");
+    report_positions(&mut app, [ear, ear]).await;
+    assert_eq!(
+        timeout(Duration::from_secs(1), calls.recv()).await?,
+        Some("Play")
+    );
+    Ok(())
+}

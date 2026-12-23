@@ -539,38 +539,40 @@ impl Paused {
             Ok((sink.clone(), streams.to_vec()))
         })
         .await
+        .map(drop)
     }
 
     async fn resume_on(
-        self,
+        &self,
         bus: &Connection,
         address: bluer::Address,
         trigger: ResumeTrigger,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         self.resume_with(bus, trigger, async {
             Ok((Sink::find(address).await?, streams().await?))
         })
         .await
     }
 
+    // Returns whether Play was sent.
     async fn resume_with(
-        self,
+        &self,
         bus: &Connection,
         trigger: ResumeTrigger,
         route: impl Future<Output = Result<(Sink, Vec<Value>)>>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if !self.active() {
-            return Ok(());
+            return Ok(false);
         }
         let owners = media_owners(&DBusProxy::new(bus).await?).await?;
         if owners.get(&self.owner).is_none_or(|owner| owner.remote) {
-            return Ok(());
+            return Ok(false);
         }
         let proxy = transport(bus, &self.owner).await?;
         if proxy.get_property::<String>("PlaybackStatus").await? != "Paused"
             || track_id(&proxy).await? != self.track
         {
-            return Ok(());
+            return Ok(false);
         }
         // Players can withdraw or appear while status and metadata are in flight.
         let players = players(bus).await?;
@@ -583,8 +585,9 @@ impl Paused {
             && owner_of(&players.local, stream).as_ref() == Some(&self.owner)
         {
             proxy.call_noreply("Play", &()).await?;
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 }
 
@@ -807,15 +810,16 @@ impl Playback {
                 }
             }
             Wear::Reinserted(after) => {
-                if self.recent.as_ref().is_none_or(|(count, _)| after < *count) {
-                    return Ok(());
+                // A check can fail for a moment, for example before the player stops its
+                // stream. Keep the ticket for the next move until it resumes or expires.
+                let ready = self.recent.as_ref().filter(|(count, _)| after >= *count);
+                if let Some((_, ticket)) = ready
+                    && ticket
+                        .resume_on(bus, address, ResumeTrigger::Reinsertion)
+                        .await?
+                {
+                    self.recent = None;
                 }
-                let Some((_, ticket)) = self.recent.take() else {
-                    return Ok(());
-                };
-                ticket
-                    .resume_on(bus, address, ResumeTrigger::Reinsertion)
-                    .await?;
             }
         }
         Ok(())

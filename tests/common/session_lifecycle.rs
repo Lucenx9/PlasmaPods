@@ -1019,7 +1019,8 @@ fn auto_pause_uses_live_wear_reports_and_current_preferences() -> Result<()> {
 }
 
 async fn report_positions(app: &mut App<'_>, positions: [u8; 2]) {
-    let before = app.state.session.device.worn;
+    let device = &app.state.session.device;
+    let before = (device.worn, device.positions);
     let [primary, secondary] = positions;
     let frame = [4, 0, 4, 0, 6, 0, primary, secondary];
     if let Some(event) = app.state.session.report(&frame) {

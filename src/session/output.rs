@@ -1,9 +1,6 @@
 use super::{App, Link, Request, Sink};
 use anyhow::Result;
-use plasmapods::{
-    Position::{InCase, InEar},
-    audio,
-};
+use plasmapods::{Position, audio};
 use tokio::time::{Duration, timeout};
 
 impl App<'_> {
@@ -32,13 +29,13 @@ impl App<'_> {
     pub(super) async fn wear_change(
         &mut self,
         address: bluer::Address,
-        before: Option<u8>,
+        (before, positions): (Option<u8>, Option<[Position; 2]>),
         pause: bool,
     ) {
         let device = &self.state.session.device;
         let worn = device.worn;
-        let other_in_case = !device.headphones
-            && matches!(device.positions, Some([InEar, InCase] | [InCase, InEar]));
+        // Other reports repeat the last positions. Only a move may start playback.
+        let put_in_case = device.positions != positions && device.other_in_case();
         if before != worn {
             // A session can be ready before it reports wear. Keep the pair through retries until then.
             self.restore.refreshing = None;
@@ -51,7 +48,7 @@ impl App<'_> {
         };
         let change = match (before, worn) {
             // An AirPod in its case no longer holds back the worn one, as if both were in ear.
-            _ if policy.resume && other_in_case => Some(audio::Wear::Reinserted(2)),
+            _ if policy.resume && put_in_case => Some(audio::Wear::Reinserted(2)),
             // Only a pause retained across a refresh can resume on the first report.
             (None, Some(count)) if policy.resume => Some(audio::Wear::Reinserted(count)),
             _ => audio::Wear::with_policy(before, worn, policy),
