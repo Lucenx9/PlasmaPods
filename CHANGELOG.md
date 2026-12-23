@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **AirPods controls** offers **Refresh controls** when a change such as press speed, press and hold, swipe interval or tone volume stays unconfirmed. Before, only reconnecting the AirPods could confirm it ([#381](https://github.com/Lucenx9/PlasmaPods/pull/381)).
+
 ## [0.1.0-beta.7] - 2026-12-23
 
 ### Changed

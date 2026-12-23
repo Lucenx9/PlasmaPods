@@ -200,6 +200,7 @@ const italian = {
     "Retry": "Riprova",
     "Noise Cancellation with One AirPod": "Riduzione con un auricolare",
     "Refresh controls": "Rileggi i controlli",
+    "AirPods confirm these changes only after a refresh.": "Le AirPods confermano queste modifiche solo dopo una rilettura.",
     "Refresh the controls to check this setting.": "Rileggi i controlli per verificare questa impostazione.",
     "Reconnect your AirPods to check noise cancellation with one AirPod.": "Riconnetti le AirPods per verificare la riduzione del rumore con un auricolare.",
     "Choose Refresh controls in Audio and playback to check noise cancellation with one AirPod.": "Per verificare la riduzione del rumore con un auricolare, scegli «Rileggi i controlli» in Audio e riproduzione.",

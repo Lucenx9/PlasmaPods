@@ -5,6 +5,9 @@ use plasmapods::Warning;
 use tokio::time::{Duration, Instant};
 
 const CYCLE_OFF: u8 = 1;
+// Some AirPods Pro never report the first three, so a refresh cannot confirm them.
+// The mode is reported without one.
+const NOT_REFRESHED: [&str; 4] = ["allowOff", "cycle", "microphone", "mode"];
 
 impl Request {
     // Existing Set and SetFor integrations keep their session-only commands.
@@ -97,14 +100,23 @@ impl App<'_> {
         self.state.session.expire_edits(std::time::Instant::now());
     }
 
-    // A fresh control session must leave HD alone and keep the Bluetooth
-    // connection's replay history. Recheck when handling the button press.
-    pub(super) fn can_refresh_one(&self) -> bool {
+    fn refresh_can_confirm(&self) -> bool {
+        let device = &self.state.session.device;
+        device.model.is_some_and(|model| {
+            let mut keys = model.controls.iter();
+            keys.any(|key| !NOT_REFRESHED.contains(key) && device.pending_edits.is_unconfirmed(key))
+        })
+    }
+
+    // The AirPods confirm most changes only when a control session opens. A fresh
+    // one must leave HD alone and keep the Bluetooth connection's replay history.
+    // Recheck when handling the button press.
+    pub(super) fn can_refresh(&self) -> bool {
         let state = &self.state;
         let session = &state.session;
         !state.demo
             && session.status == "ready"
-            && session.device.pending_edits.is_unconfirmed("one")
+            && self.refresh_can_confirm()
             && session.edit_deadline().is_none()
             && state.remembered_hd.is_none()
             && (!state.microphone.offered() || state.microphone.can_enable())

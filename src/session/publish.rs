@@ -46,7 +46,9 @@ impl App<'_> {
         if !self.state.history.unavailable {
             self.state.session.resolve(Warning::History);
         }
-        self.state.can_refresh_one = self.can_refresh_one();
+        self.state.can_refresh = self.can_refresh();
+        let edits = &self.state.session.device.pending_edits;
+        self.state.can_refresh_one = self.state.can_refresh && edits.is_unconfirmed("one");
         self.state.publish(&self.tx)
     }
 }

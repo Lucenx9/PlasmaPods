@@ -211,4 +211,12 @@ ColumnLayout {
             }
         }
     }
+
+    QQC.Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        visible: refresh.visible
+        text: view.api.translate("AirPods confirm these changes only after a refresh.")
+    }
+    RefreshButton { id: refresh; api: view.api }
 }
