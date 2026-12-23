@@ -36,7 +36,9 @@ impl App<'_> {
         pause: bool,
     ) {
         let device = &self.state.session.device;
-        let (worn, positions) = (device.worn, device.positions);
+        let worn = device.worn;
+        let other_in_case = !device.headphones
+            && matches!(device.positions, Some([InEar, InCase] | [InCase, InEar]));
         if before != worn {
             // A session can be ready before it reports wear. Keep the pair through retries until then.
             self.restore.refreshing = None;
@@ -49,9 +51,7 @@ impl App<'_> {
         };
         let change = match (before, worn) {
             // An AirPod in its case no longer holds back the worn one, as if both were in ear.
-            _ if policy.resume && matches!(positions, Some([InEar, InCase] | [InCase, InEar])) => {
-                Some(audio::Wear::Reinserted(2))
-            }
+            _ if policy.resume && other_in_case => Some(audio::Wear::Reinserted(2)),
             // Only a pause retained across a refresh can resume on the first report.
             (None, Some(count)) if policy.resume => Some(audio::Wear::Reinserted(count)),
             _ => audio::Wear::with_policy(before, worn, policy),

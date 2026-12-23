@@ -17,30 +17,47 @@ async fn case_reports() -> Result<()> {
         .await?;
     let [ear, out, case] = [0, 1, 2];
     // Each row starts with music playing and names the report that causes each call.
-    for (resume, reports, expected) in [
+    for (over_ear, resume, reports, expected) in [
         // The worn AirPod becomes primary before the other reaches the case.
         (
+            false,
             1,
             &[[ear, ear], [out, ear], [ear, out], [ear, case]][..],
             &[(1, "Pause"), (3, "Play")][..],
         ),
         (
+            false,
             1,
             &[[ear, ear], [out, ear], [out, out], [case, out], [case, ear]],
             &[(1, "Pause"), (4, "Play")],
         ),
         // Nobody is listening once the only worn AirPod is in the case.
         (
+            false,
             1,
             &[[ear, case], [out, case], [case, case]],
             &[(1, "Pause")],
         ),
         // Without an out-of-ear report, playback never has to stop.
-        (1, &[[ear, ear], [ear, case]], &[]),
-        (0, &[[ear, ear], [out, ear], [case, ear]], &[(1, "Pause")]),
-        (0, &[[ear, ear], [ear, case]], &[(1, "Pause")]),
+        (false, 1, &[[ear, ear], [ear, case]], &[]),
+        (
+            false,
+            0,
+            &[[ear, ear], [out, ear], [case, ear]],
+            &[(1, "Pause")],
+        ),
+        (false, 0, &[[ear, ear], [ear, case]], &[(1, "Pause")]),
+        // Over-ear models have no second AirPod to put away.
+        (
+            true,
+            1,
+            &[[ear, ear], [out, ear], [case, ear]],
+            &[(1, "Pause")],
+        ),
     ] {
         app.playback.cancel_resume();
+        app.state.session.device.worn = None;
+        app.state.session.device.headphones = over_ear;
         app.preference("resume", resume)?;
         transport.get_mut().await.playing = true;
         pulse::music_stream(false)?;
@@ -52,7 +69,10 @@ async fn case_reports() -> Result<()> {
                 seen.push((step, call));
             }
         }
-        assert_eq!(seen, expected, "resume {resume}: {reports:?}");
+        assert_eq!(
+            seen, expected,
+            "over-ear {over_ear}, resume {resume}: {reports:?}"
+        );
     }
     Ok(())
 }
