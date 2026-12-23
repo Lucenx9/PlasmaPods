@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releasing **Check for updates** after the service stopped or restarted while it was held no longer sends the check ([#359](https://github.com/Lucenx9/PlasmaPods/pull/359)).
 - Holding **Space** on the panel icon, or on a button in the popup or its settings, activates it once, when you release the key, instead of again and again ([#360](https://github.com/Lucenx9/PlasmaPods/pull/360)).
 - PlasmaPods restarts AirPods playback after an app stops using the HD microphone, so that music and videos do not stay in only one ear. Expect a short gap in the sound ([#355](https://github.com/Lucenx9/PlasmaPods/pull/355)).
+- A slider that regains focus no longer responds to an arrow key held from another control ([#363](https://github.com/Lucenx9/PlasmaPods/pull/363)).
 - A warning no longer disappears because a different problem was solved or the listening mode changed. When several apply, the next one shows as soon as the first is resolved ([#353](https://github.com/Lucenx9/PlasmaPods/pull/353)).
 - If restoring a listening mode cycle fails, changing **Allow Off Mode** no longer cancels the retry when the cycle excludes Off ([#362](https://github.com/Lucenx9/PlasmaPods/pull/362)).
 - A saved listening mode returns after reconnecting even if the first attempt to send it fails while the AirPods stay connected ([#350](https://github.com/Lucenx9/PlasmaPods/pull/350)).

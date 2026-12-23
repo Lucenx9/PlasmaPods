@@ -312,6 +312,26 @@ TestCase {
         compare(commands[count].args, [pair, "volume", count === 3 ? "54" : "51"])
     }
 
+    function test_arrow_held_elsewhere_data() {
+        return [{tag: "revision"}, {tag: "legacy"}]
+    }
+    function test_arrow_held_elsewhere(data) {
+        const legacy = data.tag === "legacy"
+        if (legacy) snapshot(undefined)
+        keyClick(Qt.Key_Right)
+        accept(0, legacy ? "ok" : 11)
+        snapshot(legacy ? undefined : 11, 51)
+        mute.forceActiveFocus()
+        verify(!slider.activeFocus)
+        keyPress(Qt.Key_Right)
+        slider.forceActiveFocus()
+        slider.step(1, true)
+        keyRelease(Qt.Key_Right)
+        compare(commands.length, 1)
+        keyClick(Qt.Key_Right)
+        compare(commands[1].args, ["demo-0", "volume", "52"])
+    }
+
     function test_accessible_value() {
         slider.value = 0
         compare(commands[0].args, ["demo-0", "volume", "0"])

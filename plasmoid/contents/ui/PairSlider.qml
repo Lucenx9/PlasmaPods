@@ -22,6 +22,7 @@ QQC.Slider {
     // Releasing at the original value can otherwise leave the handle at the last touch move.
     snapMode: QQC.Slider.SnapOnRelease
     property int repeatStep: 0
+    onActiveFocusChanged: repeatStep = 0
     // A held key can repeat faster than the service applies each value and fill its queue.
     property int inFlight: 0
     // Like Qt's own sliders, the handle follows the arrow in right-to-left layouts.
