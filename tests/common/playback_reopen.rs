@@ -89,7 +89,7 @@ fn a_new_call_postpones_the_playback_restart() -> Result<()> {
 #[tokio::main(flavor = "current_thread")]
 async fn call_again() -> Result<()> {
     fs::write("volume", "32768\n")?;
-    let link = Headset::default();
+    let mut link = Headset::default();
     let (mut mic, _packets) = armed();
     capture(&mut mic, &link).await;
     mic.advance(Phase::Ready, &link).await;
@@ -97,6 +97,10 @@ async fn call_again() -> Result<()> {
     sleep(Duration::from_millis(1300)).await;
     assert_eq!(suspends(), "", "playback was interrupted during a call");
     mic.advance(Phase::Ready, &link).await;
+    // A failed third call cannot take over the previous call's restart.
+    link.fail = true;
+    mic.advance(Phase::Starting, &link).await;
+    assert_eq!(*link.sent.borrow(), [START, STOP].repeat(3));
     mic.finish_reopening().await;
     assert_eq!(suspends(), REOPENED);
     Ok(())
@@ -124,26 +128,54 @@ async fn call_during_read() -> Result<()> {
 }
 
 #[test]
-fn exit_waits_for_a_restart_that_a_new_call_overlaps() -> Result<()> {
+fn a_new_call_waits_for_suspended_playback_to_resume() -> Result<()> {
     pulse::isolated(call_during_suspend)
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn call_during_suspend() -> Result<()> {
     fs::write("volume", "32768\n")?;
-    fs::write("hold-suspend", "")?;
-    let link = Headset::default();
-    let (mut mic, _packets) = armed();
-    capture(&mut mic, &link).await;
-    mic.advance(Phase::Ready, &link).await;
-    wait_for("held-suspend").await?;
-    capture(&mut mic, &link).await;
-    tokio::spawn(async {
-        sleep(Duration::from_millis(200)).await;
-        fs::remove_file("hold-suspend").unwrap();
-    });
-    mic.finish_reopening().await;
-    assert_eq!(suspends(), REOPENED, "the output stayed suspended");
+    enum Action {
+        Start,
+        LeaveEarly,
+        LeaveSuspended,
+        Exit,
+    }
+    use Action::*;
+    for action in [Start, LeaveEarly, LeaveSuspended, Exit] {
+        let link = Headset::default();
+        let (mut mic, packets) = armed();
+        capture(&mut mic, &link).await;
+        mic.advance(Phase::Ready, &link).await;
+        if !matches!(action, LeaveEarly) {
+            fs::write("hold-suspend", "")?;
+            wait_for("held-suspend").await?;
+            fs::remove_file("held-suspend")?;
+        }
+        {
+            let start = mic.advance(Phase::Starting, &link);
+            tokio::pin!(start);
+            assert!(futures_util::poll!(&mut start).is_pending());
+            assert_eq!(*link.sent.borrow(), [START, STOP]);
+            if matches!(action, LeaveEarly | LeaveSuspended) {
+                drop(packets);
+            }
+            if !matches!(action, LeaveEarly) {
+                fs::remove_file("hold-suspend")?;
+            }
+            if !matches!(action, Exit) {
+                start.await;
+            }
+        }
+        if matches!(action, Start) {
+            assert_eq!(*link.sent.borrow(), [START, STOP, START]);
+        } else {
+            assert_eq!(*link.sent.borrow(), [START, STOP]);
+            mic.finish_reopening().await;
+        }
+        assert_eq!(suspends(), REOPENED, "the output stayed suspended");
+        fs::remove_file("suspends")?;
+    }
     Ok(())
 }
 

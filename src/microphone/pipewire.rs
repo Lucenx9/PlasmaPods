@@ -1,14 +1,14 @@
 //! One virtual input per explicit request. No profile switches, output nodes,
 //! disk buffers, or changes to the default input. All child pipes are private.
 mod playout;
-use super::{Packet, Phase, framing};
+use super::{Demand, Packet, Phase, framing};
 use anyhow::{Context, Result, bail, ensure};
 use playout::Playout;
-use std::{process::Stdio, time::Instant};
+use std::{process::Stdio, sync::Arc, time::Instant};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, Command},
-    sync::{mpsc, watch},
+    sync::{Notify, mpsc, watch},
     time::{Duration, timeout},
 };
 use zeroize::{Zeroize, Zeroizing};
@@ -93,7 +93,7 @@ pub async fn run(
     packets: Packets,
     events: Events,
     protect: Option<bluer::Address>,
-    demand: Option<watch::Sender<bool>>,
+    demand: Option<watch::Sender<Demand>>,
 ) -> Result<Phase> {
     let sleep = timeout(Duration::from_secs(3), sleep_signals())
         .await
@@ -140,7 +140,7 @@ async fn serve(
     mut packets: Packets,
     events: Events,
     ready: Phase,
-    demand: Option<watch::Sender<bool>>,
+    demand: Option<watch::Sender<Demand>>,
 ) -> Result<Phase> {
     let mut pw = source(demand.is_some()).context("pw-cat unavailable")?;
     let mut lines = BufReader::new(pw.stderr.take().context("Missing events")?).lines();
@@ -149,24 +149,39 @@ async fn serve(
     wait_for_consumer(&mut lines, &events, ready)
         .await
         .context("PipeWire source unavailable")?;
+    let mut capture = Capture {
+        demand,
+        can_retry: false,
+        retrying: false,
+    };
     loop {
-        tokio::select! {
+        capture.retrying = tokio::select! {
             biased;
-            result = wait_for_transition(&mut lines, "streaming -> paused") => result?,
-            result = transfer(&mut output, &mut packets, &events, demand.as_ref()) => return result,
-        }
-        let Some(demand) = &demand else {
+            result = wait_for_transition(&mut lines, "streaming -> paused") => {
+                result?;
+                false
+            }
+            result = transfer(&mut output, &mut packets, &events, &mut capture) => {
+                match result? {
+                    Phase::NoAudio if capture.take_retry() => true,
+                    phase => return Ok(phase),
+                }
+            }
+        };
+        let Some(demand) = &capture.demand else {
             return Ok(Phase::Off);
         };
         // A short-lived app can leave before the session processes Starting.
-        demand.send_replace(false);
+        demand.send_replace(None);
         // Sending waits for a busy session, and a new app can start reading
         // meanwhile. Discard first so it cannot hear the previous call.
         discard_pcm(&output).context("Could not clear idle microphone")?;
         // Keep the source and WirePlumber guard, but drop the decoder and
         // ask the transport to stop before accepting a new consumer.
         events.send(ready).await?;
-        wait_for_transition(&mut lines, "paused -> streaming").await?;
+        if !capture.retrying {
+            wait_for_transition(&mut lines, "paused -> streaming").await?;
+        }
     }
 }
 
@@ -234,17 +249,34 @@ async fn wait_for_consumer(
     wait_for_transition(lines, "paused -> streaming").await
 }
 
+struct Capture {
+    demand: Option<watch::Sender<Demand>>,
+    can_retry: bool,
+    retrying: bool,
+}
+
+impl Capture {
+    // Only a previously working source can retry, and only after the
+    // decoder has requested audio for a new reader.
+    fn take_retry(&mut self) -> bool {
+        self.demand.as_ref().is_some_and(|d| d.borrow().is_some())
+            && std::mem::take(&mut self.can_retry)
+    }
+}
+
 async fn transfer(
     output: &mut ChildStdin,
     packets: &mut Packets,
     events: &Events,
-    demand: Option<&watch::Sender<bool>>,
+    capture: &mut Capture,
 ) -> Result<Phase> {
     let mut ff = decoder().context("FFmpeg unavailable")?;
     let input = ff.stdin.take().context("No decoder input")?;
     let mut pcm = ff.stdout.take().context("No decoder output")?;
     let mut units_sent = None;
     let mut decoded = false;
+    let mut start = capture.demand.as_ref().map(|_| Arc::<Notify>::default());
+    let request = capture.demand.as_ref().zip(start.clone());
     let pump = async {
         let mut block = Zeroizing::new([0; BLOCK]);
         let mut playout = Playout::new(Instant::now());
@@ -253,7 +285,7 @@ async fn transfer(
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             {
-                let next = timeout(PCM_TIMEOUT, pcm.read_exact(&mut block[..]));
+                let next = read_block(&mut pcm, &mut block[..], start.take());
                 tokio::pin!(next);
                 loop {
                     tokio::select! {
@@ -274,21 +306,48 @@ async fn transfer(
             playout.push(&block, queued(output)?, Instant::now());
             drain(output, &mut playout, &mut admitted).await?;
             if first {
+                capture.can_retry = true;
                 events.send(Phase::Active).await?;
             }
         }
     };
     let feed = async {
-        let input = prepare(input, packets, events, demand).await?;
+        if capture.retrying {
+            // Feed silence while STOP settles so a departing reader can
+            // still pause pw-cat and cancel the retry.
+            tokio::time::sleep(super::STOP_SETTLE).await;
+        }
+        let input = prepare(input, packets, events, request).await?;
         send_frames(input, packets, units_sent.insert(0)).await
     };
     let result = tokio::select! {
         result = pump => result,
         result = feed => result.map(|()| Phase::Off),
     };
-    match (&result, units_sent) {
+    report_startup(&result, units_sent, decoded, capture.can_retry);
+    result
+}
+
+async fn read_block(
+    pcm: &mut tokio::process::ChildStdout,
+    block: &mut [u8],
+    start: Option<Arc<Notify>>,
+) -> Result<std::io::Result<usize>, tokio::time::error::Elapsed> {
+    if let Some(started) = start {
+        timeout(START_TIMEOUT, started.notified()).await?;
+    }
+    timeout(PCM_TIMEOUT, pcm.read_exact(block)).await
+}
+
+fn report_startup(result: &Result<Phase>, units_sent: Option<u64>, decoded: bool, can_retry: bool) {
+    match (result, units_sent) {
         (Ok(Phase::NoAudio), None) => {
             eprintln!("HD microphone failed: Decoder startup timeout (first PCM=no)")
+        }
+        (Ok(Phase::NoAudio), Some(n)) if can_retry => {
+            eprintln!(
+                "HD microphone startup: PCM timeout (AAC units sent={n}, first PCM=no), keeping HD ready for one retry"
+            )
         }
         (Ok(Phase::NoAudio), Some(n)) => {
             eprintln!("HD microphone failed: PCM timeout (AAC units sent={n}, first PCM=no)")
@@ -298,13 +357,14 @@ async fn transfer(
         }
         _ => {}
     }
-    result
 }
 
 const BLOCK: usize = 960; // 480 mono samples at 64 kHz
 const CADENCE: Duration = Duration::from_micros(7500);
 // A radio gap can outlast a second while PipeWire is still consuming silence.
 const PCM_TIMEOUT: Duration = Duration::from_secs(3);
+// Allow for STOP settling, both two-second pactl calls and START.
+const START_TIMEOUT: Duration = Duration::from_secs(6);
 const STALL: Duration = Duration::from_secs(1);
 
 // Bytes still in the pipe. pw-cat's own read-ahead is not counted.
@@ -335,7 +395,7 @@ async fn prepare<W: tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin>(
     mut input: W,
     packets: &mut Packets,
     events: &Events,
-    demand: Option<&watch::Sender<bool>>,
+    request: Option<(&watch::Sender<Demand>, Arc<Notify>)>,
 ) -> Result<W> {
     // A cold FFmpeg can take longer to start than the playout queue can hold.
     // Send only the FLV header until FFmpeg reads it. The PCM pump keeps
@@ -353,8 +413,8 @@ async fn prepare<W: tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin>(
     let start = events.reserve().await?;
     // Discard encoded frames queued before the previous STOP.
     while packets.try_recv().is_ok() {}
-    if let Some(demand) = demand {
-        demand.send_replace(true);
+    if let Some((demand, started)) = request {
+        demand.send_replace(Some(started));
     }
     start.send(Phase::Starting);
 
@@ -424,7 +484,7 @@ mod tests {
     async fn capture_waits_for_the_decoder_to_read_the_header() -> Result<()> {
         let (input, mut decoder) = tokio::net::unix::pipe::pipe()?;
         let (events, mut phases) = mpsc::channel(1);
-        let (demand, requested) = watch::channel(false);
+        let (demand, requested) = watch::channel(None);
         let (sender, mut packets) = mpsc::channel(1);
         let mut header = Vec::new();
         framing::header(&mut header)?;
@@ -437,12 +497,12 @@ mod tests {
             };
             // Leave one byte in the pipe across multiple readiness checks.
             assert!(timeout(CADENCE * 3, phases.recv()).await.is_err());
-            assert!(!*requested.borrow());
+            assert!(requested.borrow().is_none());
             stream(sender.clone(), 1).await?; // Left over from the previous call.
             decoder.read_exact(&mut bytes[last..]).await?;
             assert_eq!(bytes, header);
             assert_eq!(phases.recv().await, Some(Phase::Starting));
-            assert!(*requested.borrow());
+            assert!(requested.borrow().is_some());
             stream(sender, 1).await?;
 
             // Only the new call's first tag should follow the header.
@@ -454,7 +514,8 @@ mod tests {
             Ok::<_, anyhow::Error>(())
         };
         let feed = async {
-            let input = prepare(input, &mut packets, &events, Some(&demand)).await?;
+            let request = Some((&demand, Arc::default()));
+            let input = prepare(input, &mut packets, &events, request).await?;
             send_frames(input, &mut packets, &mut 0).await
         };
         timeout(Duration::from_secs(1), async {
@@ -663,34 +724,35 @@ mod tests {
         let (input, packets) = mpsc::channel(8);
         // Like the session, receive each phase before the next one is sent.
         let (events, mut rx) = mpsc::channel(1);
-        let (demand, requested) = watch::channel(false);
+        let (demand, requested) = watch::channel(None);
         let worker = tokio::spawn(run(packets, events, None, Some(demand)));
         assert_eq!(rx.recv().await, Some(Phase::Ready));
         // An app can leave before the AirPods send any audio, after the
         // source has started waiting for samples.
         let mut reader = consumer(64000).await?;
         assert_eq!(rx.recv().await, Some(Phase::Starting));
-        assert!(*requested.borrow());
+        assert!(requested.borrow().is_some());
         sleep(Duration::from_millis(300)).await;
         reader.kill().await?;
         assert_eq!(rx.recv().await, Some(Phase::Ready));
-        assert!(!*requested.borrow());
+        assert!(requested.borrow().is_none());
         // The second app leaves during a gap longer than the old PCM timeout.
         for frames in [400, 40] {
             let mut reader = consumer(64000).await?;
             assert_eq!(rx.recv().await, Some(Phase::Starting));
+            requested.borrow().as_ref().unwrap().notify_one();
             let mut feed = stream(input.clone(), frames);
             assert_eq!(rx.recv().await, Some(Phase::Active));
             capture(&mut reader).await?;
             if frames == 40 {
                 (&mut feed).await?;
                 sleep(Duration::from_millis(1200)).await;
-                assert!(*requested.borrow());
+                assert!(requested.borrow().is_some());
             }
             reader.kill().await?;
             let idle = timeout(Duration::from_secs(1), rx.recv()).await?;
             assert_eq!(idle, Some(Phase::Ready));
-            assert!(!*requested.borrow());
+            assert!(requested.borrow().is_none());
             feed.abort();
         }
         suspend(&bus).await?;
@@ -772,7 +834,7 @@ mod tests {
         let bus = lab().await?;
         let (input, packets) = mpsc::channel(8);
         let (events, mut rx) = mpsc::channel(4);
-        let (demand, _) = watch::channel(false);
+        let (demand, requested) = watch::channel(None);
         let worker = tokio::spawn(run(packets, events, None, Some(demand)));
         assert_eq!(rx.recv().await, Some(Phase::Ready));
         let mut reader = consumer(rate).await?;
@@ -782,6 +844,7 @@ mod tests {
             let mut pcm = Vec::new();
             out.read_to_end(&mut pcm).await.map(|_| pcm)
         });
+        requested.borrow().as_ref().unwrap().notify_one();
         send_tone(&input, 42).await?;
         assert_eq!(rx.recv().await, Some(Phase::Active));
         sleep(Duration::from_millis(250)).await;

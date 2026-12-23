@@ -53,8 +53,8 @@ for _ in {1..50}; do
             | .info.props["node.name"] | select(startswith("Lab"))] | length == 4' >/dev/null; then
         echo "400 synthetic frames decoded. Concurrent mono input and stereo playback verified on private PipeWire."
         # Point the logind mock and watcher at the same private bus.
-        # The serial tests include real-time gaps and a full decoder timeout.
-        PLASMAPODS_MIC_LAB="$runtime" timeout 25 dbus-run-session -- bash -ec '
+        # The serial tests include real-time gaps and five startup timeouts.
+        PLASMAPODS_MIC_LAB="$runtime" timeout 55 dbus-run-session -- bash -ec '
             export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
             exec "$1" --ignored --test-threads=1 microphone::pipewire::tests::
         ' lab "$test_bin"
