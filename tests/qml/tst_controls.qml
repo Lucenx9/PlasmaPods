@@ -26,7 +26,15 @@ TestCase {
             if (test.answer) callback({isError: true, error: {message: "Service busy"}})
         }
     }
-    Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
+    // Qt Quick Test cannot mark a key event as a repeat.
+    property bool repeating: false
+    Pods.Panel {
+        id: panel
+        api: bridge
+        anchors.fill: parent
+        function isRepeat(event) { return test.repeating }
+    }
+    SignalSpy { id: clicks; signalName: "clicked" }
     Pods.Preferences { id: index; api: bridge; visible: false }
 
     function initTestCase() { tryCompare(demo, "ready", true) }
@@ -172,6 +180,54 @@ TestCase {
                 verify(!item.visible, name)
             }
         })
+    }
+
+    function repeatSpace() {
+        repeating = true
+        for (let i = 0; i < 3; i++) {
+            keyRelease(Qt.Key_Space)
+            keyPress(Qt.Key_Space)
+        }
+        repeating = false
+    }
+    function test_held_space_clicks_once_data() { return views() }
+    function test_held_space_clicks_once(view) {
+        each(view, (item, name) => {
+            if (!(item instanceof T.AbstractButton)) return
+            clicks.target = item
+            clicks.clear()
+            item.forceActiveFocus()
+            keyPress(Qt.Key_Space)
+            repeatSpace()
+            compare(clicks.count, 0, name)
+            verify(item.pressed, name)
+            keyRelease(Qt.Key_Space)
+            compare(clicks.count, 1, name)
+        })
+        clicks.target = null
+    }
+
+    function test_held_space_ignores_a_new_focus() {
+        open({variant: "full", page: "Updates"})
+        const button = findChild(panel, "checkUpdates")
+        findChild(panel, "preferences").forceActiveFocus()
+        keyPress(Qt.Key_Space)
+        button.forceActiveFocus()
+        repeatSpace()
+        keyRelease(Qt.Key_Space)
+        compare(commands, [])
+        verify(panel.preferences)
+    }
+
+    function test_held_tab_keeps_moving() {
+        open({variant: "full", page: "Settings"})
+        const first = findChild(panel, "openAudio")
+        first.forceActiveFocus()
+        repeating = true
+        keyPress(Qt.Key_Tab)
+        repeating = false
+        keyRelease(Qt.Key_Tab)
+        verify(!first.activeFocus)
     }
 
     function test_restart_cancels_a_held_control_data() { return views() }

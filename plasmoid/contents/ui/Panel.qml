@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
+import QtQuick.Templates as T
 import org.kde.kirigami as K
 
 Flickable {
@@ -45,12 +46,20 @@ Flickable {
     Window.onActiveFocusItemChanged: if (visible) Qt.callLater(revealFocus)
     // Returning from a short page can resize the layout after focus has moved.
     onContentHeightChanged: if (visible) Qt.callLater(revealFocus)
-    function panelFocus() {
-        const item = Window.activeFocusItem
-        if (!item?.visualFocus) return null
-        let ancestor = item.parent
+    // On the desktop, the window can also hold other widgets.
+    readonly property Item focusItem: {
+        let ancestor = Window.activeFocusItem
         while (ancestor && ancestor !== content) ancestor = ancestor.parent
-        return ancestor ? item : null
+        return ancestor ? Window.activeFocusItem : null
+    }
+    function panelFocus() { return focusItem?.visualFocus ? focusItem : null }
+    function isRepeat(event) { return event.isAutoRepeat }
+    function dropRepeat(event) { if (event.key === Qt.Key_Space && isRepeat(event)) event.accepted = true }
+    // Qt Quick clicks a button each time a held Space repeats.
+    Connections {
+        target: panel.focusItem instanceof T.AbstractButton ? panel.focusItem.Keys : null
+        function onPressed(event) { panel.dropRepeat(event) }
+        function onReleased(event) { panel.dropRepeat(event) }
     }
     function revealFocus() {
         if (contentHeight <= height) return
