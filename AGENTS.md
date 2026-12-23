@@ -19,6 +19,7 @@ AirPods widget for KDE Plasma 6.3+. A Rust 1.94 user service (`src/`, edition 20
 ## Change discipline
 
 - Prove a bug with an isolated regression that fails first, then make the smallest fix. Check every caller of the function you change.
+- When a new test passes on its first run, break the behaviour it guards and watch it fail. The demo turns every write into an immediate Reading, so use synthetic frames for delayed, missing or conflicting ones.
 - Prefer deleting or reusing code. Justify each new abstraction with a concrete requirement or a demonstrated failure.
 - Keep one concern per PR. Put the behaviour change, its tests and any affected glossary, ADR or doc update in the same PR. Include before and after evidence and the checks you ran.
 - Write every commit subject and PR title as [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope)!: description`, imperative and lowercase after the colon. Use `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci` or `chore`; the scope is optional (`service`, `widget`, `packaging`). Mark a break with `!` and a `BREAKING CHANGE:` footer, which the version-skew contract below should make rare.
@@ -31,6 +32,9 @@ AirPods widget for KDE Plasma 6.3+. A Rust 1.94 user service (`src/`, edition 20
 - **Version skew.** The widget and the service update separately (`docs/packaging.md`). Every change to the published JSON or the D-Bus replies must keep working with a new widget on an older service and an older widget on a new service. Test both directions, and keep compatibility fields output-only until ADR-0002 says they can go.
 - **Independent calls.** `Wait` races with `Set` and `SetFor`. The service publishes a monotonic `revision` and replies with it; the widget keeps the user's choice on screen until it sees that revision. Never assume a reply means the widget has seen the new state.
 - **Pending edits.** The session alone decides whether an explicit choice is sent, unconfirmed or settled by a Reading, using one matching rule in `src/edits.rs`. Read `docs/adr/0002-session-owns-pending-edits.md`, including its exceptions, before touching controls, profiles or replay.
+- **Failures.** For each operation that can fail or time out, decide what happens to the user's choice, what retries it and which warning it raises. A warning ends when its own cause does. Test the failure and the recovery.
+- **Service restarts.** Pair IDs survive a restart, so comparing pairs misses it. Tie the widget's pending requests, held controls, open menus and errors to `pickerSession` in `Bridge.qml`. Test a restart in the middle of the interaction.
+- **Accessibility.** Give every interactive control an accessible name, role, current state and working action. Qt can offer an action that does nothing, so test by invoking it, as in `tests/qml/tst_pairpicker.qml`.
 
 ## AirPods settings
 
