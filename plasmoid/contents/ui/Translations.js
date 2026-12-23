@@ -95,6 +95,7 @@ const italian = {
     "Optimized charge limit": "Limite di ricarica ottimizzato",
     "Version 3": "Versione 3",
     "Battery history": "Cronologia batteria",
+    "MM/dd": "dd/MM",
     "Save battery history": "Salva cronologia batteria",
     "Stores up to 48 readings on this computer for this pair. Turning this off deletes them.": "Salva su questo computer fino a 48 letture per questa coppia. Disattivando la funzione le cancelli.",
     "Clear history": "Cancella cronologia",

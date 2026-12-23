@@ -96,49 +96,21 @@ ColumnLayout {
         QQC.Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
+            id: estimateHint
             visible: !page.history?.minutes?.some(value => value != null)
             text: page.api.translate("Estimates need at least 3 readings over 15 minutes of discharge.")
             opacity: 0.85
         }
         K.Separator { Layout.fillWidth: true }
 
-        Repeater {
-            model: page.visible && page.recording ? [null, ...page.samples.slice().reverse()] : []
-            RowLayout {
-                id: row
-                required property var modelData
-                Layout.fillWidth: true
-                QQC.Label {
-                    Layout.preferredWidth: 100
-                    font.pixelSize: 12
-                    text: row.modelData ? Qt.formatDateTime(new Date(row.modelData.at * 1000),
-                        page.api.italian ? "dd/MM  hh:mm" : "MM/dd  hh:mm") : ""
-                }
-                Repeater {
-                    model: page.parts
-                    ColumnLayout {
-                        id: cell
-                        required property int index
-                        required property string modelData
-                        readonly property var level: row.modelData?.levels[index]
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        spacing: 2
-                        QQC.Label {
-                            Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            font.pixelSize: 12
-                            font.bold: !row.modelData
-                            text: !row.modelData ? cell.modelData : cell.level == null ? "—" : cell.level + "%"
-                        }
-                        LevelBar {
-                            visible: !!row.modelData
-                            Layout.fillWidth: true
-                            implicitHeight: 3
-                            level: cell.level
-                        }
-                    }
-                }
+        Loader {
+            Layout.fillWidth: true
+            active: visible
+            sourceComponent: HistoryChart {
+                api: page.api
+                samples: page.samples
+                parts: page.parts
+                compact: estimateHint.visible
             }
         }
     }

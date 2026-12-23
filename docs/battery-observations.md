@@ -37,6 +37,16 @@ This was one observation of System Information. It cannot establish the time of 
 
 The service [tracks which components arrived](../src/battery.rs#L40-L72) but [omits `reported` from JSON](../src/lib.rs#L47-L55). The widget cannot date each component. A [Battery history](../src/history.rs#L128-L155) timestamp dates the whole snapshot, including retained levels. [Discharge estimates](../src/battery/discharge.rs#L8-L17) use only newly reported components. [Session reset](../src/session.rs#L175-L195) clears live values and estimates.
 
+## Battery history chart
+
+In **AirPods Settings → Battery history**, turn on **Save battery history** to keep up to 48 snapshots for this pair on this computer. The first snapshot shows the exact levels. From the second snapshot, the [chart](../plasmoid/contents/ui/HistoryChart.qml) shows the earbuds and case together, or a single line for AirPods Max.
+
+Move the pointer over the chart or use the arrow keys to inspect a snapshot. Click or tap to keep it selected. Select it again or press **End** to return to the newest snapshot. Consumption and estimated time left always refer to the current Session.
+
+A missing level leaves a gap and shows **—**. A measured zero shows **0%**. The chart normally spaces snapshots by elapsed time. If the clock goes backwards or readings are more than 15 minutes apart, the chart breaks the lines there and spaces snapshots evenly in recording order. This display rule uses the same interval as [discharge estimates](../src/battery/discharge.rs). The snapshots contain no connection events.
+
+Compare the simulated readings [before](images/history-before-it.png) and [after](images/history-after-it.png) in the narrow widget.
+
 ## Tray tooltip
 
 While disconnected, the [tooltip](../plasmoid/contents/ui/Bridge.qml) shows the selected pair’s last Nearby reading and its local observation time. If no pair is selected, it shows the most recent reading and identifies the pair by name. Open the panel to see all pairs. Charging labels describe the observation at that time. Reconnecting replaces the entire observation with Session data, even if the case level is missing.

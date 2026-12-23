@@ -12,7 +12,7 @@ SHARED = {
     "AirPods", "PlasmaPods", "Demo", "Firmware", "Firmware 2", "Software", "Standard",
     "Set", "SetFor", "SerialNumbers", "Wait", "Translations.js", "StoreProcess.qml", "Pacman",
     "Audio", "Profiles", "Hardware", "Desktop", "Nearby", "History", "Diagnostics", "Updates", "UpdateStatus", "CheckUpdates",
-    "English", "Italiano", "MM/dd  hh:mm", "dd/MM  hh:mm", "HH:mm:ss",
+    "English", "Italiano", "HH:mm:ss",
 }
 
 # Returned over D-Bus. Removing one of these would silently show a generic error.
