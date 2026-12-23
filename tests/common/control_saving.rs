@@ -288,6 +288,42 @@ async fn failed_offline_history_removal_publishes_saved_opt_out() -> Result<()> 
 }
 
 #[tokio::test]
+async fn battery_history_resumes_after_a_failed_write() -> Result<()> {
+    let Some(store) = private_store().await? else {
+        return Ok(());
+    };
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.pairs[0].id = "00:11:22:33:44:55".into();
+    app.state.current = Some(app.state.pairs[0].id.clone());
+    app.state.demo = false;
+    // A dangling link in place of the folder blocks writes, as a full disk would.
+    fs::create_dir_all(&store)?;
+    let dir = store.join("history");
+    std::os::unix::fs::symlink("missing/folder", &dir)?;
+    let frame = [4, 0, 4, 0, 4, 0, 1, 4, 1, 70, 2, 0];
+    app.state.session.report(&frame).unwrap();
+    let saved = |app: &mut App<'_>| -> Result<_> {
+        app.publish()?;
+        let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
+        let samples = state["history"]["samples"].as_array().unwrap().len();
+        Ok((state["error"].clone(), samples))
+    };
+    let failed = ("Battery history unavailable".into(), 0);
+    // The opt-in is saved, so the command succeeds and the warning ends with its cause.
+    app.history_command(&request("history", 1).0)?;
+    assert_eq!(saved(&mut app)?, failed);
+    app.update_readings(&frame);
+    assert_eq!(saved(&mut app)?, failed);
+    fs::remove_file(&dir)?;
+    app.update_readings(&frame);
+    assert_eq!(saved(&mut app)?, ("".into(), 1));
+    assert!(dir.join("00:11:22:33:44:55.json").exists());
+    Ok(())
+}
+
+#[tokio::test]
 async fn clearing_failed_history_removes_its_warning() -> Result<()> {
     let Some(store) = private_store().await? else {
         return Ok(());
