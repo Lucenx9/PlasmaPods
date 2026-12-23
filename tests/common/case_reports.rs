@@ -1,4 +1,5 @@
 use super::*;
+use Step::{Corked, MetadataFails, Notification, Playing, Wear};
 
 #[test]
 fn an_airpod_put_in_its_case_lets_the_worn_one_resume() -> Result<()> {
@@ -15,7 +16,7 @@ async fn case_reports() -> Result<()> {
         .object_server()
         .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
         .await?;
-    let [ear, out, case] = [0, 1, 2];
+    let [ear, out, case] = [EAR, OUT, CASE];
     // Each row starts with music playing and names the report that causes each call.
     for (over_ear, resume, reports, expected) in [
         // The worn AirPod becomes primary before the other reaches the case.
@@ -57,6 +58,7 @@ async fn case_reports() -> Result<()> {
     ] {
         app.playback.cancel_resume();
         app.state.session.device.worn = None;
+        app.state.session.device.positions = None;
         app.state.session.device.headphones = over_ear;
         app.preference("resume", resume)?;
         transport.get_mut().await.playing = true;
@@ -77,34 +79,139 @@ async fn case_reports() -> Result<()> {
     Ok(())
 }
 
+enum Step {
+    Wear(u8, u8),
+    /// The player starts or stops without sending a signal.
+    Playing(bool),
+    /// The mixer reports the stream as stopped, or still running.
+    Corked(bool),
+    /// Another app plays a sound on the AirPods while the player is paused.
+    Notification,
+    MetadataFails(bool),
+}
+
+const EAR: u8 = 0;
+const OUT: u8 = 1;
+const CASE: u8 = 2;
+
+type Calls = &'static [(usize, &'static str)];
+
+// Each row starts after taking one AirPod out has paused the player.
+// It names the step that causes each later call.
+const TICKET_ROWS: &[(&str, &[Step], Calls)] = &[
+    (
+        "the stream stops late, the roles swap, then the AirPod returns to the ear",
+        &[
+            Corked(false),
+            Wear(CASE, EAR),
+            Corked(true),
+            Wear(EAR, CASE),
+            Wear(EAR, EAR),
+        ],
+        &[(4, "Play")],
+    ),
+    (
+        "a notification plays during the case attempt, then the AirPod returns to the ear",
+        &[Notification, Wear(CASE, EAR), Corked(true), Wear(EAR, EAR)],
+        &[(3, "Play")],
+    ),
+    (
+        "played by hand before the case, then paused by hand",
+        &[
+            Playing(true),
+            Wear(CASE, EAR),
+            Playing(false),
+            Wear(EAR, EAR),
+        ],
+        &[],
+    ),
+    (
+        "played by hand before the ear, then paused by hand",
+        &[
+            Playing(true),
+            Wear(EAR, EAR),
+            Playing(false),
+            Wear(OUT, EAR),
+            Wear(EAR, EAR),
+        ],
+        &[],
+    ),
+    (
+        "blocked in ear, so a later removal has nothing to resume",
+        &[
+            Corked(false),
+            Wear(EAR, EAR),
+            Corked(true),
+            Wear(OUT, EAR),
+            Wear(EAR, EAR),
+        ],
+        &[],
+    ),
+    (
+        "a second pause without a track replaces the first",
+        &[
+            Playing(true),
+            MetadataFails(true),
+            Wear(OUT, OUT),
+            MetadataFails(false),
+            Corked(true),
+            Wear(CASE, OUT),
+            Wear(CASE, EAR),
+        ],
+        &[(2, "Pause")],
+    ),
+];
+
 #[test]
-fn a_blocked_resume_in_the_case_can_still_happen_in_ear() -> Result<()> {
-    pulse::isolated(blocked_in_case)
+fn a_pause_ticket_outlives_only_a_blocked_attempt_in_the_case() -> Result<()> {
+    pulse::isolated(ticket_steps)
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn blocked_in_case() -> Result<()> {
-    let (_daemon, _player, bus, mut calls) = mpris::setup(true).await?;
+async fn ticket_steps() -> Result<()> {
+    let (_daemon, player, bus, mut calls) = mpris::setup(true).await?;
     let mut app = app(&bus);
     ready_pair(&mut app, Model::lookup("A3048").unwrap());
     std::fs::write("volume", "40000\n")?;
     app.preference("resume", 1)?;
-    let [ear, out, case] = [0, 1, 2];
-    pulse::music_stream(false)?;
-    report_positions(&mut app, [ear, ear]).await;
-    report_positions(&mut app, [out, ear]).await;
-    assert_eq!(calls.try_recv()?, "Pause");
-    // The player has not stopped its stream yet, so the route check fails.
-    report_positions(&mut app, [case, ear]).await;
-    pulse::music_stream(true)?;
-    // Only a move may start playback, so the same positions change nothing.
-    report_positions(&mut app, [case, ear]).await;
-    let early = timeout(Duration::from_millis(150), calls.recv()).await;
-    assert!(early.is_err(), "resumed without a move: {early:?}");
-    report_positions(&mut app, [ear, ear]).await;
-    assert_eq!(
-        timeout(Duration::from_secs(1), calls.recv()).await?,
-        Some("Play")
-    );
+    let transport = player
+        .object_server()
+        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+        .await?;
+    for (name, steps, expected) in TICKET_ROWS {
+        app.playback.cancel_resume();
+        app.state.session.device.worn = None;
+        app.state.session.device.positions = None;
+        transport.get_mut().await.playing = true;
+        pulse::music_stream(false)?;
+        report_positions(&mut app, [EAR, EAR]).await;
+        report_positions(&mut app, [OUT, EAR]).await;
+        assert_eq!(calls.try_recv()?, "Pause", "{name}");
+        pulse::music_stream(true)?;
+        let mut seen = Vec::new();
+        for (index, step) in steps.iter().enumerate() {
+            match *step {
+                Wear(primary, secondary) => report_positions(&mut app, [primary, secondary]).await,
+                Playing(playing) => {
+                    transport.get_mut().await.playing = playing;
+                    pulse::music_stream(!playing)?;
+                }
+                Corked(corked) => pulse::music_stream(corked)?,
+                Notification => {
+                    let music = std::fs::read_to_string("streams")?;
+                    let sound = r#",{"index":8,"sink":42,"corked":false}]"#;
+                    std::fs::write(
+                        "streams",
+                        music.trim_end().trim_end_matches(']').to_owned() + sound + "\n",
+                    )?;
+                }
+                MetadataFails(fails) => transport.get_mut().await.metadata_error = fails,
+            }
+            while let Ok(Some(call)) = timeout(Duration::from_millis(150), calls.recv()).await {
+                seen.push((index, call));
+            }
+        }
+        assert_eq!(seen, *expected, "{name}");
+    }
     Ok(())
 }

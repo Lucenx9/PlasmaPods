@@ -37,7 +37,7 @@ impl App<'_> {
     async fn report(&mut self, link: &Link, frame: &[u8]) {
         let device = &self.state.session.device;
         let address = link.device.address();
-        let before = (device.worn, device.positions);
+        let before = (device.worn, device.other_in_case());
         if let Some(press) = device.press(frame) {
             let _ = timeout(
                 Duration::from_secs(2),

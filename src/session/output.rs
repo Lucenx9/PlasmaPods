@@ -1,6 +1,6 @@
 use super::{App, Link, Request, Sink};
 use anyhow::Result;
-use plasmapods::{Position, audio};
+use plasmapods::audio;
 use tokio::time::{Duration, timeout};
 
 impl App<'_> {
@@ -29,13 +29,13 @@ impl App<'_> {
     pub(super) async fn wear_change(
         &mut self,
         address: bluer::Address,
-        (before, positions): (Option<u8>, Option<[Position; 2]>),
+        (before, was_in_case): (Option<u8>, bool),
         pause: bool,
     ) {
         let device = &self.state.session.device;
         let worn = device.worn;
-        // Other reports repeat the last positions. Only a move may start playback.
-        let put_in_case = device.positions != positions && device.other_in_case();
+        // Other reports keep the last positions, and the two roles can swap. Neither is a move.
+        let put_in_case = !was_in_case && device.other_in_case();
         if before != worn {
             // A session can be ready before it reports wear. Keep the pair through retries until then.
             self.restore.refreshing = None;
@@ -47,10 +47,16 @@ impl App<'_> {
             last_only: self.state.pause_last,
         };
         let change = match (before, worn) {
-            // An AirPod in its case no longer holds back the worn one, as if both were in ear.
-            _ if policy.resume && put_in_case => Some(audio::Wear::Reinserted(2)),
+            // An AirPod in its case no longer holds back the worn one.
+            _ if policy.resume && put_in_case => Some(audio::Wear::Reinserted {
+                worn: 1,
+                in_case: true,
+            }),
             // Only a pause retained across a refresh can resume on the first report.
-            (None, Some(count)) if policy.resume => Some(audio::Wear::Reinserted(count)),
+            (None, Some(count)) if policy.resume => Some(audio::Wear::Reinserted {
+                worn: count,
+                in_case: false,
+            }),
             _ => audio::Wear::with_policy(before, worn, policy),
         };
         if let Some(change) = change {

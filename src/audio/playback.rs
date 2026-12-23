@@ -554,7 +554,7 @@ impl Paused {
         .await
     }
 
-    // Returns whether Play was sent.
+    // Returns whether the ticket is used up. Only a blocked output leaves it usable.
     async fn resume_with(
         &self,
         bus: &Connection,
@@ -562,17 +562,17 @@ impl Paused {
         route: impl Future<Output = Result<(Sink, Vec<Value>)>>,
     ) -> Result<bool> {
         if !self.active() {
-            return Ok(false);
+            return Ok(true);
         }
         let owners = media_owners(&DBusProxy::new(bus).await?).await?;
         if owners.get(&self.owner).is_none_or(|owner| owner.remote) {
-            return Ok(false);
+            return Ok(true);
         }
         let proxy = transport(bus, &self.owner).await?;
         if proxy.get_property::<String>("PlaybackStatus").await? != "Paused"
             || track_id(&proxy).await? != self.track
         {
-            return Ok(false);
+            return Ok(true);
         }
         // Players can withdraw or appear while status and metadata are in flight.
         let players = players(bus).await?;
@@ -597,12 +597,25 @@ pub async fn pause_routed(
     sink: &Sink,
     streams: &[Value],
 ) -> Result<Option<Paused>> {
-    pause_checked(bus, sink, streams, None).await
+    let Some(playing) = confirm_playing(bus, sink, streams, None).await? else {
+        return Ok(None);
+    };
+    pause_confirmed(bus, playing, sink).await
 }
 
-async fn pause_on(bus: &Connection, address: bluer::Address) -> Result<Option<Paused>> {
+async fn pause_on(
+    bus: &Connection,
+    address: bluer::Address,
+    recent: &mut Option<(u8, Paused)>,
+) -> Result<Option<Paused>> {
     let sink = Sink::find(address).await?;
-    pause_checked(bus, &sink, &streams().await?, Some(address)).await
+    let streams = streams().await?;
+    let Some(playing) = confirm_playing(bus, &sink, &streams, Some(address)).await? else {
+        return Ok(None);
+    };
+    // From here an earlier ticket could resume a player other than the one paused now.
+    *recent = None;
+    pause_confirmed(bus, playing, &sink).await
 }
 
 pub(super) async fn confirmed_profile_app(
@@ -628,12 +641,12 @@ pub(super) async fn confirmed_profile_app(
     Ok(props["application.icon_name"].as_str().map(str::to_owned))
 }
 
-async fn pause_checked(
+async fn confirm_playing(
     bus: &Connection,
     sink: &Sink,
     streams: &[Value],
     address: Option<bluer::Address>,
-) -> Result<Option<Paused>> {
+) -> Result<Option<Playing>> {
     let Some(mut playing) = Playing::observe(bus, sink, streams).await? else {
         return Ok(None);
     };
@@ -651,6 +664,15 @@ async fn pause_checked(
     if playback_changed(&mut playing.changes) {
         return Ok(None);
     }
+    Ok(Some(playing))
+}
+
+async fn pause_confirmed(
+    bus: &Connection,
+    playing: Playing,
+    sink: &Sink,
+) -> Result<Option<Paused>> {
+    let player = transport(bus, &playing.owner).await?;
     let when = Instant::now();
     // Start the identity read before Pause, without delaying Pause for its reply.
     // If metadata cannot be read, leave the player paused without a resume ticket.
@@ -705,8 +727,15 @@ pub struct PausePolicy {
 }
 
 pub enum Wear {
-    Removed { before: u8, resume: bool },
-    Reinserted(u8),
+    Removed {
+        before: u8,
+        resume: bool,
+    },
+    /// `in_case`: the other AirPod has just been put in the case.
+    Reinserted {
+        worn: u8,
+        in_case: bool,
+    },
 }
 impl Wear {
     pub fn with_policy(before: Option<u8>, after: Option<u8>, policy: PausePolicy) -> Option<Self> {
@@ -727,7 +756,10 @@ impl Wear {
         let (before, after) = (before?, after?);
         match before.cmp(&after) {
             std::cmp::Ordering::Greater if pause => Some(Self::Removed { before, resume }),
-            std::cmp::Ordering::Less if resume => Some(Self::Reinserted(after)),
+            std::cmp::Ordering::Less if resume => Some(Self::Reinserted {
+                worn: after,
+                in_case: false,
+            }),
             _ => None,
         }
     }
@@ -792,7 +824,7 @@ impl Playback {
         self.cancel_resume();
         // An interrupted lookup must not suppress the next speech start.
         self.speech = None;
-        let paused = pause_on(bus, address).await?;
+        let paused = pause_on(bus, address, &mut self.recent).await?;
         self.speech = Some((now, if speech.resume { paused } else { None }));
         Ok(())
     }
@@ -805,22 +837,44 @@ impl Playback {
     ) -> Result<()> {
         match change {
             Wear::Removed { before, resume } => {
-                if let Some(ticket) = pause_on(bus, address).await? {
+                if let Some(ticket) = pause_on(bus, address, &mut self.recent).await? {
                     self.recent = resume.then_some((before, ticket));
                 }
             }
-            Wear::Reinserted(after) => {
-                // A check can fail for a moment, for example before the player stops its
-                // stream. Keep the ticket for the next move until it resumes or expires.
-                let ready = self.recent.as_ref().filter(|(count, _)| after >= *count);
-                if let Some((_, ticket)) = ready
-                    && ticket
-                        .resume_on(bus, address, ResumeTrigger::Reinsertion)
-                        .await?
-                {
-                    self.recent = None;
+            Wear::Reinserted { worn, in_case } => {
+                let Some((count, _)) = &self.recent else {
+                    return Ok(());
+                };
+                if worn >= *count {
+                    return self.resume_worn(bus, address).await;
+                }
+                if in_case {
+                    self.resume_in_case(bus, address).await?;
                 }
             }
+        }
+        Ok(())
+    }
+
+    // As many AirPods are in ear as before the pause. The ticket ends even if a check fails.
+    async fn resume_worn(&mut self, bus: &Connection, address: bluer::Address) -> Result<()> {
+        if let Some((_, ticket)) = self.recent.take() {
+            ticket
+                .resume_on(bus, address, ResumeTrigger::Reinsertion)
+                .await?;
+        }
+        Ok(())
+    }
+
+    // The AirPod in the case can still return to the ear. Keep the ticket for that if the
+    // output blocks this attempt, for example before the player stops its stream.
+    async fn resume_in_case(&mut self, bus: &Connection, address: bluer::Address) -> Result<()> {
+        if let Some((_, ticket)) = &self.recent
+            && ticket
+                .resume_on(bus, address, ResumeTrigger::Reinsertion)
+                .await?
+        {
+            self.recent = None;
         }
         Ok(())
     }

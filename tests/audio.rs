@@ -177,7 +177,13 @@ fn last_removal_pauses_only_when_no_airpod_remains_in_ear() {
             resume: true
         })
     ));
-    assert!(matches!(last(Some(0), Some(1)), Some(Wear::Reinserted(1))));
+    assert!(matches!(
+        last(Some(0), Some(1)),
+        Some(Wear::Reinserted {
+            worn: 1,
+            in_case: false
+        })
+    ));
     assert!(matches!(
         Wear::with_policy(
             Some(2),
