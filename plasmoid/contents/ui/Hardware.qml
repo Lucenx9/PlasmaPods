@@ -175,7 +175,6 @@ ColumnLayout {
                 api: view.api
                 setting: row.key
                 title: view.api.translate(row.modelData[1])
-                onSessionChanged: if (picker.popup?.visible) picker.popup.close()
             }
             QQC.Label {
                 Layout.fillWidth: true
@@ -184,6 +183,7 @@ ColumnLayout {
             }
             Picker {
                 id: picker
+                inputSession: choice.session
                 objectName: row.key
                 Accessible.name: choice.label
                 Layout.fillWidth: row.columns === 1
