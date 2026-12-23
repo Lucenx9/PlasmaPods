@@ -33,8 +33,10 @@ case "$1" in
     if test -f mute; then read -r muted <mute; fi
     state=RUNNING
     if test -f state; then read -r state <state; fi
+    name=bluez_output.00_11_22_33_44_55.1
+    if test -f name; then read -r name <name; fi
     read -r right left <volume
-    printf '[{"index":%s,"state":"%s","name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":%s}]' "$index" "$state" "${left:-$right}" "$right" "$muted";;
+    printf '[{"index":%s,"state":"%s","name":"%s","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":%s}]' "$index" "$state" "$name" "${left:-$right}" "$right" "$muted";;
 subscribe)
     for flag in event gone; do
         until test -f "$flag"; do
@@ -65,6 +67,18 @@ set-sink-volume)
     index=42
     if test -f index; then read -r index <index; fi
     test "$2" = "$index" || test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
+    # Refuse this many writes. The output can be replaced after the last one.
+    if test -f refuse; then
+        read -r left <refuse
+        if test "$left" -gt 0; then
+            if test "$left" = 1 && test -f replacement; then
+                read -r index <replacement
+                printf '%s\n' "$index" >index
+            fi
+            printf '%s\n' "$((left - 1))" >refuse
+            exit 1
+        fi
+    fi
     if test -f fail-write && ! test -f failed; then
         if test -f manual; then printf '12500\n' >volume; fi
         : >failed
@@ -80,7 +94,9 @@ set-sink-volume)
         printf '%s\n' "$(( (($3 * 127 + 32768) / 65536 * 65536 + 63) / 127 ))" >volume
     else
         printf '%s\n' "$3" >volume
-    fi;;
+    fi
+    read -r level <volume
+    printf '%s\n' "$level" >>written;;
 *) exit 1;;
 esac
 "#;

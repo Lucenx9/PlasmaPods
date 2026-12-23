@@ -832,6 +832,165 @@ async fn repeated_mixer_failure() -> Result<()> {
     Ok(())
 }
 
+/// Wait until the mixer has only `left` refusals to go.
+async fn wait_for_refusals(left: u32) -> Result<()> {
+    timeout(Duration::from_secs(3), async {
+        while fs::read_to_string("refuse").unwrap_or_default().trim() != left.to_string() {
+            sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .with_context(|| format!("the mixer never got down to {left} refusals"))
+}
+
+#[test]
+fn a_failing_mixer_leaves_no_volume_lowered() -> Result<()> {
+    pulse::isolated(failing_mixer)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn failing_mixer() -> Result<()> {
+    let pair = "00:11:22:33:44:55".parse()?;
+    for phase in [
+        "restoring",
+        "replacing the output",
+        "lowering",
+        "reconnecting",
+        "stopping",
+    ] {
+        fs::write("volume", "40000\n")?;
+        let mut worker = lower_volume().await?;
+        // The output never goes away. It refuses the write and its immediate retry.
+        fs::write("refuse", "2\n")?;
+        match phase {
+            "restoring" => worker.limit(100, false).await,
+            "replacing the output" => {
+                fs::write("replacement", "43\n")?;
+                worker.limit(100, false).await;
+            }
+            "lowering" => {
+                worker.limit(15, false).await;
+                wait_for("9830").await.context("gave up while lowering")?;
+                worker.limit(100, false).await;
+            }
+            "reconnecting" => worker = Conversation::after_restore(pair, Some(worker.finish())),
+            _ => {
+                // The service stops between two attempts.
+                fs::write("refuse", "3\n")?;
+                worker.limit(100, false).await;
+                wait_for_refusals(0).await?;
+                worker.shutdown().await;
+                assert_eq!(fs::read_to_string("volume")?, "40000\n", "{phase}");
+                continue;
+            }
+        }
+        wait_for("40000")
+            .await
+            .with_context(|| format!("volume stayed low after {phase}"))?;
+        worker.shutdown().await;
+    }
+    // A slider change fails to find the output, which returns under a new index.
+    let worker = lower_volume().await?;
+    fs::write("index", "44\n")?;
+    fs::write("fail-read", "")?;
+    assert!(worker.set_volume(50).await.is_err());
+    worker.limit(100, false).await;
+    wait_for("40000")
+        .await
+        .context("the failed slider change lost the original level")?;
+    worker.shutdown().await;
+    check_written(40000)
+}
+
+fn check_written(highest: u32) -> Result<()> {
+    for level in fs::read_to_string("written")?.lines() {
+        assert!(level.parse::<u32>()? <= highest, "raised to {level}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_retried_restore_respects_newer_choices() -> Result<()> {
+    pulse::isolated(newer_choices)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn newer_choices() -> Result<()> {
+    // A manual level and another output of the same pair, while the mixer fails.
+    // Speech that starts before the next attempt must not lower either of them.
+    let other = "bluez_output.00_11_22_33_44_55.2\n";
+    for (file, choice, level, speech) in [
+        ("volume", "12500\n", "12500\n", false),
+        ("volume", "30000\n", "30000\n", true),
+        ("name", other, "16384\n", false),
+        ("name", other, "16384\n", true),
+    ] {
+        let _ = fs::remove_file("name");
+        fs::write("volume", "40000\n")?;
+        let worker = lower_volume().await?;
+        fs::write("refuse", "3\n")?;
+        worker.limit(100, false).await;
+        wait_for_refusals(0).await?;
+        fs::write(file, choice)?;
+        // Without a speech start, this report changes nothing during a restore.
+        worker.limit(15, speech).await;
+        // Two more attempts would be due by now.
+        sleep(Duration::from_millis(1200)).await;
+        assert_eq!(fs::read_to_string("volume")?, level, "{file} {speech}");
+        worker.shutdown().await;
+        assert_eq!(fs::read_to_string("volume")?, level, "{file} at shutdown");
+    }
+    fs::remove_file("name")?;
+
+    // New speech starts while the restore is still due, just as the mixer recovers.
+    for obstacle in ["refuse", "gone", "hold-read"] {
+        fs::write("volume", "40000\n")?;
+        let worker = lower_volume().await?;
+        fs::write("written", "")?;
+        fs::write(obstacle, "3\n")?;
+        worker.limit(100, false).await;
+        if obstacle == "refuse" {
+            wait_for_refusals(0).await?;
+        } else {
+            sleep(Duration::from_millis(100)).await;
+        }
+        worker.limit(15, true).await;
+        if obstacle != "refuse" {
+            sleep(Duration::from_millis(100)).await;
+            fs::remove_file(obstacle)?;
+        }
+        wait_for("9830")
+            .await
+            .with_context(|| format!("new speech was ignored after {obstacle}"))?;
+        sleep(Duration::from_millis(700)).await;
+        assert_eq!(fs::read_to_string("volume")?, "9830\n", "{obstacle}");
+        check_written(16384)?;
+        worker.limit(100, false).await;
+        wait_for("40000")
+            .await
+            .context("the new speech lost the original level")?;
+        worker.shutdown().await;
+    }
+
+    // A mixer that never recovers cannot hold up a stopping service.
+    let worker = lower_volume().await?;
+    fs::write("refuse", "1000\n")?;
+    worker.limit(100, false).await;
+    wait_for_refusals(997).await?;
+    timeout(Duration::from_secs(3), worker.shutdown()).await?;
+
+    // Neither can queued speech while each check of the mixer runs into its timeout.
+    let worker = Conversation::new("00:11:22:33:44:55".parse()?);
+    fs::write("hold-read", "")?;
+    for _ in 0..4 {
+        worker.limit(15, true).await;
+    }
+    sleep(Duration::from_millis(100)).await;
+    timeout(Duration::from_secs(3), worker.shutdown())
+        .await
+        .context("queued speech held up the stop")
+}
+
 #[test]
 fn mixer_errors_are_translatable() -> Result<()> {
     pulse::isolated(check_mixer_errors)
