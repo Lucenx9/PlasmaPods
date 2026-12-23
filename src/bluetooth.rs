@@ -1,6 +1,8 @@
 use anyhow::{Context, Result, bail, ensure};
+#[cfg(not(test))]
+use bluer::AddressType;
 use bluer::{
-    AddressType, Device, Session, Uuid,
+    Device, Session, Uuid,
     l2cap::{Security, SecurityLevel, SeqPacket, Socket, SocketAddr},
 };
 use tokio::time::{Duration, sleep, timeout};
@@ -271,6 +273,15 @@ impl Link {
     }
 
     pub async fn open(device: Device) -> Result<Self> {
+        let link = Self::connect(device).await?;
+        link.send(HELLO).await?;
+        sleep(Duration::from_millis(300)).await;
+        link.subscribe().await?;
+        Ok(link)
+    }
+
+    #[cfg(not(test))]
+    async fn connect(device: Device) -> Result<Self> {
         let address = SocketAddr::new(device.address(), AddressType::BrEdr, 0x1001);
         let link = Self {
             device,
@@ -279,11 +290,19 @@ impl Link {
         timeout(Duration::from_secs(10), link.wait_ready())
             .await
             .context("L2CAP channel not ready")??;
-        link.send(HELLO).await?;
-        sleep(Duration::from_millis(300)).await;
-        link.subscribe().await?;
         Ok(link)
     }
+
+    // Tests never reach the radio. They hold the AirPods' end of each new link.
+    #[cfg(test)]
+    async fn connect(device: Device) -> Result<Self> {
+        let (link, peer) = Self::local(device)?;
+        let airpods = tests::AIRPODS.get().context("No simulated AirPods")?;
+        airpods.send(peer)?;
+        Ok(link)
+    }
+
+    #[cfg(not(test))]
     async fn wait_ready(&self) -> Result<()> {
         loop {
             match self.socket.peer_addr() {
@@ -335,9 +354,13 @@ impl Link {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use futures_util::{FutureExt, stream};
+    use std::os::unix::net::UnixDatagram;
+
+    pub static AIRPODS: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<UnixDatagram>> =
+        std::sync::OnceLock::new();
 
     #[tokio::test]
     async fn aacp_requests_medium_security_and_room_for_hd_audio() -> std::io::Result<()> {

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
+use std::{env, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 use tokio::time::{Duration, sleep, timeout};
 
 const PACTL: &str = r#"#!/bin/sh
@@ -37,7 +37,10 @@ case "$1" in
     printf '[{"index":%s,"state":"%s","name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":%s}]' "$index" "$state" "${left:-$right}" "$right" "$muted";;
 subscribe)
     for flag in event gone; do
-        until test -f "$flag"; do /bin/sleep 0.01; done
+        until test -f "$flag"; do
+            if test -f stop; then exit 0; fi
+            /bin/sleep 0.01
+        done
         printf "Event 'change' on sink #42\n"
     done
     exec /bin/sleep 30;;
@@ -82,6 +85,13 @@ set-sink-volume)
 esac
 "#;
 
+pub fn install(dir: &Path) -> Result<()> {
+    let fake = dir.join("pactl");
+    fs::write(&fake, PACTL)?;
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o700))?;
+    Ok(())
+}
+
 // Run the async worker with only a fake pactl on its PATH.
 pub fn isolated(exercise: fn() -> Result<()>) -> Result<()> {
     if env::var_os("PLASMAPODS_FAKE_PULSE").is_some() {
@@ -90,9 +100,7 @@ pub fn isolated(exercise: fn() -> Result<()>) -> Result<()> {
     }
     let temp = tempfile::tempdir()?;
     let dir = temp.path();
-    let fake = dir.join("pactl");
-    fs::write(&fake, PACTL)?;
-    fs::set_permissions(&fake, fs::Permissions::from_mode(0o700))?;
+    install(dir)?;
     let status = Command::new(env::current_exe()?)
         .arg("--exact")
         .arg(std::thread::current().name().unwrap())
