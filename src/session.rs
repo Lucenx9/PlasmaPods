@@ -254,8 +254,7 @@ impl App<'_> {
                 _ = wait_until(self.edit_deadline()) => self.expire_edits(),
                 _ = wait_until(startup.one_at) => self.restore_one(&mut startup, Some(link)).await,
                 _ = wait_until(startup.restore_at) => {
-                    self.consume_restore(&mut startup);
-                    self.restore_listening(Some(link)).await;
+                    self.restore_listening(&mut startup, Some(link)).await;
                 }
                 Some(req) = self.rx.recv() => {
                     if self.request(req, Some(link), &mut startup).await? {return Ok(());}

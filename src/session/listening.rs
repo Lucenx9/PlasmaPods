@@ -4,10 +4,16 @@ use plasmapods::audio;
 use tokio::time::{Duration, timeout};
 
 impl App<'_> {
-    pub(super) async fn restore_listening(&mut self, link: Option<&Link>) {
-        if let Some(mode) = self.restore_mode()
-            && self.control("mode", mode, link).await.is_err()
-        {
+    // A failed write leaves the saved mode to the next report or AACP session,
+    // like the other saved controls.
+    pub(super) async fn restore_listening(&mut self, startup: &mut Startup, link: Option<&Link>) {
+        startup.restore_at = None;
+        let Some(mode) = self.restore_mode() else {
+            return;
+        };
+        if self.control("mode", mode, link).await.is_ok() {
+            self.consume_restore(startup);
+        } else {
             self.state
                 .session
                 .report_error("Could not restore listening settings");

@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A saved listening mode returns after reconnecting even if the first attempt to send it fails while the AirPods stay connected ([#350](https://github.com/Lucenx9/PlasmaPods/pull/350)).
 - One failed read of the audio output no longer stops the HD microphone during a call or leaves the volume controls unavailable, and **Enable HD and keep stereo** retries a failed read of the Bluetooth input. An HD microphone enabled only for this session now also ends when stereo drops and returns quickly ([#347](https://github.com/Lucenx9/PlasmaPods/pull/347)).
 - Holding an arrow key on a slider no longer fails with “Service busy” when the computer is slow to apply each step ([#343](https://github.com/Lucenx9/PlasmaPods/pull/343)).
 - Automatic headset switching comes back after an HD microphone session with **Enable HD and keep stereo** even if one attempt to restore it fails ([#348](https://github.com/Lucenx9/PlasmaPods/pull/348)).

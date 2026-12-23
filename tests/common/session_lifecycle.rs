@@ -709,8 +709,7 @@ async fn pinned_off_preset_waits_for_mode_and_allow_off() -> Result<()> {
     );
     app.schedule_restore(&mut startup);
     assert!(startup.restore_at.is_some());
-    app.consume_restore(&mut startup);
-    app.restore_listening(None).await;
+    app.restore_listening(&mut startup, None).await;
     assert_eq!(app.state.session.device.settings.get("mode"), Some(&1));
     Ok(())
 }
@@ -934,8 +933,7 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
     app.control("mode", 3, None).await?;
     app.schedule_restore(&mut startup);
     assert!(startup.restore_at.is_some());
-    app.consume_restore(&mut startup);
-    app.restore_listening(None).await;
+    app.restore_listening(&mut startup, None).await;
     let settings = &app.state.session.device.settings;
     assert_eq!(settings.get("personal"), Some(&1));
     assert_eq!(settings.get("conversation"), Some(&0));
