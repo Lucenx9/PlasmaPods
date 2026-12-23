@@ -6,7 +6,7 @@ QtObject {
     required property Bridge api
     required property T.AbstractButton button
     property string target: ""
-    readonly property int session: api.pickerSession
+    property int session: api.pickerSession
     property bool held: false
     onTargetChanged: cancelPress()
     onSessionChanged: cancelPress()

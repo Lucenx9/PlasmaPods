@@ -133,6 +133,17 @@ TestCase {
         mouseClick(button)
         compare(requests.filter(method => method === "CheckUpdates").length, 1)
     }
+    function test_check_held_while_airpods_disconnect() {
+        bridge.state = Object.assign({}, bridge.state, {revision: 42})
+        item("openUpdates").clicked()
+        const button = item("checkUpdates")
+        tryVerify(() => button.visible && button.enabled)
+        waitForRendering(panel, 250)
+        mousePress(button)
+        bridge.state = {status: "offline", language: 2, revision: 43}
+        mouseRelease(button)
+        compare(requests, ["UpdateStatus", "CheckUpdates"])
+    }
     function test_modes_data() {
         return ["system","demo","source"].map(method => ({tag:method, method}))
     }
