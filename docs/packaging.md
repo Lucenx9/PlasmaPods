@@ -6,7 +6,7 @@ Choose one installation method. A copy in your home directory can shadow the sys
 
 ## KDE Store widget
 
-The [Beta 6 release](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.6) includes a standalone widget and separate service packages. Setup requires Plasma 6.3 or later on Linux x86-64, the Plasma5Support executable engine, a systemd user session, curl, Python 3 and either gpgv or sqv.
+The [Beta 7 release](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.7) includes a standalone widget and separate service packages. Setup requires Plasma 6.3 or later on Linux x86-64, the Plasma5Support executable engine, a systemd user session, curl, Python 3 and either gpgv or sqv.
 
 ![PlasmaPods setup with APT selected and a per-user alternative](images/store-setup.png)
 
@@ -49,7 +49,7 @@ The [updater](../scripts/update) verifies the approved list on protected `main` 
 
 Beta 4’s installer only supports per-user installs. Its original archive is pinned by SHA-256. Existing updaters through Beta 4 read the protected checksum list during migration. Before the first signed update, make sure `gpgv` or `sqv` is installed. If both are missing, install one and [run a manual check](#per-user-updates). The update installs the certificate for subsequent signature checks. For Beta 2, rerun the installer once. Log out and back in after upgrading to load the new widget.
 
-DEBs and RPMs through Beta 4 need a one-time upgrade to enable the signed repository. On Debian or Ubuntu, [verify the Beta 6 DEB](../CONTRIBUTING.md#verify-a-download) and run `sudo apt install ./plasmapods_0.1.0.beta.6-1_amd64.deb` in the download directory. On Fedora, remove the old RPM and run the [installer](../README.md#install-or-update) to get the signed RPM. This keeps your preferences. Avoid installing the unsigned RPM from GitHub directly.
+DEBs and RPMs through Beta 4 need a one-time upgrade to enable the signed repository. On Debian or Ubuntu, [verify the Beta 7 DEB](../CONTRIBUTING.md#verify-a-download) and run `sudo apt install ./plasmapods_0.1.0.beta.7-1_amd64.deb` in the download directory. On Fedora, remove the old RPM and run the [installer](../README.md#install-or-update) to get the signed RPM. This keeps your preferences. Avoid installing the unsigned RPM from GitHub directly.
 
 ## System installation
 

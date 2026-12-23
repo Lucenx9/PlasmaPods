@@ -7,66 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-beta.7] - 2026-12-23
+
 ### Changed
 
 - Battery history shows all 48 readings on one interactive chart. Select a time to see the exact levels ([#368](https://github.com/Lucenx9/PlasmaPods/pull/368)).
-- The widget prepares the main panel faster by loading four settings pages on demand ([#333](https://github.com/Lucenx9/PlasmaPods/pull/333)).
-- While the AirPods are disconnected, the widget shows AirPods instead of over-ear headphones, and **Connect** is as prominent as **Forget pair…** ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
+- The main panel loads faster because the widget now loads four settings pages only when you open them ([#333](https://github.com/Lucenx9/PlasmaPods/pull/333)).
+- When the AirPods are disconnected, the widget shows AirPods instead of over-ear headphones and gives **Connect** and **Forget pair…** equal prominence ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
 - **Show serial numbers** looks like a button, and switches fade between colors as they move ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
 
 ### Fixed
 
-- The “Could not send command” warning stays while a saved setting that failed to send is still waiting, even if the AirPods stop allowing Off or their controls reconnect. This does not cover the saved microphone side. A setting that has not failed no longer keeps it on screen ([#374](https://github.com/Lucenx9/PlasmaPods/pull/374)).
-- The volume no longer stays lowered after a conversation if the audio server stops responding for a few seconds. PlasmaPods keeps trying to restore it for about 20 seconds ([#375](https://github.com/Lucenx9/PlasmaPods/pull/375)).
-- Battery history records again after a write fails, for example because the disk was full, without restarting the service or clearing the history ([#366](https://github.com/Lucenx9/PlasmaPods/pull/366)).
-- Plasma Shell no longer logs a binding loop for `optionsAvailable` when the widget loads with nearby AirPods turned on ([#365](https://github.com/Lucenx9/PlasmaPods/pull/365)).
-- Retrying a failed microphone side no longer undoes a listening profile applied since connecting or resets stem controls ([#361](https://github.com/Lucenx9/PlasmaPods/pull/361)).
-- Releasing **Disable proximity** after the service restarted while it was held no longer sends the command ([#357](https://github.com/Lucenx9/PlasmaPods/pull/357)).
-- Releasing **Check for updates** after the service stopped or restarted while it was held no longer sends the check ([#359](https://github.com/Lucenx9/PlasmaPods/pull/359)).
-- Holding **Space** on the panel icon, or on a button in the popup or its settings, activates it once, when you release the key, instead of again and again ([#360](https://github.com/Lucenx9/PlasmaPods/pull/360)).
-- PlasmaPods restarts AirPods playback after an app stops using the HD microphone, so that music and videos do not stay in only one ear. Expect a short gap in the sound ([#355](https://github.com/Lucenx9/PlasmaPods/pull/355)).
-- Holding a key in a picker no longer selects another pair, changes its settings or opens a menu after a pair switch or service restart ([#367](https://github.com/Lucenx9/PlasmaPods/pull/367)).
-- A slider that regains focus no longer responds to an arrow key held from another control ([#363](https://github.com/Lucenx9/PlasmaPods/pull/363)).
-- Playback paused by taking one AirPod out resumes in the other when you put that AirPod in its case ([#358](https://github.com/Lucenx9/PlasmaPods/pull/358)).
-- A warning no longer disappears because a different problem was solved or the listening mode changed. When several apply, the next one shows as soon as the first is resolved ([#353](https://github.com/Lucenx9/PlasmaPods/pull/353)).
-- If restoring a listening mode cycle fails, changing **Allow Off Mode** no longer cancels the retry when the cycle excludes Off ([#362](https://github.com/Lucenx9/PlasmaPods/pull/362)).
-- A saved listening mode returns after reconnecting even if the first attempt to send it fails while the AirPods stay connected ([#350](https://github.com/Lucenx9/PlasmaPods/pull/350)).
-- One failed read of the audio output no longer stops the HD microphone during a call or leaves the volume controls unavailable, and **Enable HD and keep stereo** retries a failed read of the Bluetooth input. An HD microphone enabled only for this session now also ends when stereo drops and returns quickly ([#347](https://github.com/Lucenx9/PlasmaPods/pull/347)).
-- Holding an arrow key on a slider no longer fails with “Service busy” when the computer is slow to apply each step ([#343](https://github.com/Lucenx9/PlasmaPods/pull/343)).
-- Automatic headset switching comes back after an HD microphone session with **Enable HD and keep stereo** even if one attempt to restore it fails ([#348](https://github.com/Lucenx9/PlasmaPods/pull/348)).
-- The Left and Right arrow keys move sliders the right way in right-to-left languages ([#337](https://github.com/Lucenx9/PlasmaPods/pull/337)).
-- An app that opens the HD microphone right after another call no longer hears a moment of that call when PlasmaPods is busy ([#349](https://github.com/Lucenx9/PlasmaPods/pull/349)).
-- Screen readers can announce the selected option in settings pickers and the selected pair in the pair picker ([#336](https://github.com/Lucenx9/PlasmaPods/pull/336)).
+- The Left, Right and Case headings in the battery history line up with their readings ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
+- Battery history resumes after a failed write, such as when the disk fills up. You can keep the existing history and leave the service running ([#366](https://github.com/Lucenx9/PlasmaPods/pull/366)).
+- Battery history keeps recording after the computer’s clock is set back ([#312](https://github.com/Lucenx9/PlasmaPods/pull/312)).
+- The battery history warning goes away after you clear the history or turn it off ([#313](https://github.com/Lucenx9/PlasmaPods/pull/313)).
+- Auto Pause, resume, stem presses and pausing during conversations work with Google Chrome even when a separate process plays the audio ([#325](https://github.com/Lucenx9/PlasmaPods/pull/325)).
+- If removing one AirPod pauses playback, putting it in the case resumes playback in the other ear ([#358](https://github.com/Lucenx9/PlasmaPods/pull/358)).
+- A media player that stops responding no longer blocks Auto Pause and stem presses for the other players ([#326](https://github.com/Lucenx9/PlasmaPods/pull/326)).
+- After a conversation, PlasmaPods retries volume restoration for about 20 seconds if the audio server briefly stops responding ([#375](https://github.com/Lucenx9/PlasmaPods/pull/375)).
+- When an app releases the HD microphone, PlasmaPods briefly restarts playback to restore sound in both ears ([#355](https://github.com/Lucenx9/PlasmaPods/pull/355)).
+- When PlasmaPods is busy, an app that opens the HD microphone immediately after another call no longer receives audio from the previous call ([#349](https://github.com/Lucenx9/PlasmaPods/pull/349)).
+- A single failed audio output check no longer interrupts the HD microphone during calls or leaves volume controls unavailable. **Enable HD and keep stereo** retries a failed Bluetooth input check. A session-only HD microphone turns off even if stereo drops and quickly returns ([#347](https://github.com/Lucenx9/PlasmaPods/pull/347)).
+- After **Enable HD and keep stereo**, PlasmaPods retries restoring automatic headset switching if the first attempt fails ([#348](https://github.com/Lucenx9/PlasmaPods/pull/348)).
+- An HD microphone enabled for the current session returns if switching pairs or disconnecting fails ([#328](https://github.com/Lucenx9/PlasmaPods/pull/328)).
+- PlasmaPods restores a remembered HD microphone if switching pairs or disconnecting fails ([#316](https://github.com/Lucenx9/PlasmaPods/pull/316)).
+- Choosing an unconfirmed microphone side again sends it to the AirPods even when it is already saved ([#327](https://github.com/Lucenx9/PlasmaPods/pull/327)).
+- Retrying a microphone side change preserves listening profiles applied since connecting and leaves the stem controls alone ([#361](https://github.com/Lucenx9/PlasmaPods/pull/361)).
+- Auto-connect respects a manual disconnect even if confirmation takes too long ([#338](https://github.com/Lucenx9/PlasmaPods/pull/338)).
+- After a long suspend, AirPods detected shortly before the computer went to sleep can trigger the nearby notification and auto-connect again ([#318](https://github.com/Lucenx9/PlasmaPods/pull/318)).
+- Controls recover when the same AirPods reconnect through a different Bluetooth adapter between scans ([#330](https://github.com/Lucenx9/PlasmaPods/pull/330)).
+- Refreshing or retrying the controls while the AirPods stay connected no longer repeats the connection notification ([#319](https://github.com/Lucenx9/PlasmaPods/pull/319)).
+- Clicking **Connect** again while the AirPods are connecting no longer reports them as disconnected ([#320](https://github.com/Lucenx9/PlasmaPods/pull/320)).
+- PlasmaPods retries a saved listening mode if the first attempt after reconnecting fails and the AirPods stay connected ([#350](https://github.com/Lucenx9/PlasmaPods/pull/350)).
 - Pinned listening settings return on reconnect even if their listening mode is unavailable, for example with one AirPod in ([#335](https://github.com/Lucenx9/PlasmaPods/pull/335)).
-- Auto-connect no longer brings back AirPods you disconnected if the disconnection took too long to confirm ([#338](https://github.com/Lucenx9/PlasmaPods/pull/338)).
+- Changing another listening setting while a saved or pinned mode is unavailable, for example with one AirPod in, keeps that mode queued for restoration ([#342](https://github.com/Lucenx9/PlasmaPods/pull/342)).
+- If the listening mode cycle excludes Off, changing **Allow Off Mode** no longer cancels a retry to restore the cycle ([#362](https://github.com/Lucenx9/PlasmaPods/pull/362)).
 - An app rule waiting for its listening mode still applies after you edit another listening profile ([#334](https://github.com/Lucenx9/PlasmaPods/pull/334)).
+- An app rule blocked while you wear only one AirPod applies when its listening mode becomes available, and the warning clears ([#314](https://github.com/Lucenx9/PlasmaPods/pull/314)).
+- The listening profile warning stays while an app rule is still waiting for its listening mode ([#339](https://github.com/Lucenx9/PlasmaPods/pull/339)).
+- The listening profile warning goes away when a blocked app rule is cancelled ([#329](https://github.com/Lucenx9/PlasmaPods/pull/329)).
+- The “Could not save settings” warning goes away once pinning the listening settings saves the choice ([#340](https://github.com/Lucenx9/PlasmaPods/pull/340)).
+- “Could not send command” stays visible only while a saved control that failed to send is waiting for a retry, even if Off becomes unavailable or the controls reconnect. The microphone side has a separate retry ([#374](https://github.com/Lucenx9/PlasmaPods/pull/374)).
+- The “Could not send command” warning goes away once saved controls reach the AirPods on a retry ([#317](https://github.com/Lucenx9/PlasmaPods/pull/317)).
+- Warnings stay visible until their own cause clears, even if you change listening modes or fix a different problem. The next warning then appears ([#353](https://github.com/Lucenx9/PlasmaPods/pull/353)).
+- Holding **Space** on the panel icon or a button in the popup or settings activates it once, on release ([#360](https://github.com/Lucenx9/PlasmaPods/pull/360)).
+- After a pair switch or service restart, a key held in a picker can no longer select another pair, change settings or open a menu ([#367](https://github.com/Lucenx9/PlasmaPods/pull/367)).
+- A slider that regains focus no longer responds to an arrow key held from another control ([#363](https://github.com/Lucenx9/PlasmaPods/pull/363)).
+- Holding an arrow key on a slider no longer fails with “Service busy” when the computer is slow to apply each step ([#343](https://github.com/Lucenx9/PlasmaPods/pull/343)).
+- The Left and Right arrow keys move sliders the right way in right-to-left languages ([#337](https://github.com/Lucenx9/PlasmaPods/pull/337)).
+- Scrolling over a picker or **Tone volume** with the mouse wheel leaves the pair and its settings unchanged and sends no commands ([#324](https://github.com/Lucenx9/PlasmaPods/pull/324)).
+- If the service restarts while you hold **Disable proximity**, releasing the button leaves proximity unchanged ([#357](https://github.com/Lucenx9/PlasmaPods/pull/357)).
+- If the service stops or restarts while you hold **Check for updates**, releasing the button no longer starts a check ([#359](https://github.com/Lucenx9/PlasmaPods/pull/359)).
+- Screen readers announce which listening mode is active in the panel ([#344](https://github.com/Lucenx9/PlasmaPods/pull/344)).
+- Screen readers announce the selected option in settings pickers and the selected pair in the pair picker ([#336](https://github.com/Lucenx9/PlasmaPods/pull/336)).
+- Assistive tools can open settings pickers and choose an option ([#341](https://github.com/Lucenx9/PlasmaPods/pull/341)).
+- Assistive tools can raise and lower the sliders one step at a time ([#345](https://github.com/Lucenx9/PlasmaPods/pull/345)).
+- The PlasmaPods logo in **About and updates** is visible on dark themes ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
+- Plasma Shell no longer logs a binding loop for `optionsAvailable` when the widget loads with nearby AirPods turned on ([#365](https://github.com/Lucenx9/PlasmaPods/pull/365)).
+- `plasmapods-cli disconnect` works while the AirPods’ controls are unavailable ([#315](https://github.com/Lucenx9/PlasmaPods/pull/315)).
+- `plasmapods-cli volume +5` is rejected instead of setting the volume to 5% ([#321](https://github.com/Lucenx9/PlasmaPods/pull/321)).
 - Rerunning the per-user installer replaces empty service, CLI or updater executables ([#332](https://github.com/Lucenx9/PlasmaPods/pull/332)).
 - Rerunning the per-user installer restores a missing or empty widget entry point or keyboard shortcut file ([#331](https://github.com/Lucenx9/PlasmaPods/pull/331)).
-- The listening profile warning stays while an app rule is still waiting for its listening mode ([#339](https://github.com/Lucenx9/PlasmaPods/pull/339)).
-- Controls recover when the same AirPods reconnect through a different Bluetooth adapter between scans ([#330](https://github.com/Lucenx9/PlasmaPods/pull/330)).
-- The listening profile warning goes away when a blocked app rule is cancelled ([#329](https://github.com/Lucenx9/PlasmaPods/pull/329)).
-- An HD microphone enabled for the current session returns if switching pairs or disconnecting fails ([#328](https://github.com/Lucenx9/PlasmaPods/pull/328)).
-- The “Could not save settings” warning goes away once pinning the listening settings saves the choice ([#340](https://github.com/Lucenx9/PlasmaPods/pull/340)).
-- Auto Pause, resume, stem presses and pausing during conversations now work with Google Chrome, which plays audio from a separate process ([#325](https://github.com/Lucenx9/PlasmaPods/pull/325)).
-- Assistive tools can open settings pickers and choose an option ([#341](https://github.com/Lucenx9/PlasmaPods/pull/341)).
-- The PlasmaPods logo in **About and updates** is visible on dark themes ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
-- Assistive tools can raise and lower the sliders one step at a time ([#345](https://github.com/Lucenx9/PlasmaPods/pull/345)).
-- The Left, Right and Case headings in the battery history line up with their readings ([#323](https://github.com/Lucenx9/PlasmaPods/pull/323)).
-- The “Could not send command” warning goes away once saved controls reach the AirPods on a retry ([#317](https://github.com/Lucenx9/PlasmaPods/pull/317)).
-- The connection notification no longer repeats when PlasmaPods refreshes or retries the controls of AirPods that stayed connected ([#319](https://github.com/Lucenx9/PlasmaPods/pull/319)).
-- Changing another listening setting while a saved or pinned listening mode waits, for example with one AirPod in, no longer stops that mode from returning ([#342](https://github.com/Lucenx9/PlasmaPods/pull/342)).
-- A media player that stops responding no longer blocks Auto Pause and stem presses for the other players ([#326](https://github.com/Lucenx9/PlasmaPods/pull/326)).
-- Battery history keeps recording after the computer’s clock is set back ([#312](https://github.com/Lucenx9/PlasmaPods/pull/312)).
-- After a long suspend, AirPods seen shortly before it trigger the nearby notice and auto-connect again ([#318](https://github.com/Lucenx9/PlasmaPods/pull/318)).
-- The battery history warning goes away after you clear the history or turn it off ([#313](https://github.com/Lucenx9/PlasmaPods/pull/313)).
-- A remembered HD microphone comes back after switching pairs or disconnecting fails ([#316](https://github.com/Lucenx9/PlasmaPods/pull/316)).
-- An app rule blocked while only one AirPod is worn now applies once its listening mode is available, and its warning goes away ([#314](https://github.com/Lucenx9/PlasmaPods/pull/314)).
-- `plasmapods-cli volume +5` is rejected instead of setting the volume to 5% ([#321](https://github.com/Lucenx9/PlasmaPods/pull/321)).
-- Choosing an unconfirmed microphone side again sends it to the AirPods even when it is already saved ([#327](https://github.com/Lucenx9/PlasmaPods/pull/327)).
-- `plasmapods-cli disconnect` works while the AirPods’ controls are unavailable ([#315](https://github.com/Lucenx9/PlasmaPods/pull/315)).
-- Clicking **Connect** again while the AirPods are connecting no longer reports them as disconnected ([#320](https://github.com/Lucenx9/PlasmaPods/pull/320)).
-- Scrolling with the mouse wheel over a picker or **Tone volume** no longer changes or sends AirPods settings or switches pairs ([#324](https://github.com/Lucenx9/PlasmaPods/pull/324)).
-- Screen readers announce which listening mode is active in the panel ([#344](https://github.com/Lucenx9/PlasmaPods/pull/344)).
 
 ## [0.1.0-beta.6] - 2026-12-21
 
@@ -218,7 +220,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0-beta.1] - 2026-12-13
 
-[Unreleased]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.6...HEAD
+[Unreleased]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.7...HEAD
+[0.1.0-beta.7]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.6...v0.1.0-beta.7
 [0.1.0-beta.6]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.5...v0.1.0-beta.6
 [0.1.0-beta.5]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.4...v0.1.0-beta.5
 [0.1.0-beta.4]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.3...v0.1.0-beta.4

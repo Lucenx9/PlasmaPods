@@ -29,7 +29,7 @@ Reproduce the problem with a synthetic packet, private D-Bus service or demo wid
 
 ## Releases
 
-1. Set the intended version with `./scripts/version set 0.1.0-beta.6`, move the `Unreleased` entries in `CHANGELOG.md` under a heading with that version and today's date, update the comparison links, and review the changes through a PR. After checks pass on main, a maintainer pushes the matching annotated tag. Never move a published tag.
+1. Set the intended version with `./scripts/version set 0.1.0-beta.7`, move the `Unreleased` entries in `CHANGELOG.md` under a heading with that version and today's date, update the comparison links, and review the changes through a PR. After checks pass on main, a maintainer pushes the matching annotated tag. Never move a published tag.
 2. Wait for the release workflow to publish the tested packages and build attestations. Beta tags create prereleases.
 3. From that tagged revision, run `./scripts/release-checksum` with an authenticated GitHub CLI. It verifies the archive and checksum manifest against the release workflow, tag and commit, then prints the archive entry. Stop if verification fails.
 4. Review the printed entry in a separate PR for `packaging/releases.sha256`. Use one recommended release for the installer, APT, DNF and Pacman. Each line contains a lowercase SHA-256 digest, two spaces and `vVERSION/plasmapods-linux-x86_64.tar.gz`. The per-user updater skips prereleases for users already on a stable version. Before promoting a beta after a stable release, remember that all three package repositories follow the first entry. An empty list [pauses distribution](docs/packaging.md#publish-the-signed-repositories).
@@ -41,7 +41,7 @@ Reproduce the problem with a synthetic packet, private D-Bus service or demo wid
 Download your chosen package and `SHA256SUMS` from the same [release](https://github.com/Lucenx9/PlasmaPods/releases) into an empty directory. Run `sha256sum --check --ignore-missing SHA256SUMS` and look for `OK` beside your file. This checks for corruption. For an independent build provenance check, use a current authenticated GitHub CLI and the tag you selected.
 
 ```sh
-tag=v0.1.0-beta.6
+tag=v0.1.0-beta.7
 repo=Lucenx9/PlasmaPods
 gh attestation verify SHA256SUMS --repo "$repo" --source-ref "refs/tags/$tag" \
   --signer-workflow "$repo/.github/workflows/check.yml" --deny-self-hosted-runners &&
