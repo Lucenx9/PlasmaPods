@@ -101,11 +101,10 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: details.api.translate("Serial number unavailable")
     }
-    QQC.Button {
-        id: serialToggle
+    CommandButton {
         objectName: "serialToggle"
+        api: details.api
         text: details.api.translate(details.serials.length ? "Hide serial numbers" : "Show serial numbers")
-        PairPressGuard { api: details.api; button: serialToggle }
         onClicked: {
             const id = ++details.requestId
             if (details.serials.length) {
@@ -131,9 +130,10 @@ ColumnLayout {
             Accessible.name: details.api.translate("AirPods name")
             onAccepted: if (save.enabled) save.clicked()
         }
-        QQC.Button {
+        CommandButton {
             id: save
             objectName: "rename"
+            api: details.api
             text: details.api.translate("Rename")
             enabled: editor.valid && editor.candidate.length > 0 &&
                 (editor.candidate !== details.sentName || details.latestRename?.accepted === true) &&

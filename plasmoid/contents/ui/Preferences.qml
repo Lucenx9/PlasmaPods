@@ -142,11 +142,10 @@ ColumnLayout {
             Layout.topMargin: 5
             Layout.bottomMargin: 5
         }
-        QQC.Button {
-            id: disconnectButton
+        CommandButton {
             Layout.minimumHeight: 30
             objectName: "disconnectPair"
-            PairPressGuard { api: view.api; button: disconnectButton }
+            api: view.api
             text: view.api.translate("Disconnect AirPods")
             icon.name: "network-disconnect"
             Layout.fillWidth: true

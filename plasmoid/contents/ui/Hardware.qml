@@ -90,10 +90,10 @@ ColumnLayout {
                 wrapMode: Text.Wrap
                 text: view.api.translate("Select at least two modes.")
             }
-            QQC.Button {
-                id: applyButton
+            CommandButton {
                 objectName: "applyCycle"
-                PairPressGuard { api: view.api; button: applyButton; target: String(cycle.selection) }
+                api: view.api
+                target: String(cycle.selection)
                 text: view.api.translate("Apply")
                 enabled: cycle.draft >= 0 && cycle.changed &&
                     (cycle.selection & (cycle.selection - 1)) !== 0
