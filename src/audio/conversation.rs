@@ -49,7 +49,8 @@ enum Level {
 
 pub struct Fade {
     name: String,
-    index: u64,
+    // None after a mixer error, because the output can be back under another index.
+    index: Option<u64>,
     channel_map: Option<String>,
     stereo_a2dp: bool,
     original: [u32; 2],
@@ -71,7 +72,7 @@ impl Fade {
         }
         let mut fade = Self {
             name: sink.name.clone(),
-            index: sink.index,
+            index: Some(sink.index),
             channel_map: sink.channel_map.clone(),
             stereo_a2dp: sink.stereo_a2dp,
             original,
@@ -102,7 +103,7 @@ impl Fade {
     }
     fn owns(&self, sink: &Sink) -> bool {
         self.name == sink.name
-            && self.index == sink.index
+            && self.index.is_none_or(|index| index == sink.index)
             && self.channel_map == sink.channel_map
             && sink.raw.is_some_and(|raw| self.matches_volume(raw))
     }
@@ -132,66 +133,41 @@ impl Fade {
         if !self.owns(sink) || self.steps == 0 {
             return None;
         }
+        self.index = Some(sink.index);
         self.expected = (self.expected * (self.steps - 1) + self.target) / self.steps;
         self.steps -= 1;
         Some(self.expected)
     }
-    async fn advance(&mut self, address: bluer::Address) -> bool {
-        // Retry one mixer failure against a fresh output and the last successful
-        // level. A different output or a manual volume change ends the fade.
+    // Write the next level. Returns false if this is another output or the level
+    // is a newer choice. An error changes nothing, so the step can be retried.
+    async fn apply(&mut self, sink: Result<Sink>) -> Result<bool> {
         let previous = (self.expected, self.steps);
-        for _ in 0..2 {
-            match self.try_advance(address).await {
-                Ok(owned) => return owned,
-                Err(_) => (self.expected, self.steps) = previous,
-            }
+        let written = async {
+            let sink = sink?;
+            let Some(volume) = self.step(&sink) else {
+                return Ok(false);
+            };
+            sink.set_levels(self.levels(volume)).await?;
+            Ok(true)
         }
-        false
-    }
-
-    async fn try_advance(&mut self, address: bluer::Address) -> Result<bool> {
-        let sink = Sink::find(address).await?;
-        let Some(volume) = self.step(&sink) else {
-            return Ok(false);
-        };
-        sink.set_levels(self.levels(volume)).await?;
-        Ok(true)
+        .await;
+        if written.is_err() {
+            (self.expected, self.steps) = previous;
+            self.index = None;
+        }
+        written
     }
     // A dropped link removes the output with the volume still lowered.
     // Keep the fade for the next connection of this pair.
     async fn restore(mut self, address: bluer::Address) -> Option<Self> {
         self.target(100);
         self.steps = 1;
-        if self.advance(address).await {
-            return None;
+        for _ in 0..2 {
+            if self.apply(Sink::find(address).await).await.is_ok() {
+                return None;
+            }
         }
-        self.park(address).await
-    }
-    // Only a missing output keeps a fade. Any other output is a newer choice.
-    async fn park(mut self, address: bluer::Address) -> Option<Self> {
-        if Sink::find(address).await.is_ok() {
-            return None;
-        }
-        self.target(100);
-        self.steps = 1;
         Some(self)
-    }
-    // The output returns after a reconnect, usually with a new index. Restore
-    // only the level this fade set. Any other level is a newer choice.
-    async fn relink(mut self, address: bluer::Address, give_up: Instant) -> Option<Self> {
-        let Ok(sink) = Sink::find(address).await else {
-            return (Instant::now() < give_up).then_some(self);
-        };
-        self.index = sink.index;
-        // A failed write keeps the fade. The next check reads the mixer again.
-        let previous = (self.expected, self.steps);
-        if let Some(volume) = self.step(&sink)
-            && sink.set_levels(self.levels(volume)).await.is_err()
-        {
-            (self.expected, self.steps) = previous;
-            return (Instant::now() < give_up).then_some(self);
-        }
-        None
     }
 }
 
@@ -259,11 +235,16 @@ impl Conversation {
     }
 }
 
+// How long to wait for a missing output or a failing mixer.
+const GIVE_UP: Duration = Duration::from_secs(20);
+
 struct Transition {
     fade: Fade,
     next: Instant,
     deadline: Instant,
     restoring: bool,
+    // Set while the mixer fails or the output is missing.
+    give_up: Option<Instant>,
 }
 
 impl Transition {
@@ -274,6 +255,7 @@ impl Transition {
             next,
             deadline: next + Duration::from_secs(60),
             restoring: false,
+            give_up: None,
         }
     }
 
@@ -282,37 +264,56 @@ impl Transition {
         self.restoring = matches!(level, Level::Cap(100) | Level::Relative(100));
         self.next = Instant::now();
         self.deadline = self.next + Duration::from_secs(60);
+        self.give_up = None;
     }
 
-    async fn advance(&mut self, address: bluer::Address) -> bool {
+    // A new message can cancel this read. Only a write must run to its end.
+    async fn due(&self, address: bluer::Address) -> Result<Sink> {
+        sleep_until(self.next).await;
+        Sink::find(address).await
+    }
+
+    // Returns false once there is nothing left to change or restore.
+    async fn advance(&mut self, sink: Result<Sink>) -> bool {
         if self.next >= self.deadline {
             self.set_limit(Level::Cap(100))
         }
-        if !self.fade.advance(address).await {
-            return false;
+        let applied = self.fade.apply(sink).await;
+        self.next = Instant::now();
+        match applied {
+            Ok(false) => return false,
+            Ok(true) => self.give_up = None,
+            Err(_) => return self.retry(),
         }
         if self.fade.steps == 0 {
             self.next = self.deadline;
             return !self.restoring;
         }
-        self.next = Instant::now() + Duration::from_millis(45);
+        self.next += Duration::from_millis(45);
         true
+    }
+
+    // Retry the first failure at once and each later one after half a second.
+    fn retry(&mut self) -> bool {
+        let Some(give_up) = self.give_up else {
+            self.give_up = Some(self.next + GIVE_UP);
+            return true;
+        };
+        let now = self.next;
+        self.next += Duration::from_millis(500);
+        now < give_up
     }
 }
 
-async fn update(
-    active: &mut Option<Transition>,
-    pending: &mut Option<Fade>,
-    address: bluer::Address,
-    change: Update,
-) {
+async fn update(active: &mut Option<Transition>, address: bluer::Address, change: Update) {
     match change {
         Update::Manual(volume, done) => {
             let result = async { Sink::find(address).await?.set("volume", volume).await }.await;
             // A failed slider edit leaves the previous volume ours to restore.
             if result.is_ok() {
                 *active = None;
-                *pending = None;
+            } else if let Some(current) = active {
+                current.fade.index = None;
             }
             let _ = done.send(result);
         }
@@ -328,40 +329,26 @@ async fn update(
     }
 }
 
-// A vanished output keeps the lowered level for its return.
-async fn park(ended: Option<Transition>, address: bluer::Address) -> Option<Fade> {
-    ended?.fade.park(address).await
-}
-
-// How long a new connection waits for its output before dropping a carried fade.
-const RELINK: Duration = Duration::from_secs(20);
-
 async fn run(
     address: bluer::Address,
     mut rx: mpsc::Receiver<Update>,
-    mut pending: Option<Fade>,
+    carried: Option<Fade>,
 ) -> Option<Fade> {
-    let mut active: Option<Transition> = None;
-    let mut give_up = Instant::now() + RELINK;
-    let mut recheck = Instant::now();
+    let mut active = carried.map(|fade| {
+        let mut restore = Transition::new(fade);
+        restore.set_limit(Level::Cap(100));
+        restore
+    });
     loop {
         let change = if let Some(current) = &mut active {
             tokio::select! {
-                change=rx.recv()=>change,
-                _=sleep_until(current.next)=>{
-                    if !current.advance(address).await {
-                        pending = park(active.take(), address).await;
-                        give_up = Instant::now() + RELINK;
+                // New speech must win over a check that could raise the volume.
+                biased;
+                change = rx.recv() => change,
+                sink = current.due(address) => {
+                    if !current.advance(sink).await {
+                        active = None;
                     }
-                    continue
-                }
-            }
-        } else if let Some(fade) = pending.take() {
-            tokio::select! {
-                change=rx.recv()=>{pending = Some(fade); change},
-                _=sleep_until(recheck)=>{
-                    pending = fade.relink(address, give_up).await;
-                    recheck = Instant::now() + Duration::from_millis(500);
                     continue
                 }
             }
@@ -369,14 +356,11 @@ async fn run(
             rx.recv().await
         };
         let Some(change) = change else { break };
-        // Settle a carried fade before a new one reads the current level.
-        if let Some(fade) = pending.take() {
-            pending = fade.relink(address, give_up).await;
+        // Queued speech must not delay the final restore with more mixer checks.
+        if rx.is_closed() && matches!(change, Update::Limit(..)) {
+            continue;
         }
-        update(&mut active, &mut pending, address, change).await;
+        update(&mut active, address, change).await;
     }
-    match active {
-        Some(current) => current.fade.restore(address).await,
-        None => pending,
-    }
+    active?.fade.restore(address).await
 }

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The “Could not send command” warning stays while a saved setting that failed to send is still waiting, even if the AirPods stop allowing Off or their controls reconnect. A setting that has not failed no longer keeps it on screen ([#374](https://github.com/Lucenx9/PlasmaPods/pull/374)).
+- The volume no longer stays lowered after a conversation if the audio server stops responding for a few seconds. PlasmaPods keeps trying to restore it for about 20 seconds ([#375](https://github.com/Lucenx9/PlasmaPods/pull/375)).
 - Battery history records again after a write fails, for example because the disk was full, without restarting the service or clearing the history ([#366](https://github.com/Lucenx9/PlasmaPods/pull/366)).
 - Plasma Shell no longer logs a binding loop for `optionsAvailable` when the widget loads with nearby AirPods turned on ([#365](https://github.com/Lucenx9/PlasmaPods/pull/365)).
 - Retrying a failed microphone side no longer undoes a listening profile applied since connecting or resets stem controls ([#361](https://github.com/Lucenx9/PlasmaPods/pull/361)).
