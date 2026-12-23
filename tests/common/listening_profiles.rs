@@ -390,7 +390,11 @@ async fn a_blocked_rule_keeps_its_warning_after_a_mode_reading() -> Result<()> {
     // The next poll of the playing app is seconds away.
     app.state.session.report(&mode(3));
     assert_eq!(app.state.session.error, warning);
+    // Matching Readings do not end the retry, so they do not clear its warning.
     app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
+    app.state.session.report(&mode(2));
+    app.update_readings(&mode(2));
+    assert_eq!(app.state.session.error, warning);
     app.on_application(Some("music".into()), None, None).await;
     assert_eq!(app.state.session.error, "");
     Ok(())
@@ -399,27 +403,42 @@ async fn a_blocked_rule_keeps_its_warning_after_a_mode_reading() -> Result<()> {
 #[tokio::test]
 async fn choosing_the_settings_of_a_failed_rule_clears_its_warning() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
-    let mut app = app(&bus);
-    ready_pair(&mut app, Model::lookup("A3048").unwrap());
     let setting = |id, value| [4, 0, 4, 0, 9, 0, id, value, 0, 0, 0];
     let (cancelling, transparency) = (setting(0x0d, 2), setting(0x0d, 3));
     let (loud, quiet) = (setting(0x2e, 80), setting(0x2e, 20));
-    app.state.session.report(&cancelling);
-    app.state.session.report(&loud);
-    app.apply(&request("profileSave", 1).0, None, None).await?;
-    let (mut rule, _) = request("profileRule", 0);
-    rule.text = Some("1:music".into());
-    app.apply(&rule, None, None).await?;
-    app.state.session.report(&transparency);
-    app.state.session.report(&quiet);
-    // The rule was available but could not be sent, so it is not retried.
-    assert_eq!(app.trigger.change(Some("music".into())), Some("music"));
-    app.state.session.warn(plasmapods::Warning::Profile);
     let warning = "Could not apply listening profile";
-    for (frame, error) in [(transparency, warning), (cancelling, warning), (loud, "")] {
-        app.state.session.report(&frame);
-        app.update_readings(&frame);
-        assert_eq!(app.state.session.error, error);
+    // The rule leaves out a level that is still being changed.
+    for level_pending in [false, true] {
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        app.state.session.report(&cancelling);
+        app.state.session.report(&loud);
+        app.apply(&request("profileSave", 1).0, None, None).await?;
+        let (mut rule, _) = request("profileRule", 0);
+        rule.text = Some("1:music".into());
+        app.apply(&rule, None, None).await?;
+        app.state.session.report(&quiet);
+        if level_pending {
+            app.state.session.sent("level", 20);
+        }
+        // A pending mode makes the rule fail for good.
+        app.state.session.sent("mode", 3);
+        app.on_application(Some("music".into()), None, None).await;
+        assert_eq!(app.state.session.error, warning);
+
+        let level = if level_pending { quiet } else { loud };
+        let steps = [
+            // Every Reading matches, but another mode is still on its way.
+            (level, warning),
+            (transparency, warning),
+            (cancelling, ""),
+        ];
+        for (step, (frame, error)) in steps.into_iter().enumerate() {
+            app.state.session.report(&frame);
+            app.update_readings(&frame);
+            let session = &app.state.session;
+            assert_eq!(session.error, error, "{level_pending} {step}");
+        }
     }
     Ok(())
 }

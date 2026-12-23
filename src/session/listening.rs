@@ -48,14 +48,16 @@ impl App<'_> {
         Ok(())
     }
 
-    // A failed write is not retried, but its settings can still be chosen on the AirPods.
+    // A failed rule is not retried, but its settings can still be chosen on the AirPods.
     pub(super) fn settle_rule(&mut self) {
-        let device = &self.state.session.device;
-        let applied = |preset: crate::preferences::Preset| {
-            // An unavailable mode counts as no change, although the rule still waits for it.
-            self.mode_available(preset) && preset.profile_changes(device).is_empty()
+        let Some(preset) = self.trigger.failed else {
+            return;
         };
-        if self.trigger.rule(&self.state.profiles).is_some_and(applied) {
+        let session = &self.state.session;
+        // `profile_changes` ignores a mode that is unavailable or still pending.
+        let mode_settled = self.mode_available(preset) && session.pending_mode().is_none();
+        if mode_settled && preset.profile_changes(&session.device).is_empty() {
+            self.trigger.failed = None;
             self.state.session.resolve(Warning::Profile);
         }
     }
@@ -139,6 +141,7 @@ impl App<'_> {
         // Never retry a failed write or a rule that met a pending manual mode.
         let blocked = self.state.session.pending_mode().is_none() && !self.mode_available(preset);
         self.trigger.blocked = blocked.then_some(preset);
+        self.trigger.failed = (!blocked).then_some(preset);
         self.state.session.warn(Warning::Profile);
     }
 }

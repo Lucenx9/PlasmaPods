@@ -97,13 +97,11 @@ pub struct Trigger {
     manual: bool,
     // What is left to apply for the current app once its mode is available.
     pub blocked: Option<Preset>,
+    // What the last failed rule tried to apply. It is never retried.
+    pub failed: Option<Preset>,
 }
 
 impl Trigger {
-    pub fn rule(&self, profiles: &Profiles) -> Option<Preset> {
-        profiles.for_app(self.last.as_deref()?)
-    }
-
     pub fn newly_assigned(&self, before: &Profiles, after: &Profiles) -> bool {
         self.last
             .as_deref()
