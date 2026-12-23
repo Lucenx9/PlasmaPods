@@ -1148,3 +1148,6 @@ mod control_saving;
 
 #[path = "control_replay.rs"]
 mod control_replay;
+
+#[path = "case_reports.rs"]
+mod case_reports;
