@@ -31,7 +31,7 @@ AirPods widget for KDE Plasma 6.3+. A Rust 1.94 user service (`src/`, edition 20
 
 - **Version skew.** The widget and the service update separately (`docs/packaging.md`). Every change to the published JSON or the D-Bus replies must keep working with a new widget on an older service and an older widget on a new service. Test both directions, and keep compatibility fields output-only until ADR-0002 says they can go.
 - **Independent calls.** `Wait` races with `Set` and `SetFor`. The service publishes a monotonic `revision` and replies with it; the widget keeps the user's choice on screen until it sees that revision. Never assume a reply means the widget has seen the new state.
-- **Pending edits.** The session alone decides whether an explicit choice is sent, unconfirmed or settled by a Reading, using one matching rule in `src/edits.rs`. Read `docs/adr/0002-session-owns-pending-edits.md`, including its exceptions, before touching controls, profiles or replay.
+- **Pending edits.** The session alone decides whether an explicit choice is sent, unconfirmed or settled by a Reading, using one matching rule in `src/edits.rs`. Read `docs/adr/0002-session-owns-pending-edits.md`, including its exceptions, before touching controls or profiles, and `docs/adr/0003-one-restore-record-per-pair.md` before touching what a reconnect restores.
 - **Failures.** For each operation that can fail or time out, decide what happens to the user's choice, what retries it and which warning it raises. A warning ends when its own cause does. Test the failure and the recovery.
 - **Service restarts.** Pair IDs survive a restart, so comparing pairs misses it. Tie the widget's pending requests, held controls, open menus and errors to `pickerSession` in `Bridge.qml`. Test a restart in the middle of the interaction.
 - **Accessibility.** Give every interactive control an accessible name, role, current state and working action. Qt can offer an action that does nothing, so test by invoking it, as in `tests/qml/tst_pairpicker.qml`.
@@ -49,7 +49,7 @@ Before a decision that depends on external behaviour (the AirPods protocol, Plas
 ## Project knowledge
 
 - Vocabulary: `GLOSSARY.md`. Decisions: `docs/adr/`. Use the glossary's terms and flag any conflict with an ADR (`docs/agents/domain.md`).
-- Issues and specs: local Markdown under `.scratch/` (`docs/agents/issue-tracker.md`, statuses in `docs/agents/triage-labels.md`).
+- Internal issues and specs: local Markdown under `.scratch/` (`docs/agents/issue-tracker.md`, statuses in `docs/agents/triage-labels.md`). Incoming reports: GitHub issues (`docs/agents/automation.md`).
 - Releases and packaging: `CONTRIBUTING.md` and `docs/packaging.md`.
 
 ## Keeping this file useful
