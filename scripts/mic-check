@@ -1,0 +1,51 @@
+#!/bin/bash
+# The HD microphone tests that ./scripts/check leaves out. Both use synthetic audio on a
+# private PipeWire server and D-Bus, never the desktop's.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+results=()
+status=0
+
+lab() {
+    local name=$1
+    shift
+    if "$@"; then results+=("PASSED  $name"); else results+=("FAILED  $name") status=1; fi
+}
+
+# Succeeds if every tool is installed. Otherwise records what the lab needs.
+installed() {
+    local name=$1 tool missing=()
+    shift
+    for tool; do command -v "$tool" >/dev/null || missing+=("$tool"); done
+    ((${#missing[@]})) || return 0
+    results+=("SKIPPED $name: install ${missing[*]}")
+    return 1
+}
+
+# PipeWire clients fall back to a system-wide server when their own is missing.
+if [[ -S /run/pipewire/pipewire-0 ]]; then
+    echo "SKIPPED everything: a system-wide PipeWire server is running, and the labs could reach it"
+    exit 0
+fi
+
+base=(cargo timeout pipewire dbus-run-session dbus-daemon)
+audio=(ffmpeg stdbuf pw-cat)
+if installed "capture and stereo playback" "${base[@]}" "${audio[@]}" pw-link pw-dump jq; then
+    lab "capture and stereo playback" ./scripts/mic-lab
+fi
+if installed "autoswitch policy" "${base[@]}" python3 flock wireplumber wpctl; then
+    version=$(timeout 5 wireplumber --version | sed -n 's/^Linked with libwireplumber //p') || version=
+    policy="autoswitch policy with WirePlumber ${version:-unknown}"
+    if commands=$(timeout 5 wpctl --help) && [[ $commands != *settings* ]]; then
+        results+=("SKIPPED $policy: it has no \`wpctl settings\`")
+    elif installed "autoswitch policy after a decoder timeout" "${audio[@]}"; then
+        lab "$policy" python3 tests/autoswitch.py --mic
+    else
+        lab "$policy" python3 tests/autoswitch.py
+    fi
+fi
+
+printf '\n'
+printf '%s\n' "${results[@]}"
+((status == 0)) || echo "These tests run in real time. Repeat a failure on an idle computer."
+exit "$status"

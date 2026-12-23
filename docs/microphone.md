@@ -86,7 +86,9 @@ The buffer targets 75 to 90 ms depending on the spacing of decoded blocks. To co
 
 ## Reproducible experiment
 
-Run `./scripts/mic-lab` with FFmpeg, PipeWire tools and jq installed. The Rust example parses synthetic packets containing two access units each. A temporary FLV stream carries the AAC configuration and 400 silent frames. At the proposed 64 kHz clock, 480 mono samples represent 7.5 ms. FFmpeg must produce 192,000 samples.
+Run `./scripts/mic-check` for both labs described here and under [autoswitch](#keeping-stereo-in-calls). It takes about 30 seconds after the build and lists what passed, what failed and what it skipped and why, such as a missing tool or an older WirePlumber. The labs never use the desktop's audio. `./scripts/check` and CI leave them out, because they run in real time and can fail on a busy computer.
+
+`./scripts/mic-lab` needs FFmpeg, PipeWire tools and jq. The Rust example parses synthetic packets containing two access units each. A temporary FLV stream carries the AAC configuration and 400 silent frames. At the proposed 64 kHz clock, 480 mono samples represent 7.5 ms. FFmpeg must produce 192,000 samples.
 
 The lab also sends a synthetic 800 Hz AAC-ELD tone in four-unit packets every 30 ms. Every tenth packet arrives 42 ms late, followed by any waiting packets. This models the 72 ms interval in [Pods' simulated clock tests](https://github.com/superultrainc/pods/blob/d569ad66d9f4211411f2e10705414deb75a96eca/crates/mic/tests/steer.rs). The receiving app counts tone cycles and detects internal silences over 3 ms at 64 kHz and at 48 kHz. The 48 kHz test requests a 512-frame quantum on the private server only. The unit tests separately simulate three minutes of clock drift at ±250 ppm after settling.
 
