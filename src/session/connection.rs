@@ -487,7 +487,7 @@ mod tests {
     }
 
     // bluer reads the system bus address from the environment, so isolate these tests.
-    async fn isolated_bluez() -> Result<Option<(Connection, bluer::Session)>> {
+    pub(super) async fn isolated_bluez() -> Result<Option<(Connection, bluer::Session)>> {
         if let Ok(address) = std::env::var("PLASMAPODS_TEST_BLUEZ_BUS") {
             assert_eq!(std::env::var("DBUS_SYSTEM_BUS_ADDRESS")?, address);
             let bus = zbus::connection::Builder::address(address.as_str())
@@ -498,11 +498,15 @@ mod tests {
             return Ok(Some((bus, bluer::Session::new().await?)));
         }
         let (_daemon, address) = private_bus_address().await;
+        // These sessions are not simulated, so they save the choices they receive.
+        let settings = tempfile::tempdir()?;
         let status = tokio::process::Command::new(std::env::current_exe()?)
             .arg("--exact")
             .arg(std::thread::current().name().unwrap())
             .env("PLASMAPODS_TEST_BLUEZ_BUS", &address)
             .env("DBUS_SYSTEM_BUS_ADDRESS", &address)
+            .env("XDG_CONFIG_HOME", settings.path())
+            .env("XDG_STATE_HOME", settings.path())
             .status()
             .await?;
         assert!(status.success());
@@ -944,3 +948,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/common/restore_sequences.rs"]
+mod restore_sequences;

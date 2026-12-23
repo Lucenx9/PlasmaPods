@@ -256,7 +256,8 @@ pub struct Link {
     socket: std::sync::Arc<SeqPacket>,
 }
 impl Link {
-    // Frames sent on this link reach the returned socket. Dropping it makes every send fail.
+    // Frames sent on this link reach the returned socket. Shutting it down makes every
+    // send fail at once. If it is dropped, later sends look unready and retry for a second.
     #[cfg(test)]
     pub fn local(device: Device) -> std::io::Result<(Self, std::os::unix::net::UnixDatagram)> {
         use std::os::{fd::IntoRawFd, unix::net::UnixDatagram};
