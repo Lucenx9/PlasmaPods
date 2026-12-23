@@ -48,7 +48,8 @@ impl App<'_> {
         };
         let change = match (before, worn) {
             // An AirPod in its case no longer holds back the worn one.
-            _ if policy.resume && put_in_case => Some(audio::Wear::Reinserted {
+            // The first report after a refresh cannot tell whether it has just moved there.
+            (Some(_), _) if policy.resume && put_in_case => Some(audio::Wear::Reinserted {
                 worn: 1,
                 in_case: true,
             }),

@@ -1,5 +1,5 @@
 use super::*;
-use Step::{Corked, MetadataFails, Notification, Playing, Wear};
+use Step::{Corked, MetadataFails, Notification, Playing, Refresh, Wear};
 
 #[test]
 fn an_airpod_put_in_its_case_lets_the_worn_one_resume() -> Result<()> {
@@ -88,6 +88,8 @@ enum Step {
     /// Another app plays a sound on the AirPods while the player is paused.
     Notification,
     MetadataFails(bool),
+    /// The user chooses Refresh controls, which clears every Reading.
+    Refresh,
 }
 
 const EAR: u8 = 0;
@@ -114,6 +116,24 @@ const TICKET_ROWS: &[(&str, &[Step], Calls)] = &[
         "a notification plays during the case attempt, then the AirPod returns to the ear",
         &[Notification, Wear(CASE, EAR), Corked(true), Wear(EAR, EAR)],
         &[(3, "Play")],
+    ),
+    (
+        "refreshed in the case after a notification, then the AirPod returns to the ear",
+        &[
+            Notification,
+            Wear(CASE, EAR),
+            Corked(true),
+            Refresh,
+            Wear(CASE, EAR),
+            Wear(EAR, CASE),
+            Wear(EAR, EAR),
+        ],
+        &[(6, "Play")],
+    ),
+    (
+        "refreshed before the AirPod goes in the case",
+        &[Refresh, Wear(OUT, EAR), Wear(CASE, EAR)],
+        &[(2, "Play")],
     ),
     (
         "played by hand before the case, then paused by hand",
@@ -206,6 +226,11 @@ async fn ticket_steps() -> Result<()> {
                     )?;
                 }
                 MetadataFails(fails) => transport.get_mut().await.metadata_error = fails,
+                Refresh => {
+                    app.restore.refreshing = app.state.current.clone();
+                    app.reset("unavailable");
+                    app.reset("sync");
+                }
             }
             while let Ok(Some(call)) = timeout(Duration::from_millis(150), calls.recv()).await {
                 seen.push((index, call));
