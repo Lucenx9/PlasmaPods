@@ -48,6 +48,18 @@ impl App<'_> {
         Ok(())
     }
 
+    // A failed write is not retried, but its settings can still be chosen on the AirPods.
+    pub(super) fn settle_rule(&mut self) {
+        let device = &self.state.session.device;
+        let applied = |preset: crate::preferences::Preset| {
+            // An unavailable mode counts as no change, although the rule still waits for it.
+            self.mode_available(preset) && preset.profile_changes(device).is_empty()
+        };
+        if self.trigger.rule(&self.state.profiles).is_some_and(applied) {
+            self.state.session.resolve(Warning::Profile);
+        }
+    }
+
     // The warning can outlast the retry, because a failed write is never retried.
     pub(super) fn cancel_rule(&mut self) {
         self.trigger.blocked = None;

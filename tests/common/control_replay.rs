@@ -493,6 +493,8 @@ async fn pinning_other_settings_clears_the_warning_of_the_choice_they_replace() 
     app.request(pin, None, &mut Startup::default()).await?;
     reply.await??;
     assert_eq!(app.state.session.error, "");
+    // Unpinning brings the choice back for the next connection, not for this one.
+    assert!(app.pair_restore().waiting.is_empty());
     Ok(())
 }
 

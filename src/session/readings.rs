@@ -74,6 +74,7 @@ impl App<'_> {
         if frame.starts_with(&[4, 0, 4, 0, 4, 0]) && self.record_battery().is_err() {
             self.state.session.warn(Warning::History);
         }
+        self.settle_rule();
     }
 
     async fn on_ready(&mut self, link: &Link) {
