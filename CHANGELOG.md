@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Plasma Shell no longer logs a binding loop for `optionsAvailable` when the widget loads with nearby AirPods turned on ([#365](https://github.com/Lucenx9/PlasmaPods/pull/365)).
 - Retrying a failed microphone side no longer undoes a listening profile applied since connecting or resets stem controls ([#361](https://github.com/Lucenx9/PlasmaPods/pull/361)).
 - Releasing **Disable proximity** after the service restarted while it was held no longer sends the command ([#357](https://github.com/Lucenx9/PlasmaPods/pull/357)).
 - Releasing **Check for updates** after the service stopped or restarted while it was held no longer sends the check ([#359](https://github.com/Lucenx9/PlasmaPods/pull/359)).

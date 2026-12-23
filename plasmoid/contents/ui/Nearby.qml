@@ -7,7 +7,9 @@ ColumnLayout {
     id: view
     required property Bridge api
     // Keep newer edits through a delayed off report, but require reported consent for clicks.
-    readonly property bool optionsAvailable: proximity.reported === 1 || proximity.enabledValue
+    // Read enabledValue first. While the page loads, reading it sets reported, and a binding
+    // that has already read reported would then loop.
+    readonly property bool optionsAvailable: proximity.enabledValue || proximity.reported === 1
     readonly property bool optionsEnabled: proximity.reported === 1 && proximity.enabledValue && !proximity.sending
     spacing: 5
     SettingToggle {
