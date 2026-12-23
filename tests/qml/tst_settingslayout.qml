@@ -72,7 +72,7 @@ TestCase {
             })
             findChild(panel, "openHistory").clicked()
             waitForRendering(panel, 250)
-            // The usage table repeats Left and Right. Only the readings list has Case.
+            // The usage table repeats Left and Right. Only the chart legend has Case.
             const headings = visibleText(panel, bridge.translate("Case")).parent.parent
             const parts = ["Left", "Right", "Case"].map(part => bridge.translate(part))
             for (const [index, level] of [81, 92, 63].entries()) {
