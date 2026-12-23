@@ -158,7 +158,7 @@ ColumnLayout {
     Repeater {
         model: [
             ["swipeInterval", "Swipe interval", ["Standard", "Longer", "Longest"], 1],
-            ["hold", "Press and Hold", ["Standard", "Short", "Shorter"], 0],
+            ["hold", "Press and Hold", ["Standard", "Shorter", "Shortest"], 0],
             ["press", "Press speed", ["Standard", "Slower", "Slowest"], 0],
             ["calls", "Single press on a call", ["Mute/unmute", "End call"], 0]
         ]

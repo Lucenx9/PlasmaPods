@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The press and hold options are named Standard, Shorter and Shortest, as on Apple devices. In Italian, the swipe interval options are Standard, Lungo and Più lungo ([#383](https://github.com/Lucenx9/PlasmaPods/pull/383)).
+
 ## [0.1.0-beta.7] - 2026-12-23
 
 ### Changed
