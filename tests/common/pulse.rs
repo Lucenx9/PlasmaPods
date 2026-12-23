@@ -4,6 +4,12 @@ use tokio::time::{Duration, sleep, timeout};
 
 const PACTL: &str = r#"#!/bin/sh
 set -eu
+# Block at a step until the test removes its hold file.
+hold() {
+    test -f "hold-$1" || return 0
+    : >"held-$1"
+    while test -f "hold-$1"; do /bin/sleep 0.01; done
+}
 case "$1" in
 --format=json)
     if test "$3" = sink-inputs; then
@@ -15,6 +21,7 @@ case "$1" in
         : >failed
         exit 1
     fi
+    hold read
     if test -f gone; then
         : >observed-missing
         printf '[]\n'
@@ -24,8 +31,10 @@ case "$1" in
     if test -f index; then read -r index <index; fi
     muted=false
     if test -f mute; then read -r muted <mute; fi
+    state=RUNNING
+    if test -f state; then read -r state <state; fi
     read -r right left <volume
-    printf '[{"index":%s,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":%s}]' "$index" "${left:-$right}" "$right" "$muted";;
+    printf '[{"index":%s,"state":"%s","name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":%s}]' "$index" "$state" "${left:-$right}" "$right" "$muted";;
 subscribe)
     for flag in event gone; do
         until test -f "$flag"; do /bin/sleep 0.01; done
@@ -33,8 +42,12 @@ subscribe)
     done
     exec /bin/sleep 30;;
 get-default-sink)
+    hold default
     read -r name <default
     printf '%s\n' "$name";;
+suspend-sink)
+    printf '%s %s\n' "$2" "$3" >>suspends
+    hold suspend;;
 set-default-sink)
     test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
     printf '%s\n' "$2" >default;;

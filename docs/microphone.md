@@ -13,7 +13,7 @@ The standard service offers the HD microphone in the widget. It starts off unles
 
 On reconnect, automatic HD waits up to three seconds for the first wear report. If the AirPods report that neither bud is worn, restoration waits until one is worn. Manual enablement remains available. This avoids starting capture during the initial exchange, when [LibrePods reports that START can be ignored](https://github.com/librepods-org/librepods/blob/d12d4111eca85e69c6993d3fc015991f0eefec8b/linux-rust/src/audio/hires_mic.rs#L260-L278).
 
-The service never selects a default input or resets the output. WirePlumber can still choose the source automatically, especially if it is the only input or was previously selected. The stop button is available as soon as the source is armed. If audio is missing or playback changes, turn off the microphone. Keep the system's normal audio configuration. Report the model and firmware without addresses, serials, recordings or packet dumps.
+The service never selects a default input. After a capture it can briefly [restart playback](#playback-after-capture) on the AirPods. WirePlumber can still choose the source automatically, especially if it is the only input or was previously selected. The stop button is available as soon as the source is armed. If audio is missing or playback changes, turn off the microphone. Keep the system's normal audio configuration. Report the model and firmware without addresses, serials, recordings or packet dumps.
 
 ## Microphone side
 
@@ -44,6 +44,14 @@ On builds containing [WirePlumber commit 5ee3fdc](https://github.com/PipeWire/wi
 The stereo output can appear first after a case reconnect. When global autoswitch is already off, WirePlumber omits the loopback and PlasmaPods can start HD immediately. Otherwise the helper checks for the selected pair’s input every 250 ms for up to five seconds. If it never appears, HD remains available with the system policy unchanged. The helper checks the explicit Bluetooth address first. When absent, it accepts an exact address in the loopback source name used by [WirePlumber 0.5.11](https://github.com/PipeWire/wireplumber/blob/0.5.11/src/scripts/monitors/bluez.lua#L437-L502) and [0.5.13](https://github.com/PipeWire/wireplumber/blob/0.5.13/src/scripts/monitors/bluez.lua#L462-L561). See [compatibility evidence](compatibility.md#hd-microphone-evidence).
 
 Run `python3 tests/autoswitch.py` with WirePlumber 0.5.19 and PipeWire to check policy restoration on a private session bus and a policy-only manager without hardware. The lab reports version 0.5.22 to the helper so that it can exercise restoration, and checks separately that older versions are refused. Add `--mic` with FFmpeg and PipeWire tools installed to check that the setting is restored after a synthetic HD session times out.
+
+## Playback after capture
+
+After HD capture ends, the AirPods can play music or a video from only one ear until their audio stream restarts. One second after asking them to stop, PlasmaPods suspends and resumes their stereo output, which causes a short gap in the sound. It leaves an output that is already suspended, missing or in hands-free mode alone. If another call starts first, the restart waits until that call ends.
+
+[LibrePods at d12d411](https://github.com/librepods-org/librepods/blob/d12d4111eca85e69c6993d3fc015991f0eefec8b/linux-rust/src/audio/card.rs#L164-L168) reports this symptom and tested the same suspend and resume on AirPods Pro 3 (A3063), [800 ms after the stop](https://github.com/librepods-org/librepods/blob/d12d4111eca85e69c6993d3fc015991f0eefec8b/linux-rust/src/audio/hires_mic.rs#L21-L22). [Pods at 1b5256f](https://github.com/superultrainc/pods/blob/1b5256f0f7d6771c240e4588ef998a2ee66ae05e/docs/protocol-1.md#L194-L196) also does it, but first waits [up to 1.5 seconds](https://github.com/superultrainc/pods/blob/1b5256f0f7d6771c240e4588ef998a2ee66ae05e/crates/core/src/policy/mic.rs#L36-L37) for the AirPods to confirm. The one-second wait here is a choice between the two. In PipeWire [1.4.2](https://github.com/PipeWire/pipewire/blob/1.4.2/spa/plugins/bluez5/bluez5-dbus.c#L3081-L3109) and [1.6.12](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/plugins/bluez5/bluez5-dbus.c#L3525-L3553), suspending releases the A2DP transport at once. PlasmaPods has only been tested with a simulated output. Its result on real AirPods remains unverified.
+
+If sound still comes from one AirPod, find the output name with `pactl list short sinks`, then run `pactl suspend-sink NAME 1; pactl suspend-sink NAME 0`. Report whether both sides return.
 
 ## Compatibility and transport
 
