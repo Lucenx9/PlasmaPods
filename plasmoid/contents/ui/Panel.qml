@@ -365,7 +365,9 @@ Flickable {
                 model: panel.showOfflinePairs ?
                        (panel.state.pairs ?? []).filter(pair => panel.state.nearby_ids?.includes(pair.id)) : []
                 SettingsButton {
+                    id: disableProximity
                     required property var modelData
+                    PairPressGuard { api: panel.api; button: disableProximity; target: disableProximity.modelData.id }
                     icon.name: "network-bluetooth"
                     title: panel.api.translate("Disable proximity")
                     pairName: {
