@@ -18,10 +18,14 @@ TestCase {
 
         Pods.PanelButton {
             id: button
+            // Qt Quick Test cannot mark a key event as a repeat.
+            property bool repeating: false
+            function isRepeat(event) { return repeating }
             vertical: false
         }
     }
 
+    Item { id: other; focus: true }
     SignalSpy { id: activated; target: button; signalName: "clicked" }
 
     function test_activation_data() {
@@ -42,6 +46,38 @@ TestCase {
         else if (data.key) keyClick(data.key)
         else button.Accessible.pressAction()
         compare(activated.count, 1)
+    }
+
+    function test_held_key_activates_once_data() {
+        return [{tag: "Return", key: Qt.Key_Return}, {tag: "Enter", key: Qt.Key_Enter}, {tag: "Space", key: Qt.Key_Space}]
+    }
+    function test_held_key_activates_once(data) {
+        activated.clear()
+        button.forceActiveFocus(Qt.TabFocusReason)
+        keyPress(data.key)
+        button.repeating = true
+        for (let i = 0; i < 3; i++) {
+            keyRelease(data.key)
+            keyPress(data.key)
+        }
+        button.repeating = false
+        compare(activated.count, data.key === Qt.Key_Space ? 0 : 1)
+        keyRelease(data.key)
+        compare(activated.count, 1)
+    }
+
+    function test_held_space_ignores_a_new_focus() {
+        activated.clear()
+        other.forceActiveFocus()
+        keyPress(Qt.Key_Space)
+        button.forceActiveFocus()
+        button.repeating = true
+        keyRelease(Qt.Key_Space)
+        keyPress(Qt.Key_Space)
+        button.repeating = false
+        verify(!button.pressed)
+        keyRelease(Qt.Key_Space)
+        compare(activated.count, 0)
     }
 
     function test_percentage_fits_the_original_slot() {

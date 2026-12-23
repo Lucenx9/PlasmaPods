@@ -26,11 +26,27 @@ TestCase {
             if (test.answer) callback({isError: true, error: {message: "Service busy"}})
         }
     }
-    Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
+    // Qt Quick Test cannot mark a key event as a repeat.
+    property bool repeating: false
+    Pods.Panel {
+        id: panel
+        api: bridge
+        anchors.fill: parent
+        function isRepeat(event) { return test.repeating }
+    }
+    SignalSpy { id: clicks; signalName: "clicked" }
+    // Stands for another widget on the same desktop.
+    T.Button { id: neighbour }
     Pods.Preferences { id: index; api: bridge; visible: false }
 
     function initTestCase() { tryCompare(demo, "ready", true) }
-    function cleanup() { answer = true; bridge.state = {}; panel.preferences = false }
+    function cleanup() {
+        answer = true
+        repeating = false
+        clicks.target = null
+        bridge.state = {}
+        panel.preferences = false
+    }
 
     function views() {
         const rows = ["", "Settings", ...index.pages.map(page => page[0])].map(page => ["full", page])
@@ -72,6 +88,7 @@ TestCase {
     function label(item) { return item.Accessible.name || (item instanceof T.AbstractButton ? item.text : "") }
     function describe(item) { return item.objectName + " \"" + label(item) + "\"" }
 
+    function menu(item) { return Array.from(item.resources).find(child => child instanceof T.Menu) }
     function open(view) {
         bridge.state = {}
         panel.preferences = false
@@ -109,7 +126,14 @@ TestCase {
             // These wait for a draft. Any other disabled control would go unchecked.
             const draft = ["applyCycle", "saveRule", "rename"].includes(item.objectName)
             verify(item.enabled || draft, "Disabled: " + describe(item))
-            if (item.enabled && !(item instanceof TextInput) && !(item instanceof TextEdit)) use(item, describe(item))
+            if (!item.enabled || item instanceof TextInput || item instanceof TextEdit) continue
+            use(item, describe(item))
+            // An open popup would cover the next control.
+            const popup = item.popup ?? menu(item)
+            if (popup) {
+                popup.close()
+                tryCompare(popup, "visible", false, 1000)
+            }
         }
     }
 
@@ -162,16 +186,70 @@ TestCase {
                 compare(commands.length, sent, name)
             } else if (item.Accessible.role === Accessible.ButtonMenu) {
                 item.Accessible.pressAction()
-                const menu = Array.from(item.resources).find(child => child instanceof T.Menu)
-                tryCompare(menu, "opened", true, 1000, name)
-                menu.close()
-                tryCompare(menu, "visible", false, 1000)
+                tryCompare(menu(item), "opened", true, 1000, name)
             } else if (!(item instanceof T.Button)) {
                 // Qt itself presses a plain Button. The entries that open a page need a handler.
                 item.Accessible.pressAction()
                 verify(!item.visible, name)
             }
         })
+    }
+
+    function repeatSpace() {
+        repeating = true
+        for (let i = 0; i < 3; i++) {
+            keyRelease(Qt.Key_Space)
+            keyPress(Qt.Key_Space)
+        }
+        repeating = false
+    }
+    function test_held_space_clicks_once_data() { return views() }
+    function test_held_space_clicks_once(view) {
+        each(view, (item, name) => {
+            if (!(item instanceof T.AbstractButton)) return
+            clicks.target = item
+            clicks.clear()
+            item.forceActiveFocus()
+            keyPress(Qt.Key_Space)
+            repeatSpace()
+            compare(clicks.count, 0, name)
+            verify(item.pressed, name)
+            keyRelease(Qt.Key_Space)
+            compare(clicks.count, 1, name)
+        })
+    }
+    function test_other_widgets_keep_their_repeats() {
+        clicks.target = neighbour
+        clicks.clear()
+        neighbour.forceActiveFocus()
+        keyPress(Qt.Key_Space)
+        repeatSpace()
+        keyRelease(Qt.Key_Space)
+        compare(clicks.count, 4)
+    }
+
+    function test_held_space_ignores_a_new_focus() {
+        open({variant: "full", page: "Updates"})
+        commands = []
+        const button = findChild(panel, "checkUpdates")
+        findChild(panel, "preferences").forceActiveFocus()
+        keyPress(Qt.Key_Space)
+        button.forceActiveFocus()
+        repeatSpace()
+        keyRelease(Qt.Key_Space)
+        compare(commands, [])
+        verify(panel.preferences)
+    }
+
+    function test_held_tab_keeps_moving() {
+        open({variant: "full", page: "Settings"})
+        const first = findChild(panel, "openAudio")
+        first.forceActiveFocus()
+        repeating = true
+        keyPress(Qt.Key_Tab)
+        repeating = false
+        keyRelease(Qt.Key_Tab)
+        verify(!first.activeFocus)
     }
 
     function test_restart_cancels_a_held_control_data() { return views() }
@@ -187,7 +265,6 @@ TestCase {
             compare(commands, [], name)
             // The cycle's boxes edit a draft without sending it.
             compare(item.checked, checked, name)
-            if (item instanceof T.ComboBox) item.popup.close()
         })
     }
 
