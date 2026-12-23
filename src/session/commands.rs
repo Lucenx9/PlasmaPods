@@ -34,7 +34,7 @@ impl App<'_> {
         let result = self.idle_request(&req).await;
         let done = result.is_ok().then_some(req.key.as_str());
         let retry = matches!(done, Some("refresh" | "select"));
-        let quit = done == Some("disconnect");
+        let quit = matches!(done, Some("select" | "disconnect"));
         self.finish_request(req, result, quit)?;
         Ok(retry)
     }

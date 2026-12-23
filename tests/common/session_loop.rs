@@ -45,6 +45,11 @@ struct Headset {
 
 #[zbus::interface(name = "org.bluez.Device1")]
 impl Headset {
+    async fn connect(&mut self, #[zbus(signal_emitter)] signals: SignalEmitter<'_>) {
+        self.connected = true;
+        self.connected_changed(&signals).await.unwrap();
+    }
+
     async fn disconnect(&mut self, #[zbus(signal_emitter)] signals: SignalEmitter<'_>) {
         self.connected = false;
         self.connected_changed(&signals).await.unwrap();
@@ -417,26 +422,46 @@ async fn a_failed_restore_keeps_its_warning_until_the_choice_is_sent() -> Result
 }
 
 #[tokio::test]
-async fn a_disconnect_between_control_channels_replies_with_its_result() -> Result<()> {
+async fn leaving_a_pair_between_control_channels_replies_with_the_result() -> Result<()> {
+    const OTHER_ADDRESS: &str = "00:11:22:33:44:66";
     let saved = |prefs: &mut crate::preferences::Preferences| {
-        prefs.remember_control(ADDRESS.into(), "level", 0);
+        prefs
+            .update(Some(OTHER_ADDRESS.into()), "popup", 0)
+            .unwrap();
+        for address in [ADDRESS, OTHER_ADDRESS] {
+            prefs.remember_control(address.into(), "level", 0);
+        }
     };
     run(saved, async |desktop| {
-        let airpods = desktop.airpods().await?;
-        airpods.refuse_writes()?;
-        airpods.report(&identity()).await?;
-        desktop
-            .shows("/error", json!("Could not send command"))
-            .await?;
-        airpods.report(&[]).await?;
-        desktop.shows("/status", json!("unavailable")).await?;
+        let other = Headset {
+            alias: "Other",
+            connected: false,
+        };
+        desktop.bluez.object_server().at(OTHER, other).await?;
+        for (key, name) in [("select", "Mine"), ("disconnect", "Other")] {
+            let airpods = desktop.airpods().await?;
+            desktop.shows("/name", json!(name)).await?;
+            airpods.refuse_writes()?;
+            airpods.report(&identity()).await?;
+            desktop
+                .shows("/error", json!("Could not send command"))
+                .await?;
+            airpods.report(&[]).await?;
+            desktop.shows("/status", json!("unavailable")).await?;
 
-        let revision = timeout(LIMIT, desktop.queue("disconnect", 1)).await???;
-        let state: Value = serde_json::from_str(&desktop.state.borrow().json)?;
-        assert_eq!(state["revision"], revision);
-        assert_eq!(state["error"], "");
-        assert_ne!(state["status"], "unavailable");
-        desktop.shows("/status", json!("offline")).await?;
+            let state: Value = serde_json::from_str(&desktop.state.borrow().json)?;
+            let pairs = state["pairs"].as_array().unwrap();
+            let next = pairs.iter().find(|pair| pair["name"] == "Other").unwrap();
+            let (mut req, reply) = request(key, 1);
+            req.target = state["current"].as_str().map(str::to_owned);
+            req.text = next["id"].as_str().map(str::to_owned);
+            assert!(desktop.actions.try_send(req).is_ok());
+            let revision = timeout(LIMIT, reply).await???;
+            let state: Value = serde_json::from_str(&desktop.state.borrow().json)?;
+            assert_eq!(state["revision"], revision);
+            assert_eq!(state["error"], "", "{key}");
+            assert_ne!(state["status"], "unavailable", "{key}");
+        }
         Ok(())
     })
     .await

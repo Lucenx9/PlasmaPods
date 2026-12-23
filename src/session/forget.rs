@@ -17,7 +17,7 @@ impl App<'_> {
         self.nearby.clear(&pair_id);
         self.prefs = next;
         self.apply_preferences();
-        self.publish()
+        Ok(())
     }
 
     pub(super) async fn erase_pair(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
