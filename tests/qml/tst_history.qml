@@ -159,6 +159,29 @@ TestCase {
         compare(findChild(chart, "historyLevel0").text, "72%")
     }
 
+    function test_close_levels_keep_all_markers_visible_data() {
+        return [
+            {tag: "equal", levels: [100, 100, 100]},
+            {tag: "buds", levels: [100, 99, 60]},
+            {tag: "right-and-case", levels: [100, 99, 99]},
+            {tag: "left-and-right", levels: [100, 100, 99]}
+        ]
+    }
+    function test_close_levels_keep_all_markers_visible(data) {
+        const chart = open([samples[0], {at: 1700100000, levels: data.levels}])
+        const plot = findChild(chart, "historyPlot")
+        // The pause isolates the last point so a trace cannot stand in for its marker.
+        const image = grabImage(panel)
+        for (let i = 0; i < chart.parts.length; ++i) {
+            const point = plot.mapToItem(panel, plot.width, (1 - data.levels[i] / 100) * plot.height)
+            const pixels = []
+            for (let x = -10; x < 10; ++x)
+                for (let y = -10; y < 10; ++y)
+                    pixels.push(image.pixel(point.x + x, point.y + y))
+            verify(pixels.some(pixel => Qt.colorEqual(pixel, chart.colors[i])), chart.parts[i] + " marker hidden")
+        }
+    }
+
     function test_missing_levels_and_pauses() {
         const rows = [...samples, {at: 1700100000, levels: [20, 40, 50]},
                       {at: 1700099000, levels: [15, 35, 40]}]

@@ -207,7 +207,12 @@ QQC.Control {
                         readonly property var levels: chart.current?.levels ?? []
                         readonly property var level: levels[index]
                         visible: level != null
-                        width: levels.lastIndexOf(level) > index ? 14 : levels.indexOf(level) < index ? 7 : 9
+                        width: {
+                            const size = 9
+                            const overlaps = levels.some((v, i) => i !== index && v != null
+                                && Math.abs(v - level) * plot.height / 100 < size)
+                            return overlaps ? [18, 11, 6][index] : size
+                        }
                         x: chart.fraction(chart.value) * plot.width - width / 2
                         y: (1 - (level ?? 0) / 100) * plot.height - height / 2
                         border.width: 1
