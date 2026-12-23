@@ -945,7 +945,7 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
 mod audio_readback;
 mod listening_profiles;
 mod mpris;
-mod pulse;
+pub(crate) mod pulse;
 
 #[test]
 fn reconnect_restores_stereo_before_the_next_conversation() -> Result<()> {

@@ -136,7 +136,11 @@ pub async fn run(
             let _ = restore.await;
         }
     };
-    tokio::join!(restore, app.state.microphone.shutdown());
+    let microphone = async {
+        app.state.microphone.shutdown().await;
+        app.state.microphone.finish_reopening().await;
+    };
+    tokio::join!(restore, microphone);
     result
 }
 
@@ -196,6 +200,7 @@ impl App<'_> {
             pairs: std::mem::take(&mut self.state.pairs),
             current: self.state.current.take(),
             session: self.state.session.retry(status),
+            microphone: self.state.microphone.released(),
             ..Default::default()
         };
         if status == "unavailable"
@@ -508,4 +513,4 @@ mod tests {
 
 #[cfg(test)]
 #[path = "../tests/common/session_lifecycle.rs"]
-mod lifecycle;
+pub(crate) mod lifecycle;
