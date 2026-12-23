@@ -85,6 +85,21 @@ TestCase {
         }
     }
 
+    function test_hidden_osd_after_restart() {
+        report({revision: 42})
+        const osd = open("Desktop", "osd")
+        osd.forceActiveFocus(Qt.TabFocusReason)
+        verify(osd.activeFocus)
+        report({revision: 1, device: {model: null, settings: {}}})
+        verify(!osd.visible)
+        keyClick(Qt.Key_Space)
+        compare(commands, [])
+        report({revision: 2})
+        verify(osd.visible && osd.enabled)
+        osd.Accessible.toggleAction()
+        compare(commands, [["demo-0", "osd", "1"]])
+    }
+
     function test_indicator_reply_while_page_is_hidden() {
         report({revision: 1, indicator: false})
         mouseClick(open("Desktop", "indicator"))
