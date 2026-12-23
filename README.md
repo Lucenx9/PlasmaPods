@@ -13,12 +13,18 @@ AirPods battery levels, noise control and volume in your KDE Plasma panel.
 
 ## Features
 
-- Battery levels for the buds and case, or for Max headphones, with battery history.
+- Battery levels for the buds and case, or for Max headphones, with optional battery history.
 - Listening modes, Auto Pause and volume from the panel.
 - [Device controls](docs/compatibility.md#hardware-controls) such as press actions, call controls and tone volume, depending on the model.
 - Optional [nearby auto-connect](docs/compatibility.md#nearby-auto-connect) when you open the case.
 - An experimental [HD microphone](docs/microphone.md) input designed to keep stereo playback, offered on models where Apple supports studio-quality recording.
 - Verified updates from the widget or your package manager.
+
+<p align="center">
+  <img width="480" src="docs/images/battery-history.png" alt="Battery history chart showing both AirPods recharging as the case level drops. At 11:20 the left AirPod has 26%, the right 44% and the case 75%.">
+  <br>
+  <em>Battery history in the development build with simulated AirPods Pro 2 readings.</em>
+</p>
 
 ## Quick start
 
