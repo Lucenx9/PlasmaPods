@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::{env, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 use tokio::time::{Duration, sleep, timeout};
 
@@ -89,14 +89,15 @@ set-sink-volume)
         exit 1
     fi
     if test "$#" = 4; then
-        printf '%s %s\n' "$3" "$4" >volume
+        level="$3 $4"
     elif test -f quantize; then
-        printf '%s\n' "$(( (($3 * 127 + 32768) / 65536 * 65536 + 63) / 127 ))" >volume
+        level=$(( (($3 * 127 + 32768) / 65536 * 65536 + 63) / 127 ))
     else
-        printf '%s\n' "$3" >volume
+        level=$3
     fi
-    read -r level <volume
-    printf '%s\n' "$level" >>written;;
+    # The test may change the volume as soon as it sees this level, so write it last.
+    printf '%s\n' "$level" >>written
+    printf '%s\n' "$level" >volume;;
 *) exit 1;;
 esac
 "#;
@@ -134,8 +135,8 @@ pub async fn wait_for(level: &str) -> Result<()> {
             sleep(Duration::from_millis(15)).await;
         }
     })
-    .await?;
-    Ok(())
+    .await
+    .with_context(|| format!("the volume never reached {level}"))
 }
 
 pub fn music_stream(paused: bool) -> std::io::Result<()> {
