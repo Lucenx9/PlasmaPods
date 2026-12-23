@@ -89,7 +89,7 @@ TestCase {
         compare(commands, [["one", "select", "two"]])
     }
     function test_held_arrow_data() {
-        return [{tag:"switch"}, {tag:"restart"}, {tag:"focus"}, {tag:"refresh"}]
+        return [{tag:"switch"}, {tag:"restart"}, {tag:"focus"}, {tag:"refresh"}, {tag:"rename"}]
     }
     function test_held_arrow(data) {
         commands = []
@@ -106,14 +106,19 @@ TestCase {
             test.forceActiveFocus()
             picker.forceActiveFocus()
         }
-        if (data.tag === "refresh") bridge.state = Object.assign({}, bridge.state, {revision:11})
-        else tryCompare(picker.popup, "visible", false)
+        const sameSession = data.tag === "refresh" || data.tag === "rename"
+        if (sameSession) {
+            const pairs = bridge.state.pairs.slice()
+            if (data.tag === "rename") pairs[1] = Object.assign({}, pairs[1], {name:"New name"})
+            bridge.state = Object.assign({}, bridge.state, {revision:11, pairs})
+            verify(picker.popup.opened)
+        } else tryCompare(picker.popup, "visible", false)
         repeating = true
         keyPress(Qt.Key_Down)
         repeating = false
         keyRelease(Qt.Key_Down)
         compare(commands, [])
-        if (data.tag === "refresh") compare(picker.highlightedIndex, 2)
+        if (sameSession) compare(picker.highlightedIndex, 2)
         else {
             keyClick(Qt.Key_Down)
             compare(commands.length, 1)

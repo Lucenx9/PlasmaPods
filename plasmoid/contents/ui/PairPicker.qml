@@ -6,9 +6,10 @@ Picker {
     required property Bridge api
     property int switchingSession: -1
     readonly property bool switching: switchingSession === api.pickerSession
-    inputSession: JSON.stringify([
+    readonly property string selectionContext: JSON.stringify([
         api.pickerSession, api.current, api.ready, model.map(pair => [pair.id, pair.connected])
     ])
+    inputSession: selectionContext
     objectName: "pairPicker"
     Accessible.name: api.translate("Choose AirPods")
     enabled: visible && !switching
