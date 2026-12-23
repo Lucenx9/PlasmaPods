@@ -44,10 +44,17 @@ impl View {
 struct Log {
     samples: VecDeque<Sample>,
     discharge: Discharge,
+    /// The file could not be read or erased. Only clearing the history may replace it.
     unavailable: bool,
+    /// The last write failed. The next report tries again.
+    unsaved: bool,
 }
 
 impl Log {
+    fn failed(&self) -> bool {
+        self.unavailable || self.unsaved
+    }
+
     fn unavailable() -> Self {
         Self {
             unavailable: true,
@@ -156,18 +163,17 @@ impl History {
             next.pop_front();
         }
         if !demo && save(key, &next).is_err() {
-            log.unavailable = true;
+            log.unsaved = true;
             anyhow::bail!("Battery history unavailable");
         }
+        log.unsaved = false;
         log.samples = next;
         Ok(())
     }
 
     pub fn view(&mut self, key: Option<&str>, enabled: bool, demo: bool) -> View {
         let Some(key) = key.filter(|_| enabled) else {
-            let unavailable = key
-                .and_then(|k| self.0.get(k))
-                .is_some_and(|log| log.unavailable);
+            let unavailable = key.and_then(|k| self.0.get(k)).is_some_and(Log::failed);
             return View {
                 unavailable,
                 ..View::default()
@@ -183,7 +189,7 @@ impl History {
             samples: log.samples.clone(),
             consumption: estimates.map(|e| e.map(|(rate, _)| rate)),
             minutes: estimates.map(|e| e.map(|(_, minutes)| minutes)),
-            unavailable: log.unavailable,
+            unavailable: log.failed(),
             expiry: log
                 .discharge
                 .next_expiry(std::time::Duration::from_secs(at)),
