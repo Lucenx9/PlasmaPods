@@ -499,18 +499,32 @@ async fn pinning_other_settings_clears_the_warning_of_the_choice_they_replace() 
 }
 
 #[tokio::test]
-async fn a_matching_microphone_side_clears_its_warning() {
+async fn resolving_a_failed_microphone_side_also_ends_its_retry() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
-    let mut app = app(&bus);
-    ready_pair(&mut app, Model::lookup("A3048").unwrap());
-    app.state.microphone_side = Some(2);
-    app.state.session.warn(Warning::MicrophoneSide);
-    for (side, error) in [(1, "Could not send command"), (2, "")] {
-        let frame = [4, 0, 4, 0, 9, 0, 1, side, 0, 0, 0];
-        app.state.session.report(&frame).unwrap();
+    let model = Model::lookup("A3048").unwrap();
+    for manual in [false, true] {
+        let mut app = app(&bus);
+        let pair = ready_pair(&mut app, model);
+        app.prefs.set_microphone_side(pair.preference_key(), 2);
+        app.apply_preferences();
+        app.state.session.warn(Warning::MicrophoneSide);
+        let side = |value| [4, 0, 4, 0, 9, 0, 1, value, 0, 0, 0];
+        app.state.session.report(&side(1)).unwrap();
         app.resolve_replay_warning();
-        assert_eq!(app.state.session.error, error);
+        assert_eq!(app.state.session.error, "Could not send command");
+        if manual {
+            app.choose_microphone_side(1, None).await?;
+        } else {
+            app.state.session.report(&side(2)).unwrap();
+            app.resolve_replay_warning();
+        }
+        assert_eq!(app.state.session.error, "");
+        app.reset("ready");
+        app.state.session.device.model = Some(model);
+        app.replay_saved(None, &mut Startup::default()).await;
+        assert!(!app.state.session.device.settings.contains_key("microphone"));
     }
+    Ok(())
 }
 
 #[tokio::test]
@@ -520,7 +534,7 @@ async fn a_full_replay_ends_session_only_stem_consent() -> Result<()> {
     let model = Model::lookup("A3048").unwrap();
     ready_pair(&mut app, model);
     app.control("stem", 1, None).await?;
-    // A failed microphone side left `replayed` unset, so the next session replays everything.
+    // A full replay starts from saved consent. A later retry cannot bring back the old opt-in.
     for session in ["first", "second"] {
         app.reset("ready");
         app.state.session.device.model = Some(model);

@@ -11,6 +11,7 @@ impl App<'_> {
     ) -> Result<()> {
         let address = self.preference_key().context("Device unavailable")?;
         self.control("microphone", side, link).await?;
+        self.pair_restore().microphone_done = true;
         self.state.session.resolve(Warning::MicrophoneSide);
         let saved = if self.state.microphone_side == Some(side) {
             Ok(())
