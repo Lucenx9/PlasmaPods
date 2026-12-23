@@ -43,7 +43,7 @@ On builds containing [WirePlumber commit 5ee3fdc](https://github.com/PipeWire/wi
 
 The stereo output can appear first after a case reconnect. When global autoswitch is already off, WirePlumber omits the loopback and PlasmaPods can start HD immediately. Otherwise the helper checks for the selected pair’s input every 250 ms for up to five seconds. If it never appears, HD remains available with the system policy unchanged. The helper checks the explicit Bluetooth address first. When absent, it accepts an exact address in the loopback source name used by [WirePlumber 0.5.11](https://github.com/PipeWire/wireplumber/blob/0.5.11/src/scripts/monitors/bluez.lua#L437-L502) and [0.5.13](https://github.com/PipeWire/wireplumber/blob/0.5.13/src/scripts/monitors/bluez.lua#L462-L561). See [compatibility evidence](compatibility.md#hd-microphone-evidence).
 
-Run `python3 tests/autoswitch.py` with WirePlumber 0.5.19 and PipeWire to check policy restoration on a private session bus and a policy-only manager without hardware. The lab reports version 0.5.22 to the helper so that it can exercise restoration, and checks separately that older versions are refused. Add `--mic` with FFmpeg and PipeWire tools installed to check that the setting is restored after a synthetic HD session times out.
+`./scripts/mic-check` also runs `tests/autoswitch.py`, which checks policy restoration on a private session bus and a policy-only manager without hardware. The lab reports version 0.5.22 to the helper so that it can exercise restoration, and checks separately that older versions are refused. With FFmpeg and the PipeWire tools installed, it also checks that the setting is restored after a synthetic HD session times out.
 
 ## Playback after capture
 
@@ -86,7 +86,7 @@ The buffer targets 75 to 90 ms depending on the spacing of decoded blocks. To co
 
 ## Reproducible experiment
 
-Run `./scripts/mic-check` for both labs described here and under [autoswitch](#keeping-stereo-in-calls). It takes about 30 seconds after the build and lists what passed, what failed and what it skipped and why, such as a missing tool or an older WirePlumber. The labs never use the desktop's audio. `./scripts/check` and CI leave them out, because they run in real time and can fail on a busy computer.
+Run `./scripts/mic-check` for both labs described here and under [autoswitch](#keeping-stereo-in-calls). It takes about 30 seconds after the build and lists what passed, what failed and what it skipped and why, such as a missing tool or an older WirePlumber. It does not run next to a system-wide PipeWire server, which a lab could otherwise reach. `./scripts/check` and CI leave them out, because they run in real time and can fail on a busy computer.
 
 `./scripts/mic-lab` needs FFmpeg, PipeWire tools and jq. The Rust example parses synthetic packets containing two access units each. A temporary FLV stream carries the AAC configuration and 400 silent frames. At the proposed 64 kHz clock, 480 mono samples represent 7.5 ms. FFmpeg must produce 192,000 samples.
 
