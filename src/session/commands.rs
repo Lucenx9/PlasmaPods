@@ -27,14 +27,16 @@ impl App<'_> {
         Ok(())
     }
 
-    pub(super) async fn idle(&mut self, req: Request) -> bool {
+    pub(super) async fn idle(&mut self, req: Request) -> Result<bool> {
         if req.reply.is_closed() {
-            return false;
+            return Ok(false);
         }
         let result = self.idle_request(&req).await;
-        let retry = result.is_ok() && matches!(req.key.as_str(), "refresh" | "select");
-        let _ = req.reply.send(result.map(|()| self.state.revision));
-        retry
+        let done = result.is_ok().then_some(req.key.as_str());
+        let retry = matches!(done, Some("refresh" | "select"));
+        let quit = done == Some("disconnect");
+        self.finish_request(req, result, quit)?;
+        Ok(retry)
     }
 
     pub(super) async fn idle_request(&mut self, req: &Request) -> Result<()> {
@@ -43,17 +45,8 @@ impl App<'_> {
             return Ok(());
         }
         match req.key.as_str() {
-            "history" | "clearHistory" | "eraseAllHistory" => {
-                // Consent can be saved even when removing the readings fails.
-                let result = self.history_command(req);
-                self.publish()?;
-                result
-            }
-            "forgetPair" | "retryKeys" => {
-                let result = self.erase_pair(req, None).await;
-                self.publish()?;
-                result
-            }
+            "history" | "clearHistory" | "eraseAllHistory" => self.history_command(req),
+            "forgetPair" | "retryKeys" => self.erase_pair(req, None).await,
             "forget" => self.forget(req.text.as_deref()),
             "select" => self.select(req).await,
             "disconnect" if matches!(self.state.session.status, "sync" | "unavailable") => {
@@ -67,10 +60,7 @@ impl App<'_> {
             "connect" if self.state.session.status == "offline" => {
                 self.pair(req.target.as_deref())?.connect().await
             }
-            "language" | "indicator" => {
-                self.preference(&req.key, req.value)?;
-                self.publish()
-            }
+            "language" | "indicator" => self.preference(&req.key, req.value),
             "refresh" => Ok(()),
             _ => Err(anyhow::anyhow!("AirPods disconnected")),
         }
@@ -105,6 +95,7 @@ impl App<'_> {
         if quit {
             self.reset("starting");
         }
+        // A failed command can still change the state. Its consent may be saved, for example.
         self.publish()?;
         let _ = req.reply.send(result.map(|()| self.state.revision));
         Ok(quit)

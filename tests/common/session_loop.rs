@@ -102,6 +102,11 @@ impl AirPods {
         self.0.send(frame).await?;
         Ok(())
     }
+
+    /// Every later write to this session fails. The AirPods can still report.
+    fn refuse_writes(&self) -> Result<()> {
+        Ok(self.0.shutdown(std::net::Shutdown::Read)?)
+    }
 }
 
 struct Desktop {
@@ -367,6 +372,71 @@ async fn an_aacp_retry_leaves_later_changes_alone() -> Result<()> {
         desktop.shows("/device/settings/level", json!(80)).await?;
         desktop.set("remember.press", 1).await?;
         assert_eq!(airpods.written().await?, ("press", 1));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_failed_restore_keeps_its_warning_until_the_choice_is_sent() -> Result<()> {
+    let saved = |prefs: &mut crate::preferences::Preferences| {
+        for (key, value) in [("allowOff", 1), ("cycle", 7)] {
+            prefs.remember_control(ADDRESS.into(), key, value);
+        }
+    };
+    run(saved, async |desktop| {
+        let failed = json!("Could not send command");
+        let airpods = desktop.airpods().await?;
+        airpods.report(&reading("allowOff", 1)).await?;
+        airpods.refuse_writes()?;
+        airpods.report(&identity()).await?;
+        desktop.shows("/error", failed.clone()).await?;
+
+        // Without Off the cycle cannot be sent, but it is still waiting.
+        airpods.report(&reading("allowOff", 0)).await?;
+        desktop.shows("/device/settings/allowOff", json!(0)).await?;
+        desktop.shows("/error", failed.clone()).await?;
+
+        // Only the control channel closes, so the choice waits for the next one.
+        airpods.report(&[]).await?;
+        desktop.shows("/status", json!("unavailable")).await?;
+        desktop.shows("/error", failed.clone()).await?;
+        let airpods = desktop.airpods().await?;
+        airpods.report(&reading("allowOff", 0)).await?;
+        airpods.report(&identity()).await?;
+        desktop
+            .shows("/device/model/number", json!("A3063"))
+            .await?;
+        desktop.shows("/error", failed).await?;
+        airpods.report(&reading("allowOff", 1)).await?;
+        assert_eq!(airpods.written().await?, ("cycle", 7));
+        desktop.shows("/error", json!("")).await?;
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_disconnect_between_control_channels_replies_with_its_result() -> Result<()> {
+    let saved = |prefs: &mut crate::preferences::Preferences| {
+        prefs.remember_control(ADDRESS.into(), "level", 0);
+    };
+    run(saved, async |desktop| {
+        let airpods = desktop.airpods().await?;
+        airpods.refuse_writes()?;
+        airpods.report(&identity()).await?;
+        desktop
+            .shows("/error", json!("Could not send command"))
+            .await?;
+        airpods.report(&[]).await?;
+        desktop.shows("/status", json!("unavailable")).await?;
+
+        let revision = timeout(LIMIT, desktop.queue("disconnect", 1)).await???;
+        let state: Value = serde_json::from_str(&desktop.state.borrow().json)?;
+        assert_eq!(state["revision"], revision);
+        assert_eq!(state["error"], "");
+        assert_ne!(state["status"], "unavailable");
+        desktop.shows("/status", json!("offline")).await?;
         Ok(())
     })
     .await

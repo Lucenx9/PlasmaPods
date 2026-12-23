@@ -7,6 +7,7 @@ That progress used to be split between maps kept for the Bluetooth connection an
 `Restore` now keeps one `PairRestore` for each connected pair. It is the only place that says what is left to restore, and it goes away when the pair disconnects or reconnects.
 
 - **`waiting`** holds the saved controls that failed to send or that the AirPods could not take yet. A control leaves it when any write for that control goes out. It also leaves when an applied profile matches its Reading, when the saved choice changes or when the pair is forgotten.
+- **`failed`** names the controls in `waiting` that failed to send. Their warning stays while they wait, even if a permission goes away or the AACP session is retried. A control that never failed waits without a warning.
 - **`microphone_done`** covers the saved microphone side. A failed side waits for the next AACP session. A matching Reading or a new choice ends that retry.
 - **`mode_done`** covers the saved mode. The mode waits for its Reading and permissions and for a short settling interval, so it is not in `waiting`. It is done once the write goes out, the Reading already matches or an explicit choice replaces it. A failed write leaves it due.
 

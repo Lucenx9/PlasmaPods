@@ -274,7 +274,7 @@ async fn failed_offline_history_removal_publishes_saved_opt_out() -> Result<()> 
     fs::create_dir(file)?;
     let (mut req, reply) = request("history", 0);
     req.target = Some(id.into());
-    app.idle(req).await;
+    app.idle(req).await?;
     assert_eq!(
         reply.await?.unwrap_err().to_string(),
         "Battery history unavailable"

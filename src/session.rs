@@ -209,6 +209,10 @@ impl App<'_> {
             self.state.name = pair.name.clone();
         }
         self.apply_preferences();
+        // The same Bluetooth connection still owes the choices that failed to send.
+        if matches!(status, "sync" | "unavailable") {
+            self.resolve_replay_warning();
+        }
     }
     fn pair(&self, id: Option<&str>) -> Result<&Pair> {
         self.state
