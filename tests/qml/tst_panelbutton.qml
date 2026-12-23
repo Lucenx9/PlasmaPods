@@ -25,6 +25,7 @@ TestCase {
         }
     }
 
+    Item { id: other; focus: true }
     SignalSpy { id: activated; target: button; signalName: "clicked" }
 
     function test_activation_data() {
@@ -63,6 +64,20 @@ TestCase {
         compare(activated.count, data.key === Qt.Key_Space ? 0 : 1)
         keyRelease(data.key)
         compare(activated.count, 1)
+    }
+
+    function test_held_space_ignores_a_new_focus() {
+        activated.clear()
+        other.forceActiveFocus()
+        keyPress(Qt.Key_Space)
+        button.forceActiveFocus()
+        button.repeating = true
+        keyRelease(Qt.Key_Space)
+        keyPress(Qt.Key_Space)
+        button.repeating = false
+        verify(!button.pressed)
+        keyRelease(Qt.Key_Space)
+        compare(activated.count, 0)
     }
 
     function test_percentage_fits_the_original_slot() {
