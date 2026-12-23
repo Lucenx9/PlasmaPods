@@ -443,10 +443,10 @@ mod tests {
         }
     }
 
-    const PATH: &str = "/org/bluez/hci0/dev_01_01_01_01_01_01";
+    pub(super) const PATH: &str = "/org/bluez/hci0/dev_01_01_01_01_01_01";
     const WAIT: Duration = Duration::from_millis(500);
 
-    enum Device {
+    pub(super) enum Device {
         Connected,
         PendingReconnect,
     }
@@ -509,6 +509,10 @@ mod tests {
             .env("DBUS_SYSTEM_BUS_ADDRESS", &address)
             .env("XDG_CONFIG_HOME", settings.path())
             .env("XDG_STATE_HOME", settings.path())
+            // Nothing here may reach the desktop's players, audio server or notifications.
+            .env("DBUS_SESSION_BUS_ADDRESS", &address)
+            .env("PATH", settings.path())
+            .current_dir(settings.path())
             .status()
             .await?;
         assert!(status.success());
@@ -1049,3 +1053,7 @@ mod tests {
 #[cfg(test)]
 #[path = "../../tests/common/restore_sequences.rs"]
 mod restore_sequences;
+
+#[cfg(test)]
+#[path = "../../tests/common/session_loop.rs"]
+mod session_loop;

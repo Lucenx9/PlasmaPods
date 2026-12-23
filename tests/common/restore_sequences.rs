@@ -29,7 +29,7 @@ const SEQUENCES: usize = 500;
 const STEPS: usize = 40;
 const MODEL: &str = "A3063";
 /// Each setting with its AACP code and the values used here.
-const SETTINGS: [(&str, u8, [u8; 2]); 9] = [
+pub(super) const SETTINGS: [(&str, u8, [u8; 2]); 9] = [
     ("mode", 0x0d, [2, 3]),
     ("press", 0x17, [0, 2]),
     ("personal", 0x26, [0, 1]),
@@ -49,16 +49,21 @@ const MUSIC: [(&str, u8); 4] = [
 ];
 
 // Flags encode On as 1 and Off as 2, in both directions.
-fn wire_value(key: &str, value: u8) -> u8 {
+pub(super) fn wire_value(key: &str, value: u8) -> u8 {
     match key {
         "personal" | "conversation" | "optimized" | "allowOff" | "one" => 2 - value,
         _ => value,
     }
 }
 
-fn reading(key: &str, value: u8) -> [u8; 11] {
+pub(super) fn reading(key: &str, value: u8) -> [u8; 11] {
     let code = SETTINGS.iter().find(|setting| setting.0 == key).unwrap().1;
     [4, 0, 4, 0, 9, 0, code, wire_value(key, value), 0, 0, 0]
+}
+
+pub(super) fn identity() -> Vec<u8> {
+    let info = [&[4, 0, 4, 0, 0x1d, 0, 2, 0xd5, 0, 4, 0], &b"Demo\0"[..]].concat();
+    [&info, MODEL.as_bytes(), b"\0Test\0"].concat()
 }
 
 /// SplitMix64. Nearby seeds still give unrelated sequences.
@@ -205,9 +210,7 @@ impl World<'_> {
 
     async fn identify(&mut self) {
         self.steps.push("identify".into());
-        let info = [&[4, 0, 4, 0, 0x1d, 0, 2, 0xd5, 0, 4, 0], &b"Demo\0"[..]].concat();
-        self.frame([&info, MODEL.as_bytes(), b"\0Test\0"].concat())
-            .await;
+        self.frame(identity()).await;
     }
 
     async fn settle(&mut self) {
