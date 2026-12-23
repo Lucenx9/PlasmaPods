@@ -5,13 +5,14 @@ mod framing;
 mod pipewire;
 use crate::bluetooth::Link;
 use anyhow::{Result, ensure};
+use plasmapods::audio;
 use serde::Serialize;
 use std::sync::{
     Arc, OnceLock,
     atomic::{AtomicU64, Ordering::Relaxed},
 };
 use tokio::{
-    sync::{mpsc, watch},
+    sync::{Notify, mpsc, watch},
     task::JoinHandle,
     time::{Duration, timeout},
 };
@@ -23,14 +24,24 @@ const START: &[u8] = &[
     4, 0, 4, 0, 0x58, 0, 0, 0, 9, 0, 0, 1, 0x82, 0, 0, 0, 4, 0x96, 0,
 ];
 const STOP: &[u8] = &[4, 0, 4, 0, 0x58, 0, 0, 0, 2, 0, 3, 1];
+// After STOP the AirPods can play from only one ear until the A2DP stream restarts.
+// LibrePods waits 800 ms before restarting it. docs/microphone.md has the evidence.
+const STOP_SETTLE: Duration = Duration::from_secs(1);
 
 pub trait Transport {
     async fn transmit(&self, packet: &[u8]) -> Result<()>;
+    /// The pair whose playback to restart after a STOP. None if simulated.
+    fn pair(&self) -> Option<bluer::Address> {
+        None
+    }
 }
 
 impl Transport for Link {
     async fn transmit(&self, packet: &[u8]) -> Result<()> {
         self.send(packet).await
+    }
+    fn pair(&self) -> Option<bluer::Address> {
+        Some(self.device.address())
     }
 }
 
@@ -86,6 +97,7 @@ pub struct Microphone {
     uncertain_stop: bool,
     stop_sent: bool,
     shutdown_link: Option<Link>,
+    reopening: Vec<Reopening>,
 }
 
 impl Serialize for Microphone {
@@ -214,6 +226,33 @@ impl Microphone {
         }
     }
 
+    /// Forget the link, but keep the playback restarts still due.
+    pub fn released(&mut self) -> Self {
+        Self {
+            reopening: std::mem::take(&mut self.reopening),
+            ..Self::default()
+        }
+    }
+
+    /// Wait for every playback restart that a new call has not canceled.
+    pub async fn finish_reopening(&mut self) {
+        for reopening in self.reopening.drain(..) {
+            let _ = reopening.task.await;
+        }
+    }
+
+    fn cancel_reopening(&self, pair: bluer::Address) {
+        for reopening in self.reopening.iter().filter(|r| r.pair == pair) {
+            reopening.cancel.notify_one();
+        }
+    }
+
+    fn schedule_reopening(&mut self, pair: bluer::Address) {
+        self.cancel_reopening(pair);
+        self.reopening.retain(|r| !r.task.is_finished());
+        self.reopening.push(Reopening::new(pair));
+    }
+
     pub fn session_mode(&self) -> Option<Mode> {
         self.session_mode
     }
@@ -242,6 +281,14 @@ impl Microphone {
             timeout(Duration::from_millis(500), link.transmit(STOP)).await,
             Ok(Ok(()))
         );
+        // If capture never ran and STOP failed too, the control channel is gone
+        // and playback is intact.
+        if self.uncertain_stop && self.phase != Some(Phase::Active) {
+            return;
+        }
+        if let Some(pair) = link.pair() {
+            self.schedule_reopening(pair);
+        }
     }
 
     // A previous connection may have closed before STOP reached the device.
@@ -286,6 +333,11 @@ impl Microphone {
         ) {
             self.stop(link).await;
             self.phase = Some(Phase::Failed);
+            return;
+        }
+        // Don't interrupt playback during this call. Its own STOP restarts it.
+        if let Some(pair) = link.pair() {
+            self.cancel_reopening(pair);
         }
     }
 
@@ -302,6 +354,40 @@ impl Microphone {
             _ => {}
         }
         self.phase = Some(next);
+    }
+}
+
+/// A playback restart due after a STOP.
+struct Reopening {
+    pair: bluer::Address,
+    cancel: Arc<Notify>,
+    task: JoinHandle<()>,
+}
+
+impl Reopening {
+    fn new(pair: bluer::Address) -> Self {
+        let cancel = Arc::new(Notify::new());
+        let canceled = cancel.clone();
+        let task = tokio::spawn(async move {
+            let output = tokio::select! {
+                biased;
+                () = canceled.notified() => return,
+                output = async {
+                    tokio::time::sleep(STOP_SETTLE).await;
+                    audio::open_stereo_output(pair).await
+                } => output,
+            };
+            // Past this point a cancel comes too late: once suspended, the
+            // output must also be resumed.
+            let reopened = match output {
+                Ok(Some(index)) => audio::reopen_output(index).await,
+                other => other.map(drop),
+            };
+            if let Err(error) = reopened {
+                eprintln!("Could not restart playback after HD microphone: {error}");
+            }
+        });
+        Self { pair, cancel, task }
     }
 }
 
@@ -442,7 +528,7 @@ mod tests {
         }
     }
 
-    fn armed() -> (Microphone, mpsc::Receiver<Packet>) {
+    pub(super) fn armed() -> (Microphone, mpsc::Receiver<Packet>) {
         let (input, packets) = mpsc::channel(1);
         let (_, events) = mpsc::channel(1);
         let worker = Worker {
@@ -642,3 +728,7 @@ mod tests {
         assert!(!mic.input().recover);
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/common/playback_reopen.rs"]
+mod playback_reopen;
