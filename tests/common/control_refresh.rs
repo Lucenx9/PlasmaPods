@@ -52,7 +52,7 @@ async fn any_change_the_airpods_can_report_offers_a_refresh() -> Result<()> {
 }
 
 #[tokio::test]
-async fn a_change_the_airpods_never_report_offers_no_refresh() -> Result<()> {
+async fn a_change_the_airpods_may_never_report_needs_a_reading_first() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     ready_pair(&mut app, Model::lookup("A3047").unwrap());
@@ -65,7 +65,12 @@ async fn a_change_the_airpods_never_report_offers_no_refresh() -> Result<()> {
     session.expire_edits(session.edit_deadline().unwrap() + Duration::from_secs(1));
     assert!(session.device.pending_edits.is_unconfirmed("cycle"));
     assert!(!app.can_refresh());
-    app.control("press", 1, None).await?;
+    // These AirPods do report the cycle, so a fresh session can confirm it.
+    let session = &mut app.state.session;
+    session
+        .report(&[4, 0, 4, 0, 9, 0, 0x1a, 6, 0, 0, 0])
+        .unwrap();
+    app.control("cycle", 14, None).await?;
     let session = &mut app.state.session;
     session.expire_edits(session.edit_deadline().unwrap());
     assert!(app.can_refresh());

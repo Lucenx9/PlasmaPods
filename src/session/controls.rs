@@ -5,9 +5,8 @@ use plasmapods::Warning;
 use tokio::time::{Duration, Instant};
 
 const CYCLE_OFF: u8 = 1;
-// Some AirPods Pro never report the first three, so a refresh cannot confirm them.
-// The mode is reported without one.
-const NOT_REFRESHED: [&str; 4] = ["allowOff", "cycle", "microphone", "mode"];
+// Some AirPods Pro never report these, so a refresh may not confirm them.
+const MAY_NOT_REPORT: [&str; 3] = ["allowOff", "cycle", "microphone"];
 
 impl Request {
     // Existing Set and SetFor integrations keep their session-only commands.
@@ -103,8 +102,12 @@ impl App<'_> {
     fn refresh_can_confirm(&self) -> bool {
         let device = &self.state.session.device;
         device.model.is_some_and(|model| {
-            let mut keys = model.controls.iter();
-            keys.any(|key| !NOT_REFRESHED.contains(key) && device.pending_edits.is_unconfirmed(key))
+            model.controls.iter().any(|&key| {
+                // The mode is reported without a refresh.
+                key != "mode"
+                    && device.pending_edits.is_unconfirmed(key)
+                    && (!MAY_NOT_REPORT.contains(&key) || device.settings.contains_key(key))
+            })
         })
     }
 
