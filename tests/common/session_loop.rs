@@ -206,6 +206,14 @@ async fn run(
     }
 }
 
+/// A paused clock skips to the next timer when Tokio is idle, unless a blocking task is running.
+/// This one runs until the returned sender is dropped.
+fn stop_skipping() -> std::sync::mpsc::Sender<()> {
+    let (release, held) = std::sync::mpsc::channel();
+    tokio::task::spawn_blocking(move || held.recv_timeout(LIMIT));
+    release
+}
+
 #[tokio::test]
 async fn every_bluetooth_connection_restores_the_saved_choices() -> Result<()> {
     let saved = |prefs: &mut crate::preferences::Preferences| {
@@ -227,15 +235,21 @@ async fn every_bluetooth_connection_restores_the_saved_choices() -> Result<()> {
         // Without a Reading the session asks for one. It never repeats the write.
         airpods.expect_opcodes(&[0x0f]).await?;
         airpods.report(&reading("one", 1)).await?;
+        let held = stop_skipping();
+        tokio::time::pause();
         airpods.report(&reading("mode", 3)).await?;
         desktop.shows("/device/settings/mode", json!(3)).await?;
         desktop.shows("/status", json!("ready")).await?;
 
-        // Another request leaves the mode waiting for its settling interval.
+        // The mode waits a second for more Readings, and another request does not hurry it.
+        drop(held);
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        let held = stop_skipping();
         desktop.set("remember.press", 1).await?;
-        let mut writes = [airpods.written().await?, airpods.written().await?];
-        writes.sort();
-        assert_eq!(writes, [("mode", 2), ("press", 1)]);
+        assert_eq!(airpods.written().await?, ("press", 1));
+        tokio::time::resume();
+        drop(held);
+        assert_eq!(airpods.written().await?, ("mode", 2));
         airpods.report(&reading("press", 1)).await?;
         airpods.report(&reading("mode", 2)).await?;
         desktop.shows("/device/settings/mode", json!(2)).await?;
@@ -267,15 +281,13 @@ async fn a_mode_chosen_while_a_restore_is_scheduled_replaces_it() -> Result<()> 
         airpods.report(&identity()).await?;
         desktop.shows("/status", json!("ready")).await?;
         // Hold the clock, so that a slow computer cannot reach the restore first.
-        // Tokio skips to the next timer when idle, unless a blocking task is running.
-        let (release, held) = std::sync::mpsc::channel::<()>();
-        tokio::task::spawn_blocking(move || held.recv_timeout(LIMIT));
+        let held = stop_skipping();
         tokio::time::pause();
         airpods.report(&reading("mode", 3)).await?;
         desktop.shows("/device/settings/mode", json!(3)).await?;
         desktop.set("mode", 4).await?;
         tokio::time::resume();
-        drop(release);
+        drop(held);
         assert_eq!(airpods.written().await?, ("mode", 4));
         airpods.report(&reading("mode", 4)).await?;
         desktop.set("remember.press", 1).await?;
@@ -305,7 +317,7 @@ async fn a_request_queued_behind_a_disconnect_is_rejected() -> Result<()> {
             let error = timeout(LIMIT, queued).await??.unwrap_err();
             assert_eq!(error.to_string(), "AirPods disconnected");
             desktop.shows("/status", json!("offline")).await?;
-            // The session closed its end without writing the choice.
+            // The choice was never written.
             assert!(airpods.0.try_recv(&mut [0; 64]).is_err());
             Ok(())
         },

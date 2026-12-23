@@ -64,7 +64,7 @@ ui = Path("plasmoid/contents/ui")
 # These open, close or navigate, or sit in a dialog that closes when the pair changes.
 # The panel icon and the service setup do not act on a pair.
 local = {"micPicker", "cancelForget", "eraseData", "preferences"}
-raw = r"^( *)(?:\w+: )?QQC\.\w*(?:Button|CheckBox|Switch)\s*\{([^\n]+\}$|\n.*?^\1\})"
+raw = r"^( *)(?:(?:component )?\w+: )?QQC\.\w*(?:Button|CheckBox|Switch)\s*\{(?=([^\n]+\}[ \t]*$|\n.*?^\1\}))"
 unguarded = set()
 for path in set(ui.glob("*.qml")) - {ui / "PanelButton.qml", ui / "StoreSetup.qml"}:
     text = re.sub(r"[ \t]*(?<!:)//.*", "", path.read_text())
