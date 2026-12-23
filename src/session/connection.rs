@@ -793,6 +793,7 @@ mod tests {
     #[tokio::test]
     async fn reconnect_during_teardown_outlives_the_ready_session() -> Result<()> {
         let (_daemon, bus, mut retry) = listen(Device::Connected).await?;
+        let properties = retry.events.as_ref().unwrap().0.clone();
         let cases = [
             (false, false, false),
             (true, false, true),
@@ -805,6 +806,10 @@ mod tests {
                     change(&bus, DEVICE, "Connected", true).await?;
                 }
                 change(&bus, DEVICE, "ServicesResolved", true).await?;
+                // This reply follows the signals, so none is still on its way here.
+                properties
+                    .call_method("Get", &(DEVICE, "Connected"))
+                    .await?;
                 tokio::time::sleep(Duration::from_millis(40)).await;
                 anyhow::bail!("synthetic session failure")
             };
