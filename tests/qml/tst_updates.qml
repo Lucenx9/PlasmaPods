@@ -102,6 +102,48 @@ TestCase {
         tryCompare(button, "enabled", true, 3500)
         verify(item("updateStatus").text.includes("non è riuscito"))
     }
+    function test_check_held_across_restart_data() {
+        const data = []
+        for (const key of [false, true])
+            for (const restart of ["gap", "returned", "revision"])
+                data.push({tag: restart + (key ? " key" : " mouse"), restart, key})
+        return data
+    }
+    function test_check_held_across_restart(data) {
+        const original = Object.assign({}, bridge.state, {revision: 42})
+        bridge.state = original
+        item("openUpdates").clicked()
+        const button = item("checkUpdates")
+        tryVerify(() => button.visible && button.enabled)
+        waitForRendering(panel, 250)
+        button.forceActiveFocus(Qt.TabFocusReason)
+        if (data.key) keyPress(Qt.Key_Space)
+        else mousePress(button)
+        verify(button.pressed)
+        if (data.restart !== "revision") bridge.resetWatch()
+        if (data.restart !== "gap") bridge.state = Object.assign({}, original, {revision: 1})
+        // A held Space repeats its press after the restart.
+        if (data.key) {
+            keyPress(Qt.Key_Space)
+            keyRelease(Qt.Key_Space)
+        } else mouseRelease(button)
+        verify(!requests.includes("CheckUpdates"))
+        bridge.state = Object.assign({}, original, {revision: 1})
+        tryVerify(() => button.visible && button.enabled)
+        mouseClick(button)
+        compare(requests.filter(method => method === "CheckUpdates").length, 1)
+    }
+    function test_check_held_while_airpods_disconnect() {
+        bridge.state = Object.assign({}, bridge.state, {revision: 42})
+        item("openUpdates").clicked()
+        const button = item("checkUpdates")
+        tryVerify(() => button.visible && button.enabled)
+        waitForRendering(panel, 250)
+        mousePress(button)
+        bridge.state = {status: "offline", language: 2, revision: 43}
+        mouseRelease(button)
+        compare(requests, ["UpdateStatus", "CheckUpdates"])
+    }
     function test_modes_data() {
         return ["system","demo","source"].map(method => ({tag:method, method}))
     }

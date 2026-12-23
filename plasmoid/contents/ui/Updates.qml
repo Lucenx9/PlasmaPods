@@ -134,7 +134,14 @@ ColumnLayout {
         opacity: 0.8
     }
     QQC.Button {
+        id: checkButton
         objectName: "checkUpdates"
+        PairPressGuard {
+            api: root.api
+            button: checkButton
+            // Updates belong to the service, not to the selected pair. A lower revision hides the button.
+            session: root.serviceAvailable ? 1 : 0
+        }
         Layout.fillWidth: true
         Layout.minimumHeight: 38
         icon.name: "view-refresh"
