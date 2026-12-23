@@ -374,9 +374,9 @@ Flickable {
                 model: panel.showOfflinePairs ?
                        (panel.state.pairs ?? []).filter(pair => panel.state.nearby_ids?.includes(pair.id)) : []
                 SettingsButton {
-                    id: disableProximity
                     required property var modelData
-                    PairPressGuard { api: panel.api; button: disableProximity; target: disableProximity.modelData.id }
+                    api: panel.api
+                    target: modelData.id
                     icon.name: "network-bluetooth"
                     title: panel.api.translate("Disable proximity")
                     pairName: {
@@ -386,15 +386,11 @@ Flickable {
                     onClicked: panel.api.send("forget", modelData.id)
                 }
             }
-            QQC.Button {
-                id: reconnect
+            CommandButton {
                 objectName: "reconnect"
+                api: panel.api
+                target: command + ":" + api.current
                 readonly property string command: panel.state.status === "offline" ? "connect" : "refresh"
-                PairPressGuard {
-                    api: panel.api
-                    button: reconnect
-                    target: reconnect.command + ":" + api.current
-                }
                 Layout.fillWidth: true
                 Layout.minimumHeight: 34
                 icon.name: command === "connect" ? "network-connect" : "view-refresh"
@@ -425,6 +421,7 @@ Flickable {
             SettingsButton {
                 id: offlineUpdates
                 objectName: "offlineUpdates"
+                api: panel.api
                 visible: ["offline","unpaired","radio","unavailable","multiple"].includes(panel.state.status)
                 enabled: visible
                 Layout.alignment: Qt.AlignHCenter

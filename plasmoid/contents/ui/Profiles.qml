@@ -116,22 +116,20 @@ ColumnLayout {
         text: root.api.translate("Save your current mode, adaptive level, personalized volume and conversation setting. Only confirmed values are saved.")
     }
     RowLayout {
-        QQC.Button {
-            id: saveProfile
+        CommandButton {
             objectName: "saveProfile"
+            api: root.api
             Layout.fillWidth: true
             enabled: !!root.api.state.device?.settings?.mode && !root.api.modePending
             text: root.api.translate(root.saved ? "Replace" : "Save")
-            PairPressGuard { api: root.api; button: saveProfile }
             onClicked: root.api.send("profileSave", root.slot)
         }
-        QQC.Button {
-            id: applyProfile
+        CommandButton {
             objectName: "applyProfile"
+            api: root.api
             Layout.fillWidth: true
             enabled: !!root.saved && !root.api.modePending && (root.api.state.modes ?? []).includes(root.saved.mode)
             text: root.api.translate("Apply")
-            PairPressGuard { api: root.api; button: applyProfile }
             onClicked: root.api.send("profileApply", root.slot)
         }
         QQC.ToolButton {
@@ -155,12 +153,11 @@ ColumnLayout {
         text: root.api.translate("Assign one app or enter its audio ID. The profile applies when that app starts playing on these AirPods.")
     }
     SettingsButton {
-        id: detectApp
         objectName: "detectApp"
+        api: root.api
         title: root.api.translate("Assign the playing app")
         icon.name: "audio-volume-high"
         enabled: !!root.saved
-        PairPressGuard { api: root.api; button: detectApp }
         onClicked: root.submitRule("profileDetect", root.slot, {detect: true})
     }
     QQC.TextField {
@@ -180,21 +177,21 @@ ColumnLayout {
     GridLayout {
         columns: root.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
         Layout.fillWidth: true
-        QQC.Button {
+        CommandButton {
             id: saveRule
             objectName: "saveRule"
+            api: root.api
             Layout.fillWidth: true
             text: root.api.translate("Save rule")
             enabled: !!root.saved && !!rule.appId && root.activeRule?.requestedApp !== rule.appId
             onClicked: root.saveApp()
         }
-        QQC.Button {
-            id: removeRule
+        CommandButton {
             Layout.fillWidth: true
             objectName: "removeRule"
+            api: root.api
             enabled: !!root.activeRule?.requestedApp
             text: root.api.translate("Remove rule")
-            PairPressGuard { api: root.api; button: removeRule }
             onClicked: root.saveApp(true)
         }
     }

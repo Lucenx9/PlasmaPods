@@ -28,9 +28,9 @@ ColumnLayout {
     }
 
     SettingsButton {
-        id: action
         objectName: "forgetPair"
-        PairPressGuard { api: view.api; button: action; target: view.pairId }
+        api: view.api
+        target: view.pairId
         enabled: !!view.pairId && view.removal !== "pending"
         icon.name: "edit-delete"
         title: view.api.translate("Forget pair…")
@@ -49,10 +49,10 @@ ColumnLayout {
               view.removal === "failed" ? view.api.translate("KWallet could not confirm removal of the proximity keys. If you never enabled proximity, no action is needed.") :
               success.running ? view.api.translate("Local settings and battery history deleted.") : ""
     }
-    QQC.Button {
-        id: retry
+    CommandButton {
         objectName: "retryKeys"
-        PairPressGuard { api: view.api; button: retry; target: view.pairId }
+        api: view.api
+        target: view.pairId
         visible: view.removal === "failed"
         enabled: visible
         Layout.fillWidth: true

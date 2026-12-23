@@ -163,16 +163,19 @@ ColumnLayout {
         }
         SettingsButton {
             objectName: "keepStereo"
+            api: mic.api
             title: mic.api.translate("Enable HD and keep stereo")
             onClicked: mic.start(mic.stereoMode)
         }
         SettingsButton {
             objectName: "plainHD"
+            api: mic.api
             title: mic.api.translate("Enable HD without changes")
             onClicked: mic.start(mic.plainMode)
         }
         SettingsButton {
             objectName: "cancelHD"
+            api: mic.api
             title: mic.api.translate("Cancel")
             onClicked: mic.choosing = false
         }
@@ -211,12 +214,11 @@ ColumnLayout {
         })
     }
     SettingsButton {
-        id: forgetHD
         objectName: "forgetHD"
+        api: mic.api
         visible: !!mic.api.state.rememberedHD && !mic.enabledHD
         enabled: visible
         title: mic.api.translate("Forget automatic HD for these AirPods")
-        PairPressGuard { api: mic.api; button: forgetHD }
         onClicked: mic.forget("hdMic", 0)
     }
     QQC.Label {
@@ -242,6 +244,7 @@ ColumnLayout {
     }
     SettingsButton {
         objectName: "retryHD"
+        api: mic.api
         visible: mic.noAudio && !mic.choosing
         enabled: visible
         title: mic.api.translate("Retry HD")

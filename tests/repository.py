@@ -58,3 +58,19 @@ releases = Path("packaging/releases.sha256").read_bytes()
 entry = rb"[0-9a-f]{64}  v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?/plasmapods-linux-x86_64\.tar\.gz\n"
 assert releases == b"" or re.fullmatch(entry, releases), "Invalid packaging/releases.sha256"
 print("Promoted release list format passed")
+
+# A button that sends a command needs the press guard. CommandButton and SettingsButton have it built in.
+ui = Path("plasmoid/contents/ui")
+# These open, close or navigate, or sit in a dialog that closes when the pair changes.
+# The panel icon and the service setup do not act on a pair.
+local = {"micPicker", "cancelForget", "eraseData", "preferences"}
+raw = r"^( *)(?:\w+: )?QQC\.\w*(?:Button|CheckBox|Switch)\s*\{([^\n]+\}$|\n.*?^\1\})"
+unguarded = set()
+for path in set(ui.glob("*.qml")) - {ui / "PanelButton.qml", ui / "StoreSetup.qml"}:
+    text = re.sub(r"[ \t]*(?<!:)//.*", "", path.read_text())
+    for button in re.finditer(raw, text, re.M | re.S):
+        name = re.search(r'\bobjectName: "(\w+)"', button[2], re.M)
+        if "PairPressGuard {" not in button[2] and not (name and name[1] in local):
+            unguarded.add(f"{path.name}: {name[1] if name else 'unnamed button'}")
+assert not unguarded, f"Use CommandButton or add a PairPressGuard: {sorted(unguarded)}"
+print("Press guards passed")

@@ -10,13 +10,12 @@ ColumnLayout {
     readonly property bool canEditPause: api.autoPause.value && !api.autoPause.sending
     readonly property int duckMode: api.state.duckMode ?? 0
     SettingsButton {
-        id: output
         objectName: "output"
+        api: view.api
         title: view.api.state.volume == null ? view.api.translate("Output unavailable") :
             view.api.translate(view.api.state.default_output ? "Default audio output" : "Use as default audio output")
         icon.name: view.api.state.default_output ? "emblem-ok-symbolic" : "audio-headphones"
         enabled: view.api.state.volume != null && !view.api.state.default_output
-        PairPressGuard { api: view.api; button: output }
         onClicked: view.api.send("output", 1)
     }
     HardwareToggle {
@@ -29,13 +28,12 @@ ColumnLayout {
         symbol: "audio-headphones"
     }
     SettingsButton {
-        id: refreshOne
         objectName: "refreshOne"
+        api: view.api
         visible: view.api.ready && !!view.api.state.canRefreshOne
         enabled: visible
         title: view.api.translate("Refresh controls")
         icon.name: "view-refresh"
-        PairPressGuard { api: view.api; button: refreshOne }
         onClicked: view.api.send("refreshOne", 1)
     }
     HardwareToggle {

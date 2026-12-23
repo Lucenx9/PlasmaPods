@@ -34,14 +34,13 @@ ColumnLayout {
         wrapMode: Text.Wrap
         Layout.fillWidth: true
     }
-    QQC.Button {
-        id: clearHistory
+    CommandButton {
         objectName: "clearHistory"
+        api: page.api
         visible: !!page.history?.unavailable || (page.recording && page.samples.length > 0)
         enabled: visible
         text: page.api.translate("Clear history")
         icon.name: "edit-clear-history"
-        PairPressGuard { api: page.api; button: clearHistory }
         onClicked: page.api.send("clearHistory", 1)
     }
     ColumnLayout {

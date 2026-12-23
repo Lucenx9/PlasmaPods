@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
 
-QQC.Button {
+CommandButton {
     id: button
     required property string title
     property string pairName: ""
