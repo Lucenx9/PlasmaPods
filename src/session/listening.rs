@@ -34,7 +34,10 @@ impl App<'_> {
         ensure!(self.mode_available(preset), "Listening mode unavailable");
         let changes = preset.profile_changes(&self.state.session.device);
         for (key, value) in changes {
-            self.control(key, value, link).await?;
+            let sent = self.control(key, value, link).await;
+            // Even if a later write fails, this one can replace a choice that failed before.
+            self.resolve_replay_warning();
+            sent?;
         }
         // A matching profile sends no mode write that would clear the warning.
         self.state

@@ -115,7 +115,7 @@ pub(super) struct Restore {
 /// One pair's progress since its Bluetooth connection began.
 #[derive(Default)]
 pub(super) struct PairRestore {
-    /// The saved mode was sent, or an explicit choice replaced it.
+    /// The saved mode was sent or already matched, or an explicit choice replaced it.
     pub(super) mode_done: bool,
     /// Every saved control had its turn. Later AACP sessions send only `waiting`.
     pub(super) replayed: bool,
@@ -871,6 +871,55 @@ mod tests {
         let size = peer.recv(&mut sent)?;
         assert_eq!(sent[..size], [4, 0, 4, 0, 9, 0, 0x17, 1, 0, 0, 0]);
         assert!(app.pair_restore().waiting.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_partly_applied_profile_clears_the_warning_it_resolved() -> Result<()> {
+        let Some((bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+        let mut app = app(&bus);
+        let pair = ready_pair(&mut app, plasmapods::Model::lookup("A3048").unwrap());
+        app.state.demo = false;
+        let report = |key, value| [4, 0, 4, 0, 9, 0, key, value, 0, 0, 0];
+        app.prefs
+            .remember_control(pair.preference_key(), "level", 0);
+        app.apply_preferences();
+        let session = &mut app.state.session;
+        session.report(&report(0x0d, 2)).unwrap();
+        session.report(&report(0x2e, 80)).unwrap();
+        app.state.profiles.save(1, session)?;
+        session.report(&report(0x0d, 3)).unwrap();
+        session.report(&report(0x2e, 50)).unwrap();
+        app.pair_restore().replayed = true;
+        app.pair_restore().waiting = [("level".into(), 0)].into();
+        app.state.session.report_error("Could not send command");
+
+        // Leave room in the socket for one frame, so the second write times out.
+        let (full, _peer) = Link::local(device.clone())?;
+        let mut room = 0;
+        while timeout(Duration::from_millis(20), full.send(&[0]))
+            .await
+            .is_ok()
+        {
+            room += 1;
+        }
+        let (link, _peer) = Link::local(device)?;
+        for _ in 1..room {
+            link.send(&[0]).await?;
+        }
+        let (mut apply, mut reply) = request("profileApply", 1);
+        apply.target = Some(pair.id);
+        app.request(apply, Some(&link), &mut Startup::default())
+            .await?;
+        assert_eq!(
+            reply.try_recv()?.unwrap_err().to_string(),
+            "Could not send command"
+        );
+        assert!(app.pair_restore().waiting.is_empty());
+        assert_eq!(app.state.session.error, "");
         Ok(())
     }
 }

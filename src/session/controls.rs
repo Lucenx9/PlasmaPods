@@ -202,6 +202,8 @@ impl App<'_> {
             let restore = self.pair_restore();
             restore.replayed = replayed;
             restore.waiting = waiting;
+            // A full replay starts again from the saved choices.
+            restore.stem = false;
         }
         // The initial one-AirPod Reading can already be queued behind the model.
         if self.pair_restore().waiting.contains_key("one")

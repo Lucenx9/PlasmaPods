@@ -468,3 +468,20 @@ async fn forgetting_the_pair_drops_waiting_controls_and_their_warning() -> Resul
     assert_eq!(app.state.session.error, "");
     Ok(())
 }
+
+#[tokio::test]
+async fn a_full_replay_ends_session_only_stem_consent() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    ready_pair(&mut app, model);
+    app.control("stem", 1, None).await?;
+    // A failed microphone side left `replayed` unset, so the next session replays everything.
+    for session in ["first", "second"] {
+        app.reset("ready");
+        app.state.session.device.model = Some(model);
+        app.replay_saved(None, &mut Startup::default()).await;
+        assert!(!app.state.session.device.stem, "{session} AACP retry");
+    }
+    Ok(())
+}

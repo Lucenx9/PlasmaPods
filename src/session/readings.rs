@@ -28,8 +28,8 @@ impl App<'_> {
             } else {
                 self.retry_waiting(startup, Some(link)).await;
             }
+            self.resolve_replay_warning();
         }
-        self.resolve_replay_warning();
         self.schedule_restore(startup);
         Ok(())
     }
