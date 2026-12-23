@@ -143,8 +143,7 @@ async fn scheduled_mode_restore_keeps_the_microphone_save_warning() -> Result<()
     app.request(req, None, &mut startup).await?;
     assert_eq!(reply.await??, 1);
     assert!(startup.restore_at.is_some());
-    app.consume_restore(&mut startup);
-    app.restore_listening(None).await;
+    app.restore_listening(&mut startup, None).await;
     app.publish()?;
     let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
     assert_eq!(state["device"]["pendingEdits"]["microphone"]["value"], 0);

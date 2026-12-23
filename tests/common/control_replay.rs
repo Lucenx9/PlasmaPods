@@ -190,7 +190,7 @@ async fn pinned_settings_return_once_while_their_mode_waits() -> Result<()> {
     session.report(&[4, 0, 4, 0, 6, 0, 0, 0]).unwrap();
     app.schedule_restore(&mut retry);
     assert!(retry.restore_at.is_some());
-    app.restore_listening(None).await;
+    app.restore_listening(&mut retry, None).await;
     let settings = &app.state.session.device.settings;
     assert_eq!((settings["mode"], settings["level"]), (2, 80));
     Ok(())

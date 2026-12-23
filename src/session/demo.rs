@@ -1,4 +1,4 @@
-use super::{App, Model, Pair, Request, State};
+use super::{App, Model, Pair, Request, Startup, State};
 use anyhow::{Context, Result, ensure};
 
 impl State {
@@ -90,7 +90,7 @@ impl App<'_> {
         self.state.name = pair.name;
         self.restore_microphone_side(None).await;
         self.restore_controls(None).await;
-        self.restore_listening(None).await;
+        self.restore_listening(&mut Startup::default(), None).await;
         Ok(())
     }
     pub(super) async fn demo(&mut self, models: Vec<Model>) -> Result<()> {

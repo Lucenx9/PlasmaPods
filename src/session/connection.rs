@@ -406,7 +406,7 @@ impl App<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::lifecycle::{app, private_bus, private_bus_address, request};
+    use super::super::lifecycle::{app, private_bus, private_bus_address, ready_pair, request};
     use super::*;
 
     #[test]
@@ -785,6 +785,54 @@ mod tests {
             assert_eq!(retry.waiting(), wait, "ready={ready} reconnect={reconnect}");
         }
         assert_eq!(retry.failures, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_failed_mode_restore_is_retried_on_the_same_connection() -> Result<()> {
+        let Some((bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+        let mut app = app(&bus);
+        let model = plasmapods::Model::lookup("A3048").unwrap();
+        let pair = ready_pair(&mut app, model);
+        app.state.demo = false;
+        app.prefs.remember_control(pair.preference_key(), "mode", 2);
+        app.apply_preferences();
+        let transparency = [4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0];
+
+        let (link, peer) = Link::local(device.clone())?;
+        drop(peer);
+        let mut startup = app.startup()?;
+        app.state.session.report(&transparency).unwrap();
+        app.schedule_restore(&mut startup);
+        app.restore_listening(&mut startup, Some(&link)).await;
+        assert_eq!(app.state.session.pending_mode(), None);
+        assert_eq!(
+            app.state.session.error,
+            "Could not restore listening settings"
+        );
+        // The next report on this link schedules another try.
+        app.schedule_restore(&mut startup);
+        assert!(startup.restore_at.is_some());
+
+        // The control channel fails too, but Bluetooth stays connected.
+        app.reset("ready");
+        app.state.session.device.model = Some(model);
+        let (link, peer) = Link::local(device)?;
+        let mut startup = app.startup()?;
+        app.state.session.report(&transparency).unwrap();
+        app.schedule_restore(&mut startup);
+        assert!(startup.restore_at.is_some());
+        app.restore_listening(&mut startup, Some(&link)).await;
+        let mut sent = [0; 16];
+        let size = peer.recv(&mut sent)?;
+        assert_eq!(sent[..size], [4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0]);
+        // A delivered restore is not repeated.
+        app.schedule_restore(&mut startup);
+        assert!(startup.restore_at.is_none());
+        assert!(!app.startup()?.allow_restore);
         Ok(())
     }
 }
