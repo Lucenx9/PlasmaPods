@@ -30,12 +30,10 @@ async fn profile_before_retry(automatic: bool) -> Result<()> {
     session.report(&frame(0x17, 2)).unwrap();
 
     // Startup writes failed. The next frame will retry them.
-    let mut startup = Startup {
-        deferred: app.state.saved_controls.clone(),
-        replaying: true,
-        ..app.startup()?
-    };
-    app.finish_replay(&mut startup);
+    let mut startup = Startup::default();
+    let saved = app.state.saved_controls.clone();
+    let restore = app.pair_restore();
+    (restore.waiting, restore.replayed) = (saved, true);
     if automatic {
         app.state.profiles.bind("1:music")?;
         assert!(app.rules_enabled(&startup));
@@ -49,7 +47,7 @@ async fn profile_before_retry(automatic: bool) -> Result<()> {
     }
     assert_eq!(app.state.session.device.settings["level"], 80);
 
-    app.retry_deferred(&mut startup, None).await;
+    app.retry_waiting(&mut startup, None).await;
     for (key, expected) in [
         ("level", 80),
         ("personal", 1),
@@ -61,7 +59,7 @@ async fn profile_before_retry(automatic: bool) -> Result<()> {
     assert_eq!(app.state.saved_controls["level"], 0);
     app.reset("ready");
     app.state.session.device.model = Some(model);
-    app.replay_saved(None, &mut app.startup()?).await;
+    app.replay_saved(None, &mut Startup::default()).await;
     let readings = &app.state.session.device.settings;
     for key in ["level", "personal"] {
         assert!(!readings.contains_key(key), "{key}");
@@ -82,10 +80,10 @@ async fn deferred_optimization_does_not_repeat_other_controls_on_retry() -> Resu
     app.prefs.remember_control(pair.preference_key(), "stem", 1);
     app.apply_preferences();
 
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     app.replay_saved(None, &mut startup).await;
-    app.finish_replay(&mut startup);
-    assert_eq!(startup.deferred.get("optimized"), Some(&0));
+    app.resolve_replay_warning();
+    assert_eq!(app.pair_restore().waiting.get("optimized"), Some(&0));
     assert_eq!(app.state.session.device.settings["conversation"], 1);
     let press = [4, 0, 4, 0, 0x19, 0, 6, 1];
     assert!(app.state.session.device.press(&press).is_some());
@@ -94,9 +92,9 @@ async fn deferred_optimization_does_not_repeat_other_controls_on_retry() -> Resu
     // Retry AACP before receiving the first charge limit Reading.
     app.reset("ready");
     app.state.session.device.model = Some(model);
-    let mut retry = app.startup()?;
+    let mut retry = Startup::default();
     app.replay_saved(None, &mut retry).await;
-    assert_eq!(retry.deferred.get("optimized"), Some(&0));
+    assert_eq!(app.pair_restore().waiting.get("optimized"), Some(&0));
     assert!(app.state.session.device.press(&press).is_some());
     assert_eq!(app.state.session.device.settings.get("conversation"), None);
 
@@ -104,7 +102,7 @@ async fn deferred_optimization_does_not_repeat_other_controls_on_retry() -> Resu
         .session
         .report(&[4, 0, 4, 0, 9, 0, 0x3b, 1, 0, 0, 0])
         .unwrap();
-    app.retry_deferred(&mut retry, None).await;
+    app.retry_waiting(&mut retry, None).await;
     assert_eq!(app.state.session.device.settings["optimized"], 0);
     Ok(())
 }
@@ -118,15 +116,15 @@ async fn canceled_deferred_cycle_stays_canceled_until_bluetooth_reconnect() -> R
     app.prefs
         .remember_control(pair.preference_key(), "cycle", 7);
     app.apply_preferences();
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     app.replay_saved(None, &mut startup).await;
-    app.finish_replay(&mut startup);
-    assert_eq!(startup.deferred.get("cycle"), Some(&7));
+    app.resolve_replay_warning();
+    assert_eq!(app.pair_restore().waiting.get("cycle"), Some(&7));
     let (mut req, reply) = request("remember.allowOff", 1);
     req.target = Some(pair.id.clone());
     app.request(req, None, &mut startup).await?;
     reply.await??;
-    assert!(startup.deferred.is_empty());
+    assert!(app.pair_restore().waiting.is_empty());
 
     for reconnected in [false, true] {
         if reconnected {
@@ -138,7 +136,7 @@ async fn canceled_deferred_cycle_stays_canceled_until_bluetooth_reconnect() -> R
             .session
             .report(&[4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0])
             .unwrap();
-        let mut retry = app.startup()?;
+        let mut retry = Startup::default();
         app.replay_saved(None, &mut retry).await;
         assert_eq!(
             app.state.session.device.settings.get("cycle"),
@@ -158,9 +156,9 @@ async fn pinned_settings_return_once_while_their_mode_waits() -> Result<()> {
         .set_preset(pair.preference_key(), Some(preset_for(model, 2)?));
     app.apply_preferences();
 
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     app.replay_saved(None, &mut startup).await;
-    app.finish_replay(&mut startup);
+    app.resolve_replay_warning();
     // Noise Cancellation is unavailable with one AirPod.
     let session = &mut app.state.session;
     session.report(&[4, 0, 4, 0, 6, 0, 0, 1]).unwrap();
@@ -178,7 +176,7 @@ async fn pinned_settings_return_once_while_their_mode_waits() -> Result<()> {
     // The level changes elsewhere before AACP retries on the same connection.
     app.reset("ready");
     app.state.session.device.model = Some(model);
-    let mut retry = app.startup()?;
+    let mut retry = Startup::default();
     app.replay_saved(None, &mut retry).await;
     let session = &mut app.state.session;
     assert!(!session.device.settings.contains_key("level"));
@@ -217,13 +215,13 @@ async fn one_airpod_replay_waits_for_the_initial_reading() -> Result<()> {
     ] {
         let mut app = app(&bus);
         saved_one(&mut app, saved);
-        let mut startup = app.startup()?;
+        let mut startup = Startup::default();
         app.replay_saved(None, &mut startup).await;
-        app.retry_deferred(&mut startup, None).await;
+        app.retry_waiting(&mut startup, None).await;
         assert_eq!(app.state.session.device.pending_edits.control("one"), None);
         app.state.session.report(&reading).unwrap();
-        app.retry_deferred(&mut startup, None).await;
-        assert!(startup.deferred.is_empty());
+        app.retry_waiting(&mut startup, None).await;
+        assert!(app.pair_restore().waiting.is_empty());
         assert!(startup.one_at.is_none());
         assert_eq!(
             app.state.session.device.pending_edits.control("one"),
@@ -239,12 +237,12 @@ async fn missing_one_airpod_reading_replays_saved_zero_once_per_connection() -> 
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     saved_one(&mut app, 0);
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     app.replay_saved(None, &mut startup).await;
     assert!(startup.one_at.is_some());
     // An unrelated failed write waits for a new frame or session.
     app.state.saved_controls.insert("press".into(), 2);
-    startup.deferred.insert("press".into(), 2);
+    app.pair_restore().waiting.insert("press".into(), 2);
     app.restore_one(&mut startup, None).await;
     assert_eq!(
         app.state.session.device.pending_edits.control("press"),
@@ -254,10 +252,10 @@ async fn missing_one_airpod_reading_replays_saved_zero_once_per_connection() -> 
         app.state.session.device.pending_edits.control("one"),
         Some(0)
     );
-    assert_eq!(startup.deferred.get("press"), Some(&2));
-    assert!(!startup.deferred.contains_key("one"));
+    assert_eq!(app.pair_restore().waiting.get("press"), Some(&2));
+    assert!(!app.pair_restore().waiting.contains_key("one"));
 
-    let mut retry = app.startup()?;
+    let mut retry = Startup::default();
     app.reset("ready");
     saved_one(&mut app, 0);
     app.replay_saved(None, &mut retry).await;
@@ -271,14 +269,14 @@ async fn manual_one_airpod_change_cancels_the_waiting_restore() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     saved_one(&mut app, 0);
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     app.replay_saved(None, &mut startup).await;
     let (mut req, reply) = request("one", 1);
     req.target = app.state.current.clone();
     app.request(req, None, &mut startup).await?;
     reply.await??;
     assert!(startup.one_at.is_none());
-    assert!(startup.deferred.is_empty());
+    assert!(app.pair_restore().waiting.is_empty());
     assert_eq!(
         app.state.session.device.pending_edits.control("one"),
         Some(1)
@@ -297,10 +295,10 @@ async fn refresh_paused_pair() -> Result<()> {
     let mut app = app(&bus);
     saved_one(&mut app, 0);
     let id = app.state.current.clone().unwrap();
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     app.state.session.report(&ONE_OFF).unwrap();
     app.replay_saved(None, &mut startup).await;
-    app.finish_replay(&mut startup);
+    app.resolve_replay_warning();
     app.consume_restore(&mut startup);
     let session = &mut app.state.session;
     session.sent("one", 0);
@@ -333,7 +331,7 @@ async fn refresh_paused_pair() -> Result<()> {
     assert_eq!(state["revision"], reply.await??);
     assert_eq!(state["status"], "starting");
     assert_eq!(state["canRefreshOne"], false);
-    assert!(!app.restore.claim(&id));
+    assert!(!claim(&mut app.restore, &id));
     let model = Model::lookup("A3047").unwrap();
     let mut other = Pair::simulated(1, model);
     other.connected = true;
@@ -346,9 +344,9 @@ async fn refresh_paused_pair() -> Result<()> {
         assert!(app.state.session.report(&transparency).unwrap().connected);
     }
     app.state.session.device.model = Some(model);
-    let mut retry = app.startup()?;
+    let mut retry = Startup::default();
     app.replay_saved(None, &mut retry).await;
-    assert!(retry.deferred.is_empty());
+    assert!(app.pair_restore().waiting.is_empty());
     assert_eq!(app.state.session.device.pending_edits.control("one"), None);
     assert!(!app.state.session.device.settings.contains_key("one"));
     app.state.session.report(&ONE_ON).unwrap();
@@ -370,7 +368,7 @@ async fn refresh_one_rechecks_the_pair_microphone_and_other_edits() -> Result<()
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     saved_one(&mut app, 1);
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     app.replay_saved(None, &mut startup).await;
     app.restore_one(&mut startup, None).await;
     let session = &mut app.state.session;
@@ -411,7 +409,7 @@ async fn swipe_replay_compares_saved_choices_with_the_identified_interval() -> R
         app.apply_preferences();
         app.state.demo = false;
         app.state.session = Session::new("sync", false);
-        let mut startup = app.startup()?;
+        let mut startup = Startup::default();
         app.state
             .session
             .report(&[4, 0, 4, 0, 9, 0, 0x23, 1, 0, 0, 0])
@@ -435,22 +433,38 @@ async fn a_successful_retry_clears_the_failed_replay_warning() -> Result<()> {
     app.prefs
         .remember_control(pair.preference_key(), "press", 0);
     app.apply_preferences();
-    let failed = |replaying| Startup {
-        deferred: [("press".into(), 0)].into(),
-        replaying,
-        ..Startup::default()
-    };
     // A failed microphone side is not retried on this link, so its warning stays.
-    for (replaying, error) in [(false, "Could not send command"), (true, "")] {
+    for (replayed, error) in [(false, "Could not send command"), (true, "")] {
         app.state.session.device.settings.clear();
         app.state.session.report_error("Could not send command");
-        let mut startup = failed(replaying);
-        app.finish_replay(&mut startup);
+        let restore = app.pair_restore();
+        restore.replayed = replayed;
+        restore.waiting = [("press".into(), 0)].into();
+        app.resolve_replay_warning();
         assert_eq!(app.state.session.error, "Could not send command");
-        app.retry_deferred(&mut startup, None).await;
-        app.finish_replay(&mut startup);
+        app.retry_waiting(&mut Startup::default(), None).await;
+        app.resolve_replay_warning();
         assert_eq!(app.state.session.device.settings["press"], 0);
         assert_eq!(app.state.session.error, error);
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn forgetting_the_pair_drops_waiting_controls_and_their_warning() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    let restore = app.pair_restore();
+    restore.replayed = true;
+    restore.waiting = [("press".into(), 1)].into();
+    app.state.session.report_error("Could not send command");
+    let (mut forget, reply) = request("forgetPair", 1);
+    forget.target = Some(pair.id.clone());
+    forget.text = Some(pair.id);
+    app.request(forget, None, &mut Startup::default()).await?;
+    reply.await??;
+    assert!(app.pair_restore().waiting.is_empty());
+    assert_eq!(app.state.session.error, "");
     Ok(())
 }

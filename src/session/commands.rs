@@ -166,7 +166,7 @@ impl App<'_> {
                 self.hd_request(req, link).await
             }
             ("profileApply", _) => {
-                self.apply_preset(self.state.profiles.get(req.value)?, link, startup)
+                self.apply_preset(self.state.profiles.get(req.value)?, link)
                     .await
             }
             ("profileSave" | "profileDelete" | "profileRule" | "profileDetect", _) => {
@@ -278,6 +278,12 @@ impl App<'_> {
         send(&frame).await.context("Could not send command")?;
         if key == "mode" {
             self.state.save_pending_mode = None;
+        }
+        let restore = self.pair_restore();
+        // Any write that goes out replaces a saved choice still waiting to be restored.
+        restore.waiting.remove(key);
+        if key == "stem" {
+            restore.stem = value == 1;
         }
         if !self.state.demo || key == "stem" {
             self.state.session.sent(key, value);
