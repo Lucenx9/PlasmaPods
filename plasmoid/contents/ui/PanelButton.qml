@@ -22,8 +22,13 @@ QQC.AbstractButton {
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.onPressAction: if (enabled) clicked()
-    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
-    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
+    function isRepeat(event) { return event.isAutoRepeat }
+    function dropRepeat(event) { if (event.key === Qt.Key_Space && isRepeat(event)) event.accepted = true }
+    Keys.onReturnPressed: event => { if (!isRepeat(event)) clicked() }
+    Keys.onEnterPressed: event => { if (!isRepeat(event)) clicked() }
+    // Qt Quick clicks a button each time a held Space repeats.
+    Keys.onPressed: event => dropRepeat(event)
+    Keys.onReleased: event => dropRepeat(event)
     background: Rectangle {
         color: "transparent"
         radius: 4
