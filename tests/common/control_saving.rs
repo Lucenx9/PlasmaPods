@@ -298,30 +298,27 @@ async fn battery_history_resumes_after_a_failed_write() -> Result<()> {
     app.state.pairs[0].id = "00:11:22:33:44:55".into();
     app.state.current = Some(app.state.pairs[0].id.clone());
     app.state.demo = false;
-    app.state.history_enabled = true;
-    // A file in place of the folder blocks writes, as a full disk would.
+    // A dangling link in place of the folder blocks writes, as a full disk would.
     fs::create_dir_all(&store)?;
     let dir = store.join("history");
+    std::os::unix::fs::symlink("missing/folder", &dir)?;
     let frame = [4, 0, 4, 0, 4, 0, 1, 4, 1, 70, 2, 0];
     app.state.session.report(&frame).unwrap();
-    for (blocked, error, samples) in [(true, "Battery history unavailable", 0), (false, "", 1)] {
-        if blocked {
-            // The log is already loaded when the disk fills up.
-            app.publish()?;
-            fs::write(&dir, "")?;
-        } else {
-            fs::remove_file(&dir)?;
-        }
-        app.update_readings(&frame);
+    let saved = |app: &mut App<'_>| -> Result<_> {
         app.publish()?;
         let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
-        assert_eq!(state["error"], error);
-        assert_eq!(state["history"]["unavailable"], blocked);
-        assert_eq!(
-            state["history"]["samples"].as_array().unwrap().len(),
-            samples
-        );
-    }
+        let samples = state["history"]["samples"].as_array().unwrap().len();
+        Ok((state["error"].clone(), samples))
+    };
+    let failed = ("Battery history unavailable".into(), 0);
+    // The opt-in is saved, so the command succeeds and the warning ends with its cause.
+    app.history_command(&request("history", 1).0)?;
+    assert_eq!(saved(&mut app)?, failed);
+    app.update_readings(&frame);
+    assert_eq!(saved(&mut app)?, failed);
+    fs::remove_file(&dir)?;
+    app.update_readings(&frame);
+    assert_eq!(saved(&mut app)?, ("".into(), 1));
     assert!(dir.join("00:11:22:33:44:55.json").exists());
     Ok(())
 }

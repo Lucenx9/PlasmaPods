@@ -68,8 +68,16 @@ impl App<'_> {
                     return Err(error);
                 }
                 // Cached levels can populate the chart but aren't a new report.
-                self.history
-                    .snapshot(&key, self.state.session.device.levels, self.state.demo)
+                let levels = self.state.session.device.levels;
+                if self
+                    .history
+                    .snapshot(&key, levels, self.state.demo)
+                    .is_err()
+                {
+                    // The opt-in is saved and the next report writes again.
+                    self.state.session.warn(Warning::History);
+                }
+                Ok(())
             }
             _ => anyhow::bail!("Invalid value"),
         }
