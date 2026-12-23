@@ -1,6 +1,7 @@
 use super::{App, Link, Request, Startup};
 use crate::preferences::Controls;
 use anyhow::{Context, Result};
+use plasmapods::Warning;
 use tokio::time::{Duration, Instant};
 
 impl Request {
@@ -232,8 +233,8 @@ impl App<'_> {
         let restore = self.restore.pair(self.state.current.as_deref());
         // Choices the AirPods cannot take yet never raised the warning.
         let unsent = |(key, value): (&String, &u8)| device.command(key, *value).is_some();
-        if restore.replayed && !restore.waiting.iter().any(unsent) {
-            self.state.session.resolve_error("Could not send command");
+        if !restore.waiting.iter().any(unsent) {
+            self.state.session.resolve(Warning::Controls);
         }
     }
 
@@ -307,7 +308,7 @@ impl App<'_> {
                 continue;
             }
             if self.control(&key, value, link).await.is_err() {
-                self.state.session.report_error("Could not send command");
+                self.state.session.warn(Warning::Controls);
                 // The next report or AACP session retries the write.
                 waiting.insert(key, value);
             }

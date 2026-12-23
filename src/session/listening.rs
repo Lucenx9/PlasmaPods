@@ -1,6 +1,6 @@
 use super::{App, Link, Request, Startup};
 use anyhow::{Context, Result, ensure};
-use plasmapods::audio;
+use plasmapods::{Warning, audio};
 use tokio::time::{Duration, timeout};
 
 impl App<'_> {
@@ -14,9 +14,7 @@ impl App<'_> {
         if self.control("mode", mode, link).await.is_ok() {
             self.consume_restore(startup);
         } else {
-            self.state
-                .session
-                .report_error("Could not restore listening settings");
+            self.state.session.warn(Warning::ModeRestore);
         }
     }
 
@@ -40,9 +38,7 @@ impl App<'_> {
             sent?;
         }
         // A matching profile sends no mode write that would clear the warning.
-        self.state
-            .session
-            .resolve_error("Could not apply listening profile");
+        self.state.session.resolve(Warning::Profile);
         // A successful profile also supersedes restores for matching Readings.
         let settings = &self.state.session.device.settings;
         self.restore
@@ -55,9 +51,7 @@ impl App<'_> {
 
     pub(super) fn cancel_blocked_rule(&mut self) {
         if self.trigger.blocked.take().is_some() {
-            self.state
-                .session
-                .resolve_error("Could not apply listening profile");
+            self.state.session.resolve(Warning::Profile);
         }
     }
 
@@ -116,7 +110,6 @@ impl App<'_> {
     ) {
         let playing = app.is_some();
         let rule = self.new_app_rule(app);
-        let first = rule.is_some();
         let Some(preset) = rule.or(self.trigger.blocked.filter(|_| playing)) else {
             return;
         };
@@ -127,22 +120,15 @@ impl App<'_> {
                 self.consume_restore(startup);
             }
         } else {
-            self.rule_failed(preset, first);
+            self.rule_failed(preset);
         }
     }
 
-    fn rule_failed(&mut self, preset: crate::preferences::Preset, first: bool) {
+    fn rule_failed(&mut self, preset: crate::preferences::Preset) {
         // Never retry a failed write or a rule that met a pending manual mode.
         let blocked = self.state.session.pending_mode().is_none() && !self.mode_available(preset);
         self.trigger.blocked = blocked.then_some(preset);
-        // Leave newer warnings alone while the rule waits. A mode Reading clears
-        // the label, so show this one again.
-        let newer_warning = !first && !self.state.session.error.is_empty();
-        if !(blocked && newer_warning) {
-            self.state
-                .session
-                .report_error("Could not apply listening profile");
-        }
+        self.state.session.warn(Warning::Profile);
     }
 }
 

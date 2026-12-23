@@ -1,4 +1,5 @@
 use super::*;
+use plasmapods::Warning;
 
 #[tokio::test]
 async fn applying_a_profile_supersedes_deferred_listening_settings() -> Result<()> {
@@ -433,19 +434,24 @@ async fn a_successful_retry_clears_the_failed_replay_warning() -> Result<()> {
     app.prefs
         .remember_control(pair.preference_key(), "press", 0);
     app.apply_preferences();
+    let send_failed = "Could not send command";
     // A failed microphone side is not retried on this link, so its warning stays.
-    for (replayed, error) in [(false, "Could not send command"), (true, "")] {
+    for (microphone, error) in [(true, send_failed), (false, "")] {
         app.state.session.device.settings.clear();
-        app.state.session.report_error("Could not send command");
-        let restore = app.pair_restore();
-        restore.replayed = replayed;
-        restore.waiting = [("press".into(), 0)].into();
+        app.state.session.warn(Warning::Controls);
+        if microphone {
+            app.state.session.warn(Warning::MicrophoneSide);
+        }
+        app.pair_restore().waiting = [("press".into(), 0)].into();
         app.resolve_replay_warning();
-        assert_eq!(app.state.session.error, "Could not send command");
+        assert_eq!(app.state.session.error, send_failed);
         app.retry_waiting(&mut Startup::default(), None).await;
         app.resolve_replay_warning();
         assert_eq!(app.state.session.device.settings["press"], 0);
         assert_eq!(app.state.session.error, error);
+        // Choosing a side again replaces the one that failed.
+        app.choose_microphone_side(1, None).await?;
+        assert_eq!(app.state.session.error, "");
     }
     Ok(())
 }
@@ -455,10 +461,8 @@ async fn forgetting_the_pair_drops_waiting_controls_and_their_warning() -> Resul
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
-    let restore = app.pair_restore();
-    restore.replayed = true;
-    restore.waiting = [("press".into(), 1)].into();
-    app.state.session.report_error("Could not send command");
+    app.pair_restore().waiting = [("press".into(), 1)].into();
+    app.state.session.warn(Warning::Controls);
     let (mut forget, reply) = request("forgetPair", 1);
     forget.target = Some(pair.id.clone());
     forget.text = Some(pair.id);

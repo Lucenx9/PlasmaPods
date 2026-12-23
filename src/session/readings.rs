@@ -1,6 +1,6 @@
 use super::{App, Duration, Instant, Link, Startup, timeout};
 use anyhow::Result;
-use plasmapods::audio;
+use plasmapods::{Warning, audio};
 
 impl App<'_> {
     pub(super) async fn handle_frame(
@@ -72,17 +72,13 @@ impl App<'_> {
             self.state.name.clone_from(alias);
         }
         if frame.starts_with(&[4, 0, 4, 0, 4, 0]) && self.record_battery().is_err() {
-            self.state
-                .session
-                .report_error("Battery history unavailable");
+            self.state.session.warn(Warning::History);
         }
     }
 
     async fn on_ready(&mut self, link: &Link) {
         if self.state.proximity && link.send(crate::proximity::REQUEST).await.is_err() {
-            self.state
-                .session
-                .report_error("Could not request proximity keys");
+            self.state.session.warn(Warning::ProximityKeys);
         }
         if self.connection_notice_due(link.device.address()) {
             tokio::spawn(audio::notify(self.state.language, None));

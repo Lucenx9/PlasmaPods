@@ -2,6 +2,7 @@ use super::{App, Catalog, Link, Pair, Request, Startup, bluetooth};
 use crate::{preferences::Controls, profiles::Trigger};
 use anyhow::{Context, Result};
 use futures_util::{FutureExt, StreamExt};
+use plasmapods::Warning;
 use std::{collections::HashMap, future::pending};
 use tokio::time::{Duration, Instant, timeout};
 use zbus::{Connection, Proxy, Variant, proxy::SignalStream};
@@ -399,6 +400,7 @@ impl App<'_> {
     // A socket that closes during initial sync has not consumed the Bluetooth reconnect.
     pub(super) fn consume_restore(&mut self, startup: &mut Startup) {
         self.pair_restore().mode_done = true;
+        self.state.session.resolve(Warning::ModeRestore);
         startup.restore_at = None;
     }
 }

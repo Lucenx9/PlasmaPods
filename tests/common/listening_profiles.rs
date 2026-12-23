@@ -247,7 +247,7 @@ async fn retrying_a_blocked_rule_respects_manual_choices_and_newer_warnings() ->
     // The choice made before Music started settles while the rule waits.
     let session = &mut app.state.session;
     session.report(&setting(0x26, 2));
-    session.report_error("Battery history unavailable");
+    session.warn(plasmapods::Warning::History);
     app.on_application(play("music"), None, None).await;
     assert_eq!(app.state.session.error, "Battery history unavailable");
     app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
@@ -298,7 +298,7 @@ async fn cancelling_a_blocked_app_rule_clears_its_warning() -> Result<()> {
         assert_eq!(app.state.session.error, "Could not apply listening profile");
 
         if !expected.is_empty() {
-            app.state.session.report_error(expected);
+            app.state.session.warn(plasmapods::Warning::History);
         }
         if action == "switch" {
             app.on_application(Some("other".into()), None, None).await;
