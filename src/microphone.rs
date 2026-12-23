@@ -19,6 +19,8 @@ use tokio::{
 use zeroize::Zeroizing;
 
 type Packet = Zeroizing<Vec<u8>>;
+// Each reader gets its own START acknowledgement. None means it has left.
+type Demand = Option<Arc<Notify>>;
 
 const START: &[u8] = &[
     4, 0, 4, 0, 0x58, 0, 0, 0, 9, 0, 0, 1, 0x82, 0, 0, 0, 4, 0x96, 0,
@@ -120,7 +122,7 @@ struct Worker {
     task: JoinHandle<()>,
     events: mpsc::Receiver<Phase>,
     input: mpsc::Sender<Packet>,
-    demand: Option<watch::Receiver<bool>>,
+    demand: Option<watch::Receiver<Demand>>,
 }
 
 impl Drop for Worker {
@@ -134,7 +136,7 @@ impl Worker {
         let (input, packets) = mpsc::channel(8);
         // The previous idle transition must be received before another START.
         let (tx, events) = mpsc::channel(1);
-        let (notify, demand) = reusable.then(|| watch::channel(false)).unzip();
+        let (notify, demand) = reusable.then(|| watch::channel(None)).unzip();
         let task = tokio::spawn(async move {
             let result = pipewire::run(packets, tx.clone(), protect, notify).await;
             let phase = match result {
@@ -156,7 +158,8 @@ impl Worker {
     }
 
     fn has_consumer(&self) -> bool {
-        !self.input.is_closed() && self.demand.as_ref().is_none_or(|demand| *demand.borrow())
+        let reading = self.demand.as_ref().is_none_or(|d| d.borrow().is_some());
+        reading && !self.input.is_closed()
     }
 }
 
@@ -247,6 +250,18 @@ impl Microphone {
         }
     }
 
+    // Cancel a pending restart, but wait for an already suspended output.
+    async fn postpone_reopening(&mut self, pair: bluer::Address) -> bool {
+        self.cancel_reopening(pair);
+        let mut canceled = false;
+        while let Some(index) = self.reopening.iter().position(|r| r.pair == pair) {
+            // Keep the handle available to shutdown until the resume completes.
+            canceled |= (&mut self.reopening[index].task).await.unwrap_or(false);
+            self.reopening.swap_remove(index);
+        }
+        canceled
+    }
+
     fn schedule_reopening(&mut self, pair: bluer::Address) {
         self.cancel_reopening(pair);
         self.reopening.retain(|r| !r.task.is_finished());
@@ -325,6 +340,28 @@ impl Microphone {
         if !self.worker.as_ref().is_some_and(Worker::has_consumer) {
             return;
         }
+        let postponed = match link.pair() {
+            Some(pair) if self.postpone_reopening(pair).await => Some(pair),
+            _ => None,
+        };
+        if self.worker.as_ref().is_some_and(Worker::has_consumer) {
+            self.request_audio(link).await;
+            // A new call takes over the restart. A successful STOP schedules it.
+            if self.requested() || !self.uncertain_stop {
+                return;
+            }
+        }
+        if let Some(pair) = postponed {
+            self.schedule_reopening(pair);
+        }
+    }
+
+    async fn request_audio(&mut self, link: &impl Transport) {
+        let started = self
+            .worker
+            .as_ref()
+            .and_then(|w| w.demand.as_ref())
+            .and_then(|d| d.borrow().clone());
         self.phase = Some(Phase::Starting);
         self.startup = Some(Arc::default());
         if !matches!(
@@ -333,11 +370,8 @@ impl Microphone {
         ) {
             self.stop(link).await;
             self.phase = Some(Phase::Failed);
-            return;
-        }
-        // Don't interrupt playback during this call. Its own STOP restarts it.
-        if let Some(pair) = link.pair() {
-            self.cancel_reopening(pair);
+        } else if let Some(started) = started {
+            started.notify_one();
         }
     }
 
@@ -361,7 +395,8 @@ impl Microphone {
 struct Reopening {
     pair: bluer::Address,
     cancel: Arc<Notify>,
-    task: JoinHandle<()>,
+    // True if canceled before suspension.
+    task: JoinHandle<bool>,
 }
 
 impl Reopening {
@@ -371,7 +406,7 @@ impl Reopening {
         let task = tokio::spawn(async move {
             let output = tokio::select! {
                 biased;
-                () = canceled.notified() => return,
+                () = canceled.notified() => return true,
                 output = async {
                     tokio::time::sleep(STOP_SETTLE).await;
                     audio::open_stereo_output(pair).await
@@ -386,6 +421,7 @@ impl Reopening {
             if let Err(error) = reopened {
                 eprintln!("Could not restart playback after HD microphone: {error}");
             }
+            false
         });
         Self { pair, cancel, task }
     }
