@@ -123,6 +123,25 @@ TestCase {
         }, 500, "Large labels must fit without eliding section names")
     }
 
+    function test_desktop_shortcuts_require_listening_modes() {
+        const original = bridge.state
+        const hint = bridge.translate("Assign listening modes in System Settings → Keyboard → Shortcuts → PlasmaPods.")
+        findChild(panel, "openDesktop").clicked()
+        const osd = findChild(panel, "osd")
+        verify(osd.visible && !!visibleText(panel, hint))
+        try {
+            for (const model of [{number: "A1523", controls: ["microphone"]}, null]) {
+                bridge.state = Object.assign({}, original, {device: {model}, modes: []})
+                verify(!osd.visible)
+                verify(!visibleText(panel, hint), "Shortcuts shown without listening controls")
+                verify(findChild(panel, "alerts").visible)
+            }
+        } finally {
+            bridge.state = original
+        }
+        verify(osd.visible && !!visibleText(panel, hint))
+    }
+
     function test_demo_version() {
         findChild(panel, "openUpdates").clicked()
         tryCompare(findChild(panel, "updateStatus"), "text",

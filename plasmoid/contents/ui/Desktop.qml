@@ -6,6 +6,7 @@ import org.kde.kirigami as K
 ColumnLayout {
     id: view
     required property Bridge api
+    readonly property bool supportsModes: api.supports("mode")
     spacing: 5
     Repeater {
         model: [
@@ -21,7 +22,8 @@ ColumnLayout {
             setting: modelData[0]
             symbol: modelData[2]
             text: view.api.translate(modelData[1])
-            visible: modelData[0] !== "osd" || view.api.supports("mode")
+            available: setting !== "osd" || view.supportsModes
+            visible: available
         }
     }
     QQC.Label {
@@ -30,8 +32,9 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: view.api.translate("Battery sharing is unavailable or another provider is active.")
     }
-    K.Separator { Layout.fillWidth: true }
+    K.Separator { visible: view.supportsModes; Layout.fillWidth: true }
     QQC.Label {
+        visible: view.supportsModes
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         opacity: 0.8
