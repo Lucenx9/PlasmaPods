@@ -440,6 +440,7 @@ async fn a_successful_retry_clears_the_failed_replay_warning() -> Result<()> {
         app.state.session.device.settings.clear();
         app.state.session.warn(Warning::Controls);
         if microphone {
+            app.state.microphone_side = Some(2);
             app.state.session.warn(Warning::MicrophoneSide);
         }
         app.pair_restore().waiting = [("press".into(), 0)].into();
@@ -457,20 +458,57 @@ async fn a_successful_retry_clears_the_failed_replay_warning() -> Result<()> {
 }
 
 #[tokio::test]
-async fn forgetting_the_pair_drops_waiting_controls_and_their_warning() -> Result<()> {
+async fn forgetting_the_pair_drops_waiting_controls_and_their_warnings() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
     app.pair_restore().waiting = [("press".into(), 1)].into();
     app.state.session.warn(Warning::Controls);
-    let (mut forget, reply) = request("forgetPair", 1);
-    forget.target = Some(pair.id.clone());
+    app.state.session.warn(Warning::ModeRestore);
+    let (mut forget, _reply) = request("forgetPair", 1);
     forget.text = Some(pair.id);
-    app.request(forget, None, &mut Startup::default()).await?;
-    reply.await??;
+    // The choices are gone even if erasing the history then fails the request.
+    app.erase_pair(&forget, None).await?;
     assert!(app.pair_restore().waiting.is_empty());
     assert_eq!(app.state.session.error, "");
     Ok(())
+}
+
+#[tokio::test]
+async fn pinning_other_settings_clears_the_warning_of_the_choice_they_replace() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.prefs
+        .remember_control(pair.preference_key(), "level", 0);
+    app.apply_preferences();
+    for (id, value) in [(0x0d, 4), (0x2e, 80)] {
+        let frame = [4, 0, 4, 0, 9, 0, id, value, 0, 0, 0];
+        app.state.session.report(&frame).unwrap();
+    }
+    app.pair_restore().waiting = [("level".into(), 0)].into();
+    app.state.session.warn(Warning::Controls);
+    let (mut pin, reply) = request("restore", 1);
+    pin.target = Some(pair.id);
+    app.request(pin, None, &mut Startup::default()).await?;
+    reply.await??;
+    assert_eq!(app.state.session.error, "");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_matching_microphone_side_clears_its_warning() {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.microphone_side = Some(2);
+    app.state.session.warn(Warning::MicrophoneSide);
+    for (side, error) in [(1, "Could not send command"), (2, "")] {
+        let frame = [4, 0, 4, 0, 9, 0, 1, side, 0, 0, 0];
+        app.state.session.report(&frame).unwrap();
+        app.resolve_replay_warning();
+        assert_eq!(app.state.session.error, error);
+    }
 }
 
 #[tokio::test]

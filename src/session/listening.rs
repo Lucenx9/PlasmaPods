@@ -37,7 +37,6 @@ impl App<'_> {
             self.resolve_replay_warning();
             sent?;
         }
-        // A matching profile sends no mode write that would clear the warning.
         self.state.session.resolve(Warning::Profile);
         // A successful profile also supersedes restores for matching Readings.
         let settings = &self.state.session.device.settings;
@@ -49,10 +48,10 @@ impl App<'_> {
         Ok(())
     }
 
-    pub(super) fn cancel_blocked_rule(&mut self) {
-        if self.trigger.blocked.take().is_some() {
-            self.state.session.resolve(Warning::Profile);
-        }
+    // The warning can outlast the retry, because a failed write is never retried.
+    pub(super) fn cancel_rule(&mut self) {
+        self.trigger.blocked = None;
+        self.state.session.resolve(Warning::Profile);
     }
 
     pub(super) async fn edit_profile(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
@@ -86,7 +85,7 @@ impl App<'_> {
         self.commit_preferences(next)?;
         // Editing another profile leaves the current app's rule waiting.
         if rule_changed {
-            self.cancel_blocked_rule();
+            self.cancel_rule();
         }
         if newly_assigned {
             self.trigger = Default::default();
@@ -98,7 +97,7 @@ impl App<'_> {
         let app = self.trigger.change(app)?;
         let rule = self.state.profiles.for_app(app);
         // A different app cancels the previous retry even if it has no rule.
-        self.cancel_blocked_rule();
+        self.cancel_rule();
         rule
     }
 

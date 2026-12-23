@@ -62,10 +62,11 @@ impl App<'_> {
     async fn clear_session_choices(&mut self, link: Option<&Link>) {
         self.state.save_pending_mode = None;
         self.state.session.clear_save_errors();
-        self.state.session.resolve(Warning::MicrophoneSide);
+        self.state.session.resolve(Warning::ModeRestore);
+        self.resolve_replay_warning();
         // Forget leaves the link open. Ignore further stem events until a new opt-in.
         self.state.session.device.stem = false;
-        self.cancel_blocked_rule();
+        self.cancel_rule();
         self.trigger = Default::default();
         self.playback.cancel_resume();
         self.restore_volume().await;

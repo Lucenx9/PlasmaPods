@@ -167,15 +167,9 @@ impl Session {
         self.show_error();
     }
 
-    // A new mode also overtakes a failed profile. A blocked rule warns again on its next try.
     fn settle_mode_warnings(&mut self) {
-        for warning in [
-            Warning::ModeChanged,
-            Warning::ModeUnconfirmed,
-            Warning::Profile,
-        ] {
-            self.resolve(warning);
-        }
+        self.resolve(Warning::ModeChanged);
+        self.resolve(Warning::ModeUnconfirmed);
     }
 
     fn show_error(&mut self) {

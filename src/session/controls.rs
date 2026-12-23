@@ -134,7 +134,6 @@ impl App<'_> {
         if req.key == "forgetPair" {
             startup.one_at = None;
             self.consume_restore(startup);
-            self.resolve_replay_warning();
             return;
         }
         if req.consumes_restore() {
@@ -229,12 +228,22 @@ impl App<'_> {
     }
 
     pub(super) fn resolve_replay_warning(&mut self) {
+        let saved = self.saved_choices();
         let device = &self.state.session.device;
         let restore = self.restore.pair(self.state.current.as_deref());
-        // Choices the AirPods cannot take yet never raised the warning.
-        let unsent = |(key, value): (&String, &u8)| device.command(key, *value).is_some();
-        if !restore.waiting.iter().any(unsent) {
+        // Choices the AirPods cannot take yet never raised the warning. Replaced
+        // ones stay in `waiting` until the next report.
+        let unsent = |(key, value): (&String, &u8)| {
+            saved.get(key) == Some(value) && device.command(key, *value).is_some()
+        };
+        let controls_done = !restore.waiting.iter().any(unsent);
+        let side = self.state.microphone_side;
+        let side_done = side.is_none() || device.settings.get("microphone") == side.as_ref();
+        if controls_done {
             self.state.session.resolve(Warning::Controls);
+        }
+        if side_done {
+            self.state.session.resolve(Warning::MicrophoneSide);
         }
     }
 

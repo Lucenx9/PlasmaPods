@@ -272,14 +272,19 @@ async fn retrying_a_blocked_rule_respects_manual_choices_and_newer_warnings() ->
 }
 
 #[tokio::test]
-async fn cancelling_a_blocked_app_rule_clears_its_warning() -> Result<()> {
+async fn cancelling_an_app_rule_clears_its_warning() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
-    for (action, value, expected) in [
-        ("profileDelete", 1, ""),
-        ("switch", 0, ""),
-        ("personal", 0, ""),
-        ("forgetPair", 1, ""),
-        ("profileDelete", 1, "Battery history unavailable"),
+    let history = "Battery history unavailable";
+    for (action, value, blocked, expected) in [
+        ("profileDelete", 1, true, ""),
+        ("switch", 0, true, ""),
+        ("personal", 0, true, ""),
+        ("forgetPair", 1, true, ""),
+        ("profileDelete", 1, true, history),
+        // A failed write is not retried, but its warning also belongs to the rule.
+        ("profileDelete", 1, false, ""),
+        ("switch", 0, false, ""),
+        ("forgetPair", 1, false, ""),
     ] {
         let mut app = app(&bus);
         ready_pair(&mut app, Model::lookup("A3048").unwrap());
@@ -297,6 +302,9 @@ async fn cancelling_a_blocked_app_rule_clears_its_warning() -> Result<()> {
         app.on_application(Some("music".into()), None, None).await;
         assert_eq!(app.state.session.error, "Could not apply listening profile");
 
+        if !blocked {
+            app.trigger.blocked = None;
+        }
         if !expected.is_empty() {
             app.state.session.warn(plasmapods::Warning::History);
         }
@@ -310,7 +318,7 @@ async fn cancelling_a_blocked_app_rule_clears_its_warning() -> Result<()> {
             }
             app.link_request(&req, None, None).await?;
         }
-        assert_eq!(app.state.session.error, expected, "{action}");
+        assert_eq!(app.state.session.error, expected, "{action} {blocked}");
     }
     Ok(())
 }
@@ -376,11 +384,12 @@ async fn a_blocked_rule_keeps_its_warning_after_a_mode_reading() -> Result<()> {
     app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
     let warning = "Could not apply listening profile";
     // The AirPods switch to Transparency on their own with one bud in.
-    for _ in 0..2 {
-        app.state.session.report(&mode(3));
-        app.on_application(Some("music".into()), None, None).await;
-        assert_eq!(app.state.session.error, warning);
-    }
+    app.state.session.report(&mode(3));
+    app.on_application(Some("music".into()), None, None).await;
+    assert_eq!(app.state.session.error, warning);
+    // The next poll of the playing app is seconds away.
+    app.state.session.report(&mode(3));
+    assert_eq!(app.state.session.error, warning);
     app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
     app.on_application(Some("music".into()), None, None).await;
     assert_eq!(app.state.session.error, "");
