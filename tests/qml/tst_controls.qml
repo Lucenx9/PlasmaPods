@@ -129,7 +129,13 @@ TestCase {
             if (item instanceof T.ComboBox) {
                 item.Accessible.pressAction()
                 tryCompare(item.popup, "opened", true, 1000, name)
-                item.popup.close()
+                const content = item.popup.contentItem
+                const list = content instanceof ListView ? content : content.contentItem
+                const other = (item.currentIndex + 1) % item.count
+                tryVerify(() => !!list.itemAtIndex(other), 1000, name)
+                const text = item.displayText
+                list.itemAtIndex(other).Accessible.pressAction()
+                verify(item.displayText !== text, name)
                 tryCompare(item.popup, "visible", false, 1000)
             } else if (item instanceof T.Slider) {
                 const reported = item.value
@@ -159,11 +165,16 @@ TestCase {
     function test_restart_cancels_a_held_control_data() { return views() }
     function test_restart_cancels_a_held_control(view) {
         each(view, (item, name) => {
-            mousePress(item)
+            const checked = item.checked
+            // Move a slider away from its value, or releasing it would never send anything.
+            const x = item.width * (item instanceof T.Slider ? (item.value > 50 ? 0.2 : 0.8) : 0.5)
+            mousePress(item, x)
             verify(item.pressed, "Not pressed: " + name)
             restart(view)
-            mouseRelease(item)
+            mouseRelease(item, x)
             compare(commands, [], name)
+            // The cycle's boxes edit a draft without sending it.
+            compare(item.checked, checked, name)
             if (item instanceof T.ComboBox) item.popup.close()
         })
     }
