@@ -1,6 +1,7 @@
 use super::{App, Link, Request, Startup};
 use crate::preferences::Controls;
 use anyhow::{Context, Result};
+use plasmapods::Warning;
 use tokio::time::{Duration, Instant};
 
 impl Request {
@@ -133,7 +134,6 @@ impl App<'_> {
         if req.key == "forgetPair" {
             startup.one_at = None;
             self.consume_restore(startup);
-            self.resolve_replay_warning();
             return;
         }
         if req.consumes_restore() {
@@ -146,6 +146,12 @@ impl App<'_> {
             // The saved cycle may need the Off permission just changed.
             "allowOff" => {
                 self.pair_restore().waiting.remove("cycle");
+            }
+            // Pinning or unpinning can replace a choice that is still waiting.
+            "restore" => {
+                let saved = self.saved_choices();
+                let waiting = &mut self.pair_restore().waiting;
+                waiting.retain(|key, value| saved.get(key) == Some(value));
             }
             _ => {}
         }
@@ -230,10 +236,16 @@ impl App<'_> {
     pub(super) fn resolve_replay_warning(&mut self) {
         let device = &self.state.session.device;
         let restore = self.restore.pair(self.state.current.as_deref());
-        // Choices the AirPods cannot take yet never raised the warning.
+        // A choice the AirPods cannot take right now waits without a warning.
         let unsent = |(key, value): (&String, &u8)| device.command(key, *value).is_some();
-        if restore.replayed && !restore.waiting.iter().any(unsent) {
-            self.state.session.resolve_error("Could not send command");
+        let controls_done = !restore.waiting.iter().any(unsent);
+        let side = self.state.microphone_side;
+        let side_done = side.is_none() || device.settings.get("microphone") == side.as_ref();
+        if controls_done {
+            self.state.session.resolve(Warning::Controls);
+        }
+        if side_done {
+            self.state.session.resolve(Warning::MicrophoneSide);
         }
     }
 
@@ -307,7 +319,7 @@ impl App<'_> {
                 continue;
             }
             if self.control(&key, value, link).await.is_err() {
-                self.state.session.report_error("Could not send command");
+                self.state.session.warn(Warning::Controls);
                 // The next report or AACP session retries the write.
                 waiting.insert(key, value);
             }

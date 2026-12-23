@@ -1,4 +1,5 @@
 use super::*;
+use plasmapods::Warning;
 
 #[tokio::test]
 async fn applying_a_profile_supersedes_deferred_listening_settings() -> Result<()> {
@@ -433,40 +434,83 @@ async fn a_successful_retry_clears_the_failed_replay_warning() -> Result<()> {
     app.prefs
         .remember_control(pair.preference_key(), "press", 0);
     app.apply_preferences();
+    let send_failed = "Could not send command";
     // A failed microphone side is not retried on this link, so its warning stays.
-    for (replayed, error) in [(false, "Could not send command"), (true, "")] {
+    for (microphone, error) in [(true, send_failed), (false, "")] {
         app.state.session.device.settings.clear();
-        app.state.session.report_error("Could not send command");
-        let restore = app.pair_restore();
-        restore.replayed = replayed;
-        restore.waiting = [("press".into(), 0)].into();
+        app.state.session.warn(Warning::Controls);
+        if microphone {
+            app.state.microphone_side = Some(2);
+            app.state.session.warn(Warning::MicrophoneSide);
+        }
+        app.pair_restore().waiting = [("press".into(), 0)].into();
         app.resolve_replay_warning();
-        assert_eq!(app.state.session.error, "Could not send command");
+        assert_eq!(app.state.session.error, send_failed);
         app.retry_waiting(&mut Startup::default(), None).await;
         app.resolve_replay_warning();
         assert_eq!(app.state.session.device.settings["press"], 0);
         assert_eq!(app.state.session.error, error);
+        // Choosing a side again replaces the one that failed.
+        app.choose_microphone_side(1, None).await?;
+        assert_eq!(app.state.session.error, "");
     }
     Ok(())
 }
 
 #[tokio::test]
-async fn forgetting_the_pair_drops_waiting_controls_and_their_warning() -> Result<()> {
+async fn forgetting_the_pair_drops_waiting_controls_and_their_warnings() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
-    let restore = app.pair_restore();
-    restore.replayed = true;
-    restore.waiting = [("press".into(), 1)].into();
-    app.state.session.report_error("Could not send command");
-    let (mut forget, reply) = request("forgetPair", 1);
-    forget.target = Some(pair.id.clone());
+    app.pair_restore().waiting = [("press".into(), 1)].into();
+    app.state.session.warn(Warning::Controls);
+    app.state.session.warn(Warning::ModeRestore);
+    let (mut forget, _reply) = request("forgetPair", 1);
     forget.text = Some(pair.id);
-    app.request(forget, None, &mut Startup::default()).await?;
-    reply.await??;
+    // The choices are gone even if erasing the history then fails the request.
+    app.erase_pair(&forget, None).await?;
     assert!(app.pair_restore().waiting.is_empty());
     assert_eq!(app.state.session.error, "");
     Ok(())
+}
+
+#[tokio::test]
+async fn pinning_other_settings_clears_the_warning_of_the_choice_they_replace() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.prefs
+        .remember_control(pair.preference_key(), "level", 0);
+    app.apply_preferences();
+    for (id, value) in [(0x0d, 4), (0x2e, 80)] {
+        let frame = [4, 0, 4, 0, 9, 0, id, value, 0, 0, 0];
+        app.state.session.report(&frame).unwrap();
+    }
+    app.pair_restore().waiting = [("level".into(), 0)].into();
+    app.state.session.warn(Warning::Controls);
+    let (mut pin, reply) = request("restore", 1);
+    pin.target = Some(pair.id);
+    app.request(pin, None, &mut Startup::default()).await?;
+    reply.await??;
+    assert_eq!(app.state.session.error, "");
+    // Unpinning brings the choice back for the next connection, not for this one.
+    assert!(app.pair_restore().waiting.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_matching_microphone_side_clears_its_warning() {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.microphone_side = Some(2);
+    app.state.session.warn(Warning::MicrophoneSide);
+    for (side, error) in [(1, "Could not send command"), (2, "")] {
+        let frame = [4, 0, 4, 0, 9, 0, 1, side, 0, 0, 0];
+        app.state.session.report(&frame).unwrap();
+        app.resolve_replay_warning();
+        assert_eq!(app.state.session.error, error);
+    }
 }
 
 #[tokio::test]

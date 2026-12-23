@@ -1,6 +1,7 @@
 use super::{App, Duration, Instant, Link, Request, audio::Output, watch};
 use crate::microphone::{Mode, Phase, Request as HdRequest};
 use anyhow::{Context, Result, ensure};
+use plasmapods::Warning;
 
 impl App<'_> {
     pub(super) async fn choose_microphone_side(
@@ -10,6 +11,7 @@ impl App<'_> {
     ) -> Result<()> {
         let address = self.preference_key().context("Device unavailable")?;
         self.control("microphone", side, link).await?;
+        self.state.session.resolve(Warning::MicrophoneSide);
         let saved = if self.state.microphone_side == Some(side) {
             Ok(())
         } else {
@@ -35,7 +37,7 @@ impl App<'_> {
             return true;
         }
         if self.control("microphone", side, link).await.is_err() {
-            self.state.session.report_error("Could not send command");
+            self.state.session.warn(Warning::MicrophoneSide);
             return false;
         }
         true

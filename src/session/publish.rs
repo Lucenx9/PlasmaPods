@@ -1,5 +1,6 @@
 use super::{App, Published, State, watch};
 use anyhow::Result;
+use plasmapods::Warning;
 
 impl State {
     fn publish(&mut self, tx: &watch::Sender<Published>) -> Result<()> {
@@ -43,9 +44,7 @@ impl App<'_> {
             self.state.demo,
         );
         if !self.state.history.unavailable {
-            self.state
-                .session
-                .resolve_error("Battery history unavailable");
+            self.state.session.resolve(Warning::History);
         }
         self.state.can_refresh_one = self.can_refresh_one();
         self.state.publish(&self.tx)

@@ -5,7 +5,7 @@ mod control;
 mod edits;
 mod models;
 pub use battery::Discharge;
-pub use control::Session;
+pub use control::{Session, Warning};
 pub use edits::PendingEdits;
 pub use models::{Design, Model};
 use serde::Serialize;

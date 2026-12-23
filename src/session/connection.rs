@@ -2,6 +2,7 @@ use super::{App, Catalog, Link, Pair, Request, Startup, bluetooth};
 use crate::{preferences::Controls, profiles::Trigger};
 use anyhow::{Context, Result};
 use futures_util::{FutureExt, StreamExt};
+use plasmapods::Warning;
 use std::{collections::HashMap, future::pending};
 use tokio::time::{Duration, Instant, timeout};
 use zbus::{Connection, Proxy, Variant, proxy::SignalStream};
@@ -399,6 +400,7 @@ impl App<'_> {
     // A socket that closes during initial sync has not consumed the Bluetooth reconnect.
     pub(super) fn consume_restore(&mut self, startup: &mut Startup) {
         self.pair_restore().mode_done = true;
+        self.state.session.resolve(Warning::ModeRestore);
         startup.restore_at = None;
     }
 }
@@ -895,7 +897,7 @@ mod tests {
         session.report(&report(0x2e, 50)).unwrap();
         app.pair_restore().replayed = true;
         app.pair_restore().waiting = [("level".into(), 0)].into();
-        app.state.session.report_error("Could not send command");
+        app.state.session.warn(Warning::Controls);
 
         // Leave room in the socket for one frame, so the second write times out.
         let (full, _peer) = Link::local(device.clone())?;
@@ -919,6 +921,25 @@ mod tests {
             "Could not send command"
         );
         assert!(app.pair_restore().waiting.is_empty());
+        assert_eq!(app.state.session.error, "");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_new_request_for_proximity_keys_clears_the_failed_one() -> Result<()> {
+        let Some((bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+        let mut app = app(&bus);
+        let pair = ready_pair(&mut app, plasmapods::Model::lookup("A3048").unwrap());
+        app.state.session.warn(Warning::ProximityKeys);
+        let (link, _peer) = Link::local(device)?;
+        let (mut enable, mut reply) = request("proximity", 1);
+        enable.target = Some(pair.id);
+        app.request(enable, Some(&link), &mut Startup::default())
+            .await?;
+        reply.try_recv()??;
         assert_eq!(app.state.session.error, "");
         Ok(())
     }
