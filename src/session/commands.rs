@@ -110,10 +110,7 @@ impl App<'_> {
         self.check_target(req)?;
         if req.key == "refreshOne" {
             // Return to the catalog without asking BlueZ to disconnect the pair.
-            ensure!(
-                req.value == 1 && self.can_refresh_one(),
-                "Command unavailable"
-            );
+            ensure!(req.value == 1 && self.can_refresh(), "Command unavailable");
             self.restore.refreshing.clone_from(&req.target);
             return Ok(true);
         }

@@ -319,4 +319,28 @@ TestCase {
         verify(field.Accessible.name.endsWith(bridge.translate("unconfirmed")))
         compare(commands.length, 2)
     }
+
+    function test_a_held_option_stays_with_its_session_data() {
+        return [{tag: "same", commands: [["demo-0", "remember.press", "1"]]},
+                {tag: "switch", current: "demo-1", commands: []},
+                {tag: "restart", revision: 1, commands: []}]
+    }
+    function test_a_held_option_stays_with_its_session(data) {
+        report({}, {}, "demo-0", {}, {}, 50)
+        const field = findChild(page, "press")
+        waitForRendering(page, 150)
+        mouseClick(field)
+        tryVerify(() => field.popup.opened)
+        const content = field.popup.contentItem
+        const option = (content.itemAtIndex ? content : content.contentItem).itemAtIndex(1)
+        const point = option.mapToItem(page, option.width / 2, option.height / 2)
+        mousePress(option)
+        verify(option.pressed)
+        report({}, {}, data.current ?? "demo-0", {}, {}, data.revision ?? 51)
+        // Wait until the popup has faded out. Qt can still activate its options.
+        if (!data.commands.length) tryVerify(() => !field.popup.visible)
+        mouseRelease(page, point.x, point.y)
+        tryVerify(() => !field.popup.visible)
+        compare(commands, data.commands)
+    }
 }

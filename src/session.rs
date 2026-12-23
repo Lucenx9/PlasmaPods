@@ -35,6 +35,9 @@ struct State {
     microphone_side: Option<u8>,
     #[serde(rename = "savedControls")]
     saved_controls: crate::preferences::Controls,
+    #[serde(rename = "canRefresh")]
+    can_refresh: bool,
+    /// Older widgets offer the refresh only next to the one-AirPod switch.
     #[serde(rename = "canRefreshOne")]
     can_refresh_one: bool,
     #[serde(skip)]

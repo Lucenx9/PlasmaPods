@@ -27,15 +27,7 @@ ColumnLayout {
             api.oneRefreshUnavailable
         symbol: "audio-headphones"
     }
-    SettingsButton {
-        objectName: "refreshOne"
-        api: view.api
-        visible: view.api.ready && !!view.api.state.canRefreshOne
-        enabled: visible
-        title: view.api.translate("Refresh controls")
-        icon.name: "view-refresh"
-        onClicked: view.api.send("refreshOne", 1)
-    }
+    RefreshButton { api: view.api }
     HardwareToggle {
         api: view.api
         setting: "allowOff"

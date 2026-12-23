@@ -42,6 +42,8 @@ QQC.ComboBox {
         required property int index
         required property string modelData
         width: ListView.view?.width ?? 0
+        // A press held while the popup closes would still activate the option on release.
+        enabled: picker.popup.visible && !picker.closing
         highlighted: picker.highlightedIndex === index
         text: modelData
         Accessible.onPressAction: if (picker.popup.opened && picker.enabled) option.clicked()
