@@ -899,6 +899,26 @@ async fn failing_mixer() -> Result<()> {
         .await
         .context("the failed slider change lost the original level")?;
     worker.shutdown().await;
+
+    // Connections that end while the first restore still waits for the mixer add
+    // no tries of their own. The next connection still knows the original level.
+    let mut worker = lower_volume().await?;
+    fs::write("hold-read", "")?;
+    for _ in 0..2 {
+        worker = Conversation::after_restore(pair, Some(worker.finish()));
+        worker.limit(15, true).await;
+    }
+    let mut restore = worker.finish();
+    let carried = timeout(Duration::from_secs(6), &mut restore)
+        .await
+        .context("each connection tried again")??;
+    fs::remove_file("hold-read")?;
+    let ended = tokio::spawn(async { carried });
+    let worker = Conversation::after_restore(pair, Some(ended));
+    wait_for("40000")
+        .await
+        .context("the original level was not carried over")?;
+    worker.shutdown().await;
     check_written(40000)
 }
 

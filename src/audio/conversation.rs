@@ -334,6 +334,7 @@ async fn run(
     mut rx: mpsc::Receiver<Update>,
     carried: Option<Fade>,
 ) -> Option<Fade> {
+    let ended = rx.is_closed();
     let mut active = carried.map(|fade| {
         let mut restore = Transition::new(fade);
         restore.set_limit(Level::Cap(100));
@@ -362,5 +363,11 @@ async fn run(
         }
         update(&mut active, address, change).await;
     }
-    active?.fade.restore(address).await
+    let fade = active?.fade;
+    // This connection ended while the previous one was still making its last
+    // tries. More of them would only delay a stopping service.
+    if ended {
+        return Some(fade);
+    }
+    fade.restore(address).await
 }
