@@ -737,6 +737,16 @@ TestCase {
         compare(commands[3], ["demo-0", data.tag, "0"])
     }
 
+    // The first snapshot can arrive before the panel loads (#162).
+    Component { id: nearbyPage; Pods.Nearby {} }
+    function test_load_with_proximity_on() {
+        failOnWarning(/Binding loop/)
+        report({proximity: true, autoConnect: true})
+        const page = createTemporaryObject(nearbyPage, test, {api: bridge})
+        verify(findChild(page, "lidPopup").enabled)
+        verify(findChild(page, "autoConnect").enabledValue)
+    }
+
     function test_disable_proximity() {
         report({proximity: true, autoConnect: false})
         const button = open("Nearby", "autoConnect")
