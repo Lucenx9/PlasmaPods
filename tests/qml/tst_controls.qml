@@ -77,12 +77,20 @@ TestCase {
         panel.preferences = false
         bridge.state = snapshot(view.variant, 5)
         if (view.page) panel.preferences = true
-        const entry = findChild(panel, "open" + view.page)
-        if (entry) entry.clicked()
+        const page = view.page === "Settings" ? "" : view.page
+        const entry = findChild(panel, "open" + (page || "Audio"))
+        if (page) {
+            verify(entry.visible, "No entry for the page")
+            entry.clicked()
+        }
         if (view.variant === "chooser") findChild(panel, "retryHD").clicked()
         // Positions settle on polish. Rendering each frame would take most of the run.
         while (isPolishScheduled(panel.Window.window)) waitForPolish(panel.Window.window, 1000)
-        verify(!entry?.visible, "The page did not open")
+        let settings = entry
+        while (!settings.pages) settings = settings.parent
+        compare(settings.visible, !!view.page)
+        compare(settings.page, page)
+        compare(findChild(panel, "rememberHD").visible, view.variant === "chooser")
         verify(controls().some(item => item.objectName !== "preferences"), "The page has no controls of its own")
     }
     // The replacement service reports the same pair from a lower revision.
@@ -98,11 +106,10 @@ TestCase {
             if (now.length !== items.length || now.some((item, k) => item !== items[k])) open(view)
             const item = controls()[i]
             commands = []
-            if (item instanceof TextInput || item instanceof TextEdit) continue
-            if (item.enabled) use(item, describe(item))
             // These wait for a draft. Any other disabled control would go unchecked.
-            else verify(["applyCycle", "saveRule", "rename"].includes(item.objectName) || view.variant === "demo",
-                        "Disabled: " + describe(item))
+            const draft = ["applyCycle", "saveRule", "rename"].includes(item.objectName)
+            verify(item.enabled || draft, "Disabled: " + describe(item))
+            if (item.enabled && !(item instanceof TextInput) && !(item instanceof TextEdit)) use(item, describe(item))
         }
     }
 
@@ -116,8 +123,8 @@ TestCase {
         open(view)
         for (const item of controls()) {
             verify(label(item), "No accessible name: " + describe(item))
-            // Qt would use the current value as the name, which hides the setting.
-            if (!(item instanceof T.AbstractButton)) verify(item.Accessible.name, "Name the setting: " + describe(item))
+            // The current choice says nothing about the setting.
+            if (item instanceof T.ComboBox) verify(label(item) !== item.displayText, "Name the setting: " + describe(item))
         }
     }
 
@@ -126,6 +133,9 @@ TestCase {
         // Without a reply, the control keeps showing the new choice.
         answer = false
         each(view, (item, name) => {
+            // These only prepare a choice that another button sends.
+            const local = /^(rememberHD|cycle\d)$/.test(item.objectName) || (view.page === "Profiles" && item instanceof T.ComboBox)
+            const sent = local ? 0 : 1
             if (item instanceof T.ComboBox) {
                 item.Accessible.pressAction()
                 tryCompare(item.popup, "opened", true, 1000, name)
@@ -136,6 +146,7 @@ TestCase {
                 const text = item.displayText
                 list.itemAtIndex(other).Accessible.pressAction()
                 verify(item.displayText !== text, name)
+                compare(commands.length, sent, name)
                 tryCompare(item.popup, "visible", false, 1000)
             } else if (item instanceof T.Slider) {
                 const reported = item.value
@@ -148,6 +159,7 @@ TestCase {
                 const checked = item.checked
                 item.Accessible.toggleAction()
                 compare(item.checked, item.Accessible.role === Accessible.RadioButton || !checked, name)
+                compare(commands.length, sent, name)
             } else if (item.Accessible.role === Accessible.ButtonMenu) {
                 item.Accessible.pressAction()
                 const menu = Array.from(item.resources).find(child => child instanceof T.Menu)
