@@ -216,7 +216,7 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         visible: refresh.visible
-        text: view.api.translate("AirPods confirm these changes only after a refresh.")
+        text: view.api.translate("Refresh to check which settings your AirPods are using.")
     }
     RefreshButton { id: refresh; api: view.api }
 }
