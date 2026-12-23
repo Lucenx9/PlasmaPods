@@ -101,6 +101,12 @@ impl Device {
         }
     }
 
+    /// One AirPod is in ear and the other in the case.
+    pub fn other_in_case(&self) -> bool {
+        use Position::{InCase, InEar};
+        !self.headphones && matches!(self.positions, Some([InEar, InCase] | [InCase, InEar]))
+    }
+
     pub fn supports(&self, key: &str) -> bool {
         self.model
             .is_some_and(|model| model.controls.contains(&key))
