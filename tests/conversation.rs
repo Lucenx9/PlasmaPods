@@ -638,7 +638,16 @@ async fn check_resume_route(pair: bluer::Address) -> Result<()> {
     assert_eq!(calls.try_recv()?, "Pause");
     fs::write("streams", route(42, true))?;
     fs::write("moved", route(19, true))?;
-    playback.wear(&bus, pair, Wear::Reinserted(2)).await?;
+    playback
+        .wear(
+            &bus,
+            pair,
+            Wear::Reinserted {
+                worn: 2,
+                in_case: false,
+            },
+        )
+        .await?;
     assert_eq!(fs::read_to_string("streams")?, route(19, true));
     assert!(
         timeout(Duration::from_millis(200), calls.recv())
@@ -673,7 +682,16 @@ async fn check_browser_reinsertion(pair: bluer::Address) -> Result<()> {
     playback.wear(&bus, pair, remove()).await?;
     assert_eq!(calls.try_recv()?, "Pause");
     // Chromium reports Paused while the mixer still feeds silence to the same input.
-    playback.wear(&bus, pair, Wear::Reinserted(2)).await?;
+    playback
+        .wear(
+            &bus,
+            pair,
+            Wear::Reinserted {
+                worn: 2,
+                in_case: false,
+            },
+        )
+        .await?;
     assert_eq!(
         timeout(Duration::from_secs(1), calls.recv())
             .await
@@ -684,7 +702,16 @@ async fn check_browser_reinsertion(pair: bluer::Address) -> Result<()> {
     assert_eq!(calls.try_recv()?, "Pause");
     let other = json!({"index":8,"sink":19,"corked":false});
     fs::write("streams", format!("[{video},{other}]\n"))?;
-    playback.wear(&bus, pair, Wear::Reinserted(2)).await?;
+    playback
+        .wear(
+            &bus,
+            pair,
+            Wear::Reinserted {
+                worn: 2,
+                in_case: false,
+            },
+        )
+        .await?;
     assert!(
         timeout(Duration::from_millis(150), calls.recv())
             .await
