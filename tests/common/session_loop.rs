@@ -45,6 +45,11 @@ struct Headset {
 
 #[zbus::interface(name = "org.bluez.Device1")]
 impl Headset {
+    async fn connect(&mut self, #[zbus(signal_emitter)] signals: SignalEmitter<'_>) {
+        self.connected = true;
+        self.connected_changed(&signals).await.unwrap();
+    }
+
     async fn disconnect(&mut self, #[zbus(signal_emitter)] signals: SignalEmitter<'_>) {
         self.connected = false;
         self.connected_changed(&signals).await.unwrap();
@@ -101,6 +106,11 @@ impl AirPods {
     async fn report(&self, frame: &[u8]) -> Result<()> {
         self.0.send(frame).await?;
         Ok(())
+    }
+
+    /// Every later write to this session fails. The AirPods can still report.
+    fn refuse_writes(&self) -> Result<()> {
+        Ok(self.0.shutdown(std::net::Shutdown::Read)?)
     }
 }
 
@@ -367,6 +377,91 @@ async fn an_aacp_retry_leaves_later_changes_alone() -> Result<()> {
         desktop.shows("/device/settings/level", json!(80)).await?;
         desktop.set("remember.press", 1).await?;
         assert_eq!(airpods.written().await?, ("press", 1));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_failed_restore_keeps_its_warning_until_the_choice_is_sent() -> Result<()> {
+    let saved = |prefs: &mut crate::preferences::Preferences| {
+        for (key, value) in [("allowOff", 1), ("cycle", 7)] {
+            prefs.remember_control(ADDRESS.into(), key, value);
+        }
+    };
+    run(saved, async |desktop| {
+        let failed = json!("Could not send command");
+        let airpods = desktop.airpods().await?;
+        airpods.report(&reading("allowOff", 1)).await?;
+        airpods.refuse_writes()?;
+        airpods.report(&identity()).await?;
+        desktop.shows("/error", failed.clone()).await?;
+
+        // Without Off the cycle cannot be sent, but it is still waiting.
+        airpods.report(&reading("allowOff", 0)).await?;
+        desktop.shows("/device/settings/allowOff", json!(0)).await?;
+        desktop.shows("/error", failed.clone()).await?;
+
+        // Only the control channel closes, so the choice waits for the next one.
+        airpods.report(&[]).await?;
+        desktop.shows("/status", json!("unavailable")).await?;
+        desktop.shows("/error", failed.clone()).await?;
+        let airpods = desktop.airpods().await?;
+        airpods.report(&reading("allowOff", 0)).await?;
+        airpods.report(&identity()).await?;
+        desktop
+            .shows("/device/model/number", json!("A3063"))
+            .await?;
+        desktop.shows("/error", failed).await?;
+        airpods.report(&reading("allowOff", 1)).await?;
+        assert_eq!(airpods.written().await?, ("cycle", 7));
+        desktop.shows("/error", json!("")).await?;
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn leaving_a_pair_between_control_channels_replies_with_the_result() -> Result<()> {
+    const OTHER_ADDRESS: &str = "00:11:22:33:44:66";
+    let saved = |prefs: &mut crate::preferences::Preferences| {
+        prefs
+            .update(Some(OTHER_ADDRESS.into()), "popup", 0)
+            .unwrap();
+        for address in [ADDRESS, OTHER_ADDRESS] {
+            prefs.remember_control(address.into(), "level", 0);
+        }
+    };
+    run(saved, async |desktop| {
+        let other = Headset {
+            alias: "Other",
+            connected: false,
+        };
+        desktop.bluez.object_server().at(OTHER, other).await?;
+        for (key, name) in [("select", "Mine"), ("disconnect", "Other")] {
+            let airpods = desktop.airpods().await?;
+            desktop.shows("/name", json!(name)).await?;
+            airpods.refuse_writes()?;
+            airpods.report(&identity()).await?;
+            desktop
+                .shows("/error", json!("Could not send command"))
+                .await?;
+            airpods.report(&[]).await?;
+            desktop.shows("/status", json!("unavailable")).await?;
+
+            let state: Value = serde_json::from_str(&desktop.state.borrow().json)?;
+            let pairs = state["pairs"].as_array().unwrap();
+            let next = pairs.iter().find(|pair| pair["name"] == "Other").unwrap();
+            let (mut req, reply) = request(key, 1);
+            req.target = state["current"].as_str().map(str::to_owned);
+            req.text = next["id"].as_str().map(str::to_owned);
+            assert!(desktop.actions.try_send(req).is_ok());
+            let revision = timeout(LIMIT, reply).await???;
+            let state: Value = serde_json::from_str(&desktop.state.borrow().json)?;
+            assert_eq!(state["revision"], revision);
+            assert_eq!(state["error"], "", "{key}");
+            assert_ne!(state["status"], "unavailable", "{key}");
+        }
         Ok(())
     })
     .await

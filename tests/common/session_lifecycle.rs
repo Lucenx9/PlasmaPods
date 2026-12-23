@@ -215,7 +215,7 @@ async fn idle_command_publishes_before_reply() -> Result<()> {
     let mut app = app(&bus);
     app.publish()?;
     let (req, reply) = request("language", 2);
-    assert!(!app.idle(req).await);
+    assert!(!app.idle(req).await?);
     let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
     assert_eq!(state["language"], 2);
     // A later publish must not change the revision carried by this reply.
@@ -231,10 +231,10 @@ async fn only_a_valid_retry_request_shortens_the_wait() -> Result<()> {
     let mut app = app(&bus);
     let (mut stale, reply) = request("refresh", 1);
     stale.target = Some("old".into());
-    assert!(!app.idle(stale).await);
+    assert!(!app.idle(stale).await?);
     assert!(reply.await?.is_err());
     let (refresh, reply) = request("refresh", 1);
-    assert!(app.idle(refresh).await);
+    assert!(app.idle(refresh).await?);
     reply.await??;
     Ok(())
 }

@@ -72,7 +72,7 @@ impl App<'_> {
         self.reset("radio");
         self.publish()?;
         if let Ok(req) = timeout(Duration::from_secs(5), self.rx.recv()).await {
-            self.idle(req.context("Bus closed")?).await;
+            self.idle(req.context("Bus closed")?).await?;
         }
         Ok(())
     }
@@ -87,7 +87,7 @@ impl App<'_> {
             }
             let req = self.rx.recv().await.context("Bus closed")?;
             activate = req.key == "refresh";
-            self.idle(req).await;
+            self.idle(req).await?;
         }
     }
 

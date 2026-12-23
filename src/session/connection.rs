@@ -3,7 +3,10 @@ use crate::{preferences::Controls, profiles::Trigger};
 use anyhow::{Context, Result};
 use futures_util::{FutureExt, StreamExt};
 use plasmapods::Warning;
-use std::{collections::HashMap, future::pending};
+use std::{
+    collections::{BTreeSet, HashMap},
+    future::pending,
+};
 use tokio::time::{Duration, Instant, timeout};
 use zbus::{Connection, Proxy, Variant, proxy::SignalStream};
 
@@ -124,6 +127,8 @@ pub(super) struct PairRestore {
     pub(super) replayed: bool,
     /// Saved controls the AirPods could not take yet or that failed to send.
     pub(super) waiting: Controls,
+    /// The waiting controls that failed to send. Only these have a warning.
+    pub(super) failed: BTreeSet<String>,
     /// Consent for stem presses is local. No Reading returns it after an AACP retry.
     pub(super) stem: bool,
     pub(super) noticed: bool,
@@ -219,7 +224,8 @@ impl App<'_> {
             timeout(Duration::from_secs(5), retry.attempt(round_trip)).await??;
         }
         self.rearm_restore(retry);
-        Ok(())
+        // A queued reconnect ends the warnings of the connection before it.
+        self.publish()
     }
 
     pub(super) fn select_link(
@@ -255,6 +261,7 @@ impl App<'_> {
     fn reset_connection_state(&mut self) {
         if let Some(id) = self.state.current.as_deref() {
             self.restore.rearm(id);
+            self.state.session.resolve(Warning::Controls);
             self.state.session.rearm_alerts();
             self.restore.refreshing = None;
             self.playback.cancel_resume();
@@ -277,7 +284,7 @@ impl App<'_> {
                 _ = super::wait_until(deadline) => retry.deadline = None,
                 _ = self.nearby.changed() => continue,
                 req = self.rx.recv() => {
-                    let retry_requested = self.idle(req.context("Bus closed")?).await;
+                    let retry_requested = self.idle(req.context("Bus closed")?).await?;
                     if retry_requested {
                         retry.deadline = None;
                     }
@@ -741,8 +748,16 @@ mod tests {
         let mut app = app(&bus);
         app.state.current = Some("demo-0".into());
         claim(&mut app.restore, "demo-0");
+        app.pair_restore().waiting.insert("level".into(), 0);
+        app.pair_restore().failed.insert("level".into());
+        app.reset("sync");
+        app.publish()?;
+        let shown = app.tx.subscribe();
+        assert!(shown.borrow().json.contains("Could not send command"));
         app.sync_restore(&mut retry).await?;
         assert!(claim(&mut app.restore, "demo-0"));
+        // The warning belonged to the connection that ended.
+        assert!(!shown.borrow().json.contains("Could not send command"));
         Ok(())
     }
 
@@ -1002,7 +1017,8 @@ mod tests {
         session.report(&report(0x2e, 50)).unwrap();
         app.pair_restore().replayed = true;
         app.pair_restore().waiting = [("level".into(), 0)].into();
-        app.state.session.warn(Warning::Controls);
+        app.pair_restore().failed.insert("level".into());
+        app.resolve_replay_warning();
 
         // Leave room in the socket for one frame, so the second write times out.
         let (full, _peer) = Link::local(device.clone())?;

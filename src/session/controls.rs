@@ -245,13 +245,15 @@ impl App<'_> {
     pub(super) fn resolve_replay_warning(&mut self) {
         let device = &self.state.session.device;
         let restore = self.restore.pair(self.state.current.as_deref());
-        // A choice the AirPods cannot take right now waits without a warning.
-        let unsent = |(key, value): (&String, &u8)| device.command(key, *value).is_some();
-        let controls_done = !restore.waiting.iter().any(unsent);
         let side = self.state.microphone_side;
         let side_done = side.is_none() || device.settings.get("microphone") == side.as_ref();
-        if controls_done {
+        restore
+            .failed
+            .retain(|key| restore.waiting.contains_key(key));
+        if restore.failed.is_empty() {
             self.state.session.resolve(Warning::Controls);
+        } else {
+            self.state.session.warn(Warning::Controls);
         }
         if side_done {
             restore.microphone_done = true;
@@ -328,6 +330,7 @@ impl App<'_> {
                 continue;
             }
             if self.control(&key, value, link).await.is_err() {
+                self.pair_restore().failed.insert(key.clone());
                 self.state.session.warn(Warning::Controls);
                 // The next report or AACP session retries the write.
                 waiting.insert(key, value);

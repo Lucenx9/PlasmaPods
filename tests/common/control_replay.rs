@@ -431,24 +431,32 @@ async fn a_successful_retry_clears_the_failed_replay_warning() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
-    app.prefs
-        .remember_control(pair.preference_key(), "press", 0);
+    for (key, value) in [("press", 0), ("one", 0)] {
+        app.prefs
+            .remember_control(pair.preference_key(), key, value);
+    }
     app.apply_preferences();
     let send_failed = "Could not send command";
     // A failed microphone side is not retried on this link, so its warning stays.
     for (microphone, error) in [(true, send_failed), (false, "")] {
         app.state.session.device.settings.clear();
-        app.state.session.warn(Warning::Controls);
+        app.pair_restore().failed.insert("press".into());
         if microphone {
             app.state.microphone_side = Some(2);
             app.state.session.warn(Warning::MicrophoneSide);
         }
-        app.pair_restore().waiting = [("press".into(), 0)].into();
+        // The one-AirPod setting waits for its first Reading. It has not failed.
+        app.pair_restore().waiting = [("press".into(), 0), ("one".into(), 0)].into();
+        let mut startup = Startup {
+            one_at: Some(Instant::now()),
+            ..Default::default()
+        };
         app.resolve_replay_warning();
         assert_eq!(app.state.session.error, send_failed);
-        app.retry_waiting(&mut Startup::default(), None).await;
+        app.retry_waiting(&mut startup, None).await;
         app.resolve_replay_warning();
         assert_eq!(app.state.session.device.settings["press"], 0);
+        assert_eq!(app.pair_restore().waiting, [("one".into(), 0)].into());
         assert_eq!(app.state.session.error, error);
         // Choosing a side again replaces the one that failed.
         app.choose_microphone_side(1, None).await?;
@@ -463,7 +471,8 @@ async fn forgetting_the_pair_drops_waiting_controls_and_their_warnings() -> Resu
     let mut app = app(&bus);
     let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
     app.pair_restore().waiting = [("press".into(), 1)].into();
-    app.state.session.warn(Warning::Controls);
+    app.pair_restore().failed.insert("press".into());
+    app.resolve_replay_warning();
     app.state.session.warn(Warning::ModeRestore);
     let (mut forget, _reply) = request("forgetPair", 1);
     forget.text = Some(pair.id);
@@ -487,7 +496,8 @@ async fn pinning_other_settings_clears_the_warning_of_the_choice_they_replace() 
         app.state.session.report(&frame).unwrap();
     }
     app.pair_restore().waiting = [("level".into(), 0)].into();
-    app.state.session.warn(Warning::Controls);
+    app.pair_restore().failed.insert("level".into());
+    app.resolve_replay_warning();
     let (mut pin, reply) = request("restore", 1);
     pin.target = Some(pair.id);
     app.request(pin, None, &mut Startup::default()).await?;
