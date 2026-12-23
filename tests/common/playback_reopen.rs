@@ -59,6 +59,7 @@ async fn end_call() -> Result<()> {
     fs::write("volume", "32768\n")?;
     // One failed read must not skip the restart.
     fs::write("fail-read", "")?;
+    fs::write("hold-default", "")?;
     for idle in [Phase::Ready, Phase::Unmanaged] {
         let link = Headset::default();
         let (mut mic, _packets) = armed();
@@ -71,6 +72,10 @@ async fn end_call() -> Result<()> {
         // The daemon can lose the link and exit before the restart is due.
         mic.released().finish_reopening().await;
         assert_eq!(suspends(), REOPENED);
+        assert!(
+            !fs::exists("held-default")?,
+            "another query let the output's state go stale"
+        );
         fs::remove_file("suspends")?;
     }
     Ok(())

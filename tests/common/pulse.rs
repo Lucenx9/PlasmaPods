@@ -42,6 +42,7 @@ subscribe)
     done
     exec /bin/sleep 30;;
 get-default-sink)
+    hold default
     read -r name <default
     printf '%s\n' "$name";;
 suspend-sink)
