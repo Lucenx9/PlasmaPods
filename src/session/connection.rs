@@ -796,6 +796,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn allowing_off_keeps_a_failed_cycle_that_excludes_off() -> Result<()> {
+        let Some((bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+        let mut app = app(&bus);
+        let pair = ready_pair(&mut app, plasmapods::Model::lookup("A3063").unwrap());
+        app.state.demo = false;
+        app.prefs
+            .remember_control(pair.preference_key(), "cycle", 6);
+        app.apply_preferences();
+        let mut startup = Startup::default();
+        let (link, peer) = Link::local(device.clone())?;
+        drop(peer);
+        app.replay_saved(Some(&link), &mut startup).await;
+        assert_eq!(app.state.session.error, "Could not send command");
+
+        // Sends work again. The user enables Off before the next Reading.
+        let (link, peer) = Link::local(device)?;
+        let (mut req, reply) = request("remember.allowOff", 1);
+        req.target = Some(pair.id);
+        app.request(req, Some(&link), &mut startup).await?;
+        reply.await??;
+        let mut sent = [0; 16];
+        let size = peer.recv(&mut sent)?;
+        assert_eq!(sent[..size], [4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0]);
+        assert_eq!(app.state.session.error, "Could not send command");
+
+        app.handle_frame(&link, &mut sent[..size], &mut startup)
+            .await?;
+        let size = peer.recv(&mut sent)?;
+        assert_eq!(sent[..size], [4, 0, 4, 0, 9, 0, 0x1a, 6, 0, 0, 0]);
+        assert_eq!(app.state.session.error, "");
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_failed_mode_restore_is_retried_on_the_same_connection() -> Result<()> {
         let Some((bus, session)) = isolated_bluez().await? else {
             return Ok(());

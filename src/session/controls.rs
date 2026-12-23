@@ -4,6 +4,8 @@ use anyhow::{Context, Result};
 use plasmapods::Warning;
 use tokio::time::{Duration, Instant};
 
+const CYCLE_OFF: u8 = 1;
+
 impl Request {
     // Existing Set and SetFor integrations keep their session-only commands.
     pub(super) fn remembered_control(&self) -> Option<&str> {
@@ -143,9 +145,15 @@ impl App<'_> {
         }
         match req.control_key() {
             "one" => startup.one_at = None,
-            // The saved cycle may need the Off permission just changed.
+            // A manual permission change supersedes only cycles that depend on Off.
             "allowOff" => {
-                self.pair_restore().waiting.remove("cycle");
+                let waiting = &mut self.pair_restore().waiting;
+                if waiting
+                    .get("cycle")
+                    .is_some_and(|mask| mask & CYCLE_OFF != 0)
+                {
+                    waiting.remove("cycle");
+                }
             }
             // Pinning or unpinning can replace a choice that is still waiting.
             "restore" => {
@@ -288,11 +296,10 @@ impl App<'_> {
     }
 
     fn can_wait(&self, key: &str, value: u8) -> bool {
-        const OFF: u8 = 1;
         let device = &self.state.session.device;
         match key {
             "optimized" => true,
-            "cycle" if value & !device.cycle_mask() == OFF => {
+            "cycle" if value & !device.cycle_mask() == CYCLE_OFF => {
                 // An initial Off-disabled report can precede the reply to a saved
                 // enable. Keep waiting in that case. Only command() can unlock Off.
                 let permission = self
