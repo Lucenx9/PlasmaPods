@@ -433,13 +433,6 @@ async fn aacp_retry_keeps_changes_made_after_the_replay() -> Result<()> {
     app.restore.rearm(&pair.id);
     fresh_session(&mut app);
     assert_eq!(replay(&mut app).await, Some(1));
-    // A failed microphone write leaves the replay to the next AACP session.
-    app.restore.rearm(&pair.id);
-    app.state.microphone_side = Some(u8::MAX);
-    fresh_session(&mut app);
-    assert_eq!(replay(&mut app).await, Some(1));
-    fresh_session(&mut app);
-    assert_eq!(replay(&mut app).await, Some(1));
     Ok(())
 }
 

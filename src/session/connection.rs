@@ -118,7 +118,9 @@ pub(super) struct Restore {
 pub(super) struct PairRestore {
     /// The saved mode was sent or already matched, or an explicit choice replaced it.
     pub(super) mode_done: bool,
-    /// Every saved control had its turn. Later AACP sessions send only `waiting`.
+    /// The saved microphone side was sent, already matched or was replaced.
+    pub(super) microphone_done: bool,
+    /// The other controls had their turn. Later AACP sessions send only `waiting`.
     pub(super) replayed: bool,
     /// Saved controls the AirPods could not take yet or that failed to send.
     pub(super) waiting: Controls,
@@ -840,6 +842,64 @@ mod tests {
         app.schedule_restore(&mut startup);
         assert!(startup.restore_at.is_none());
         assert!(app.pair_restore().mode_done);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn retrying_the_microphone_side_preserves_an_applied_profile() -> Result<()> {
+        let Some((bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+        let mut app = app(&bus);
+        let model = plasmapods::Model::lookup("A3048").unwrap();
+        let pair = ready_pair(&mut app, model);
+        app.state.demo = false;
+        app.prefs.set_microphone_side(pair.preference_key(), 1);
+        app.prefs
+            .remember_control(pair.preference_key(), "level", 0);
+        app.apply_preferences();
+        let frame = |key, value| [4, 0, 4, 0, 9, 0, key, value, 0, 0, 0];
+        let session = &mut app.state.session;
+        session.report(&frame(0x0d, 4)).unwrap();
+        session.report(&frame(0x2e, 80)).unwrap();
+        app.state.profiles.save(1, session)?;
+        session.report(&frame(0x2e, 0)).unwrap();
+
+        // The saved level already matches. Only the microphone side times out.
+        let (link, peer) = Link::local(device.clone())?;
+        while let Ok(sent) = timeout(Duration::from_millis(20), link.send(&[0])).await {
+            sent?;
+        }
+        let mut startup = Startup::default();
+        app.replay_saved(Some(&link), &mut startup).await;
+        assert_eq!(app.state.session.error, "Could not send command");
+        let mut sent = [0; 16];
+        while peer.recv(&mut sent).is_ok() {}
+
+        let (mut apply, reply) = request("profileApply", 1);
+        apply.target = Some(pair.id);
+        app.request(apply, Some(&link), &mut startup).await?;
+        reply.await??;
+        let size = peer.recv(&mut sent)?;
+        assert_eq!(sent[..size], frame(0x2e, 80));
+        app.handle_frame(&link, &mut sent[..size], &mut startup)
+            .await?;
+
+        assert!(app.pair_restore().waiting.is_empty());
+        assert_eq!(app.state.saved_controls["level"], 0);
+        // A new control channel on the same Bluetooth connection should retry only the side.
+        app.reset("ready");
+        app.state.session.device.model = Some(model);
+        let (link, peer) = Link::local(device)?;
+        app.replay_saved(Some(&link), &mut Startup::default()).await;
+        let size = peer.recv(&mut sent)?;
+        assert_eq!(sent[..size], frame(0x01, 1));
+        assert!(
+            peer.recv(&mut sent).is_err(),
+            "unexpected second write: {sent:?}"
+        );
+        assert_eq!(app.state.session.error, "");
         Ok(())
     }
 
