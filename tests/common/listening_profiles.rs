@@ -1,4 +1,4 @@
-use super::{Model, Pair, Result, app, private_bus, ready_pair, request};
+use super::{Model, Pair, Result, Startup, app, private_bus, ready_pair, request};
 
 #[tokio::test]
 async fn profile_apply_replaces_pending_zero_without_saving_over_it() -> Result<()> {
@@ -53,7 +53,7 @@ async fn pinned_restore_preserves_pending_off_and_zero() -> Result<()> {
     session.expire_edits(session.edit_deadline().unwrap());
     session.sent("level", 0);
 
-    app.restore_listening(&mut app.startup()?, None).await;
+    app.restore_listening(&mut Startup::default(), None).await;
     let edits = &app.state.session.device.pending_edits;
     assert_eq!(edits.control("personal"), Some(0));
     assert!(edits.is_unconfirmed("personal"));

@@ -55,6 +55,11 @@ pub(super) fn app(bus: &Connection) -> App<'_> {
     }
 }
 
+// Marks the saved mode as restored. True if it was still due.
+pub(super) fn claim(restore: &mut Restore, id: &str) -> bool {
+    !std::mem::replace(&mut restore.pair(Some(id)).mode_done, true)
+}
+
 pub(super) fn request(key: &str, value: u8) -> (Request, oneshot::Receiver<Result<u64>>) {
     let (reply, result) = oneshot::channel();
     (
@@ -75,12 +80,11 @@ async fn sync_retry_preserves_restore_until_a_model_arrives() -> Result<()> {
     let mut app = app(&bus);
     app.state.current = Some("demo-0".into());
     app.state.restore = true;
-    assert!(app.startup()?.allow_restore);
+    assert!(!app.pair_restore().mode_done);
     // The control socket closed without an identity frame.
-    let mut retry = app.startup()?;
-    assert!(retry.allow_restore);
+    let mut retry = Startup::default();
     app.consume_restore(&mut retry);
-    assert!(!app.startup()?.allow_restore);
+    assert!(app.pair_restore().mode_done);
     Ok(())
 }
 
@@ -92,13 +96,13 @@ async fn reconnecting_a_second_pair_rearms_only_its_preset() {
     let active = Pair::simulated(0, model);
     let mut other = Pair::simulated(1, model);
     app.state.current = Some(active.id.clone());
-    app.restore.claim(&active.id);
-    app.restore.claim(&other.id);
+    claim(&mut app.restore, &active.id);
+    claim(&mut app.restore, &other.id);
     assert!(app.refresh_pairs(Ok(Some(vec![active.clone(), other.clone()]))));
     other.connected = true;
     assert!(app.refresh_pairs(Ok(Some(vec![active.clone(), other.clone()]))));
-    assert!(!app.restore.claim(&active.id));
-    assert!(app.restore.claim(&other.id));
+    assert!(!claim(&mut app.restore, &active.id));
+    assert!(claim(&mut app.restore, &other.id));
 }
 
 #[tokio::test]
@@ -106,12 +110,12 @@ async fn owner_replacement_withdraws_live_readings_and_rearms_restore() -> Resul
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     app.state.simulate(Model::lookup("A3048").unwrap());
-    app.restore.claim("demo-0");
+    claim(&mut app.restore, "demo-0");
     app.publish()?;
     app.bluez_changed().await?;
     assert_eq!(app.state.session.status, "radio");
     assert_eq!(app.tx.borrow().serials, [None, None, None]);
-    assert!(app.restore.claim("demo-0"));
+    assert!(claim(&mut app.restore, "demo-0"));
     Ok(())
 }
 
@@ -146,7 +150,7 @@ async fn control_retries_keep_alerts_preset_and_app_profile_until_disconnect() -
     app.reset("sync");
     assert_eq!(app.state.session.report(&low).unwrap().low_charge, None);
 
-    app.restore.claim("demo-0");
+    claim(&mut app.restore, "demo-0");
     assert_eq!(app.trigger.change(Some("music".into())), Some("music"));
     let (tx, rx) = mpsc::channel(1);
     app.rx = rx;
@@ -161,7 +165,7 @@ async fn control_retries_keep_alerts_preset_and_app_profile_until_disconnect() -
     assert!(app.tx.borrow().json.contains(r#""status":"radio""#));
     // The AirPods stayed connected, so the next read resumes the same link.
     assert_eq!(app.state.current.as_deref(), Some("demo-0"));
-    assert!(!app.restore.claim("demo-0"));
+    assert!(!claim(&mut app.restore, "demo-0"));
     assert_eq!(app.trigger.change(Some("music".into())), None);
     app.use_pairs(Some(vec![pair.clone()]));
     app.reset("sync");
@@ -340,30 +344,27 @@ async fn disabled_allow_off_drops_deferred_off_cycle_restore() -> Result<()> {
         model: Some(model),
         ..Default::default()
     };
-    let mut startup = Startup {
-        deferred: app.restore_controls(None).await,
-        ..Startup::default()
-    };
-    assert_eq!(startup.deferred.get("cycle"), Some(&7));
+    let mut startup = Startup::default();
+    app.pair_restore().waiting = app.restore_controls(None).await;
+    assert_eq!(app.pair_restore().waiting.get("cycle"), Some(&7));
     assert!(
         app.state
             .session
             .device
             .receive(&[4, 0, 4, 0, 9, 0, 0x34, 2, 0, 0, 0])
     );
-    app.retry_deferred(&mut startup, None).await;
+    app.retry_waiting(&mut startup, None).await;
     assert!(
-        !startup.deferred.contains_key("cycle"),
-        "confirmed allowOff=0 must drop deferred Off cycle: {:?}",
-        startup.deferred
+        !app.pair_restore().waiting.contains_key("cycle"),
+        "confirmed allowOff=0 must drop the waiting Off cycle: {:?}",
+        app.pair_restore().waiting
     );
 
     // A manual allowOff toggle also cancels any deferred Off cycle from startup.
-    startup.deferred.insert("cycle".into(), 7);
-    startup.deferred.insert("optimized".into(), 0);
-    startup.cancel_deferred("allowOff");
-    assert!(!startup.deferred.contains_key("cycle"));
-    assert_eq!(startup.deferred.get("optimized"), Some(&0));
+    app.pair_restore().waiting = [("cycle".into(), 7), ("optimized".into(), 0)].into();
+    app.after_request(&request("allowOff", 1).0, false, &mut startup)
+        .await;
+    assert_eq!(app.pair_restore().waiting, [("optimized".into(), 0)].into());
     Ok(())
 }
 
@@ -412,9 +413,9 @@ async fn aacp_retry_keeps_changes_made_after_the_replay() -> Result<()> {
         };
     };
     let replay = async |app: &mut App<'_>| {
-        let mut startup = app.startup().unwrap();
+        let mut startup = Startup::default();
         app.replay_saved(None, &mut startup).await;
-        app.finish_replay(&mut startup);
+        app.resolve_replay_warning();
         app.state
             .session
             .device
@@ -553,7 +554,7 @@ async fn a_profile_matching_the_reading_supersedes_an_expired_mode() -> Result<(
     let deadline = app.state.session.edit_deadline().unwrap();
     app.state.session.expire_edits(deadline);
 
-    app.apply_preset(preset_for(model, 3)?, None, None).await?;
+    app.apply_preset(preset_for(model, 3)?, None).await?;
     let state = serde_json::to_value(&app.state)?;
     assert!(state["device"]["pendingEdits"].get("mode").is_none());
     assert_eq!(state["device"]["settings"]["mode"], 3);
@@ -668,7 +669,7 @@ async fn pinned_off_preset_waits_for_mode_and_allow_off() -> Result<()> {
         .remember_control(pair.preference_key(), "allowOff", 1);
     app.apply_preferences();
 
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     app.state.session.sent("allowOff", 1);
     app.schedule_restore(&mut startup);
     assert!(startup.restore_at.is_none());
@@ -724,7 +725,7 @@ async fn pinned_anc_preset_waits_for_single_bud_permission() -> Result<()> {
         .set_preset(pair.preference_key(), Some(preset_for(model, 2)?));
     app.apply_preferences();
 
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     // If mode arrives before wear, a single-bud wear report during settling cancels restore_at.
     assert!(
         app.state
@@ -779,7 +780,7 @@ async fn failed_app_profile_keeps_waiting_reconnect_restore() -> Result<()> {
         .bind("1:music")?;
     app.apply_preferences();
 
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     assert!(
         app.state
             .session
@@ -792,8 +793,7 @@ async fn failed_app_profile_keeps_waiting_reconnect_restore() -> Result<()> {
     // App rule requiring Off fails while allowOff is unconfirmed; reconnect restore must survive.
     app.on_application(Some("music".into()), None, Some(&mut startup))
         .await;
-    assert!(startup.allow_restore);
-    assert!(!app.restore.presets.contains(&pair.id));
+    assert!(!app.pair_restore().mode_done);
 
     assert!(
         app.state
@@ -816,7 +816,7 @@ async fn unrelated_requests_keep_pending_listening_restore() -> Result<()> {
     app.prefs.remember_control(pair.preference_key(), "mode", 2);
     app.apply_preferences();
 
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     app.schedule_restore(&mut startup);
     let scheduled = startup.restore_at.expect("saved mode arms restore_at");
 
@@ -834,9 +834,8 @@ async fn unrelated_requests_keep_pending_listening_restore() -> Result<()> {
         req.text = text;
         assert!(!app.request(req, None, &mut startup).await?);
         reply.await??;
-        assert!(startup.allow_restore, "{key} canceled restore");
+        assert!(!app.pair_restore().mode_done, "{key} canceled restore");
         assert_eq!(startup.restore_at, Some(scheduled));
-        assert!(!app.restore.presets.contains(&pair.id));
     }
 
     // Disabling allowOff during settling cancels a pending Off restore immediately.
@@ -855,7 +854,7 @@ async fn unrelated_requests_keep_pending_listening_restore() -> Result<()> {
     assert!(!app.request(req, None, &mut startup).await?);
     reply.await??;
     assert!(startup.restore_at.is_none());
-    assert!(startup.allow_restore);
+    assert!(!app.pair_restore().mode_done);
     Ok(())
 }
 
@@ -872,7 +871,7 @@ async fn listening_and_restore_requests_consume_pending_restore() -> Result<()> 
         app.prefs
             .set_preset(pair.preference_key(), Some(preset_for(model, 2)?));
         app.apply_preferences();
-        let mut startup = app.startup()?;
+        let mut startup = Startup::default();
         app.schedule_restore(&mut startup);
         assert!(startup.restore_at.is_some());
 
@@ -880,9 +879,11 @@ async fn listening_and_restore_requests_consume_pending_restore() -> Result<()> 
         req.target = Some(pair.id.clone());
         assert!(!app.request(req, None, &mut startup).await?);
         reply.await??;
-        assert!(!startup.allow_restore, "{key} did not consume restore");
+        assert!(
+            app.pair_restore().mode_done,
+            "{key} did not consume restore"
+        );
         assert!(startup.restore_at.is_none());
-        assert!(app.restore.presets.contains(&pair.id));
     }
     Ok(())
 }
@@ -927,7 +928,7 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
         app.control(key, value, None).await?;
     }
     app.preference("restore", 1)?;
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     app.state.session.device.settings.clear();
     app.replay_saved(None, &mut startup).await;
     app.control("mode", 3, None).await?;
@@ -994,7 +995,7 @@ async fn profile_during_speech() -> Result<()> {
     app.conversation_event(&speech(1)).await;
     pulse::wait_for("16384").await?;
     let off = preset_for(model, 3)?;
-    app.apply_preset(off, None, None).await?;
+    app.apply_preset(off, None).await?;
     assert_eq!(app.state.session.device.settings["conversation"], 0);
     pulse::wait_for("40000")
         .await
@@ -1007,7 +1008,7 @@ async fn profile_during_speech() -> Result<()> {
     app.conversation_event(&speech(1)).await;
     assert_eq!(calls.try_recv()?, "Pause");
     pulse::music_stream(true)?;
-    app.apply_preset(off, None, None).await?;
+    app.apply_preset(off, None).await?;
     // Re-enabling detection must not resurrect the previous pause ticket.
     app.control("conversation", 1, None).await?;
     app.conversation_event(&speech(6)).await;
@@ -1140,7 +1141,7 @@ async fn reconnect_clears_toggle_edits_and_replays_saved_choices() -> Result<()>
     app.reset("starting");
     assert_eq!(published(&app), serde_json::json!({}));
     ready_pair(&mut app, model);
-    let mut startup = app.startup()?;
+    let mut startup = Startup::default();
     // The demo adapter supplies an immediate Reading for each replayed write.
     app.replay_saved(None, &mut startup).await;
     assert_eq!(app.state.session.device.settings["allowOff"], 1);

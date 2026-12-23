@@ -21,12 +21,15 @@ impl App<'_> {
         // Allow initial reports to settle once, unless a manual command intervenes.
         let waiting_for_model = self.state.session.device.model.is_none();
         self.report(link, data).await;
-        if waiting_for_model && self.state.session.device.model.is_some() {
-            self.replay_saved(Some(link), startup).await;
-        } else if !startup.deferred.is_empty() {
-            self.retry_deferred(startup, Some(link)).await;
+        // Until the model is known, every waiting control would look unsupported.
+        if self.state.session.device.model.is_some() {
+            if waiting_for_model {
+                self.replay_saved(Some(link), startup).await;
+            } else {
+                self.retry_waiting(startup, Some(link)).await;
+            }
+            self.resolve_replay_warning();
         }
-        self.finish_replay(startup);
         self.schedule_restore(startup);
         Ok(())
     }
@@ -88,8 +91,8 @@ impl App<'_> {
 
     fn connection_notice_due(&mut self, address: bluer::Address) -> bool {
         // Refreshing controls or retrying AACP keeps the same Bluetooth connection.
-        let id = self.state.current.clone().unwrap_or_default();
-        if !self.restore.noticed.insert(id) || !self.state.popup {
+        let noticed = std::mem::replace(&mut self.pair_restore().noticed, true);
+        if noticed || !self.state.popup {
             return false;
         }
         if self.last_notice.is_some_and(|(previous, time)| {

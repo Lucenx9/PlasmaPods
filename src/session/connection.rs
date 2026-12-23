@@ -1,4 +1,5 @@
 use super::{App, Catalog, Link, Pair, Request, Startup, bluetooth};
+use crate::{preferences::Controls, profiles::Trigger};
 use anyhow::{Context, Result};
 use futures_util::{FutureExt, StreamExt};
 use std::{collections::HashMap, future::pending};
@@ -103,15 +104,28 @@ impl LinkRetry {
 
 // Bluetooth sessions outlive AACP sockets. Only a new connection can apply a
 // preset, replay saved controls over changes made since the last replay or
-// announce the pair again.
+// announce the pair again (ADR-0003).
 #[derive(Default)]
 pub(super) struct Restore {
     adapter: Option<String>,
     pub(super) refreshing: Option<String>,
-    pub(super) inactive_triggers: HashMap<String, crate::profiles::Trigger>,
-    pub(super) presets: std::collections::HashSet<String>,
-    pub(super) noticed: std::collections::HashSet<String>,
-    pub(super) controls: HashMap<String, (crate::preferences::Controls, bool)>,
+    pub(super) pairs: HashMap<String, PairRestore>,
+}
+
+/// One pair's progress since its Bluetooth connection began.
+#[derive(Default)]
+pub(super) struct PairRestore {
+    /// The saved mode was sent or already matched, or an explicit choice replaced it.
+    pub(super) mode_done: bool,
+    /// Every saved control had its turn. Later AACP sessions send only `waiting`.
+    pub(super) replayed: bool,
+    /// Saved controls the AirPods could not take yet or that failed to send.
+    pub(super) waiting: Controls,
+    /// Consent for stem presses is local. No Reading returns it after an AACP retry.
+    pub(super) stem: bool,
+    pub(super) noticed: bool,
+    /// The app rule state while another pair is active.
+    pub(super) inactive_trigger: Trigger,
 }
 
 impl Restore {
@@ -126,20 +140,17 @@ impl Restore {
     pub(super) fn observe(&mut self, pairs: &[Pair]) {
         let connected = |id: &String| pairs.iter().any(|pair| pair.connected && pair.id == *id);
         self.refreshing.take_if(|id| !connected(id));
-        self.inactive_triggers.retain(|id, _| connected(id));
-        self.presets.retain(connected);
-        self.noticed.retain(connected);
-        self.controls.retain(|id, _| connected(id));
+        self.pairs.retain(|id, _| connected(id));
     }
 
-    pub(super) fn claim(&mut self, id: &str) -> bool {
-        self.presets.insert(id.to_owned())
+    pub(super) fn pair(&mut self, id: Option<&str>) -> &mut PairRestore {
+        self.pairs
+            .entry(id.unwrap_or_default().to_owned())
+            .or_default()
     }
 
     pub(super) fn rearm(&mut self, id: &str) {
-        self.presets.remove(id);
-        self.noticed.remove(id);
-        self.controls.remove(id);
+        self.pairs.remove(id);
     }
 }
 
@@ -380,33 +391,23 @@ impl App<'_> {
         self.publish()
     }
 
-    pub(super) fn startup(&self) -> Result<Startup> {
-        let id = self
-            .state
-            .current
-            .as_deref()
-            .context("Device unavailable")?;
-        Ok(Startup {
-            allow_restore: (self.state.restore || self.state.saved_controls.contains_key("mode"))
-                && !self.restore.presets.contains(id),
-            restore_hd: true,
-            ..Startup::default()
-        })
+    // The restore state of the current pair.
+    pub(super) fn pair_restore(&mut self) -> &mut PairRestore {
+        self.restore.pair(self.state.current.as_deref())
     }
 
     // A socket that closes during initial sync has not consumed the Bluetooth reconnect.
     pub(super) fn consume_restore(&mut self, startup: &mut Startup) {
-        if let Some(id) = self.state.current.as_deref() {
-            self.restore.claim(id);
-        }
-        startup.allow_restore = false;
+        self.pair_restore().mode_done = true;
         startup.restore_at = None;
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::lifecycle::{app, private_bus, private_bus_address, ready_pair, request};
+    use super::super::lifecycle::{
+        app, claim, private_bus, private_bus_address, ready_pair, request,
+    };
     use super::*;
 
     #[test]
@@ -543,7 +544,7 @@ mod tests {
             retry.listen(&bus, &device).await;
             assert!(retry.events.is_some());
             app.sync_restore(&mut retry).await?;
-            assert_eq!(app.restore.claim(&pair.id), fresh);
+            assert_eq!(claim(&mut app.restore, &pair.id), fresh);
         }
 
         // A live scan must release the old adapter even if the next scan fails.
@@ -552,7 +553,7 @@ mod tests {
         assert!(!app.refresh_pairs(Ok(Some(vec![pair.clone()]))));
         app.finish_link(&mut retry);
         assert!(retry.events.is_none());
-        assert!(app.restore.claim(&pair.id));
+        assert!(claim(&mut app.restore, &pair.id));
         Ok(())
     }
 
@@ -661,8 +662,8 @@ mod tests {
             app.state.current = Some(first.id.clone());
             app.trigger.change(music());
             app.trigger.manual();
-            app.restore.claim(&first.id);
-            app.restore.claim(&second.id);
+            claim(&mut app.restore, &first.id);
+            claim(&mut app.restore, &second.id);
             app.preferred = Some(second.id.clone());
             if reconnected {
                 reconnect(&bus).await?;
@@ -672,11 +673,11 @@ mod tests {
             // The refreshed catalog still shows both pairs connected.
             app.select_link(pairs(), &mut retry);
             assert_eq!(app.state.current.as_ref(), Some(&second.id));
-            assert!(!app.restore.claim(&second.id));
+            assert!(!claim(&mut app.restore, &second.id));
             app.preferred = Some(first.id.clone());
             app.select_link(pairs(), &mut retry);
             assert_eq!(app.trigger.change(music()), reconnected.then_some("music"));
-            assert_eq!(app.restore.claim(&first.id), reconnected);
+            assert_eq!(claim(&mut app.restore, &first.id), reconnected);
         }
         Ok(())
     }
@@ -686,8 +687,8 @@ mod tests {
         let (_daemon, bus, mut retry) = listen(Device::Connected).await?;
         let mut app = app(&bus);
         app.state.current = Some("demo-0".into());
-        app.restore.claim("demo-0");
-        app.restore.claim("demo-1");
+        claim(&mut app.restore, "demo-0");
+        claim(&mut app.restore, "demo-1");
         app.trigger.change(Some("music".into()));
         let (tx, rx) = tokio::sync::mpsc::channel(1);
         app.rx = rx;
@@ -706,8 +707,8 @@ mod tests {
         })
         .await??;
         app.sync_restore(&mut retry).await?;
-        assert!(app.restore.claim("demo-0"));
-        assert!(!app.restore.claim("demo-1"));
+        assert!(claim(&mut app.restore, "demo-0"));
+        assert!(!claim(&mut app.restore, "demo-1"));
         assert_eq!(app.trigger.change(Some("music".into())), Some("music"));
         Ok(())
     }
@@ -727,9 +728,9 @@ mod tests {
         let (_daemon, bus, mut retry) = listen(Device::PendingReconnect).await?;
         let mut app = app(&bus);
         app.state.current = Some("demo-0".into());
-        app.restore.claim("demo-0");
+        claim(&mut app.restore, "demo-0");
         app.sync_restore(&mut retry).await?;
-        assert!(app.restore.claim("demo-0"));
+        assert!(claim(&mut app.restore, "demo-0"));
         Ok(())
     }
 
@@ -739,16 +740,16 @@ mod tests {
         let mut app = app(&bus);
         app.state.current = Some("demo-0".into());
         app.state.restore = true;
-        app.consume_restore(&mut app.startup()?);
+        app.consume_restore(&mut Startup::default());
         // The socket can open before zbus queues the reconnect notification.
         reconnect(&bus).await?;
         app.sync_restore(&mut retry).await?;
-        assert!(app.startup()?.allow_restore);
-        app.consume_restore(&mut app.startup()?);
+        assert!(!app.pair_restore().mode_done);
+        app.consume_restore(&mut Startup::default());
         retry.attempt(reconnect(&bus)).await?;
         app.sync_restore(&mut retry).await?;
-        assert!(app.startup()?.allow_restore);
-        app.consume_restore(&mut app.startup()?);
+        assert!(!app.pair_restore().mode_done);
+        app.consume_restore(&mut Startup::default());
         // A control-channel failure alone must leave manual changes intact.
         assert!(
             retry
@@ -758,7 +759,7 @@ mod tests {
         );
         retry.failed(true);
         app.sync_restore(&mut retry).await?;
-        assert!(!app.startup()?.allow_restore);
+        assert!(app.pair_restore().mode_done);
         Ok(())
     }
 
@@ -804,7 +805,7 @@ mod tests {
 
         let (link, peer) = Link::local(device.clone())?;
         drop(peer);
-        let mut startup = app.startup()?;
+        let mut startup = Startup::default();
         app.state.session.report(&transparency).unwrap();
         app.schedule_restore(&mut startup);
         app.restore_listening(&mut startup, Some(&link)).await;
@@ -821,7 +822,7 @@ mod tests {
         app.reset("ready");
         app.state.session.device.model = Some(model);
         let (link, peer) = Link::local(device)?;
-        let mut startup = app.startup()?;
+        let mut startup = Startup::default();
         app.state.session.report(&transparency).unwrap();
         app.schedule_restore(&mut startup);
         assert!(startup.restore_at.is_some());
@@ -832,7 +833,93 @@ mod tests {
         // A delivered restore is not repeated.
         app.schedule_restore(&mut startup);
         assert!(startup.restore_at.is_none());
-        assert!(!app.startup()?.allow_restore);
+        assert!(app.pair_restore().mode_done);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn waiting_controls_survive_frames_received_before_the_model() -> Result<()> {
+        let Some((bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+        let mut app = app(&bus);
+        let pair = ready_pair(&mut app, plasmapods::Model::lookup("A3048").unwrap());
+        app.state.demo = false;
+        app.prefs
+            .remember_control(pair.preference_key(), "press", 1);
+        app.apply_preferences();
+        let (link, peer) = Link::local(device.clone())?;
+        drop(peer);
+        app.replay_saved(Some(&link), &mut Startup::default()).await;
+        assert_eq!(app.state.session.error, "Could not send command");
+
+        // The next AACP session reports a Reading before it identifies the model.
+        app.reset("ready");
+        let (link, peer) = Link::local(device)?;
+        let mut startup = Startup::default();
+        let mut mode = [4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0];
+        app.handle_frame(&link, &mut mode, &mut startup).await?;
+        let mut sent = [0; 16];
+        assert!(peer.recv(&mut sent).is_err());
+        let mut info = [
+            &[4, 0, 4, 0, 0x1d, 0, 2, 0xd5, 0, 4, 0],
+            &b"Demo\0A3048\0Test\0"[..],
+        ]
+        .concat();
+        app.handle_frame(&link, &mut info, &mut startup).await?;
+        let size = peer.recv(&mut sent)?;
+        assert_eq!(sent[..size], [4, 0, 4, 0, 9, 0, 0x17, 1, 0, 0, 0]);
+        assert!(app.pair_restore().waiting.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_partly_applied_profile_clears_the_warning_it_resolved() -> Result<()> {
+        let Some((bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+        let mut app = app(&bus);
+        let pair = ready_pair(&mut app, plasmapods::Model::lookup("A3048").unwrap());
+        app.state.demo = false;
+        let report = |key, value| [4, 0, 4, 0, 9, 0, key, value, 0, 0, 0];
+        app.prefs
+            .remember_control(pair.preference_key(), "level", 0);
+        app.apply_preferences();
+        let session = &mut app.state.session;
+        session.report(&report(0x0d, 2)).unwrap();
+        session.report(&report(0x2e, 80)).unwrap();
+        app.state.profiles.save(1, session)?;
+        session.report(&report(0x0d, 3)).unwrap();
+        session.report(&report(0x2e, 50)).unwrap();
+        app.pair_restore().replayed = true;
+        app.pair_restore().waiting = [("level".into(), 0)].into();
+        app.state.session.report_error("Could not send command");
+
+        // Leave room in the socket for one frame, so the second write times out.
+        let (full, _peer) = Link::local(device.clone())?;
+        let mut room = 0;
+        while timeout(Duration::from_millis(20), full.send(&[0]))
+            .await
+            .is_ok()
+        {
+            room += 1;
+        }
+        let (link, _peer) = Link::local(device)?;
+        for _ in 1..room {
+            link.send(&[0]).await?;
+        }
+        let (mut apply, mut reply) = request("profileApply", 1);
+        apply.target = Some(pair.id);
+        app.request(apply, Some(&link), &mut Startup::default())
+            .await?;
+        assert_eq!(
+            reply.try_recv()?.unwrap_err().to_string(),
+            "Could not send command"
+        );
+        assert!(app.pair_restore().waiting.is_empty());
+        assert_eq!(app.state.session.error, "");
         Ok(())
     }
 }
