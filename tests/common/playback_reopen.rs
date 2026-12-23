@@ -2,7 +2,7 @@ use super::{Microphone, Phase, START, STOP, Transport, tests::armed};
 use crate::session::lifecycle::pulse;
 use anyhow::{Result, ensure};
 use std::{cell::RefCell, fs};
-use tokio::time::{Duration, sleep};
+use tokio::time::{Duration, sleep, timeout};
 
 const REOPENED: &str = "42 1\n42 0\n";
 
@@ -10,6 +10,7 @@ const REOPENED: &str = "42 1\n42 0\n";
 struct Headset {
     sent: RefCell<Vec<Vec<u8>>>,
     fail: bool,
+    other_pair: bool,
 }
 
 impl Transport for Headset {
@@ -19,7 +20,12 @@ impl Transport for Headset {
         Ok(())
     }
     fn pair(&self) -> Option<bluer::Address> {
-        Some("00:11:22:33:44:55".parse().unwrap())
+        let pair = if self.other_pair {
+            "00:11:22:33:44:66"
+        } else {
+            "00:11:22:33:44:55"
+        };
+        Some(pair.parse().unwrap())
     }
 }
 
@@ -30,6 +36,16 @@ fn suspends() -> String {
 async fn capture(mic: &mut Microphone, link: &Headset) {
     mic.advance(Phase::Starting, link).await;
     mic.advance(Phase::Active, link).await;
+}
+
+async fn wait_for(file: &str) -> Result<()> {
+    timeout(Duration::from_secs(3), async {
+        while !fs::exists(file).unwrap() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    Ok(())
 }
 
 // After capture the AirPods can play from only one ear until A2DP restarts.
@@ -76,6 +92,73 @@ async fn call_again() -> Result<()> {
     sleep(Duration::from_millis(1300)).await;
     assert_eq!(suspends(), "", "playback was interrupted during a call");
     mic.advance(Phase::Ready, &link).await;
+    mic.finish_reopening().await;
+    assert_eq!(suspends(), REOPENED);
+    Ok(())
+}
+
+#[test]
+fn a_new_call_cancels_a_restart_still_reading_the_output() -> Result<()> {
+    pulse::isolated(call_during_read)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn call_during_read() -> Result<()> {
+    fs::write("volume", "32768\n")?;
+    fs::write("hold-read", "")?;
+    let link = Headset::default();
+    let (mut mic, _packets) = armed();
+    capture(&mut mic, &link).await;
+    mic.advance(Phase::Ready, &link).await;
+    wait_for("held-read").await?;
+    capture(&mut mic, &link).await;
+    fs::remove_file("hold-read")?;
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(suspends(), "", "playback was interrupted during a call");
+    Ok(())
+}
+
+#[test]
+fn exit_waits_for_a_restart_that_a_new_call_overlaps() -> Result<()> {
+    pulse::isolated(call_during_suspend)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn call_during_suspend() -> Result<()> {
+    fs::write("volume", "32768\n")?;
+    fs::write("hold-suspend", "")?;
+    let link = Headset::default();
+    let (mut mic, _packets) = armed();
+    capture(&mut mic, &link).await;
+    mic.advance(Phase::Ready, &link).await;
+    wait_for("held-suspend").await?;
+    capture(&mut mic, &link).await;
+    tokio::spawn(async {
+        sleep(Duration::from_millis(200)).await;
+        fs::remove_file("hold-suspend").unwrap();
+    });
+    mic.finish_reopening().await;
+    assert_eq!(suspends(), REOPENED, "the output stayed suspended");
+    Ok(())
+}
+
+#[test]
+fn a_call_on_another_pair_keeps_the_playback_restart() -> Result<()> {
+    pulse::isolated(switch_pair)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn switch_pair() -> Result<()> {
+    fs::write("volume", "32768\n")?;
+    let (mut mic, _packets) = armed();
+    for other_pair in [false, true] {
+        let link = Headset {
+            other_pair,
+            ..Default::default()
+        };
+        capture(&mut mic, &link).await;
+        mic.advance(Phase::Ready, &link).await;
+    }
     mic.finish_reopening().await;
     assert_eq!(suspends(), REOPENED);
     Ok(())

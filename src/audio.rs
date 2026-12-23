@@ -26,14 +26,18 @@ pub async fn headset_loopback(address: bluer::Address) -> Result<bool> {
     Ok(has_loopback(&sources, &address.to_string()))
 }
 
-/// Restart a pair's A2DP stream unless its output is already suspended.
-/// The output stays in place, unlike with a card profile change.
-pub async fn reopen_playback(address: bluer::Address) -> Result<()> {
+/// A pair's stereo output, unless it is already suspended.
+pub async fn open_stereo_output(address: bluer::Address) -> Result<Option<u64>> {
     let (sink, _) = read_output(address).await?;
-    let Some(sink) = sink.filter(|s| s.stereo_a2dp && s.playback != "suspended") else {
-        return Ok(());
-    };
-    let index = sink.index.to_string();
+    Ok(sink
+        .filter(|s| s.stereo_a2dp && s.playback != "suspended")
+        .map(|s| s.index))
+}
+
+/// Restart an output's A2DP stream. The output stays in place, unlike with a
+/// card profile change.
+pub async fn reopen_output(index: u64) -> Result<()> {
+    let index = index.to_string();
     let suspended = pactl(&["suspend-sink", &index, "1"]).await;
     // PipeWire resumes an output in use by itself and ignores this request.
     // PulseAudio needs it, even if the reply to the first one was lost.

@@ -4,6 +4,12 @@ use tokio::time::{Duration, sleep, timeout};
 
 const PACTL: &str = r#"#!/bin/sh
 set -eu
+# Block at a step until the test removes its hold file.
+hold() {
+    test -f "hold-$1" || return 0
+    : >"held-$1"
+    while test -f "hold-$1"; do /bin/sleep 0.01; done
+}
 case "$1" in
 --format=json)
     if test "$3" = sink-inputs; then
@@ -15,6 +21,7 @@ case "$1" in
         : >failed
         exit 1
     fi
+    hold read
     if test -f gone; then
         : >observed-missing
         printf '[]\n'
@@ -38,7 +45,8 @@ get-default-sink)
     read -r name <default
     printf '%s\n' "$name";;
 suspend-sink)
-    printf '%s %s\n' "$2" "$3" >>suspends;;
+    printf '%s %s\n' "$2" "$3" >>suspends
+    hold suspend;;
 set-default-sink)
     test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
     printf '%s\n' "$2" >default;;

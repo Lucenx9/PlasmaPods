@@ -5,13 +5,14 @@ mod framing;
 mod pipewire;
 use crate::bluetooth::Link;
 use anyhow::{Result, ensure};
+use plasmapods::audio;
 use serde::Serialize;
 use std::sync::{
     Arc, OnceLock,
     atomic::{AtomicU64, Ordering::Relaxed},
 };
 use tokio::{
-    sync::{mpsc, watch},
+    sync::{Notify, mpsc, watch},
     task::JoinHandle,
     time::{Duration, timeout},
 };
@@ -96,7 +97,7 @@ pub struct Microphone {
     uncertain_stop: bool,
     stop_sent: bool,
     shutdown_link: Option<Link>,
-    reopening: Option<JoinHandle<()>>,
+    reopening: Vec<Reopening>,
 }
 
 impl Serialize for Microphone {
@@ -225,37 +226,31 @@ impl Microphone {
         }
     }
 
-    /// Forget the link, but keep the playback restart its last STOP still needs.
+    /// Forget the link, but keep the playback restarts still due.
     pub fn released(&mut self) -> Self {
         Self {
-            reopening: self.reopening.take(),
+            reopening: std::mem::take(&mut self.reopening),
             ..Self::default()
         }
     }
 
-    /// Wait for the playback restart after the last STOP, if any.
+    /// Wait for every playback restart that a new call has not canceled.
     pub async fn finish_reopening(&mut self) {
-        if let Some(task) = self.reopening.take() {
-            let _ = task.await;
+        for reopening in self.reopening.drain(..) {
+            let _ = reopening.task.await;
         }
     }
 
-    fn cancel_reopening(&mut self) {
-        if let Some(task) = self.reopening.take() {
-            task.abort();
+    fn cancel_reopening(&self, pair: bluer::Address) {
+        for reopening in self.reopening.iter().filter(|r| r.pair == pair) {
+            reopening.cancel.notify_one();
         }
     }
 
     fn schedule_reopening(&mut self, pair: bluer::Address) {
-        self.cancel_reopening();
-        self.reopening = Some(tokio::spawn(async move {
-            tokio::time::sleep(STOP_SETTLE).await;
-            // Canceling the wait must not leave the output suspended halfway.
-            let reopened = tokio::spawn(plasmapods::audio::reopen_playback(pair)).await;
-            if let Ok(Err(error)) = reopened {
-                eprintln!("Could not restart playback after HD microphone: {error}");
-            }
-        }));
+        self.cancel_reopening(pair);
+        self.reopening.retain(|r| !r.task.is_finished());
+        self.reopening.push(Reopening::new(pair));
     }
 
     pub fn session_mode(&self) -> Option<Mode> {
@@ -341,7 +336,9 @@ impl Microphone {
             return;
         }
         // Don't interrupt playback during this call. Its own STOP restarts it.
-        self.cancel_reopening();
+        if let Some(pair) = link.pair() {
+            self.cancel_reopening(pair);
+        }
     }
 
     pub async fn advance(&mut self, next: Phase, link: &impl Transport) {
@@ -357,6 +354,40 @@ impl Microphone {
             _ => {}
         }
         self.phase = Some(next);
+    }
+}
+
+/// A playback restart due after a STOP.
+struct Reopening {
+    pair: bluer::Address,
+    cancel: Arc<Notify>,
+    task: JoinHandle<()>,
+}
+
+impl Reopening {
+    fn new(pair: bluer::Address) -> Self {
+        let cancel = Arc::new(Notify::new());
+        let canceled = cancel.clone();
+        let task = tokio::spawn(async move {
+            let output = tokio::select! {
+                biased;
+                () = canceled.notified() => return,
+                output = async {
+                    tokio::time::sleep(STOP_SETTLE).await;
+                    audio::open_stereo_output(pair).await
+                } => output,
+            };
+            // Past this point a cancel comes too late: once suspended, the
+            // output must also be resumed.
+            let reopened = match output {
+                Ok(Some(index)) => audio::reopen_output(index).await,
+                other => other.map(drop),
+            };
+            if let Err(error) = reopened {
+                eprintln!("Could not restart playback after HD microphone: {error}");
+            }
+        });
+        Self { pair, cancel, task }
     }
 }
 
