@@ -134,7 +134,9 @@ ColumnLayout {
         opacity: 0.8
     }
     QQC.Button {
+        id: checkButton
         objectName: "checkUpdates"
+        PairPressGuard { api: root.api; button: checkButton }
         Layout.fillWidth: true
         Layout.minimumHeight: 38
         icon.name: "view-refresh"
