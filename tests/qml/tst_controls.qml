@@ -1,0 +1,213 @@
+import QtQuick
+import QtTest
+import QtQuick.Templates as T
+import "../../plasmoid/contents/ui" as Pods
+
+// Sweeps every control on every page, so a new one is covered without its own test.
+TestCase {
+    id: test
+    name: "Controls"
+    when: windowShown
+    visible: true
+    width: 402
+    // Tall enough to press every control without scrolling.
+    height: 1800
+    property var commands: []
+    property bool answer: true
+
+    Pods.Bridge { id: demo }
+    Pods.Bridge {
+        id: bridge
+        function watch() {}
+        function call(method, args, callback) {
+            if (method === "UpdateStatus") return callback({value: JSON.stringify({method: "user", update: {status: "idle"}})})
+            test.commands.push(args)
+            // A rejection restores the reported value, so one control cannot affect the next.
+            if (test.answer) callback({isError: true, error: {message: "Service busy"}})
+        }
+    }
+    Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
+    Pods.Preferences { id: index; api: bridge; visible: false }
+
+    function initTestCase() { tryCompare(demo, "ready", true) }
+    function cleanup() { answer = true; bridge.state = {}; panel.preferences = false }
+
+    function views() {
+        const rows = ["", "Settings", ...index.pages.map(page => page[0])].map(page => ["full", page])
+        return rows.concat([["demo", "Audio"], ["chooser", "Audio"], ["recording", ""], ["offline", ""]])
+            .map(([variant, page]) => ({tag: variant + " " + (page || "Panel"), variant, page}))
+    }
+
+    // The demo snapshot decides what exists. The other variants reveal controls it keeps hidden.
+    function snapshot(variant, revision) {
+        const state = JSON.parse(JSON.stringify(demo.state))
+        state.revision = revision
+        if (variant === "demo") return state
+        if (variant === "recording") return Object.assign(state, {hdMic: "active"})
+        const id = state.current
+        state.keyRemovals = {[id]: "failed"}
+        state.nearby_ids = [id]
+        if (variant === "offline") return Object.assign(state, {status: "offline", device: null})
+        const settings = {mode: 2, level: 40, personal: 0, conversation: 1}
+        Object.assign(state, {
+            canRefreshOne: true, proximity: true, duckMode: 2, rememberedHD: 2, hdMic: "failed", hdMicError: "noAudio",
+            history_enabled: true, history: {samples: [{at: 1700000000, levels: [81, 92, 63]}]},
+            profiles: state.profiles.map(() => ({settings, app: "org.example.Player"}))
+        })
+        state.device.model.controls.push("optimized", "crown")
+        Object.assign(state.device.settings, {optimized: 1, crown: 0})
+        return state
+    }
+
+    function controls(parent = panel) {
+        const found = []
+        for (const child of parent.children) {
+            if (!child.visible) continue
+            if ([T.AbstractButton, T.ComboBox, T.Slider, TextInput, TextEdit].some(type => child instanceof type))
+                found.push(child)
+            else found.push(...controls(child))
+        }
+        return found
+    }
+    function label(item) { return item.Accessible.name || (item instanceof T.AbstractButton ? item.text : "") }
+    function describe(item) { return item.objectName + " \"" + label(item) + "\"" }
+
+    function open(view) {
+        bridge.state = {}
+        panel.preferences = false
+        bridge.state = snapshot(view.variant, 5)
+        if (view.page) panel.preferences = true
+        const page = view.page === "Settings" ? "" : view.page
+        const entry = findChild(panel, "open" + (page || "Audio"))
+        if (page) {
+            verify(entry.visible, "No entry for the page")
+            entry.clicked()
+        }
+        if (view.variant === "chooser") findChild(panel, "retryHD").clicked()
+        // Positions settle on polish. Rendering each frame would take most of the run.
+        while (isPolishScheduled(panel.Window.window)) waitForPolish(panel.Window.window, 1000)
+        let settings = entry
+        while (!settings.pages) settings = settings.parent
+        compare(settings.visible, !!view.page)
+        compare(settings.page, page)
+        compare(findChild(panel, "rememberHD").visible, view.variant === "chooser")
+        verify(controls().some(item => item.objectName !== "preferences"), "The page has no controls of its own")
+    }
+    // The replacement service reports the same pair from a lower revision.
+    function restart(view) { bridge.state = snapshot(view.variant, 1) }
+    function each(view, use) {
+        open(view)
+        const items = controls()
+        for (let i = 0; i < items.length; i++) {
+            // Drop what the previous control left behind. It can also open another page or rebuild this one.
+            restart(view)
+            bridge.state = snapshot(view.variant, 5)
+            const now = controls()
+            if (now.length !== items.length || now.some((item, k) => item !== items[k])) open(view)
+            const item = controls()[i]
+            commands = []
+            // These wait for a draft. Any other disabled control would go unchecked.
+            const draft = ["applyCycle", "saveRule", "rename"].includes(item.objectName)
+            verify(item.enabled || draft, "Disabled: " + describe(item))
+            if (item.enabled && !(item instanceof TextInput) && !(item instanceof TextEdit)) use(item, describe(item))
+        }
+    }
+
+    function isToggle(item) {
+        return [Accessible.CheckBox, Accessible.RadioButton].includes(item.Accessible.role) ||
+            item instanceof T.CheckBox || item instanceof T.RadioButton || item instanceof T.Switch
+    }
+
+    function test_names_data() { return views() }
+    function test_names(view) {
+        open(view)
+        for (const item of controls()) {
+            verify(label(item), "No accessible name: " + describe(item))
+            // The current choice says nothing about the setting.
+            if (item instanceof T.ComboBox) verify(label(item) !== item.displayText, "Name the setting: " + describe(item))
+        }
+    }
+
+    function test_actions_data() { return views() }
+    function test_actions(view) {
+        // Without a reply, the control keeps showing the new choice.
+        answer = false
+        each(view, (item, name) => {
+            // These only prepare a choice that another button sends.
+            const local = /^(rememberHD|cycle\d)$/.test(item.objectName) || (view.page === "Profiles" && item instanceof T.ComboBox)
+            const sent = local ? 0 : 1
+            if (item instanceof T.ComboBox) {
+                item.Accessible.pressAction()
+                tryCompare(item.popup, "opened", true, 1000, name)
+                const content = item.popup.contentItem
+                const list = content instanceof ListView ? content : content.contentItem
+                const other = (item.currentIndex + 1) % item.count
+                tryVerify(() => !!list.itemAtIndex(other), 1000, name)
+                const text = item.displayText
+                list.itemAtIndex(other).Accessible.pressAction()
+                verify(item.displayText !== text, name)
+                compare(commands.length, sent, name)
+                tryCompare(item.popup, "visible", false, 1000)
+            } else if (item instanceof T.Slider) {
+                const reported = item.value
+                item.Accessible.increaseAction()
+                compare(item.value, reported + 1, name)
+                item.Accessible.decreaseAction()
+                compare(item.value, reported, name)
+                compare(commands.length, 2, name)
+            } else if (isToggle(item)) {
+                const checked = item.checked
+                item.Accessible.toggleAction()
+                compare(item.checked, item.Accessible.role === Accessible.RadioButton || !checked, name)
+                compare(commands.length, sent, name)
+            } else if (item.Accessible.role === Accessible.ButtonMenu) {
+                item.Accessible.pressAction()
+                const menu = Array.from(item.resources).find(child => child instanceof T.Menu)
+                tryCompare(menu, "opened", true, 1000, name)
+                menu.close()
+                tryCompare(menu, "visible", false, 1000)
+            } else if (!(item instanceof T.Button)) {
+                // Qt itself presses a plain Button. The entries that open a page need a handler.
+                item.Accessible.pressAction()
+                verify(!item.visible, name)
+            }
+        })
+    }
+
+    function test_restart_cancels_a_held_control_data() { return views() }
+    function test_restart_cancels_a_held_control(view) {
+        each(view, (item, name) => {
+            const checked = item.checked
+            // Move a slider away from its value, or releasing it would never send anything.
+            const x = item.width * (item instanceof T.Slider ? (item.value > 50 ? 0.2 : 0.8) : 0.5)
+            mousePress(item, x)
+            verify(item.pressed, "Not pressed: " + name)
+            restart(view)
+            mouseRelease(item, x)
+            compare(commands, [], name)
+            // The cycle's boxes edit a draft without sending it.
+            compare(item.checked, checked, name)
+            if (item instanceof T.ComboBox) item.popup.close()
+        })
+    }
+
+    // Compare the whole page: a request can lock or change other controls too.
+    function shown() {
+        return controls().map(item => [describe(item), item.enabled, item.checked, item.value, item.currentIndex].join(" "))
+    }
+    function test_restart_drops_unanswered_choices_data() { return views() }
+    function test_restart_drops_unanswered_choices(view) {
+        answer = false
+        open(view)
+        restart(view)
+        const expected = shown()
+        each(view, (item, name) => {
+            if (item instanceof T.ComboBox) item.activated((item.currentIndex + 1) % item.count)
+            else if (item instanceof T.Slider) item.Accessible.increaseAction()
+            else item.clicked()
+            if (!commands.length) return
+            restart(view)
+            compare(shown(), expected, name)
+        })
+    }
+}
