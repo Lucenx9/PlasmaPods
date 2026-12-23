@@ -306,7 +306,7 @@ async fn refresh_paused_pair() -> Result<()> {
     session.expire_edits(session.edit_deadline().unwrap());
     assert_eq!(session.device.command("one", 1).unwrap(), ONE_ON);
     app.control("one", 1, None).await?;
-    assert!(!app.can_refresh_one());
+    assert!(!app.can_refresh());
     let session = &mut app.state.session;
     session.expire_edits(session.edit_deadline().unwrap());
     app.publish()?;
@@ -374,7 +374,7 @@ async fn refresh_one_rechecks_the_pair_microphone_and_other_edits() -> Result<()
     app.restore_one(&mut startup, None).await;
     let session = &mut app.state.session;
     session.expire_edits(session.edit_deadline().unwrap());
-    assert!(app.can_refresh_one());
+    assert!(app.can_refresh());
     let (mut req, _reply) = request("refreshOne", 1);
     req.target = Some("another-pair".into());
     assert!(app.link_request(&req, None, None).await.is_err());
@@ -384,16 +384,16 @@ async fn refresh_one_rechecks_the_pair_microphone_and_other_edits() -> Result<()
     assert!(app.link_request(&req, None, None).await.is_err());
     app.state.microphone.set(HdRequest::Off, None).await?;
     app.state.remembered_hd = Some(Mode::Stereo);
-    assert!(!app.can_refresh_one());
+    assert!(!app.can_refresh());
     app.state.remembered_hd = None;
-    assert!(app.can_refresh_one());
+    assert!(app.can_refresh());
     app.control("level", 50, None).await?;
     assert!(app.link_request(&req, None, None).await.is_err());
     app.state
         .session
         .report(&[4, 0, 4, 0, 9, 0, 0x2e, 50, 0, 0, 0])
         .unwrap();
-    assert!(app.can_refresh_one());
+    assert!(app.can_refresh());
     app.state.session.report(&ONE_ON).unwrap();
     assert!(app.link_request(&req, None, None).await.is_err());
     Ok(())

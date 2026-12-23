@@ -211,4 +211,12 @@ ColumnLayout {
             }
         }
     }
+
+    QQC.Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        visible: refresh.visible
+        text: view.api.translate("Refresh to check which settings your AirPods are using.")
+    }
+    RefreshButton { id: refresh; api: view.api }
 }

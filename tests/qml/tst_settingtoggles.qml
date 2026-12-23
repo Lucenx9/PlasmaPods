@@ -318,6 +318,29 @@ TestCase {
         compare(commands.length, 2)
     }
 
+    function test_refresh_unconfirmed_controls() {
+        const pendingEdits = {swipe: {value: 0, state: "unconfirmed"}}
+        const page = open("Hardware", "swipe").parent
+        const button = findChild(page, "refreshOne")
+        // An older service would reject the refresh.
+        report({canRefreshOne: false, device: {pendingEdits}})
+        verify(!button.visible)
+        report({canRefresh: false, canRefreshOne: false, device: {pendingEdits}})
+        verify(!button.visible)
+        report({canRefresh: true, canRefreshOne: false, device: {pendingEdits}})
+        tryVerify(() => button.visible && button.enabled && button.width > 0)
+        waitForRendering(button, 150)
+        mouseClick(button)
+        compare(commands, [["demo-0", "refreshOne", "1"]])
+        replies[0]({value: "4"})
+        report({revision: 4, status: "starting"})
+        verify(!button.visible)
+        report({revision: 5, canRefresh: false, device: {settings: {swipe: 0}}})
+        const swipe = open("Hardware", "swipe")
+        verify(!swipe.enabledValue && !button.visible)
+        compare(swipe.text, bridge.translate("Swipe for volume"))
+    }
+
     function test_refresh_one_only_on_a_service_that_offers_it() {
         const one = open("Audio", "one")
         const button = findChild(panel, "refreshOne")

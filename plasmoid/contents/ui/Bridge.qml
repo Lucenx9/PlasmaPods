@@ -30,6 +30,8 @@ QtObject {
     }
     // A present Pending edit map wins even when empty.
     readonly property var sent: state.device?.pendingEdits === undefined ? state.device?.sent : undefined
+    // Older services offer the refresh only for noise cancellation with one AirPod.
+    readonly property bool canRefresh: ready && !!(state.canRefresh ?? state.canRefreshOne)
     readonly property string oneRefreshUnavailable: state.canRefreshOne === undefined
         ? translate("Reconnect your AirPods to check noise cancellation with one AirPod.")
         : Object.values(state.device?.pendingEdits ?? {}).some(edit => edit.state === "sent")
