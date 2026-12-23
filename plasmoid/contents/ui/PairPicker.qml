@@ -9,7 +9,7 @@ Picker {
     readonly property string selectionContext: JSON.stringify([
         api.pickerSession, api.current, api.ready, model.map(pair => [pair.id, pair.connected])
     ])
-    onSelectionContextChanged: if (popup?.visible) popup.close()
+    inputSession: selectionContext
     objectName: "pairPicker"
     Accessible.name: api.translate("Choose AirPods")
     enabled: visible && !switching

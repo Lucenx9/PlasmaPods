@@ -5,7 +5,7 @@ Picker {
     id: picker
     required property Bridge api
     required property int reportedIndex
-    readonly property int session: api.pickerSession
+    inputSession: api.pickerSession
     property var choices: []
     readonly property var latest: choices[choices.length - 1]
     readonly property int submittedIndex: latest?.index ?? -1
@@ -18,8 +18,7 @@ Picker {
         currentIndex = Qt.binding(() => submittedIndex >= 0 ? submittedIndex : reportedIndex)
     }
     onModelChanged: restoreIndex()
-    onSessionChanged: {
-        if (popup?.visible) popup.close()
+    onInputSessionChanged: {
         legacy.stop()
         choices = []
         restoreIndex()

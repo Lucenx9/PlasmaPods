@@ -93,6 +93,7 @@ ColumnLayout {
     }
 
     Picker {
+        inputSession: root.api.pickerSession
         Layout.fillWidth: true
         Accessible.name: root.api.translate("Listening profiles")
         model: root.profileNames.map(s => root.api.translate(s))
