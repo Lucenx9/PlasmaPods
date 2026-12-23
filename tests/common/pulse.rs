@@ -24,8 +24,10 @@ case "$1" in
     if test -f index; then read -r index <index; fi
     muted=false
     if test -f mute; then read -r muted <mute; fi
+    state=RUNNING
+    if test -f state; then read -r state <state; fi
     read -r right left <volume
-    printf '[{"index":%s,"name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":%s}]' "$index" "${left:-$right}" "$right" "$muted";;
+    printf '[{"index":%s,"state":"%s","name":"bluez_output.00_11_22_33_44_55.1","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":%s}]' "$index" "$state" "${left:-$right}" "$right" "$muted";;
 subscribe)
     for flag in event gone; do
         until test -f "$flag"; do /bin/sleep 0.01; done
@@ -35,6 +37,8 @@ subscribe)
 get-default-sink)
     read -r name <default
     printf '%s\n' "$name";;
+suspend-sink)
+    printf '%s %s\n' "$2" "$3" >>suspends;;
 set-default-sink)
     test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
     printf '%s\n' "$2" >default;;

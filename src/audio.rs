@@ -26,6 +26,21 @@ pub async fn headset_loopback(address: bluer::Address) -> Result<bool> {
     Ok(has_loopback(&sources, &address.to_string()))
 }
 
+/// Restart a pair's A2DP stream unless its output is already suspended.
+/// The output stays in place, unlike with a card profile change.
+pub async fn reopen_playback(address: bluer::Address) -> Result<()> {
+    let (sink, _) = read_output(address).await?;
+    let Some(sink) = sink.filter(|s| s.stereo_a2dp && s.playback != "suspended") else {
+        return Ok(());
+    };
+    let index = sink.index.to_string();
+    let suspended = pactl(&["suspend-sink", &index, "1"]).await;
+    // PipeWire resumes an output in use by itself and ignores this request.
+    // PulseAudio needs it, even if the reply to the first one was lost.
+    pactl(&["suspend-sink", &index, "0"]).await?;
+    suspended.map(drop)
+}
+
 fn has_loopback(sources: &[Value], address: &str) -> bool {
     sources.iter().any(|source| {
         let props = &source["properties"];
@@ -430,17 +445,22 @@ async fn listen(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<(
 // and no later event is guaranteed to correct it. If retries fail too, the
 // monitor reports the output missing, then restarts and reads it again.
 async fn refresh(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<()> {
+    let (sink, retried) = read_output(address).await?;
+    // The session may have read back a command's result during the retries. If the
+    // output has since changed back, it equals the last one sent here.
+    tx.send_if_modified(|output| output.update(sink) || retried);
+    Ok(())
+}
+
+// Reads can fail while the computer is busy. Also returns whether one was retried.
+async fn read_output(address: bluer::Address) -> Result<(Option<Sink>, bool)> {
     let mut attempt = 1;
-    let sink = loop {
+    loop {
         match Sink::monitored(address).await {
-            Ok(sink) => break sink,
+            Ok(sink) => return Ok((sink, attempt > 1)),
             Err(error) if attempt == 3 => return Err(error),
             Err(_) => attempt += 1,
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
-    };
-    // The session may have read back a command's result during the retries. If the
-    // output has since changed back, it equals the last one sent here.
-    tx.send_if_modified(|output| output.update(sink) || attempt > 1);
-    Ok(())
+    }
 }
