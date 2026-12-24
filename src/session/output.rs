@@ -37,6 +37,8 @@ impl App<'_> {
         if changed {
             // A session can be ready before it reports wear. Keep the pair through retries until then.
             self.restore.refreshing = None;
+            // Playback can take seconds to react. An audio request must not time out first.
+            self.state.microphone.report_worn(worn);
         }
         // Inserting the second AirPod leaves the same conversation in progress.
         if changed && (before, worn) != (Some(1), Some(2)) {

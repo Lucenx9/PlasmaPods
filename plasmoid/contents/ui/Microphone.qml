@@ -238,7 +238,7 @@ ColumnLayout {
             case "starting":
             case "active": return mic.api.captureStatus
             case "failed": return mic.noAudio
-                ? mic.api.translate("HD timed out before any audio was decoded. Retry HD or select the standard Bluetooth microphone in your app.")
+                ? mic.api.translate("HD timed out waiting for audio. Retry HD or select the standard Bluetooth microphone in your app.")
                 : mic.api.translate("HD unavailable. Check PipeWire and FFmpeg or try HD without changes.")
             default: return ""
             }

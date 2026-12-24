@@ -100,6 +100,8 @@ pub struct Microphone {
     stop_sent: bool,
     shutdown_link: Option<Link>,
     reopening: Vec<Reopening>,
+    /// Neither AirPod is worn. False until the AirPods report it.
+    pub unworn: watch::Sender<bool>,
 }
 
 impl Serialize for Microphone {
@@ -132,13 +134,14 @@ impl Drop for Worker {
 }
 
 impl Worker {
-    fn new(protect: Option<bluer::Address>, reusable: bool) -> Self {
+    fn new(protect: Option<bluer::Address>, reusable: bool, unworn: watch::Receiver<bool>) -> Self {
         let (input, packets) = mpsc::channel(8);
         // The previous idle transition must be received before another START.
         let (tx, events) = mpsc::channel(1);
         let (notify, demand) = reusable.then(|| watch::channel(None)).unzip();
+        let capture = pipewire::Capture::new(notify, unworn);
         let task = tokio::spawn(async move {
-            let result = pipewire::run(packets, tx.clone(), protect, notify).await;
+            let result = pipewire::run(packets, tx.clone(), protect, capture).await;
             let phase = match result {
                 Ok(phase) => phase,
                 Err(error) => {
@@ -179,6 +182,13 @@ impl Microphone {
         Ok(())
     }
 
+    /// Notifies the worker only when the answer changes.
+    pub fn report_worn(&self, worn: Option<u8>) {
+        let unworn = worn == Some(0);
+        self.unworn
+            .send_if_modified(|last| std::mem::replace(last, unworn) != unworn);
+    }
+
     pub fn offered(&self) -> bool {
         self.phase.is_some()
     }
@@ -214,6 +224,7 @@ impl Microphone {
                 )
                 .then(|| link.device.address()),
                 self.session_mode.is_some(),
+                self.unworn.subscribe(),
             ));
         }
         Ok(())
@@ -335,16 +346,24 @@ impl Microphone {
         }
     }
 
+    // Both AirPods can come out while a request is queued. A reusable worker then
+    // drops it by itself and asks again once one is worn.
+    fn wants_audio(&self) -> bool {
+        self.worker.as_ref().is_some_and(|worker| {
+            worker.has_consumer() && !(worker.demand.is_some() && *self.unworn.borrow())
+        })
+    }
+
     async fn start(&mut self, link: &impl Transport) {
         // Ignore stale demand and keep the receiver alive for the terminal event.
-        if !self.worker.as_ref().is_some_and(Worker::has_consumer) {
+        if !self.wants_audio() {
             return;
         }
         let postponed = match link.pair() {
             Some(pair) if self.postpone_reopening(pair).await => Some(pair),
             _ => None,
         };
-        if self.worker.as_ref().is_some_and(Worker::has_consumer) {
+        if self.wants_audio() {
             self.request_audio(link).await;
             // A new call takes over the restart. A successful STOP schedules it.
             if self.requested() || !self.uncertain_stop {

@@ -131,6 +131,7 @@ impl super::State {
                 .device
                 .model
                 .is_some_and(|model| model.recording);
+        self.microphone.report_worn(self.session.device.worn);
         self.microphone.available(link, eligible).await
     }
 

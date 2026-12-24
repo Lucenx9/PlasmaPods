@@ -344,6 +344,8 @@ mod tests {
         for (primary, expected) in [(2, None), (1, None), (0, Some(Mode::Stereo)), (0, None)] {
             state.session.report(&[4, 0, 4, 0, 6, 0, primary, 2]);
             state.refresh_microphone(&SilentLink, true).await.unwrap();
+            // An app that opens the input waits for the same report.
+            assert_eq!(*state.microphone.unworn.borrow(), primary != 0);
             assert!(state.microphone.can_enable());
             assert_eq!(state.due_hd(&mut pending), expected);
         }

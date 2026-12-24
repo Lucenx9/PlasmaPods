@@ -2,6 +2,31 @@ use super::*;
 use Step::{Corked, MetadataFails, Notification, Playing, Refresh, Wear};
 
 #[test]
+fn hd_learns_that_both_are_out_before_playback_pauses() -> Result<()> {
+    pulse::isolated(slow_pause)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn slow_pause() -> Result<()> {
+    let (_daemon, _player, bus, _calls) = mpris::setup(true).await?;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.preference("pause", 1)?;
+    std::fs::write("volume", "40000\n")?;
+    pulse::music_stream(false)?;
+    report_positions(&mut app, [EAR, EAR]).await;
+    let unworn = app.state.microphone.unworn.subscribe();
+    // An audio request can time out while the mixer is still answering.
+    std::fs::write("hold-read", "")?;
+    let removal = report_positions(&mut app, [OUT, OUT]);
+    assert!(timeout(Duration::from_millis(300), removal).await.is_err());
+    assert!(std::fs::exists("held-read")?);
+    assert!(*unworn.borrow());
+    std::fs::remove_file("hold-read")?;
+    Ok(())
+}
+
+#[test]
 fn an_airpod_put_in_its_case_lets_the_worn_one_resume() -> Result<()> {
     pulse::isolated(case_reports)
 }

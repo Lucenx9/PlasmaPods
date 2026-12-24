@@ -235,7 +235,7 @@ const italian = {
     "Demo · Microphone simulated": "Demo · Microfono simulato",
     "Microphone in use": "Microfono in uso",
     "HD unavailable. Check PipeWire and FFmpeg or try HD without changes.": "HD non disponibile. Controlla PipeWire e FFmpeg o prova l’HD senza modifiche.",
-    "HD timed out before any audio was decoded. Retry HD or select the standard Bluetooth microphone in your app.": "Tempo scaduto. Nessun audio decodificato. Riprova in HD o seleziona il microfono Bluetooth standard nell’app.",
+    "HD timed out waiting for audio. Retry HD or select the standard Bluetooth microphone in your app.": "Tempo scaduto in attesa dell’audio. Riprova in HD o seleziona il microfono Bluetooth standard nell’app.",
     "Retry HD": "Riprova in HD",
     "Stop microphone": "Disattiva microfono",
     "Microphone": "Microfono",
