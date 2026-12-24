@@ -55,8 +55,8 @@ TestCase {
     }
 
     function test_startup_timeout_data() {
-        return [{tag: "saved", language: 1, saved: "stereo", message: "decoded", button: "keepStereo"},
-                {tag: "session", language: 2, saved: null, message: "decodificato", button: "plainHD"}]
+        return [{tag: "saved", language: 1, saved: "stereo", message: "waiting for audio", button: "keepStereo"},
+                {tag: "session", language: 2, saved: null, message: "in attesa dell’audio", button: "plainHD"}]
     }
 
     function test_startup_timeout(data) {
