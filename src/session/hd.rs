@@ -131,6 +131,8 @@ impl super::State {
                 .device
                 .model
                 .is_some_and(|model| model.recording);
+        let unworn = self.session.device.worn == Some(0);
+        self.microphone.unworn.send_replace(unworn);
         self.microphone.available(link, eligible).await
     }
 

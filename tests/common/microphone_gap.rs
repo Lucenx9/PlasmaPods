@@ -20,14 +20,19 @@ async fn successful_call(mic: &mut Microphone, radio: &Radio) -> Result<()> {
 }
 
 async fn after_call(radio: &Radio) -> Result<Microphone> {
+    let mut mic = armed(radio).await?;
+    successful_call(&mut mic, radio).await?;
+    Ok(mic)
+}
+
+async fn armed(radio: &Radio) -> Result<Microphone> {
     let mut mic = Microphone {
         phase: Some(Phase::Opening),
         session_mode: Some(Mode::Plain),
-        worker: Some(Worker::new(None, true)),
         ..Default::default()
     };
+    mic.worker = Some(Worker::new(None, true, mic.unworn.subscribe()));
     expect_phase(&mut mic, radio, Phase::Ready).await?;
-    successful_call(&mut mic, radio).await?;
     Ok(mic)
 }
 
@@ -146,7 +151,7 @@ async fn no_audio_at_startup() -> Result<()> {
     };
     let mut mic = Microphone {
         phase: Some(Phase::Opening),
-        worker: Some(Worker::new(protect, true)),
+        worker: Some(Worker::new(protect, true, watch::channel(false).1)),
         ..Default::default()
     };
     let ready = mic.changed().await;
@@ -180,7 +185,7 @@ async fn same_reader_gets_voice_after_a_radio_gap() -> Result<()> {
     let (input, packets) = mpsc::channel(8);
     let (events, mut phases) = mpsc::channel(1);
     let (demand, requested) = watch::channel(None);
-    let worker = tokio::spawn(run(packets, events, None, Some(demand)));
+    let worker = tokio::spawn(run(packets, events, None, worn(Some(demand))));
     assert_eq!(phases.recv().await, Some(Phase::Ready));
     let mut reader = consumer(48000).await?;
     assert_eq!(phases.recv().await, Some(Phase::Starting));
@@ -204,11 +209,81 @@ async fn same_reader_gets_voice_after_a_radio_gap() -> Result<()> {
     assert!(requested.borrow().is_some());
     assert_eq!(phases.try_recv(), Err(mpsc::error::TryRecvError::Empty));
 
-    // A permanent loss must still close the source while the app is listening.
-    let error = timeout(Duration::from_secs(4), worker).await??.unwrap_err();
-    assert_eq!(error.to_string(), "PCM timeout");
+    // A longer loss requests audio once more. A permanent one must still
+    // close the source while the app is listening.
+    for phase in [Phase::Ready, Phase::Starting] {
+        let next = timeout(Duration::from_secs(4), phases.recv()).await?;
+        assert_eq!(next, Some(phase));
+    }
+    requested.borrow().as_ref().unwrap().notify_one();
+    let end = timeout(Duration::from_secs(4), worker).await???;
+    assert_eq!(end, Phase::NoAudio);
     reader.kill().await?;
     check_tone(&recording.await??, 48000)
+}
+
+#[test]
+fn waiting_to_be_worn_keeps_the_only_retry() {
+    let (demand, _) = watch::channel(Some(Arc::default()));
+    let (unworn, state) = watch::channel(true);
+    let mut capture = Capture::new(Some(demand), state);
+    assert!(capture.take_retry(), "silence is expected while unworn");
+    capture.can_retry = true;
+    assert!(capture.take_retry() && capture.can_retry);
+    unworn.send_replace(false);
+    assert!(capture.take_retry());
+    assert!(!capture.take_retry());
+    // The app has left, or an older widget asked for one call only.
+    unworn.send_replace(true);
+    capture.demand.as_ref().unwrap().send_replace(None);
+    assert!(!capture.take_retry());
+    capture.demand = None;
+    assert!(!capture.take_retry());
+}
+
+// The AirPods send microphone audio only while at least one is worn.
+#[tokio::test]
+#[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+async fn the_same_reader_waits_for_an_airpod_to_be_worn() -> Result<()> {
+    let _bus = lab().await?;
+    let radio = Radio::default();
+    let mut mic = armed(&radio).await?;
+    let mut reader = consumer(48000).await?;
+    let mut pcm = reader.stdout.take().unwrap();
+    let drain =
+        tokio::spawn(async move { tokio::io::copy(&mut pcm, &mut tokio::io::sink()).await });
+    // Both AirPods come out before the first audio, then during the call.
+    for (voice, sent) in [(false, 1), (true, 3), (true, 5)] {
+        expect_phase(&mut mic, &radio, Phase::Starting).await?;
+        assert_eq!(radio.sent.borrow().len(), sent);
+        if voice {
+            let input = mic.worker.as_ref().unwrap().input.clone();
+            stream(input, 40).await?;
+            expect_phase(&mut mic, &radio, Phase::Active).await?;
+        }
+        if sent == 5 {
+            break;
+        }
+        mic.unworn.send_replace(true);
+        expect_phase(&mut mic, &radio, Phase::Ready).await?;
+        // Past the settling time that would otherwise bring another request.
+        let early = timeout(Duration::from_millis(1500), mic.changed()).await;
+        assert!(early.is_err(), "{early:?} while neither AirPod is worn");
+        mic.unworn.send_replace(false);
+    }
+    reader.kill().await?;
+    drain.await??;
+    expect_phase(&mut mic, &radio, Phase::Ready).await?;
+    assert_eq!(*radio.sent.borrow(), [START, STOP].repeat(3));
+    // An app that opens the input before an AirPod is worn waits as well.
+    mic.unworn.send_replace(true);
+    let mut reader = consumer(48000).await?;
+    let early = timeout(Duration::from_millis(500), mic.changed()).await;
+    assert!(early.is_err(), "{early:?} while neither AirPod is worn");
+    reader.kill().await?;
+    expect_phase(&mut mic, &radio, Phase::Ready).await?;
+    assert_eq!(radio.sent.borrow().len(), 6);
+    Ok(())
 }
 
 #[tokio::test]
@@ -218,7 +293,7 @@ async fn next_reader_does_not_get_the_previous_call() -> Result<()> {
     let (input, packets) = mpsc::channel(8);
     let (events, mut phases) = mpsc::channel(1);
     let (demand, mut requested) = watch::channel(None);
-    let worker = tokio::spawn(run(packets, events, None, Some(demand)));
+    let worker = tokio::spawn(run(packets, events, None, worn(Some(demand))));
     assert_eq!(phases.recv().await, Some(Phase::Ready));
     let mut reader = consumer(64000).await?;
     assert_eq!(phases.recv().await, Some(Phase::Starting));

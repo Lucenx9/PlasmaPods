@@ -100,6 +100,8 @@ pub struct Microphone {
     stop_sent: bool,
     shutdown_link: Option<Link>,
     reopening: Vec<Reopening>,
+    /// Neither AirPod is worn. False until the AirPods report it.
+    pub unworn: watch::Sender<bool>,
 }
 
 impl Serialize for Microphone {
@@ -132,13 +134,14 @@ impl Drop for Worker {
 }
 
 impl Worker {
-    fn new(protect: Option<bluer::Address>, reusable: bool) -> Self {
+    fn new(protect: Option<bluer::Address>, reusable: bool, unworn: watch::Receiver<bool>) -> Self {
         let (input, packets) = mpsc::channel(8);
         // The previous idle transition must be received before another START.
         let (tx, events) = mpsc::channel(1);
         let (notify, demand) = reusable.then(|| watch::channel(None)).unzip();
+        let capture = pipewire::Capture::new(notify, unworn);
         let task = tokio::spawn(async move {
-            let result = pipewire::run(packets, tx.clone(), protect, notify).await;
+            let result = pipewire::run(packets, tx.clone(), protect, capture).await;
             let phase = match result {
                 Ok(phase) => phase,
                 Err(error) => {
@@ -214,6 +217,7 @@ impl Microphone {
                 )
                 .then(|| link.device.address()),
                 self.session_mode.is_some(),
+                self.unworn.subscribe(),
             ));
         }
         Ok(())
