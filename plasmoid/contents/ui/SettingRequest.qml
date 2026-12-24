@@ -29,7 +29,8 @@ Timer {
     onReportedChanged: {
         if (revision || reported < 0 || !latest) return
         const index = requests.findIndex(request => Number(request.value) === reported)
-        requests = index < 0 ? [] : requests.slice(index + 1)
+        // Wait can predate an unanswered call. If that call fails, show this snapshot.
+        requests = requests.slice((index < 0 ? requests.indexOf(lastAccepted) : index) + 1)
     }
 
     function track(value) {
