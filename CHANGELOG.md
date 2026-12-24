@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The output selector keeps the last known default when the audio server briefly fails to report it ([#393](https://github.com/Lucenx9/PlasmaPods/pull/393)).
 - Holding the mouse button on a picker option while the widget switches pairs or the service restarts no longer changes a setting on release ([#382](https://github.com/Lucenx9/PlasmaPods/pull/382)).
 - The Updates page recognizes queued checks, retries a missing status and follows automatic checks while open ([#391](https://github.com/Lucenx9/PlasmaPods/pull/391)).
+- The panel shows **Settings unavailable** while the service cannot read its settings file and runs without your saved choices ([#399](https://github.com/Lucenx9/PlasmaPods/pull/399)).
 
 ## [0.1.0-beta.7] - 2026-12-23
 

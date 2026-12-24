@@ -439,7 +439,7 @@ class Sandbox:
             prefs["profiles"][key] = [dict(settings=dict(mode=3), app=None)] * 4
             (folder / f"{key}.json").write_text("[]")
         prefs["devices"][PAIR]["proximity"] = True
-        cfg.write_text(json.dumps(prefs))
+        cfg.write_text("{")
         self.wallet.present = self.wallet.locked = True
         # Blocking widget calls must not hold the connection serving BlueZ and KWallet.
         client = dbus.bus.BusConnection(env["DBUS_SESSION_BUS_ADDRESS"], mainloop=dbus.mainloop.NULL_MAIN_LOOP)
@@ -454,8 +454,12 @@ class Sandbox:
 
             wait(lambda: state()["status"] == "offline")
             target = state()["current"]
+            assert state()["error"] == "Settings unavailable"
+            cfg.write_text(json.dumps(prefs))
             self.reject_unreadable_settings(app, target, cfg, folder / f"{PAIR}.json")
             app.SetFor(target, "forgetPair", target, dbus_interface=APP)
+            # Forget reads the repaired file, so its saved choices are back in use.
+            assert state()["error"] == ""
             wait(lambda: state()["keyRemovals"].get(target) == "failed")
             assert self.wallet.present and self.buds.values["Paired"]
             assert not (folder / f"{PAIR}.json").exists()

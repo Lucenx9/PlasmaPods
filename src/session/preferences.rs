@@ -4,6 +4,12 @@ use plasmapods::Warning;
 
 impl App<'_> {
     pub(super) fn apply_preferences(&mut self) {
+        // Only a restart or forgetting a pair reads a repaired file.
+        if self.prefs.ensure_loaded().is_ok() {
+            self.state.session.resolve(Warning::Settings);
+        } else {
+            self.state.session.warn(Warning::Settings);
+        }
         let prefs = self.prefs.get(self.preference_key().as_deref());
         self.state.session.pause = prefs.pause;
         self.state.resume = prefs.resume;
