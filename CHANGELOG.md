@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - You can retry a failed KWallet key removal after restarting PlasmaPods, and nearby readings for other pairs continue while the wallet waits ([#394](https://github.com/Lucenx9/PlasmaPods/pull/394)).
 - **AirPods controls** offers **Refresh controls** when a change such as press speed, press and hold, swipe interval or tone volume stays unconfirmed. Before, only reconnecting the AirPods could confirm it ([#381](https://github.com/Lucenx9/PlasmaPods/pull/381)).
 - Device details no longer shows serial numbers for another pair or brings back a completed rename after an external name change ([#390](https://github.com/Lucenx9/PlasmaPods/pull/390)).
+- If an app switches the AirPods to the headset profile while Conversation Awareness has lowered the volume, the original volume returns when stereo does ([#395](https://github.com/Lucenx9/PlasmaPods/pull/395)).
 - Inserting the second AirPod during a conversation no longer cancels playback resumption ([#393](https://github.com/Lucenx9/PlasmaPods/pull/393)).
 - The output selector keeps the last known default when the audio server briefly fails to report it ([#393](https://github.com/Lucenx9/PlasmaPods/pull/393)).
 - Holding the mouse button on a picker option while the widget switches pairs or the service restarts no longer changes a setting on release ([#382](https://github.com/Lucenx9/PlasmaPods/pull/382)).

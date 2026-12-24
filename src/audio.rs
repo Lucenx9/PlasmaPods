@@ -215,7 +215,11 @@ impl Sink {
                     let peak = u32::from(n) * 65536 / 100;
                     return self.set_levels(scaled([left, right], peak)).await;
                 }
-                _ => pactl(&["set-sink-volume", &self.name, &format!("{n}%")]).await?,
+                // The same name can already belong to the headset profile.
+                _ => {
+                    let index = self.index.to_string();
+                    pactl(&["set-sink-volume", &index, &format!("{n}%")]).await?
+                }
             },
             "output" if n == 1 => pactl(&["set-default-sink", &self.name]).await?,
             "mute" if n <= 1 => pactl(&["set-sink-mute", &self.name, &n.to_string()]).await?,

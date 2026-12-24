@@ -35,6 +35,11 @@ case "$1" in
     if test -f state; then read -r state <state; fi
     name=bluez_output.00_11_22_33_44_55.1
     if test -f name; then read -r name <name; fi
+    if test -f headset; then
+        read -r level <headset
+        printf '[{"index":%s,"state":"%s","name":"%s","properties":{"api.bluez5.profile":"headset-head-unit"},"channel_map":"mono","volume":{"mono":{"value":%s}},"mute":%s}]' "$index" "$state" "$name" "$level" "$muted"
+        exit 0
+    fi
     read -r right left <volume
     printf '[{"index":%s,"state":"%s","name":"%s","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":%s}]' "$index" "$state" "$name" "${left:-$right}" "$right" "$muted";;
 subscribe)
@@ -76,6 +81,11 @@ set-sink-volume)
     index=42
     if test -f index; then read -r index <index; fi
     test "$2" = "$index" || test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
+    # WirePlumber stores a separate volume for the hands-free route.
+    if test -f headset; then
+        printf '%s\n' "$((${3%\%} * 65536 / 100))" >headset
+        exit 0
+    fi
     # Refuse this many writes. The output can be replaced after the last one.
     if test -f refuse; then
         read -r left <refuse

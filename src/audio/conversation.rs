@@ -1,5 +1,5 @@
 use super::{Sink, scaled};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use tokio::{
     sync::{mpsc, oneshot},
     time::{Duration, Instant, sleep_until},
@@ -101,6 +101,11 @@ impl Fade {
     fn levels(&self, peak: u32) -> [u32; 2] {
         scaled(self.original, peak)
     }
+    // The headset profile has its own volume, and its own sink name in PulseAudio.
+    // The lowered stereo level returns after the call.
+    fn left_stereo(&self, sink: &Sink) -> bool {
+        self.stereo_a2dp && !sink.stereo_a2dp
+    }
     fn owns(&self, sink: &Sink) -> bool {
         self.name == sink.name
             && self.index.is_none_or(|index| index == sink.index)
@@ -144,6 +149,7 @@ impl Fade {
         let previous = (self.expected, self.steps);
         let written = async {
             let sink = sink?;
+            ensure!(!self.left_stereo(&sink), "Stereo output unavailable");
             let Some(volume) = self.step(&sink) else {
                 return Ok(false);
             };
@@ -237,6 +243,8 @@ impl Conversation {
 
 // How long to wait for a missing output or a failing mixer.
 const GIVE_UP: Duration = Duration::from_secs(20);
+// How often to look for the stereo output while the headset profile is active.
+const HEADSET_CHECK: Duration = Duration::from_secs(2);
 
 struct Transition {
     fade: Fade,
@@ -278,8 +286,15 @@ impl Transition {
         if self.next >= self.deadline {
             self.set_limit(Level::Cap(100))
         }
+        let in_call = sink.as_ref().is_ok_and(|s| self.fade.left_stereo(s));
         let applied = self.fade.apply(sink).await;
         self.next = Instant::now();
+        if in_call {
+            // A call can last much longer than a mixer failure.
+            self.give_up = None;
+            self.next += HEADSET_CHECK;
+            return true;
+        }
         match applied {
             Ok(false) => return false,
             Ok(true) => self.give_up = None,
@@ -308,14 +323,20 @@ impl Transition {
 async fn update(active: &mut Option<Transition>, address: bluer::Address, change: Update) {
     match change {
         Update::Manual(volume, done) => {
-            let result = async { Sink::find(address).await?.set("volume", volume).await }.await;
-            // A failed slider edit leaves the previous volume ours to restore.
-            if result.is_ok() {
-                *active = None;
-            } else if let Some(current) = active {
-                current.fade.index = None;
+            let result = async {
+                let sink = Sink::find(address).await?;
+                sink.set("volume", volume).await?;
+                Ok(sink)
             }
-            let _ = done.send(result);
+            .await;
+            // A failed slider edit leaves the previous volume ours to restore.
+            // During a call the slider changes only the headset volume.
+            active.take_if(|current| {
+                let edited = matches!(&result, Ok(sink) if !current.fade.left_stereo(sink));
+                current.fade.index = None;
+                edited
+            });
+            let _ = done.send(result.map(drop));
         }
         Update::Limit(limit, start) => {
             if let Some(current) = active {
