@@ -832,6 +832,43 @@ async fn repeated_mixer_failure() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn a_call_in_the_headset_profile_keeps_the_stereo_volume_to_restore() -> Result<()> {
+    pulse::isolated(headset_profile)
+}
+
+// An app that opens the Bluetooth microphone replaces the stereo output. When the
+// call ends, WirePlumber brings it back at the level it last had.
+#[tokio::main(flavor = "current_thread")]
+async fn headset_profile() -> Result<()> {
+    for slider in [false, true] {
+        fs::write("volume", "40000\n")?;
+        let _ = fs::remove_file("index");
+        let worker = lower_volume().await?;
+        fs::write("headset", "30000\n")?;
+        fs::write("index", "43\n")?;
+        if slider {
+            // PulseAudio renames the output. The slider can be the only one to see it.
+            fs::write("name", "bluez_sink.00_11_22_33_44_55.handsfree_head_unit\n")?;
+            worker.set_volume(50).await?;
+            assert_eq!(fs::read_to_string("headset")?, "32768\n");
+        } else {
+            worker.limit(100, false).await;
+            sleep(Duration::from_millis(300)).await;
+            assert_eq!(fs::read_to_string("headset")?, "30000\n");
+        }
+        fs::write("index", "44\n")?;
+        fs::remove_file("headset")?;
+        let _ = fs::remove_file("name");
+        worker.limit(100, false).await;
+        wait_for("40000")
+            .await
+            .with_context(|| format!("volume stayed low after the call, slider={slider}"))?;
+        worker.shutdown().await;
+    }
+    Ok(())
+}
+
 /// Wait until the mixer has only `left` refusals to go.
 async fn wait_for_refusals(left: u32) -> Result<()> {
     timeout(Duration::from_secs(3), async {
