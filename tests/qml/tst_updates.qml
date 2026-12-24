@@ -84,6 +84,42 @@ TestCase {
         compare(requests, ["UpdateStatus", "UpdateStatus"])
     }
 
+    function test_automatic_check_while_open() {
+        info.update.automatic = true
+        item("openUpdates").clicked()
+        const poll = item("updatePoll")
+        verify(poll.running)
+        info.update.status = "failed"
+        poll.triggered()
+        compare(item("updateStatus").text, bridge.translate("The last update check failed."))
+        panel.preferences = false
+        verify(!poll.running)
+    }
+
+    function test_manual_rejection_keeps_automatic_poll() {
+        info.update.automatic = true
+        item("openUpdates").clicked()
+        reject = true
+        item("checkUpdates").clicked()
+        const poll = item("updatePoll")
+        verify(poll.running)
+        reject = false
+        poll.triggered()
+        compare(item("updateStatus").text, bridge.translate("PlasmaPods is up to date."))
+    }
+
+    function test_missing_status_on_open() {
+        const original = info
+        info = {method: "user", update: null}
+        item("openUpdates").clicked()
+        const poll = item("updatePoll")
+        verify(poll.running)
+        info = original
+        poll.triggered()
+        compare(item("updateStatus").text, bridge.translate("PlasmaPods is up to date."))
+        verify(!poll.running)
+    }
+
     function test_manual_check() {
         item("openUpdates").clicked()
         compare(requests, ["UpdateStatus"])
@@ -167,7 +203,8 @@ TestCase {
             {tag:"settings"},
             {tag:"disconnected", offline:true},
             {tag:"reconnect", offline:true, reconnect:true},
-            {tag:"transient", keepService:true}
+            {tag:"transient", keepService:true},
+            {tag:"status unavailable", keepService:true, missing:true}
         ]
     }
     function test_restart_during_check(data) {
@@ -182,8 +219,8 @@ TestCase {
         button.clicked()
         if (!data.keepService) bridge.resetWatch()
         verify(button.visible && !button.enabled)
-        reject = true
-        info = undefined
+        reject = !data.missing
+        info = data.missing ? {method:"user", version:"1.2.3", update:null} : undefined
         wait(2300)
         verify(button.visible && !button.enabled)
         reject = false

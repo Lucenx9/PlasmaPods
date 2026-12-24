@@ -77,7 +77,7 @@ impl Updates {
 async fn user_status() -> Result<serde_json::Value> {
     let output = systemctl(&[
         "show",
-        "--property=LoadState,ActiveState,StatusText,ExecMainExitTimestamp",
+        "--property=LoadState,ActiveState,Job,StatusText,ExecMainExitTimestamp",
         SERVICE,
         TIMER,
     ])
@@ -116,7 +116,13 @@ fn parse_status(output: &str) -> Result<serde_json::Value> {
         fields.get("LoadState") == Some(&"loaded"),
         "Missing service"
     );
+    // start --no-block can return before the previous result has been replaced.
+    let queued = fields
+        .get("Job")
+        .and_then(|id| id.parse::<u32>().ok())
+        .is_some_and(|id| id > 0);
     let status = match fields.get("ActiveState").copied() {
+        Some("inactive" | "failed") if queued => "checking",
         Some("failed") => "failed",
         Some("inactive") => fields
             .get("StatusText")
@@ -136,6 +142,16 @@ fn parse_status(output: &str) -> Result<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_queued_check_hides_the_previous_result() {
+        for (job, expected) in [("42", "checking"), ("", "current"), ("0", "current")] {
+            let output = format!(
+                "LoadState=loaded\nActiveState=inactive\nStatusText=current\nJob={job}\n\nActiveState=active\n"
+            );
+            assert_eq!(parse_status(&output).unwrap()["status"], expected);
+        }
+    }
 
     #[test]
     fn report_only_confirmed_results() {

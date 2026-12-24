@@ -43,29 +43,36 @@ ColumnLayout {
         return api.translate("Update status unavailable.")
     }
 
-    function refresh() {
+    function refresh(background = false) {
         poll.stop()
         failed = false
         // A click on a stale Check button would invalidate this status request.
-        if (!busy) info = {}
+        if (!busy && !background) info = {}
         const id = ++requestId
         api.call("UpdateStatus", [], reply => {
             if (id !== requestId) return
             // The updater may restart the D-Bus service while the page is open.
             if (reply.isError && busy && !serviceAvailable) return
-            if (reply.isError && busy && !retryingStatus) {
+            let next
+            try {
+                next = JSON.parse(String(reply.value))
+            } catch (error) {
+                next = {}
+            }
+            const unavailable = reply.isError || (next?.method === "user" && !next.update)
+            if (unavailable && busy && !retryingStatus) {
                 retryingStatus = true
                 poll.restart()
                 return
             }
             retryingStatus = false
-            try {
-                info = JSON.parse(String(reply.value))
-            } catch (error) {
-                info = {}
+            if (background && unavailable && !busy) {
+                poll.restart()
+                return
             }
+            info = next ?? {}
             starting = false
-            if (busy) poll.restart()
+            if (busy || (info.method === "user" && (!info.update || info.update.automatic))) poll.restart()
         }, updateInterface)
     }
 
@@ -81,8 +88,9 @@ ColumnLayout {
     }
     Timer {
         id: poll
-        interval: root.update?.status === "retry" ? 30000 : 2000
-        onTriggered: if (root.visible) root.refresh()
+        objectName: "updatePoll"
+        interval: !root.busy || root.update?.status === "retry" ? 30000 : 2000
+        onTriggered: if (root.visible) root.refresh(true)
     }
     RowLayout {
         Layout.fillWidth: true
@@ -145,6 +153,7 @@ ColumnLayout {
         enabled: visible && !root.busy
         text: root.api.translate("Check for updates")
         onClicked: {
+            poll.stop()
             root.starting = true
             root.failed = false
             const id = ++root.requestId
@@ -153,6 +162,7 @@ ColumnLayout {
                 if (reply.isError) {
                     root.failed = true
                     root.starting = false
+                    if (root.update?.automatic) poll.restart()
                 } else {
                     poll.restart()
                 }
