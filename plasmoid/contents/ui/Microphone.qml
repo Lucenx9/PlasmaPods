@@ -56,7 +56,7 @@ ColumnLayout {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: {
-                if (!mic.sides || sideChoice.pending || mic.api.settings.microphone !== undefined)
+                if (!mic.sides || sideChoice.inFlight.length || sideChoice.pending || mic.api.settings.microphone !== undefined)
                     return sideChoice.label
                 return sideChoice.title + " · " + (mic.savedSide == null ? mic.api.translate("default") : mic.api.translate("saved"))
             }

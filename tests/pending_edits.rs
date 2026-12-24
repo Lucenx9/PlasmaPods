@@ -77,16 +77,25 @@ fn a_late_reading_for_an_earlier_write_keeps_the_later_one_pending() {
 
 #[test]
 fn an_earlier_enable_cannot_unlock_anc_with_one_airpod() {
-    let mut session = session();
-    session.report(&[4, 0, 4, 0, 6, 0, 0, 1]).unwrap();
-    session.sent("one", 1);
-    session.sent("one", 0);
-    session
-        .report(&[4, 0, 4, 0, 9, 0, 0x1b, 1, 0, 0, 0])
-        .unwrap();
-    assert_eq!(published(&session)["one"]["value"], 0);
-    assert_eq!(session.device.available_modes(), [3]);
-    assert!(session.device.command("mode", 2).is_none());
+    for expired in [false, true] {
+        let mut session = session();
+        session.report(&[4, 0, 4, 0, 6, 0, 0, 1]).unwrap();
+        session.sent("one", 1);
+        session.sent("one", 0);
+        if expired {
+            session.expire_edits(after(4));
+        }
+        session
+            .report(&[4, 0, 4, 0, 9, 0, 0x1b, 1, 0, 0, 0])
+            .unwrap();
+        assert_eq!(published(&session)["one"]["value"], 0);
+        assert_eq!(session.device.available_modes(), [3]);
+        assert!(session.device.command("mode", 2).is_none());
+        session
+            .report(&[4, 0, 4, 0, 9, 0, 0x1b, 2, 0, 0, 0])
+            .unwrap();
+        assert_eq!(published(&session), json!({}));
+    }
 }
 
 const OFF_ALLOWED: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0];
