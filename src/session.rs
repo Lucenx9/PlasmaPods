@@ -110,7 +110,6 @@ pub async fn run(
         bus,
         last_notice: None,
         preferred: None,
-        trigger: Default::default(),
         restore: Restore::default(),
         prefs: Preferences::default(),
         nearby: crate::proximity::Service::new(bus),
@@ -175,7 +174,6 @@ struct App<'a> {
     prefs: Preferences,
     nearby: crate::proximity::Service,
     preferred: Option<String>,
-    trigger: crate::profiles::Trigger,
     restore: Restore,
     last_notice: Option<(bluer::Address, Instant)>,
 }
@@ -187,8 +185,8 @@ impl App<'_> {
             self.restore = Restore::default();
         }
         self.history.disconnect();
-        if self.state.demo || status == "radio" {
-            self.trigger = Default::default();
+        if self.state.demo {
+            self.pair_restore().trigger = Default::default();
         }
         // The same Bluetooth connection can still resume a player paused on removal.
         if self.restore.refreshing.is_some() {
@@ -203,7 +201,7 @@ impl App<'_> {
             demo: self.state.demo,
             pairs: std::mem::take(&mut self.state.pairs),
             current: self.state.current.take(),
-            session: self.state.session.retry(status),
+            session: Session::new(status, false),
             microphone: self.state.microphone.released(),
             ..Default::default()
         };

@@ -9,7 +9,11 @@ impl App<'_> {
         self.state.duck = prefs.duck;
         self.state.history_enabled = prefs.history && self.state.current.is_some();
         self.state.popup = prefs.popup;
-        self.state.session.set_alerts(prefs.alerts);
+        self.state.session.alerts = prefs.alerts;
+        // Notices start over once they are turned on again.
+        if !prefs.alerts {
+            self.pair_restore().alerts = Default::default();
+        }
         self.state.restore = prefs.preset.is_some();
         self.state.remembered_hd = prefs.remembered_hd;
         self.apply_saved_controls(prefs.microphone_side);

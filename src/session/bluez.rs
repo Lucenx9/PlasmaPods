@@ -116,9 +116,6 @@ impl App<'_> {
     pub(super) fn use_pairs(&mut self, pairs: Option<Vec<Pair>>) -> Option<bluer::Device> {
         let powered = pairs.is_some();
         self.state.pairs = pairs.unwrap_or_default();
-        // Keep each app rule's manual override for the lifetime of its Bluetooth connection.
-        self.pair_restore().inactive_trigger = std::mem::take(&mut self.trigger);
-        self.pair_restore().inactive_alerts = std::mem::take(&mut self.state.session.thresholds);
         self.restore.observe(&self.state.pairs);
         let preferred = self.restore.refreshing.as_ref().or(self.preferred.as_ref());
         let chosen = self
@@ -131,16 +128,10 @@ impl App<'_> {
                 [one] => Some(one),
                 _ => None,
             });
-        let active = chosen.filter(|p| p.connected);
-        let device = active.and_then(|pair| pair.device.clone());
-        self.trigger = active
-            .map(|pair| std::mem::take(&mut self.restore.pair(Some(&pair.id)).inactive_trigger))
-            .unwrap_or_default();
-        let current = chosen.map(|p| p.id.clone());
-        let alerts = active
-            .map(|pair| std::mem::take(&mut self.restore.pair(Some(&pair.id)).inactive_alerts))
-            .unwrap_or_default();
-        self.state.current = current;
+        let device = chosen
+            .filter(|p| p.connected)
+            .and_then(|pair| pair.device.clone());
+        self.state.current = chosen.map(|p| p.id.clone());
         let name = chosen.map(|p| p.name.clone()).unwrap_or_default();
         let status = match (powered, self.state.pairs.len()) {
             (false, _) => "radio",
@@ -149,8 +140,6 @@ impl App<'_> {
             _ => "multiple",
         };
         self.reset(status);
-        // Applying another pair's alert preference may have rearmed the thresholds.
-        self.state.session.thresholds = alerts;
         self.state.name = name;
         self.apply_preferences();
         device

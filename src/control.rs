@@ -46,15 +46,12 @@ pub struct Session {
     warnings: Vec<Warning>,
     #[serde(skip)]
     save_errors: BTreeMap<String, (u8, String)>,
-    #[serde(skip)]
-    pub thresholds: crate::battery::Alerts,
     pub alerts: bool,
 }
 
 pub struct Event {
     pub pause: bool,
     pub connected: bool,
-    pub low_charge: Option<u8>,
     pub mode: Option<u8>,
 }
 
@@ -64,26 +61,6 @@ impl Session {
             status,
             pause,
             ..Default::default()
-        }
-    }
-
-    pub fn set_alerts(&mut self, enabled: bool) {
-        if enabled != self.alerts {
-            self.rearm_alerts();
-            self.alerts = enabled;
-        }
-    }
-
-    pub fn rearm_alerts(&mut self) {
-        self.thresholds = Default::default();
-    }
-
-    // A control channel retry clears Readings but does not cross a battery threshold.
-    pub fn retry(&mut self, status: &'static str) -> Self {
-        Self {
-            alerts: self.alerts,
-            thresholds: std::mem::take(&mut self.thresholds),
-            ..Self::new(status, false)
         }
     }
 
@@ -213,13 +190,7 @@ impl Session {
                 self.warn(Warning::ModeChanged);
             }
         }
-        let low_charge = if self.alerts && frame.starts_with(&[4, 0, 4, 0, 4, 0]) {
-            self.thresholds.update(&self.device)
-        } else {
-            None
-        };
         Some(Event {
-            low_charge,
             connected,
             mode,
             pause: self.pause && before > self.device.worn,
