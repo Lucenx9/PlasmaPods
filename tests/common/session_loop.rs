@@ -507,3 +507,100 @@ async fn a_live_session_follows_the_catalog_and_the_audio_monitor() -> Result<()
     })
     .await
 }
+
+#[tokio::test]
+async fn a_mode_confirmed_by_the_next_control_channel_is_saved() -> Result<()> {
+    let saved = |prefs: &mut crate::preferences::Preferences| {
+        prefs.remember_control(ADDRESS.into(), "mode", 3);
+    };
+    run(saved, async |desktop| {
+        let airpods = desktop.airpods().await?;
+        airpods.report(&identity()).await?;
+        airpods.report(&reading("mode", 3)).await?;
+        desktop.shows("/device/settings/mode", json!(3)).await?;
+
+        // The channel closes before the AirPods confirm the choice.
+        desktop.set("remember.mode", 2).await?;
+        assert_eq!(airpods.written().await?, ("mode", 2));
+        airpods.report(&[]).await?;
+        desktop.shows("/status", json!("unavailable")).await?;
+        let airpods = desktop.airpods().await?;
+        airpods.report(&identity()).await?;
+        airpods.report(&reading("mode", 2)).await?;
+        desktop.shows("/savedControls/mode", json!(2)).await?;
+
+        // Refresh controls while the mode and another choice are unconfirmed.
+        desktop.set("remember.mode", 4).await?;
+        assert_eq!(airpods.written().await?, ("mode", 4));
+        desktop.set("remember.press", 1).await?;
+        assert_eq!(airpods.written().await?, ("press", 1));
+        desktop.shows("/canRefresh", json!(true)).await?;
+        desktop.set("refreshOne", 1).await?;
+        let airpods = desktop.airpods().await?;
+        airpods.report(&identity()).await?;
+        airpods.report(&reading("mode", 4)).await?;
+        desktop.shows("/savedControls/mode", json!(4)).await?;
+
+        // A choice that never reached the AirPods is not saved.
+        desktop.set("remember.mode", 2).await?;
+        assert_eq!(airpods.written().await?, ("mode", 2));
+        airpods.report(&[]).await?;
+        desktop.shows("/status", json!("unavailable")).await?;
+        let airpods = desktop.airpods().await?;
+        airpods.report(&identity()).await?;
+        for mode in [4, 2] {
+            airpods.report(&reading("mode", mode)).await?;
+            desktop.shows("/device/settings/mode", json!(mode)).await?;
+            desktop.shows("/savedControls/mode", json!(4)).await?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn selecting_a_pair_that_left_unnoticed_starts_a_new_connection() -> Result<()> {
+    let saved = |prefs: &mut crate::preferences::Preferences| {
+        prefs.remember_control(ADDRESS.into(), "mode", 3);
+        prefs
+            .update(Some("00:11:22:33:44:66".into()), "popup", 0)
+            .unwrap();
+    };
+    run(saved, async |desktop| {
+        let other = Headset {
+            alias: "Other",
+            connected: true,
+        };
+        desktop.bluez.object_server().at(OTHER, other).await?;
+        let airpods = desktop.airpods().await?;
+        airpods.report(&identity()).await?;
+        airpods.report(&reading("mode", 3)).await?;
+        desktop.shows("/pairs/1/connected", json!(true)).await?;
+        desktop.shows("/device/settings/mode", json!(3)).await?;
+        desktop.set("remember.mode", 2).await?;
+        assert_eq!(airpods.written().await?, ("mode", 2));
+        let state: Value = serde_json::from_str(&desktop.state.borrow().json)?;
+        let select = |desktop: &Desktop, index: usize| {
+            let (mut req, reply) = request("select", 0);
+            req.target.clone_from(&desktop.state.borrow().current);
+            req.text = state["pairs"][index]["id"].as_str().map(str::to_owned);
+            assert!(desktop.actions.try_send(req).is_ok());
+            reply
+        };
+        timeout(LIMIT, select(desktop, 1)).await???;
+        desktop.airpods().await?;
+        desktop.shows("/name", json!("Other")).await?;
+        // The pair leaves while the service talks to the other one. No signal
+        // reports it.
+        let server = desktop.bluez.object_server();
+        let mine = server.interface::<_, Headset>(HEADSET).await?;
+        mine.get_mut().await.connected = false;
+        timeout(LIMIT, select(desktop, 0)).await???;
+        let airpods = desktop.airpods().await?;
+        airpods.report(&identity()).await?;
+        airpods.report(&reading("mode", 2)).await?;
+        assert_eq!(airpods.written().await?, ("mode", 3));
+        Ok(())
+    })
+    .await
+}
