@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With more than one pair, the name at the top of the panel is as large and bold as with a single pair. Long names keep the number that tells identical pairs apart ([#401](https://github.com/Lucenx9/PlasmaPods/pull/401)).
 - Speaking while an app uses the AirPods as a headset no longer lowers the call volume, which could stay low in later calls. **During conversations** changes the volume of the stereo output only ([#398](https://github.com/Lucenx9/PlasmaPods/pull/398)).
 - A listening mode chosen just before **Refresh controls** or a brief loss of the AirPods controls is remembered once the AirPods confirm it ([#397](https://github.com/Lucenx9/PlasmaPods/pull/397)).
 - In **Audio and playback**, hidden controls ignore keystrokes and releasing a press after a service restart no longer opens the microphone menu ([#386](https://github.com/Lucenx9/PlasmaPods/pull/386)).

@@ -135,8 +135,7 @@ TestCase {
         verify(waitForPolish(panel.Window.window))
         const picker = findChild(panel, "pairPicker")
         verify(picker.visible)
-        const text = picker.contentItem
-        const titleX = text.mapToItem(panel, text.leftPadding, 0).x
+        const titleX = picker.title.mapToItem(panel, 0, 0).x
         const mode = findChild(panel, "mode1")
         fuzzyCompare(titleX, mode.mapToItem(panel, 0, 0).x, 1)
     }

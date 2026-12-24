@@ -22,6 +22,33 @@ Picker {
         currentIndex < 0 ? api.translate("Choose AirPods") : api.pairName(currentIndex)
     font.bold: api.ready
     font.pixelSize: api.ready ? 17 : 14
+    // Plasma's style paints the text itself, ignoring font, and other styles cut long names
+    // before the pair number. As a title, replace that text with a label.
+    readonly property alias title: title
+    Binding { target: picker.contentItem; property: "visible"; value: false; when: picker.flat }
+    Binding {
+        target: picker.background
+        property: "text"
+        value: ""
+        when: picker.flat && picker.paintsText
+    }
+    // The background is created on demand. Reading it in the binding above would loop.
+    property bool paintsText: false
+    Component.onCompleted: paintsText = "text" in background
+    QQC.Label {
+        id: title
+        visible: picker.flat
+        anchors.fill: parent
+        anchors.leftMargin: 6
+        // Leave room for the style's menu arrow.
+        anchors.rightMargin: height
+        verticalAlignment: Text.AlignVCenter
+        font: picker.font
+        text: picker.displayText
+        textFormat: Text.PlainText
+        elide: Text.ElideMiddle
+        Accessible.ignored: true
+    }
     delegate: QQC.ItemDelegate {
         id: row
         required property int index
