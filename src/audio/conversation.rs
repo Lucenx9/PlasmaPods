@@ -64,6 +64,11 @@ impl Fade {
         Self::begin(sink, Level::Cap(limit))
     }
     fn begin(sink: &Sink, level: Level) -> Option<Self> {
+        // Apple lowers media here, not calls. Only the headset profile is mono, and the
+        // stereo output can replace it before its volume could be restored.
+        if sink.channel_map.as_deref() == Some("mono") {
+            return None;
+        }
         let original = sink.raw?;
         let expected = original[0].max(original[1]);
         // Manual changes can lower amplified audio, but never restore it automatically.
