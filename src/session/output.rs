@@ -26,19 +26,26 @@ impl App<'_> {
         }
     }
 
+    fn update_wear_state(&mut self, before: Option<u8>, worn: Option<u8>) {
+        let changed = before != worn;
+        if changed {
+            // A session can be ready before it reports wear. Keep the pair through retries until then.
+            self.restore.refreshing = None;
+        }
+        // Inserting the second AirPod leaves the same conversation in progress.
+        if changed && (before, worn) != (Some(1), Some(2)) {
+            self.playback.cancel_conversation();
+        }
+    }
+
     pub(super) async fn wear_change(
         &mut self,
         address: bluer::Address,
         before: Option<u8>,
         pause: bool,
     ) {
-        let device = &self.state.session.device;
-        let worn = device.worn;
-        if before != worn {
-            // A session can be ready before it reports wear. Keep the pair through retries until then.
-            self.restore.refreshing = None;
-            self.playback.cancel_conversation();
-        }
+        let worn = self.state.session.device.worn;
+        self.update_wear_state(before, worn);
         let policy = audio::PausePolicy {
             enabled: pause,
             resume: self.state.resume,
@@ -46,10 +53,12 @@ impl App<'_> {
         };
         let change = match (before, worn) {
             // An AirPod in its case no longer holds back the worn one.
-            _ if policy.resume && device.other_in_case() => Some(audio::Wear::Reinserted {
-                worn: 1,
-                in_case: true,
-            }),
+            _ if policy.resume && self.state.session.device.other_in_case() => {
+                Some(audio::Wear::Reinserted {
+                    worn: 1,
+                    in_case: true,
+                })
+            }
             // Only a pause retained across a refresh can resume on the first report.
             (None, Some(count)) if policy.resume => Some(audio::Wear::Reinserted {
                 worn: count,
@@ -64,7 +73,11 @@ impl App<'_> {
     }
 
     pub(super) fn sync_audio(&mut self, sink: Option<&Sink>) {
-        self.state.default_output = sink.is_some_and(|s| s.default_output);
+        // A failed default query says nothing about the live volume or mute state.
+        self.state.default_output = match sink {
+            Some(output) => output.default_output.unwrap_or(self.state.default_output),
+            None => false,
+        };
         self.state.volume = sink.map(|s| s.volume);
         self.state.muted = sink.is_some_and(|s| s.muted);
         self.state.codec = sink.map(|s| s.codec.clone()).unwrap_or_default();

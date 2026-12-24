@@ -100,7 +100,7 @@ pub struct Sink {
     pub stereo_a2dp: bool,
     pub playback: &'static str,
     pub muted: bool,
-    pub default_output: bool,
+    pub default_output: Option<bool>,
 }
 
 // pactl accepts positional volumes. JSON object order need not match the output.
@@ -145,7 +145,7 @@ impl Sink {
         if let Some(sink) = &mut sink
             && let Ok(name) = pactl(&["get-default-sink"]).await
         {
-            sink.default_output = name.trim_ascii() == sink.name.as_bytes();
+            sink.default_output = Some(name.trim_ascii() == sink.name.as_bytes());
         }
         Ok(sink)
     }
@@ -189,7 +189,7 @@ impl Sink {
             index: sink["index"].as_u64()?,
             name: sink["name"].as_str()?.into(),
             volume: volume.min(100) as u8,
-            default_output: false,
+            default_output: None,
             muted: sink["mute"].as_bool()?,
             codec: props["api.bluez5.codec"]
                 .as_str()

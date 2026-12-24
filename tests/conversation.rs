@@ -138,13 +138,13 @@ async fn exercise() -> Result<()> {
     fs::write("volume", "40000\n")?;
     fs::write("default", "alsa_output.builtin\n")?;
     let sink = Sink::monitored(pair).await?.context("missing")?;
-    assert!(!sink.default_output);
+    assert_eq!(sink.default_output, Some(false));
     assert!(sink.set("output", 0).await.is_err());
     assert!(Sink::find("00:11:22:33:44:56".parse()?).await.is_err());
     assert_eq!(fs::read_to_string("default")?, "alsa_output.builtin\n");
     sink.set("output", 1).await?;
     let sink = Sink::monitored(pair).await?.context("missing")?;
-    assert!(sink.default_output);
+    assert_eq!(sink.default_output, Some(true));
     check_change_during_route_check(pair, "Pause").await?;
     check_change_during_route_check(pair, "Next").await?;
     check_moved_player(pair).await?;
