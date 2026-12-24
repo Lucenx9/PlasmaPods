@@ -260,3 +260,50 @@ async fn ticket_steps() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn speech_resume_survives_inserting_the_second_airpod() -> Result<()> {
+    pulse::isolated(speech_resume)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn speech_resume() -> Result<()> {
+    for insert_second in [false, true] {
+        let (_daemon, _player, bus, mut calls) = mpris::setup(true).await?;
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        app.preference("duckMode", 2)?;
+        app.preference("duckResume", 1)?;
+        app.control("conversation", 1, None).await?;
+        std::fs::write("volume", "40000\n")?;
+        pulse::music_stream(false)?;
+        app.start_conversation("00:11:22:33:44:55".parse()?);
+        report_positions(&mut app, [0, 1]).await;
+        assert_eq!(app.state.session.device.worn, Some(1));
+
+        let speech = |status| [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
+        app.conversation_event(&speech(1)).await;
+        assert_eq!(calls.try_recv()?, "Pause");
+        pulse::music_stream(true)?;
+        report_positions(&mut app, if insert_second { [0, 0] } else { [0, 1] }).await;
+        assert_eq!(
+            app.state.session.device.worn,
+            Some(if insert_second { 2 } else { 1 })
+        );
+        assert!(
+            calls.try_recv().is_err(),
+            "unexpected playback before end of speech"
+        );
+        app.conversation_event(&speech(6)).await;
+        let result = timeout(Duration::from_millis(500), calls.recv())
+            .await
+            .ok()
+            .flatten();
+        assert_eq!(
+            result,
+            Some("Play"),
+            "second AirPod inserted: {insert_second}"
+        );
+    }
+    Ok(())
+}
