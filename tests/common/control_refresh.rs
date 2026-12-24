@@ -80,6 +80,36 @@ async fn a_change_the_airpods_may_never_report_needs_a_reading_first() -> Result
     Ok(())
 }
 
+// On these AirPods a second write would only turn a confirmed setting into an unconfirmed one.
+#[tokio::test]
+async fn choosing_a_confirmed_value_again_saves_it_without_a_write() -> Result<()> {
+    if control_saving::private_store().await?.is_none() {
+        return Ok(());
+    }
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3047").unwrap());
+    app.state.demo = false;
+    app.state
+        .session
+        .report(&[4, 0, 4, 0, 9, 0, 0x17, 1, 0, 0, 0])
+        .unwrap();
+    app.pair_restore().waiting.insert("press".into(), 2);
+
+    app.choose_control("press", 1, None).await?;
+    let device = &app.state.session.device;
+    assert_eq!(device.pending_edits.control("press"), None);
+    assert_eq!(app.state.saved_controls.get("press"), Some(&1));
+    assert!(!app.pair_restore().waiting.contains_key("press"));
+
+    // An unanswered change can still take effect, so going back needs a write.
+    app.choose_control("press", 2, None).await?;
+    app.choose_control("press", 1, None).await?;
+    let device = &app.state.session.device;
+    assert_eq!(device.pending_edits.control("press"), Some(1));
+    Ok(())
+}
+
 fn published(app: &App<'_>) -> serde_json::Value {
     serde_json::from_str(&app.tx.borrow().json).unwrap()
 }
