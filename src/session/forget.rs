@@ -61,7 +61,7 @@ impl App<'_> {
     }
 
     async fn clear_session_choices(&mut self, link: Option<&Link>) {
-        self.state.save_pending_mode = None;
+        self.pair_restore().save_pending_mode = None;
         self.state.session.clear_save_errors();
         self.state.session.resolve(Warning::ModeRestore);
         self.resolve_replay_warning();

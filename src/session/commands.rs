@@ -21,8 +21,12 @@ impl App<'_> {
 
     async fn select(&mut self, req: &Request) -> Result<()> {
         let pair = self.pair(req.text.as_deref())?;
-        pair.connect().await?;
-        self.preferred = Some(pair.id.clone());
+        let id = pair.id.clone();
+        if pair.connect().await? {
+            // The catalog can miss that an inactive pair left and came back.
+            self.restore.rearm(&id);
+        }
+        self.preferred = Some(id);
         self.restore.refreshing = None;
         Ok(())
     }
@@ -58,7 +62,7 @@ impl App<'_> {
                 self.disconnect(&device).await
             }
             "connect" if self.state.session.status == "offline" => {
-                self.pair(req.target.as_deref())?.connect().await
+                self.pair(req.target.as_deref())?.connect().await.map(drop)
             }
             "language" | "indicator" => self.preference(&req.key, req.value),
             "refresh" => Ok(()),
@@ -258,7 +262,7 @@ impl App<'_> {
             if !self.state.session.needs_mode(value) {
                 // Only choosing the current Reading supersedes an expired save.
                 if self.state.session.pending_mode().is_none() {
-                    self.state.save_pending_mode = None;
+                    self.pair_restore().save_pending_mode = None;
                 }
                 self.state.session.keep_mode();
                 return Ok(());
@@ -266,10 +270,10 @@ impl App<'_> {
             self.state.session.ensure_mode_idle()?;
         }
         send(&frame).await.context("Could not send command")?;
-        if key == "mode" {
-            self.state.save_pending_mode = None;
-        }
         let restore = self.pair_restore();
+        if key == "mode" {
+            restore.save_pending_mode = None;
+        }
         // Any write that goes out replaces a saved choice still waiting to be restored.
         restore.waiting.remove(key);
         if key == "stem" {

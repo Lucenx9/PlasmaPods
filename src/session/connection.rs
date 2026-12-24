@@ -121,6 +121,9 @@ pub(super) struct Restore {
 pub(super) struct PairRestore {
     /// The saved mode was sent or already matched, or an explicit choice replaced it.
     pub(super) mode_done: bool,
+    /// An explicit mode to save once a Reading confirms it. A new control channel
+    /// can bring that Reading.
+    pub(super) save_pending_mode: Option<u8>,
     /// The saved microphone side was sent, already matched or was replaced.
     pub(super) microphone_done: bool,
     /// The other controls had their turn. Later AACP sessions send only `waiting`.

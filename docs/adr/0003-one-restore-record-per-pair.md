@@ -10,13 +10,13 @@ That progress used to be split between maps kept for the Bluetooth connection an
 - **`failed`** names the controls in `waiting` that failed to send. Their warning stays while they wait, even if a permission goes away or the AACP session is retried. A control that never failed waits without a warning.
 - **`microphone_done`** covers the saved microphone side. A failed side waits for the next AACP session. A matching Reading or a new choice ends that retry.
 - **`mode_done`** covers the saved mode. The mode waits for its Reading and permissions and for a short settling interval, so it is not in `waiting`. It is done once the write goes out, the Reading already matches or an explicit choice replaces it. A failed write leaves it due.
+- **`save_pending_mode`** is a mode the user chose that is saved only when a Reading confirms it. It says nothing about what to restore, but it lasts as long. A Reading from a new AACP session on the same Bluetooth connection can still confirm the choice.
 
 `Startup` keeps only what ends with the AACP session: its timers, the subscription and the HD microphone restore.
 
 ## Kept separate
 
 - A **Pending edit** starts when a write goes out, which is where a restore ends ([ADR-0002](0002-session-owns-pending-edits.md)).
-- `save_pending_mode` says whether to save a mode the user chose, not whether to restore one.
 - `Trigger.blocked` is an app rule waiting for its mode. It follows the playing application and can be retried several times on one connection.
 
 ## Consequences
