@@ -106,8 +106,8 @@ impl LinkRetry {
 }
 
 // Bluetooth sessions outlive AACP sockets. Only a new connection can apply a
-// preset, replay saved controls over changes made since the last replay or
-// announce the pair again (ADR-0003).
+// preset, replay saved controls over changes made since the last replay, drop
+// a manual choice that overrides an app rule or repeat a notice (ADR-0003).
 #[derive(Default)]
 pub(super) struct Restore {
     adapter: Option<String>,
@@ -138,9 +138,10 @@ pub(super) struct PairRestore {
     /// Consent for stem presses is local. No Reading returns it after an AACP retry.
     pub(super) stem: bool,
     pub(super) noticed: bool,
-    /// The app rule state while another pair is active.
-    pub(super) inactive_trigger: Trigger,
-    pub(super) inactive_alerts: plasmapods::Alerts,
+    /// The app rule and the manual choice that overrides it. It is not a restore.
+    pub(super) trigger: Trigger,
+    /// The low battery notices already shown.
+    pub(super) alerts: plasmapods::Alerts,
 }
 
 impl PairRestore {
@@ -219,12 +220,9 @@ impl App<'_> {
         retry: &mut LinkRetry,
     ) -> Result<()> {
         let restore = std::mem::take(&mut self.restore);
-        let trigger = std::mem::take(&mut self.trigger);
         let current = self.state.current.take();
-        let session = self.state.session.retry("radio");
         retry.attempt(self.retry_bluez(error)).await?;
-        (self.restore, self.trigger, self.state.current) = (restore, trigger, current);
-        self.state.session = session;
+        (self.restore, self.state.current) = (restore, current);
         Ok(())
     }
 
@@ -283,10 +281,8 @@ impl App<'_> {
     fn reset_connection_state(&mut self) {
         if let Some(id) = self.state.current.as_deref() {
             self.restore.rearm(id);
-            self.state.session.rearm_alerts();
             self.restore.refreshing = None;
             self.playback.cancel_resume();
-            self.trigger = Default::default();
         }
     }
 
@@ -674,13 +670,16 @@ mod tests {
         app.state.demo = false;
         let first = Pair::simulated(0, plasmapods::Model::lookup("A3048").unwrap());
         app.use_pairs(Some(vec![first.clone()]));
-        app.trigger.change(Some("music".into()));
+        app.pair_restore().trigger.change(Some("music".into()));
         let mut offline = first.clone();
         offline.connected = false;
         assert!(!app.refresh_pairs(Ok(Some(vec![offline]))));
         // Connected again by the time the outer loop refreshes the catalog.
         app.use_pairs(Some(vec![first]));
-        assert_eq!(app.trigger.change(Some("music".into())), Some("music"));
+        assert_eq!(
+            app.pair_restore().trigger.change(Some("music".into())),
+            Some("music")
+        );
         Ok(())
     }
 
@@ -699,8 +698,8 @@ mod tests {
             let mut app = app(&bus);
             app.state.demo = false;
             app.state.current = Some(first.id.clone());
-            app.trigger.change(music());
-            app.trigger.manual();
+            app.pair_restore().trigger.change(music());
+            app.pair_restore().trigger.manual();
             claim(&mut app.restore, &first.id);
             claim(&mut app.restore, &second.id);
             app.preferred = Some(second.id.clone());
@@ -715,7 +714,10 @@ mod tests {
             assert!(!claim(&mut app.restore, &second.id));
             app.preferred = Some(first.id.clone());
             app.select_link(pairs(), &mut retry);
-            assert_eq!(app.trigger.change(music()), reconnected.then_some("music"));
+            assert_eq!(
+                app.pair_restore().trigger.change(music()),
+                reconnected.then_some("music")
+            );
             assert_eq!(claim(&mut app.restore, &first.id), reconnected);
         }
         Ok(())
@@ -728,7 +730,7 @@ mod tests {
         app.state.current = Some("demo-0".into());
         claim(&mut app.restore, "demo-0");
         claim(&mut app.restore, "demo-1");
-        app.trigger.change(Some("music".into()));
+        app.pair_restore().trigger.change(Some("music".into()));
         let (tx, rx) = tokio::sync::mpsc::channel(1);
         app.rx = rx;
         let mut state = app.tx.subscribe();
@@ -748,7 +750,10 @@ mod tests {
         app.sync_restore(&mut retry).await?;
         assert!(claim(&mut app.restore, "demo-0"));
         assert!(!claim(&mut app.restore, "demo-1"));
-        assert_eq!(app.trigger.change(Some("music".into())), Some("music"));
+        assert_eq!(
+            app.pair_restore().trigger.change(Some("music".into())),
+            Some("music")
+        );
         Ok(())
     }
 
@@ -789,11 +794,12 @@ mod tests {
         app.state
             .simulate(plasmapods::Model::lookup("A3048").unwrap());
         app.state.demo = false;
-        app.trigger.failed = Some(crate::preferences::Preset::capture(&app.state.session)?);
+        app.pair_restore().trigger.failed =
+            Some(crate::preferences::Preset::capture(&app.state.session)?);
         app.reset("sync");
         assert_eq!(shown_error(&mut app), "Could not apply listening profile");
         app.sync_restore(&mut retry).await?;
-        assert!(app.trigger.failed.is_none());
+        assert!(app.pair_restore().trigger.failed.is_none());
         assert_eq!(shown_error(&mut app), "");
         Ok(())
     }
@@ -952,6 +958,26 @@ mod tests {
         let mut startup = Startup::default();
         app.replay_saved(Some(link), &mut startup).await;
         app.restore_listening(&mut startup, Some(link)).await;
+    }
+
+    #[tokio::test]
+    async fn a_live_battery_report_spends_its_notice() -> Result<()> {
+        let Some((bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+        let mut app = app(&bus);
+        ready_pair(&mut app, plasmapods::Model::lookup("A3048").unwrap());
+        app.preference("alerts", 1)?;
+        app.state.demo = false;
+        let (link, _peer) = Link::local(device)?;
+        let mut low = [4, 0, 4, 0, 4, 0, 1, 2, 1, 20, 2, 0];
+        app.handle_frame(&link, &mut low, &mut Startup::default())
+            .await?;
+        assert_eq!(app.low_charge(&low), None);
+        app.pair_restore().alerts = Default::default();
+        assert_eq!(app.low_charge(&low), Some(20));
+        Ok(())
     }
 
     #[tokio::test]

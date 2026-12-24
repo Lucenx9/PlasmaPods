@@ -45,7 +45,7 @@ impl App<'_> {
 
     // A failed rule is not retried, but its settings can still be chosen on the AirPods.
     pub(super) fn settle_rule(&mut self) {
-        let Some(preset) = self.trigger.failed else {
+        let Some(preset) = self.pair_restore().trigger.failed else {
             return;
         };
         let session = &self.state.session;
@@ -58,13 +58,14 @@ impl App<'_> {
             !session.device.supports(&key) || session.device.settings.contains_key(key.as_str())
         });
         if reported && preset.profile_changes(&session.device).is_empty() {
-            self.trigger.failed = None;
+            self.pair_restore().trigger.failed = None;
         }
     }
 
     pub(super) fn cancel_rule(&mut self) {
-        self.trigger.blocked = None;
-        self.trigger.failed = None;
+        let trigger = &mut self.pair_restore().trigger;
+        trigger.blocked = None;
+        trigger.failed = None;
     }
 
     pub(super) async fn edit_profile(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
@@ -93,21 +94,23 @@ impl App<'_> {
             "profileRule" => profiles.bind(req.text.as_deref().context("Invalid value")?)?,
             _ => anyhow::bail!("Command unavailable"),
         }
-        let newly_assigned = self.trigger.newly_assigned(&self.state.profiles, profiles);
-        let rule_changed = self.trigger.rule_changed(&self.state.profiles, profiles);
+        let trigger = &self.restore.pair(self.state.current.as_deref()).trigger;
+        let newly_assigned = trigger.newly_assigned(&self.state.profiles, profiles);
+        let rule_changed = trigger.rule_changed(&self.state.profiles, profiles);
         self.commit_preferences(next)?;
         // Editing another profile leaves the current app's rule waiting.
         if rule_changed {
             self.cancel_rule();
         }
         if newly_assigned {
-            self.trigger = Default::default();
+            self.pair_restore().trigger = Default::default();
         }
         Ok(())
     }
 
     fn new_app_rule(&mut self, app: Option<String>) -> Option<crate::preferences::Preset> {
-        let app = self.trigger.change(app)?;
+        let trigger = &mut self.restore.pair(self.state.current.as_deref()).trigger;
+        let app = trigger.change(app)?;
         let rule = self.state.profiles.for_app(app);
         // A different app cancels the previous retry even if it has no rule.
         self.cancel_rule();
@@ -122,10 +125,11 @@ impl App<'_> {
     ) {
         let playing = app.is_some();
         let rule = self.new_app_rule(app);
-        let Some(preset) = rule.or(self.trigger.blocked.filter(|_| playing)) else {
+        let trigger = &mut self.pair_restore().trigger;
+        let Some(preset) = rule.or(trigger.blocked.filter(|_| playing)) else {
             return;
         };
-        self.trigger.blocked = None;
+        trigger.blocked = None;
         let preset = preset.without_pending(&self.state.session.device.pending_edits);
         if self.apply_preset(preset, link).await.is_ok() {
             if let Some(startup) = startup {
@@ -139,8 +143,9 @@ impl App<'_> {
     fn rule_failed(&mut self, preset: crate::preferences::Preset) {
         // Never retry a failed write or a rule that met a pending manual mode.
         let blocked = self.state.session.pending_mode().is_none() && !self.mode_available(preset);
-        self.trigger.blocked = blocked.then_some(preset);
-        self.trigger.failed = (!blocked).then_some(preset);
+        let trigger = &mut self.pair_restore().trigger;
+        trigger.blocked = blocked.then_some(preset);
+        trigger.failed = (!blocked).then_some(preset);
     }
 }
 

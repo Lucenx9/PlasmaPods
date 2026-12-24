@@ -253,16 +253,16 @@ fn ear_reports_keep_primary_and_secondary_positions_without_guessing_sides() {
 #[test]
 fn optimized_charge_holds_the_level_without_a_low_charge_warning() {
     let mut session = Session::new("sync", false);
-    session.set_alerts(true);
+    let mut alerts = Alerts::default();
     let status = |component, value, state| [4, 0, 4, 0, 4, 0, 1, component, 1, value, state, 0];
-    let event = session.report(&status(4, 19, 5)).unwrap();
+    session.report(&status(4, 19, 5)).unwrap();
     assert_eq!(session.device.levels[0], Some(19));
-    assert_eq!(event.low_charge, None);
+    assert_eq!(alerts.update(&session.device), None);
     session.report(&status(8, 80, 5)).unwrap();
     let state = serde_json::to_value(&session.device).unwrap();
     assert_eq!(state["optimized"], serde_json::json!([true, false, true]));
-    let event = session.report(&status(4, 19, 2)).unwrap();
-    assert_eq!(event.low_charge, Some(19));
+    session.report(&status(4, 19, 2)).unwrap();
+    assert_eq!(alerts.update(&session.device), Some(19));
     session.report(&status(8, 101, 5)).unwrap();
     assert_eq!(session.device.levels[2], None);
     let state = serde_json::to_value(&session.device).unwrap();
