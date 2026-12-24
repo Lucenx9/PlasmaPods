@@ -169,6 +169,25 @@ TestCase {
         verify(!unavailable.visible)
         compare(page.serials.length, 0)
     }
+    function test_serial_numbers_before_pair_snapshot_data() {
+        return [{tag: "same"}, {tag: "switched", switched: true}, {tag: "closed", closed: true},
+                {tag: "invalid", invalid: true}, {tag: "skipped pair change", revision: 2}]
+    }
+    function test_serial_numbers_before_pair_snapshot(data) {
+        const toggle = findChild(page, "serialToggle")
+        toggle.clicked()
+        respond({value: '["FIXTURE"]'})
+        compare(page.serials.length, 0)
+        compare(commands[1], [""])
+        if (data.closed) {
+            page.visible = false
+            page.visible = true
+        }
+        const snapshot = {status: "ready", current: data.switched ? "demo-1" : "demo-0", revision: data.revision}
+        respond({value: data.invalid ? "" : JSON.stringify(snapshot)})
+        const stale = data.switched || data.invalid || data.revision
+        compare(page.serials, data.closed ? [] : stale ? [null] : ["FIXTURE"])
+    }
     function test_reopen_ignores_late_serial_numbers() {
         findChild(page, "serialToggle").clicked()
         const serialReply = respond
@@ -245,6 +264,17 @@ TestCase {
         verify(page.awaitingName)
         compare(page.sentName, "New")
         report("New")
+        compare(page.sentName, "")
+    }
+    function test_reverted_name_skipped_by_wait() {
+        rename("New")
+        respond({value: "11"})
+        rename("Old")
+        respond({value: "12"})
+        bridge.state = Object.assign({}, bridge.state, {revision: 12})
+        verify(!page.awaitingName)
+        bridge.state = Object.assign({}, bridge.state, {revision: 13, name: "Changed elsewhere"})
+        verify(!page.awaitingName)
         compare(page.sentName, "")
     }
     function test_confirmed() {

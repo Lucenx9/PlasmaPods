@@ -10,6 +10,7 @@ ColumnLayout {
     property int requestId: 0
     readonly property int session: api.pickerSession
     readonly property string reportedName: api.state.name ?? ""
+    property string previousName: ""
     property var renames: []
     readonly property var latestRename: renames[renames.length - 1]
     readonly property string sentName: latestRename?.name ?? ""
@@ -38,8 +39,15 @@ ColumnLayout {
     }
     // Consecutive retries can share a report. New → Old → New needs both New entries.
     onReportedNameChanged: {
+        const previous = previousName
+        previousName = reportedName
         let index = renames.findIndex(request => request.name === reportedName)
-        if (index < 0) return
+        if (index < 0) {
+            // Wait can skip both sides of a completed reversal. A different alias
+            // must not bring back a request that already matched the visible name.
+            if (latestRename?.accepted && sentName === previous) renames = []
+            return
+        }
         while (renames[index]?.name === reportedName) ++index
         renames = renames.slice(index)
     }
@@ -111,9 +119,28 @@ ColumnLayout {
                 details.serials = []
                 return
             }
+            const pair = details.api.current
+            const revision = details.api.revision
             details.api.call("SerialNumbers", [], reply => {
                 if (details.requestId !== id || !details.visible) return
-                details.serials = reply.isError ? [null] : JSON.parse(reply.value)
+                const serials = reply.isError ? [null] : JSON.parse(reply.value)
+                if (!serials.some(sn => sn)) {
+                    details.serials = serials
+                    return
+                }
+                // SerialNumbers has no pair ID. An empty cursor reads the service's
+                // current snapshot immediately, even when the long poll is behind.
+                details.api.call("Wait", [""], state => {
+                    if (details.requestId !== id || !details.visible) return
+                    let snapshot
+                    try {
+                        snapshot = state.isError ? null : JSON.parse(String(state.value))
+                    } catch (error) {
+                        snapshot = null
+                    }
+                    details.serials = snapshot?.current === pair && snapshot.status === "ready" &&
+                        (snapshot.revision ?? 0) === revision ? serials : [null]
+                })
             })
         }
     }

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Panel and notifications** shows shortcut instructions only for AirPods with listening modes. Pressing Space can no longer toggle the hidden mode notification switch ([#384](https://github.com/Lucenx9/PlasmaPods/pull/384)).
 - After a call, the HD microphone stays available if the app briefly reopens the input without receiving audio. It retries once if the app keeps listening ([#380](https://github.com/Lucenx9/PlasmaPods/pull/380)).
 - **AirPods controls** offers **Refresh controls** when a change such as press speed, press and hold, swipe interval or tone volume stays unconfirmed. Before, only reconnecting the AirPods could confirm it ([#381](https://github.com/Lucenx9/PlasmaPods/pull/381)).
+- Device details no longer shows serial numbers for another pair or brings back a completed rename after an external name change ([#390](https://github.com/Lucenx9/PlasmaPods/pull/390)).
 - Holding the mouse button on a picker option while the widget switches pairs or the service restarts no longer changes a setting on release ([#382](https://github.com/Lucenx9/PlasmaPods/pull/382)).
 
 ## [0.1.0-beta.7] - 2026-12-23
