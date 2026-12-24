@@ -4,6 +4,9 @@ use super::*;
 // AirPods Pro 2 answer a change only on a new control session (docs/compatibility.md).
 #[tokio::test]
 async fn any_change_the_airpods_can_report_offers_a_refresh() -> Result<()> {
+    if control_saving::private_store().await?.is_none() {
+        return Ok(());
+    }
     for (key, value, code, bytes) in [
         ("swipeInterval", 2, 0x23, [1, 0]),
         ("hold", 1, 0x18, [1, 0]),

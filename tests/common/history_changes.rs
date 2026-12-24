@@ -96,12 +96,12 @@ fn failed_erasure_preserves_retry_for_an_unloaded_pair() -> Result<()> {
     let cleared = history.view(Some(removable), true, true);
     assert!(!cleared.unavailable && cleared.samples.is_empty());
     for key in blocked {
-        assert!(history.view(Some(key), false, false).unavailable);
+        assert!(history.view(Some(key), false, true).unavailable);
         fs::remove_dir(file(key))?;
     }
     history.erase_from(Ok(tmp.path().to_owned()))?;
     for key in blocked {
-        assert!(!history.view(Some(key), false, false).unavailable);
+        assert!(!history.view(Some(key), false, true).unavailable);
     }
     Ok(())
 }
