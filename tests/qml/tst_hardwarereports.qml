@@ -275,6 +275,7 @@ TestCase {
         verify(field.Accessible.name.endsWith(bridge.translate("widget default")))
         field.activated(0)
         compare(commands, [["demo-0", "remember.press", "0"]])
+        compare(field.Accessible.name, bridge.translate("Press speed"))
         delayedReply({isError: false, value: "2"})
         verify(field.Accessible.name.endsWith(bridge.translate("sent")))
         report({}, {press: undefined}, "demo-0", {press: 0}, {}, 2)

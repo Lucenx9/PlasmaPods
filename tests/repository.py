@@ -63,7 +63,7 @@ print("Promoted release list format passed")
 ui = Path("plasmoid/contents/ui")
 # These open, close or navigate, or sit in a dialog that closes when the pair changes.
 # The panel icon and the service setup do not act on a pair.
-local = {"micPicker", "cancelForget", "eraseData", "preferences"}
+local = {"cancelForget", "eraseData", "preferences"}
 raw = r"^( *)(?:(?:component )?\w+: )?QQC\.\w*(?:Button|CheckBox|Switch)\s*\{(?=([^\n]+\}[ \t]*$|\n.*?^\1\}))"
 unguarded = set()
 for path in set(ui.glob("*.qml")) - {ui / "PanelButton.qml", ui / "StoreSetup.qml"}:

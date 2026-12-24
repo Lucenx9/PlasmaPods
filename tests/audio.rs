@@ -350,14 +350,45 @@ fn a_retried_read_reports_an_unchanged_output() -> Result<()> {
 #[tokio::main(flavor = "current_thread")]
 async fn retried_unchanged_read() -> Result<()> {
     fs::write("volume", "40000\n")?;
+    fs::write("default", "alsa_output.builtin\n")?;
+    fs::write("fail-default", "")?;
     let mut sink = monitor("00:11:22:33:44:55".parse()?);
     timeout(Duration::from_secs(3), sink.wait_for(Output::stereo)).await??;
+    assert!(fs::exists("failed-default")?);
+    assert_eq!(
+        sink.borrow().sink.as_ref().unwrap().default_output,
+        Some(false)
+    );
     // A mixer can undo a widget command before the retry reads the output.
     fs::write("fail-read", "")?;
     fs::write("event", "")?;
     timeout(Duration::from_secs(3), sink.changed()).await??;
     assert!(fs::exists("failed")?);
     assert_eq!(sink.borrow().stereo_losses, 0);
+    Ok(())
+}
+
+#[test]
+fn a_failed_retry_keeps_the_last_partial_stereo_reading() -> Result<()> {
+    pulse::isolated(partial_stereo_read)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn partial_stereo_read() -> Result<()> {
+    fs::write("volume", "40000\n")?;
+    fs::write("default", "alsa_output.builtin\n")?;
+    let mut sink = monitor("00:11:22:33:44:55".parse()?);
+    timeout(Duration::from_secs(3), sink.wait_for(Output::stereo)).await??;
+    fs::write("volume", "32768\n")?;
+    fs::write("fail-default-twice", "")?;
+    fs::write("event", "")?;
+    timeout(Duration::from_secs(3), sink.changed()).await??;
+    assert!(fs::exists("failed")?);
+    let output = sink.borrow();
+    assert_eq!(output.stereo_losses, 0);
+    let current = output.sink.as_ref().context("lost stereo output")?;
+    assert_eq!(current.volume, 50);
+    assert_eq!(current.default_output, None);
     Ok(())
 }
 

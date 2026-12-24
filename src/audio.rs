@@ -29,7 +29,7 @@ pub async fn headset_loopback(address: bluer::Address) -> Result<bool> {
 /// A pair's stereo output, unless it is already suspended.
 pub async fn open_stereo_output(address: bluer::Address) -> Result<Option<u64>> {
     // No other query may follow: the output could be suspended meanwhile.
-    let (sink, _) = read_output(|| Sink::lookup(address)).await?;
+    let (sink, _) = read_output(|| Sink::lookup(address), |_| true).await?;
     Ok(sink
         .filter(|s| s.stereo_a2dp && s.playback != "suspended")
         .map(|s| s.index))
@@ -450,7 +450,8 @@ async fn listen(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<(
 // and no later event is guaranteed to correct it. If retries fail too, the
 // monitor reports the output missing, then restarts and reads it again.
 async fn refresh(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<()> {
-    let (sink, retried) = read_output(|| Sink::monitored(address)).await?;
+    let (sink, retried) =
+        read_output(|| Sink::monitored(address), |s| s.default_output.is_some()).await?;
     // The session may have read back a command's result during the retries. If the
     // output has since changed back, it equals the last one sent here.
     tx.send_if_modified(|output| output.update(sink) || retried);
@@ -458,17 +459,27 @@ async fn refresh(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<
 }
 
 // Reads can fail while the computer is busy. Also returns whether one was retried.
-async fn read_output<F>(read: impl Fn() -> F) -> Result<(Option<Sink>, bool)>
+async fn read_output<F>(
+    read: impl Fn() -> F,
+    complete: impl Fn(&Sink) -> bool,
+) -> Result<(Option<Sink>, bool)>
 where
     F: Future<Output = Result<Option<Sink>>>,
 {
     let mut attempt = 1;
+    let mut partial = None;
     loop {
         match read().await {
+            // The server might not send another event after a failed default query.
+            Ok(Some(sink)) if attempt < 3 && !complete(&sink) => partial = Some(sink),
             Ok(sink) => return Ok((sink, attempt > 1)),
-            Err(error) if attempt == 3 => return Err(error),
-            Err(_) => attempt += 1,
+            // A failed retry cannot invalidate a stereo output we just saw.
+            Err(error) if attempt == 3 => {
+                return partial.map(|sink| (Some(sink), true)).ok_or(error);
+            }
+            Err(_) => {}
         }
+        attempt += 1;
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }

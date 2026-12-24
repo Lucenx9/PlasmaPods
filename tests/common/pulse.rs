@@ -48,6 +48,15 @@ subscribe)
     exec /bin/sleep 30;;
 get-default-sink)
     hold default
+    if test -f fail-default-twice; then
+        if test -f first-default; then : >fail-read; fi
+        : >first-default
+        exit 1
+    fi
+    if test -f fail-default && ! test -f failed-default; then
+        : >failed-default
+        exit 1
+    fi
     read -r name <default
     printf '%s\n' "$name";;
 suspend-sink)
