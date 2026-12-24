@@ -346,16 +346,24 @@ impl Microphone {
         }
     }
 
+    // Both AirPods can come out while a request is queued. A reusable worker then
+    // drops it by itself and asks again once one is worn.
+    fn wants_audio(&self) -> bool {
+        self.worker.as_ref().is_some_and(|worker| {
+            worker.has_consumer() && !(worker.demand.is_some() && *self.unworn.borrow())
+        })
+    }
+
     async fn start(&mut self, link: &impl Transport) {
         // Ignore stale demand and keep the receiver alive for the terminal event.
-        if !self.worker.as_ref().is_some_and(Worker::has_consumer) {
+        if !self.wants_audio() {
             return;
         }
         let postponed = match link.pair() {
             Some(pair) if self.postpone_reopening(pair).await => Some(pair),
             _ => None,
         };
-        if self.worker.as_ref().is_some_and(Worker::has_consumer) {
+        if self.wants_audio() {
             self.request_audio(link).await;
             // A new call takes over the restart. A successful STOP schedules it.
             if self.requested() || !self.uncertain_stop {

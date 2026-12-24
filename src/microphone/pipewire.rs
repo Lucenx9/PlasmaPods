@@ -274,12 +274,14 @@ impl Capture {
         }
     }
 
-    // Only after the decoder has requested audio for a new reader. `serve` waits
-    // for an AirPod to be worn, so any change since then explains the silence, even
-    // if one is back in. Otherwise a source must have worked before, and can retry once.
+    // `serve` waits for an AirPod to be worn, so any change since then explains the
+    // silence, even if one is back in. Otherwise the decoder must have requested
+    // audio, and a source that worked before can retry once.
     fn take_retry(&mut self) -> bool {
-        self.demand.as_ref().is_some_and(|d| d.borrow().is_some())
-            && (self.unworn.has_changed().unwrap_or(false) || std::mem::take(&mut self.can_retry))
+        self.demand.as_ref().is_some_and(|demand| {
+            self.unworn.has_changed().unwrap_or(false)
+                || demand.borrow().is_some() && std::mem::take(&mut self.can_retry)
+        })
     }
 }
 
@@ -312,6 +314,7 @@ async fn transfer(
     let mut decoded = false;
     let mut start = capture.demand.as_ref().map(|_| Arc::<Notify>::default());
     let request = capture.demand.as_ref().zip(start.clone());
+    let unworn = capture.unworn.clone();
     let pump = async {
         let mut block = Zeroizing::new([0; BLOCK]);
         let mut playout = Playout::new(Instant::now());
@@ -320,13 +323,13 @@ async fn transfer(
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             {
-                let next = read_block(&mut pcm, &mut block[..], start.take());
+                let next = read_block(&mut pcm, &mut block[..], start.take(), &unworn);
                 tokio::pin!(next);
                 loop {
                     tokio::select! {
                         biased;
                         result = &mut next => {
-                            let Ok(read) = result else {
+                            let Some(read) = result else {
                                 return Ok(Phase::NoAudio);
                             };
                             read.context("Decoder stopped")?;
@@ -358,15 +361,27 @@ async fn transfer(
     result
 }
 
+// None without audio in time, or if both AirPods come out before START.
 async fn read_block(
-    pcm: &mut tokio::process::ChildStdout,
+    pcm: &mut (impl tokio::io::AsyncRead + Unpin),
     block: &mut [u8],
     start: Option<Arc<Notify>>,
-) -> Result<std::io::Result<usize>, tokio::time::error::Elapsed> {
+    unworn: &watch::Receiver<bool>,
+) -> Option<std::io::Result<usize>> {
     if let Some(started) = start {
-        timeout(START_TIMEOUT, started.notified()).await?;
+        let mut unworn = unworn.clone();
+        let sent = async {
+            tokio::select! {
+                biased;
+                () = started.notified() => true,
+                Ok(()) = unworn.changed() => false,
+            }
+        };
+        if !timeout(START_TIMEOUT, sent).await.unwrap_or(false) {
+            return None;
+        }
     }
-    timeout(PCM_TIMEOUT, pcm.read_exact(block)).await
+    timeout(PCM_TIMEOUT, pcm.read_exact(block)).await.ok()
 }
 
 fn report_startup(result: &Result<Phase>, units_sent: Option<u64>, decoded: bool) {

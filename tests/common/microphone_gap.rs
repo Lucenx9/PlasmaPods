@@ -247,12 +247,37 @@ async fn time_unworn_keeps_the_only_retry() -> Result<()> {
     mic.report_worn(Some(2));
     assert!(capture.take_retry());
     assert!(!capture.take_retry());
-    // The app has left, or an older widget asked for one call only.
-    mic.report_worn(Some(0));
+    // The decoder never got as far as a request. Only a removal explains that.
+    capture.can_retry = true;
     capture.demand.as_ref().unwrap().send_replace(None);
     assert!(!capture.take_retry());
+    mic.report_worn(Some(0));
+    assert!(capture.take_retry());
+    // An older widget asked for one call only.
     capture.demand = None;
     assert!(!capture.take_retry());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_request_queued_before_a_removal_is_dropped() -> Result<()> {
+    let radio = Radio::default();
+    let (mut mic, _packets) = crate::microphone::tests::armed();
+    let (_demand, requested) = watch::channel(Some(Arc::<Notify>::default()));
+    mic.worker.as_mut().unwrap().demand = Some(requested);
+    let unworn = mic.unworn.subscribe();
+    mic.report_worn(Some(0));
+    mic.advance(Phase::Starting, &radio).await;
+    assert!(radio.sent.borrow().is_empty() && !mic.requested());
+    // The worker returns to its silence at once, not after waiting for START.
+    let (_decoder, mut pcm) = tokio::io::duplex(1);
+    let mut block = [0; 2];
+    let start = Some(Arc::default());
+    let read = read_block(&mut pcm, &mut block, start, &unworn);
+    assert!(timeout(Duration::from_secs(1), read).await?.is_none());
+    mic.report_worn(Some(1));
+    mic.advance(Phase::Starting, &radio).await;
+    assert_eq!(*radio.sent.borrow(), [START]);
     Ok(())
 }
 
@@ -272,6 +297,12 @@ async fn the_same_reader_waits_for_an_airpod_to_be_worn() -> Result<()> {
     mic.report_worn(Some(0));
     mic.report_worn(Some(1));
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
+    // Both come out while the next request is queued. It is never sent.
+    assert_eq!(mic.changed().await, Phase::Starting);
+    mic.report_worn(Some(0));
+    mic.advance(Phase::Starting, &radio).await;
+    expect_phase(&mut mic, &radio, Phase::Ready).await?;
+    mic.report_worn(Some(1));
     // Both AirPods come out before the first audio, then during the call.
     for (voice, sent) in [(false, 3), (true, 5), (true, 7)] {
         expect_phase(&mut mic, &radio, Phase::Starting).await?;
