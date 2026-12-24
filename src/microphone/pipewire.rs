@@ -274,12 +274,12 @@ impl Capture {
         }
     }
 
-    // Only after the decoder has requested audio for a new reader. Silence is
-    // expected while neither AirPod is worn. Otherwise a source must have
-    // worked before, and can retry once.
+    // Only after the decoder has requested audio for a new reader. `serve` waits
+    // for an AirPod to be worn, so any change since then explains the silence, even
+    // if one is back in. Otherwise a source must have worked before, and can retry once.
     fn take_retry(&mut self) -> bool {
         self.demand.as_ref().is_some_and(|d| d.borrow().is_some())
-            && (*self.unworn.borrow() || std::mem::take(&mut self.can_retry))
+            && (self.unworn.has_changed().unwrap_or(false) || std::mem::take(&mut self.can_retry))
     }
 }
 

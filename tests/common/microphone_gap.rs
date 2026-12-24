@@ -222,23 +222,38 @@ async fn same_reader_gets_voice_after_a_radio_gap() -> Result<()> {
     check_tone(&recording.await??, 48000)
 }
 
-#[test]
-fn waiting_to_be_worn_keeps_the_only_retry() {
+#[tokio::test]
+async fn time_unworn_keeps_the_only_retry() -> Result<()> {
     let (demand, _) = watch::channel(Some(Arc::default()));
-    let (unworn, state) = watch::channel(true);
-    let mut capture = Capture::new(Some(demand), state);
-    assert!(capture.take_retry(), "silence is expected while unworn");
+    let mic = Microphone::default();
+    let mut capture = Capture::new(Some(demand), mic.unworn.subscribe());
+    assert!(!capture.take_retry(), "nothing explains the silence");
+    // The second time, one is back in before the request times out.
+    for reports in [&[Some(0)][..], &[Some(0), Some(1)]] {
+        capture.unworn.wait_for(|unworn| !unworn).await?;
+        for &worn in reports {
+            mic.report_worn(worn);
+        }
+        assert!(
+            capture.take_retry(),
+            "silence is expected after {reports:?}"
+        );
+        mic.report_worn(Some(1));
+    }
     capture.can_retry = true;
     assert!(capture.take_retry() && capture.can_retry);
-    unworn.send_replace(false);
+    capture.unworn.wait_for(|unworn| !unworn).await?;
+    // The other AirPod changes nothing.
+    mic.report_worn(Some(2));
     assert!(capture.take_retry());
     assert!(!capture.take_retry());
     // The app has left, or an older widget asked for one call only.
-    unworn.send_replace(true);
+    mic.report_worn(Some(0));
     capture.demand.as_ref().unwrap().send_replace(None);
     assert!(!capture.take_retry());
     capture.demand = None;
     assert!(!capture.take_retry());
+    Ok(())
 }
 
 // The AirPods send microphone audio only while at least one is worn.
@@ -252,8 +267,13 @@ async fn the_same_reader_waits_for_an_airpod_to_be_worn() -> Result<()> {
     let mut pcm = reader.stdout.take().unwrap();
     let drain =
         tokio::spawn(async move { tokio::io::copy(&mut pcm, &mut tokio::io::sink()).await });
+    // One is back in before the first request times out. Its silence is explained.
+    expect_phase(&mut mic, &radio, Phase::Starting).await?;
+    mic.report_worn(Some(0));
+    mic.report_worn(Some(1));
+    expect_phase(&mut mic, &radio, Phase::Ready).await?;
     // Both AirPods come out before the first audio, then during the call.
-    for (voice, sent) in [(false, 1), (true, 3), (true, 5)] {
+    for (voice, sent) in [(false, 3), (true, 5), (true, 7)] {
         expect_phase(&mut mic, &radio, Phase::Starting).await?;
         assert_eq!(radio.sent.borrow().len(), sent);
         if voice {
@@ -261,28 +281,28 @@ async fn the_same_reader_waits_for_an_airpod_to_be_worn() -> Result<()> {
             stream(input, 40).await?;
             expect_phase(&mut mic, &radio, Phase::Active).await?;
         }
-        if sent == 5 {
+        if sent == 7 {
             break;
         }
-        mic.unworn.send_replace(true);
+        mic.report_worn(Some(0));
         expect_phase(&mut mic, &radio, Phase::Ready).await?;
         // Past the settling time that would otherwise bring another request.
         let early = timeout(Duration::from_millis(1500), mic.changed()).await;
         assert!(early.is_err(), "{early:?} while neither AirPod is worn");
-        mic.unworn.send_replace(false);
+        mic.report_worn(Some(1));
     }
     reader.kill().await?;
     drain.await??;
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
-    assert_eq!(*radio.sent.borrow(), [START, STOP].repeat(3));
+    assert_eq!(*radio.sent.borrow(), [START, STOP].repeat(4));
     // An app that opens the input before an AirPod is worn waits as well.
-    mic.unworn.send_replace(true);
+    mic.report_worn(Some(0));
     let mut reader = consumer(48000).await?;
     let early = timeout(Duration::from_millis(500), mic.changed()).await;
     assert!(early.is_err(), "{early:?} while neither AirPod is worn");
     reader.kill().await?;
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
-    assert_eq!(radio.sent.borrow().len(), 6);
+    assert_eq!(radio.sent.borrow().len(), 8);
     Ok(())
 }
 

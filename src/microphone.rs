@@ -182,6 +182,13 @@ impl Microphone {
         Ok(())
     }
 
+    /// Notifies the worker only when the answer changes.
+    pub fn report_worn(&self, worn: Option<u8>) {
+        let unworn = worn == Some(0);
+        self.unworn
+            .send_if_modified(|last| std::mem::replace(last, unworn) != unworn);
+    }
+
     pub fn offered(&self) -> bool {
         self.phase.is_some()
     }
