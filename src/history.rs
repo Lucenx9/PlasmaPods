@@ -25,6 +25,9 @@ pub struct View {
     consumption: [Option<u64>; 2],
     minutes: [Option<u64>; 2],
     pub unavailable: bool,
+    /// Recording is on, but the last write failed.
+    #[serde(skip)]
+    pub unsaved: bool,
     #[serde(skip)]
     expiry: Option<std::time::Duration>,
 }
@@ -194,6 +197,7 @@ impl History {
             consumption: estimates.map(|e| e.map(|(rate, _)| rate)),
             minutes: estimates.map(|e| e.map(|(_, minutes)| minutes)),
             unavailable: log.failed(),
+            unsaved: log.unsaved,
             expiry: log
                 .discharge
                 .next_expiry(std::time::Duration::from_secs(at)),

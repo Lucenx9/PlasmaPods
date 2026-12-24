@@ -1,6 +1,6 @@
 use super::{App, Link, Request, Startup};
 use anyhow::{Context, Result, ensure};
-use plasmapods::{Warning, audio};
+use plasmapods::audio;
 use tokio::time::{Duration, timeout};
 
 impl App<'_> {
@@ -14,7 +14,7 @@ impl App<'_> {
         if self.control("mode", mode, link).await.is_ok() {
             self.consume_restore(startup);
         } else {
-            self.state.session.warn(Warning::ModeRestore);
+            self.pair_restore().mode_unsent = true;
         }
     }
 
@@ -32,19 +32,14 @@ impl App<'_> {
         ensure!(self.mode_available(preset), "Listening mode unavailable");
         let changes = preset.profile_changes(&self.state.session.device);
         for (key, value) in changes {
-            let sent = self.control(key, value, link).await;
-            // Even if a later write fails, this one can replace a choice that failed before.
-            self.resolve_replay_warning();
-            sent?;
+            self.control(key, value, link).await?;
         }
-        self.state.session.resolve(Warning::Profile);
         // A successful profile also supersedes restores for matching Readings.
         let settings = &self.state.session.device.settings;
         self.restore
             .pair(self.state.current.as_deref())
             .waiting
             .retain(|key, _| !preset.covers(key) || !settings.contains_key(key.as_str()));
-        self.resolve_replay_warning();
         Ok(())
     }
 
@@ -64,15 +59,12 @@ impl App<'_> {
         });
         if reported && preset.profile_changes(&session.device).is_empty() {
             self.trigger.failed = None;
-            self.state.session.resolve(Warning::Profile);
         }
     }
 
-    // The warning can outlast the retry, because a failed write is never retried.
     pub(super) fn cancel_rule(&mut self) {
         self.trigger.blocked = None;
         self.trigger.failed = None;
-        self.state.session.resolve(Warning::Profile);
     }
 
     pub(super) async fn edit_profile(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
@@ -149,7 +141,6 @@ impl App<'_> {
         let blocked = self.state.session.pending_mode().is_none() && !self.mode_available(preset);
         self.trigger.blocked = blocked.then_some(preset);
         self.trigger.failed = (!blocked).then_some(preset);
-        self.state.session.warn(Warning::Profile);
     }
 }
 

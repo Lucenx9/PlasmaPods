@@ -1,4 +1,4 @@
-use super::{App, Published, State, watch};
+use super::{App, Published, State, connection::PairRestore, watch};
 use anyhow::Result;
 use plasmapods::Warning;
 
@@ -33,6 +33,29 @@ impl State {
 }
 
 impl App<'_> {
+    // A warning lasts as long as its cause, across control channel retries too. When
+    // several causes start together, the panel shows the last one listed here.
+    fn warnings(&self) -> [(Warning, bool); 7] {
+        let state = &self.state;
+        // After a disconnect or a switch, the old pair stays current until the next catalog read.
+        let in_use = matches!(state.session.status, "sync" | "unavailable" | "ready");
+        let pair = state.current.as_ref().filter(|_| in_use);
+        let restore = pair.and_then(|id| self.restore.pairs.get(id));
+        let failed = |check: fn(&PairRestore) -> bool| restore.is_some_and(check);
+        let rule = self.trigger.blocked.or(self.trigger.failed);
+        let keys = state.proximity && failed(|pair| pair.keys_failed);
+        let side = state.microphone_side.is_some() && failed(PairRestore::microphone_failed);
+        [
+            (Warning::Settings, self.prefs.ensure_loaded().is_err()),
+            (Warning::History, in_use && state.history.unsaved),
+            (Warning::ProximityKeys, keys),
+            (Warning::Profile, in_use && rule.is_some()),
+            (Warning::ModeRestore, failed(PairRestore::mode_failed)),
+            (Warning::MicrophoneSide, side),
+            (Warning::Controls, failed(PairRestore::controls_failed)),
+        ]
+    }
+
     pub(super) fn publish(&mut self) -> Result<()> {
         if !self.state.demo {
             self.nearby.configure(&self.state.pairs, &self.prefs);
@@ -63,12 +86,11 @@ impl App<'_> {
             self.state.history_enabled,
             self.state.demo,
         );
-        if !self.state.history.unavailable {
-            self.state.session.resolve(Warning::History);
-        }
         self.state.can_refresh = self.can_refresh();
         let edits = &self.state.session.device.pending_edits;
         self.state.can_refresh_one = self.state.can_refresh && edits.is_unconfirmed("one");
+        let warnings = self.warnings();
+        self.state.session.show_warnings(warnings);
         self.state.publish(&self.tx)
     }
 }

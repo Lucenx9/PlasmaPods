@@ -1,6 +1,5 @@
 use super::{App, Link, Request};
 use anyhow::{Context, Result, ensure};
-use plasmapods::Warning;
 
 impl App<'_> {
     pub(super) fn forget(&mut self, id: Option<&str>) -> Result<()> {
@@ -48,6 +47,7 @@ impl App<'_> {
         self.commit_preferences(next)?;
         if let Some(pair) = self.restore.pairs.get_mut(id) {
             pair.waiting.clear();
+            pair.mode_unsent = false;
             pair.stem = false;
         }
         if let Some(addr) = address {
@@ -63,8 +63,6 @@ impl App<'_> {
     async fn clear_session_choices(&mut self, link: Option<&Link>) {
         self.pair_restore().save_pending_mode = None;
         self.state.session.clear_save_errors();
-        self.state.session.resolve(Warning::ModeRestore);
-        self.resolve_replay_warning();
         // Forget leaves the link open. Ignore further stem events until a new opt-in.
         self.state.session.device.stem = false;
         self.cancel_rule();

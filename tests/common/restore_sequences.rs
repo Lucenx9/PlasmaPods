@@ -12,7 +12,7 @@
 //! A failure prints its seed and its steps. The same seed always repeats them.
 use super::{
     super::{
-        lifecycle::{app, ready_pair, request},
+        lifecycle::{app, ready_pair, request, shown_error},
         *,
     },
     tests::isolated_bluez,
@@ -341,11 +341,13 @@ impl World<'_> {
             self.app
                 .on_application(Some(name.into()), Some(&self.link), Some(&mut self.startup))
                 .await;
+            self.app.publish().unwrap();
         }
         let written = self.receive();
         let failed = self.sends_fail && !changes.is_empty();
+        let warned = shown_error(&mut self.app) == "Could not apply listening profile";
         self.check(
-            (self.app.state.session.error == "Could not apply listening profile") == failed,
+            warned == failed,
             "only a failed app rule should show the profile warning",
         );
         if failed {
@@ -425,6 +427,8 @@ impl World<'_> {
             _ => self.retry(),
         }
         self.hd().await;
+        // Like the session loop. Warnings that start in one step have no order between them.
+        self.app.publish().unwrap();
     }
 
     /// Everything works, so nothing may be left to restore or to warn about.
@@ -457,10 +461,8 @@ impl World<'_> {
                 self.settled.contains(key.as_str()) || self.airpods[key.as_str()] == value;
             self.check(restored, &format!("saved {key}={value} was never restored"));
         }
-        self.check(
-            self.app.state.session.error.is_empty(),
-            "no warning may outlive its cause",
-        );
+        let warning = shown_error(&mut self.app);
+        self.check(warning.is_empty(), "no warning may outlive its cause");
     }
 }
 

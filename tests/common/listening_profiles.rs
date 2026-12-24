@@ -1,4 +1,4 @@
-use super::{Model, Pair, Result, Startup, app, private_bus, ready_pair, request};
+use super::{Model, Pair, Result, Startup, app, private_bus, ready_pair, request, shown_error};
 
 #[tokio::test]
 async fn profile_apply_replaces_pending_zero_without_saving_over_it() -> Result<()> {
@@ -173,15 +173,17 @@ async fn an_applied_profile_removes_the_warning_from_a_failed_rule() -> Result<(
         app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
         app.on_application(Some("music".into()), None, None).await;
         let error = "Could not apply listening profile";
-        assert_eq!(app.state.session.error, error);
+        assert_eq!(shown_error(&mut app), error);
 
         // Transparency already matches the Reading, so nothing needs a write.
         if automatic {
             app.on_application(Some("game".into()), None, None).await;
         } else {
-            app.apply(&request("profileApply", 2).0, None, None).await?;
+            let (mut apply, _) = request("profileApply", 2);
+            apply.target.clone_from(&app.state.current);
+            app.link_request(&apply, None, None).await?;
         }
-        assert_eq!(app.state.session.error, "", "automatic: {automatic}");
+        assert_eq!(shown_error(&mut app), "", "automatic: {automatic}");
     }
     Ok(())
 }
@@ -247,9 +249,12 @@ async fn retrying_a_blocked_rule_respects_manual_choices_and_newer_warnings() ->
     // The choice made before Music started settles while the rule waits.
     let session = &mut app.state.session;
     session.report(&setting(0x26, 2));
-    session.warn(plasmapods::Warning::History);
+    assert_eq!(shown_error(&mut app), "Could not apply listening profile");
+    app.state.proximity = true;
+    app.pair_restore().keys_failed = true;
+    assert_eq!(shown_error(&mut app), "Could not request proximity keys");
     app.on_application(play("music"), None, None).await;
-    assert_eq!(app.state.session.error, "Battery history unavailable");
+    assert_eq!(shown_error(&mut app), "Could not request proximity keys");
     app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
     app.on_application(None, None, None).await;
     assert_eq!(app.state.session.pending_mode(), None);
@@ -274,20 +279,20 @@ async fn retrying_a_blocked_rule_respects_manual_choices_and_newer_warnings() ->
 #[tokio::test]
 async fn cancelling_an_app_rule_clears_its_warning() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
-    let history = "Battery history unavailable";
+    let keys = "Could not request proximity keys";
     for (action, value, blocked, expected) in [
         ("profileDelete", 1, true, ""),
         ("switch", 0, true, ""),
         ("personal", 0, true, ""),
         ("forgetPair", 1, true, ""),
-        ("profileDelete", 1, true, history),
+        ("profileDelete", 1, true, keys),
         // A failed write is not retried, but its warning also belongs to the rule.
         ("profileDelete", 1, false, ""),
         ("switch", 0, false, ""),
         ("forgetPair", 1, false, ""),
     ] {
         let mut app = app(&bus);
-        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
         app.state
             .session
             .report(&[4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0]);
@@ -300,13 +305,17 @@ async fn cancelling_an_app_rule_clears_its_warning() -> Result<()> {
             .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0]);
         app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
         app.on_application(Some("music".into()), None, None).await;
-        assert_eq!(app.state.session.error, "Could not apply listening profile");
+        assert_eq!(shown_error(&mut app), "Could not apply listening profile");
 
         if !blocked {
             app.trigger.blocked = None;
         }
         if !expected.is_empty() {
-            app.state.session.warn(plasmapods::Warning::History);
+            app.prefs
+                .update(Some(pair.preference_key()), "proximity", 1)?;
+            app.state.proximity = true;
+            app.pair_restore().keys_failed = true;
+            assert_eq!(shown_error(&mut app), expected);
         }
         if action == "switch" {
             app.on_application(Some("other".into()), None, None).await;
@@ -318,7 +327,7 @@ async fn cancelling_an_app_rule_clears_its_warning() -> Result<()> {
             }
             app.link_request(&req, None, None).await?;
         }
-        assert_eq!(app.state.session.error, expected, "{action} {blocked}");
+        assert_eq!(shown_error(&mut app), expected, "{action} {blocked}");
     }
     Ok(())
 }
@@ -356,7 +365,7 @@ async fn editing_another_profile_keeps_a_blocked_app_rule() -> Result<()> {
         edit.text = Some(format!("{slot}:game"));
         app.apply(&edit, None, None).await?;
         let warning = expected.map_or("", |_| "Could not apply listening profile");
-        assert_eq!(app.state.session.error, warning, "{action} {slot}");
+        assert_eq!(shown_error(&mut app), warning, "{action} {slot}");
 
         app.state.demo = false;
         app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
@@ -386,17 +395,17 @@ async fn a_blocked_rule_keeps_its_warning_after_a_mode_reading() -> Result<()> {
     // The AirPods switch to Transparency on their own with one bud in.
     app.state.session.report(&mode(3));
     app.on_application(Some("music".into()), None, None).await;
-    assert_eq!(app.state.session.error, warning);
+    assert_eq!(shown_error(&mut app), warning);
     // The next poll of the playing app is seconds away.
     app.state.session.report(&mode(3));
-    assert_eq!(app.state.session.error, warning);
+    assert_eq!(shown_error(&mut app), warning);
     // Matching Readings do not end the retry, so they do not clear its warning.
     app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
     app.state.session.report(&mode(2));
     app.update_readings(&mode(2));
-    assert_eq!(app.state.session.error, warning);
+    assert_eq!(shown_error(&mut app), warning);
     app.on_application(Some("music".into()), None, None).await;
-    assert_eq!(app.state.session.error, "");
+    assert_eq!(shown_error(&mut app), "");
     Ok(())
 }
 
@@ -424,7 +433,7 @@ async fn choosing_the_settings_of_a_failed_rule_clears_its_warning() -> Result<(
         // A pending mode makes the rule fail for good.
         app.state.session.sent("mode", 3);
         app.on_application(Some("music".into()), None, None).await;
-        assert_eq!(app.state.session.error, warning);
+        assert_eq!(shown_error(&mut app), warning);
 
         let level = if level_pending { quiet } else { loud };
         let steps = [
@@ -436,8 +445,7 @@ async fn choosing_the_settings_of_a_failed_rule_clears_its_warning() -> Result<(
         for (step, (frame, error)) in steps.into_iter().enumerate() {
             app.state.session.report(&frame);
             app.update_readings(&frame);
-            let session = &app.state.session;
-            assert_eq!(session.error, error, "{level_pending} {step}");
+            assert_eq!(shown_error(&mut app), error, "{level_pending} {step}");
         }
     }
     Ok(())
@@ -469,9 +477,9 @@ async fn a_blocked_rule_keeps_its_warning_across_a_control_retry() -> Result<()>
     app.state.session.report(&one_bud);
     app.state.session.report(&mode(3));
     app.on_application(None, None, None).await;
-    assert_eq!(app.state.session.error, "Could not apply listening profile");
+    assert_eq!(shown_error(&mut app), "Could not apply listening profile");
     app.on_application(Some("other".into()), None, None).await;
-    assert_eq!(app.state.session.error, "");
+    assert_eq!(shown_error(&mut app), "");
     Ok(())
 }
 
@@ -500,14 +508,14 @@ async fn a_failed_rule_warns_after_retry_until_matched_or_cancelled() -> Result<
         app.state.session.device.model = Some(model);
         app.state.session.report(&mode(3));
         app.update_readings(&mode(3));
-        assert_eq!(app.state.session.error.is_empty(), cancelled);
+        assert_eq!(shown_error(&mut app).is_empty(), cancelled);
         app.state.session.report(&mode(2));
         app.update_readings(&mode(2));
-        assert_eq!(app.state.session.error.is_empty(), cancelled);
+        assert_eq!(shown_error(&mut app).is_empty(), cancelled);
         for value in [20, 80] {
             app.state.session.report(&level(value));
             app.update_readings(&level(value));
-            assert_eq!(app.state.session.error.is_empty(), cancelled || value == 80);
+            assert_eq!(shown_error(&mut app).is_empty(), cancelled || value == 80);
         }
     }
     Ok(())

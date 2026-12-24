@@ -1,5 +1,4 @@
 use super::*;
-use plasmapods::Warning;
 
 #[tokio::test]
 async fn applying_a_profile_supersedes_deferred_listening_settings() -> Result<()> {
@@ -83,7 +82,6 @@ async fn deferred_optimization_does_not_repeat_other_controls_on_retry() -> Resu
 
     let mut startup = Startup::default();
     app.replay_saved(None, &mut startup).await;
-    app.resolve_replay_warning();
     assert_eq!(app.pair_restore().waiting.get("optimized"), Some(&0));
     assert_eq!(app.state.session.device.settings["conversation"], 1);
     let press = [4, 0, 4, 0, 0x19, 0, 6, 1];
@@ -119,7 +117,6 @@ async fn canceled_deferred_cycle_stays_canceled_until_bluetooth_reconnect() -> R
     app.apply_preferences();
     let mut startup = Startup::default();
     app.replay_saved(None, &mut startup).await;
-    app.resolve_replay_warning();
     assert_eq!(app.pair_restore().waiting.get("cycle"), Some(&7));
     let (mut req, reply) = request("remember.allowOff", 1);
     req.target = Some(pair.id.clone());
@@ -159,7 +156,6 @@ async fn pinned_settings_return_once_while_their_mode_waits() -> Result<()> {
 
     let mut startup = Startup::default();
     app.replay_saved(None, &mut startup).await;
-    app.resolve_replay_warning();
     // Noise Cancellation is unavailable with one AirPod.
     let session = &mut app.state.session;
     session.report(&[4, 0, 4, 0, 6, 0, 0, 1]).unwrap();
@@ -299,7 +295,6 @@ async fn refresh_paused_pair() -> Result<()> {
     let mut startup = Startup::default();
     app.state.session.report(&ONE_OFF).unwrap();
     app.replay_saved(None, &mut startup).await;
-    app.resolve_replay_warning();
     app.consume_restore(&mut startup);
     let session = &mut app.state.session;
     session.sent("one", 0);
@@ -443,7 +438,7 @@ async fn a_successful_retry_clears_the_failed_replay_warning() -> Result<()> {
         app.pair_restore().failed.insert("press".into());
         if microphone {
             app.state.microphone_side = Some(2);
-            app.state.session.warn(Warning::MicrophoneSide);
+            app.pair_restore().replayed = true;
         }
         // The one-AirPod setting waits for its first Reading. It has not failed.
         app.pair_restore().waiting = [("press".into(), 0), ("one".into(), 0)].into();
@@ -451,16 +446,14 @@ async fn a_successful_retry_clears_the_failed_replay_warning() -> Result<()> {
             one_at: Some(Instant::now()),
             ..Default::default()
         };
-        app.resolve_replay_warning();
-        assert_eq!(app.state.session.error, send_failed);
+        assert_eq!(shown_error(&mut app), send_failed);
         app.retry_waiting(&mut startup, None).await;
-        app.resolve_replay_warning();
         assert_eq!(app.state.session.device.settings["press"], 0);
         assert_eq!(app.pair_restore().waiting, [("one".into(), 0)].into());
-        assert_eq!(app.state.session.error, error);
+        assert_eq!(shown_error(&mut app), error);
         // Choosing a side again replaces the one that failed.
         app.choose_microphone_side(1, None).await?;
-        assert_eq!(app.state.session.error, "");
+        assert_eq!(shown_error(&mut app), "");
     }
     Ok(())
 }
@@ -472,14 +465,18 @@ async fn forgetting_the_pair_drops_waiting_controls_and_their_warnings() -> Resu
     let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
     app.pair_restore().waiting = [("press".into(), 1)].into();
     app.pair_restore().failed.insert("press".into());
-    app.resolve_replay_warning();
-    app.state.session.warn(Warning::ModeRestore);
+    assert_eq!(shown_error(&mut app), "Could not send command");
+    app.pair_restore().mode_unsent = true;
+    assert_eq!(
+        shown_error(&mut app),
+        "Could not restore listening settings"
+    );
     let (mut forget, _reply) = request("forgetPair", 1);
     forget.text = Some(pair.id);
     // The choices are gone even if erasing the history then fails the request.
     app.erase_pair(&forget, None).await?;
     assert!(app.pair_restore().waiting.is_empty());
-    assert_eq!(app.state.session.error, "");
+    assert_eq!(shown_error(&mut app), "");
     Ok(())
 }
 
@@ -497,12 +494,12 @@ async fn pinning_other_settings_clears_the_warning_of_the_choice_they_replace() 
     }
     app.pair_restore().waiting = [("level".into(), 0)].into();
     app.pair_restore().failed.insert("level".into());
-    app.resolve_replay_warning();
+    assert_eq!(shown_error(&mut app), "Could not send command");
     let (mut pin, reply) = request("restore", 1);
     pin.target = Some(pair.id);
     app.request(pin, None, &mut Startup::default()).await?;
     reply.await??;
-    assert_eq!(app.state.session.error, "");
+    assert_eq!(shown_error(&mut app), "");
     // Unpinning brings the choice back for the next connection, not for this one.
     assert!(app.pair_restore().waiting.is_empty());
     Ok(())
@@ -517,18 +514,18 @@ async fn resolving_a_failed_microphone_side_also_ends_its_retry() -> Result<()> 
         let pair = ready_pair(&mut app, model);
         app.prefs.set_microphone_side(pair.preference_key(), 2);
         app.apply_preferences();
-        app.state.session.warn(Warning::MicrophoneSide);
+        app.pair_restore().replayed = true;
         let side = |value| [4, 0, 4, 0, 9, 0, 1, value, 0, 0, 0];
         app.state.session.report(&side(1)).unwrap();
-        app.resolve_replay_warning();
-        assert_eq!(app.state.session.error, "Could not send command");
+        app.settle_microphone_side();
+        assert_eq!(shown_error(&mut app), "Could not send command");
         if manual {
             app.choose_microphone_side(1, None).await?;
         } else {
             app.state.session.report(&side(2)).unwrap();
-            app.resolve_replay_warning();
+            app.settle_microphone_side();
         }
-        assert_eq!(app.state.session.error, "");
+        assert_eq!(shown_error(&mut app), "");
         app.reset("ready");
         app.state.session.device.model = Some(model);
         app.replay_saved(None, &mut Startup::default()).await;
