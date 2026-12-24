@@ -871,6 +871,17 @@ async fn headset_profile() -> Result<()> {
             .with_context(|| format!("volume stayed low after a call seen by {seen_by}"))?;
         worker.shutdown().await;
     }
+
+    // Speech that starts during a call must not lower the voices in it. The stereo
+    // output replaces the headset one before the volume could be restored.
+    fs::write("headset", "60000\n")?;
+    let worker = Conversation::new("00:11:22:33:44:55".parse()?);
+    worker.limit(25, true).await;
+    worker.relative(25, true).await;
+    sleep(Duration::from_millis(400)).await;
+    assert_eq!(fs::read_to_string("headset")?, "60000\n");
+    worker.shutdown().await;
+    fs::remove_file("headset")?;
     Ok(())
 }
 

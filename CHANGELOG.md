@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Speaking while an app uses the AirPods as a headset no longer lowers the call volume, which could stay low in later calls. **During conversations** changes the volume of the stereo output only ([#398](https://github.com/Lucenx9/PlasmaPods/pull/398)).
 - A listening mode chosen just before **Refresh controls** or a brief loss of the AirPods controls is remembered once the AirPods confirm it ([#397](https://github.com/Lucenx9/PlasmaPods/pull/397)).
 - In **Audio and playback**, hidden controls ignore keystrokes and releasing a press after a service restart no longer opens the microphone menu ([#386](https://github.com/Lucenx9/PlasmaPods/pull/386)).
 - A successful change to another setting no longer suppresses a late save error ([#392](https://github.com/Lucenx9/PlasmaPods/pull/392)).
