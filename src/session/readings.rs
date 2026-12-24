@@ -59,7 +59,7 @@ impl App<'_> {
         if event.connected {
             self.on_ready(link).await;
         }
-        if let Some(level) = event.low_charge {
+        if let Some(level) = self.low_charge(frame) {
             tokio::spawn(audio::notify(self.state.language, Some(level)));
         }
         self.wear_change(address, before, event.pause).await;
@@ -76,6 +76,15 @@ impl App<'_> {
             let _ = self.record_battery();
         }
         self.settle_rule();
+    }
+
+    pub(super) fn low_charge(&mut self, frame: &[u8]) -> Option<u8> {
+        // Other reports leave cached levels that are not news.
+        if !self.state.session.alerts || !frame.starts_with(&[4, 0, 4, 0, 4, 0]) {
+            return None;
+        }
+        let shown = &mut self.restore.pair(self.state.current.as_deref()).alerts;
+        shown.update(&self.state.session.device)
     }
 
     async fn on_ready(&mut self, link: &Link) {

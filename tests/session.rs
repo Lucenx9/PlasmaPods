@@ -1,4 +1,4 @@
-use plasmapods::Session;
+use plasmapods::{Alerts, Session};
 
 const ANC: &[u8] = &[4, 0, 4, 0, 9, 0, 13, 2, 0, 0, 0];
 const TRANSPARENT: &[u8] = &[4, 0, 4, 0, 9, 0, 13, 3, 0, 0, 0];
@@ -58,21 +58,12 @@ fn pause_only_on_removal_when_enabled() {
 
 #[test]
 fn low_charge_warns_once_per_threshold_and_ignores_charging_or_missing_parts() {
-    let mut session = Session::new("sync", false);
-    let low = [4, 0, 4, 0, 4, 0, 1, 2, 1, 20, 2, 0];
-    assert_eq!(session.report(&low).unwrap().low_charge, None);
-    session.set_alerts(true);
-    assert_eq!(session.report(&low).unwrap().low_charge, Some(20));
-    session.set_alerts(false);
-    session.set_alerts(true);
-    assert_eq!(session.report(&low).unwrap().low_charge, Some(20));
     let mut session = Session::new("ready", false);
-    session.set_alerts(true);
+    let mut alerts = Alerts::default();
     let mut sample = |id, level, status| {
-        session
-            .report(&[4, 0, 4, 0, 4, 0, 1, id, 1, level, status, 0])
-            .unwrap()
-            .low_charge
+        let frame = [4, 0, 4, 0, 4, 0, 1, id, 1, level, status, 0];
+        session.report(&frame).unwrap();
+        alerts.update(&session.device)
     };
     assert_eq!(sample(8, 8, 2), None);
     assert_eq!(sample(4, 12, 1), None);
@@ -92,13 +83,15 @@ fn partial_report_only_warns_for_fresh_earbud_readings() {
     let left = [4, 0, 4, 0, 4, 0, 1, 4, 1, 9, 2, 0];
     let case = [4, 0, 4, 0, 4, 0, 1, 8, 1, 55, 2, 0];
     let right = [4, 0, 4, 0, 4, 0, 1, 2, 1, 19, 2, 0];
-    assert_eq!(session.report(&left).unwrap().low_charge, None);
-    session.set_alerts(true);
-    let case_event = session.report(&case).unwrap();
+    session.report(&left).unwrap();
+    // Alerts start after the left level is already cached.
+    let mut alerts = Alerts::default();
+    session.report(&case).unwrap();
     assert_eq!(session.device.reported, [false, false, true]);
-    assert_eq!(case_event.low_charge, None);
+    assert_eq!(alerts.update(&session.device), None);
     assert_eq!(session.device.levels, [Some(9), None, Some(55)]);
-    assert_eq!(session.report(&right).unwrap().low_charge, Some(19));
-    assert_eq!(session.report(&left).unwrap().low_charge, Some(9));
-    assert_eq!(session.report(&left).unwrap().low_charge, None);
+    for (frame, notice) in [(&right, Some(19)), (&left, Some(9)), (&left, None)] {
+        session.report(frame).unwrap();
+        assert_eq!(alerts.update(&session.device), notice);
+    }
 }

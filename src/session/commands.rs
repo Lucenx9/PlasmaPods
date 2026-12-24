@@ -131,7 +131,7 @@ impl App<'_> {
         self.apply(req, link, startup).await?;
         if self.state.profiles.automated() && req.is_listening() {
             self.cancel_rule();
-            self.trigger.manual();
+            self.pair_restore().trigger.manual();
         }
         Ok(req.key == "disconnect")
     }

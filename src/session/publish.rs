@@ -42,14 +42,14 @@ impl App<'_> {
         let pair = state.current.as_ref().filter(|_| in_use);
         let restore = pair.and_then(|id| self.restore.pairs.get(id));
         let failed = |check: fn(&PairRestore) -> bool| restore.is_some_and(check);
-        let rule = self.trigger.blocked.or(self.trigger.failed);
+        let rule = failed(|pair| pair.trigger.blocked.or(pair.trigger.failed).is_some());
         let keys = state.proximity && failed(|pair| pair.keys_failed);
         let side = state.microphone_side.is_some() && failed(PairRestore::microphone_failed);
         [
             (Warning::Settings, self.prefs.ensure_loaded().is_err()),
             (Warning::History, in_use && state.history.unsaved),
             (Warning::ProximityKeys, keys),
-            (Warning::Profile, in_use && rule.is_some()),
+            (Warning::Profile, rule),
             (Warning::ModeRestore, failed(PairRestore::mode_failed)),
             (Warning::MicrophoneSide, side),
             (Warning::Controls, failed(PairRestore::controls_failed)),

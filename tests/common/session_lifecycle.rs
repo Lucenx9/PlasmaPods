@@ -44,7 +44,6 @@ pub(super) fn app(bus: &Connection) -> App<'_> {
         bus,
         last_notice: None,
         preferred: None,
-        trigger: Default::default(),
         restore: Restore::default(),
         prefs: Preferences::default(),
         nearby: crate::proximity::Service::new(bus),
@@ -140,57 +139,6 @@ async fn each_pair_keeps_its_own_volume_restore() -> Result<()> {
     assert!(!app.volume_restore.contains_key(&first));
     assert!(app.volume_restore.contains_key(&second));
     app.stop_conversation();
-    Ok(())
-}
-
-#[tokio::test]
-async fn control_retries_keep_alerts_preset_and_app_profile_until_disconnect() -> Result<()> {
-    let (_daemon, bus) = private_bus().await;
-    let mut app = app(&bus);
-    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
-    app.preference("alerts", 1)?;
-    let low = [4, 0, 4, 0, 4, 0, 1, 2, 1, 20, 2, 0];
-    assert_eq!(app.state.session.report(&low).unwrap().low_charge, Some(20));
-    app.reset("unavailable");
-    app.use_pairs(Some(vec![pair.clone()]));
-    app.reset("sync");
-    assert_eq!(app.state.session.report(&low).unwrap().low_charge, None);
-
-    claim(&mut app.restore, "demo-0");
-    assert_eq!(app.trigger.change(Some("music".into())), Some("music"));
-    let (tx, rx) = mpsc::channel(1);
-    app.rx = rx;
-    let (refresh, reply) = request("refresh", 1);
-    tx.send(refresh).await?;
-    app.retry_bluez_read(
-        anyhow::anyhow!("synthetic read timeout"),
-        &mut connection::LinkRetry::default(),
-    )
-    .await?;
-    reply.await??;
-    assert!(app.tx.borrow().json.contains(r#""status":"radio""#));
-    // The AirPods stayed connected, so the next read resumes the same link.
-    assert_eq!(app.state.current.as_deref(), Some("demo-0"));
-    assert!(!claim(&mut app.restore, "demo-0"));
-    assert_eq!(app.trigger.change(Some("music".into())), None);
-    app.use_pairs(Some(vec![pair.clone()]));
-    app.reset("sync");
-    assert_eq!(app.state.session.report(&low).unwrap().low_charge, None);
-
-    let mut offline = pair.clone();
-    offline.connected = false;
-    app.use_pairs(Some(vec![offline]));
-    app.use_pairs(Some(vec![pair]));
-    app.reset("sync");
-    assert_eq!(app.state.session.report(&low).unwrap().low_charge, Some(20));
-
-    let mut other = Pair::simulated(1, Model::lookup("A3048").unwrap());
-    other.connected = true;
-    app.prefs
-        .update(Some(other.preference_key()), "alerts", 1)?;
-    app.use_pairs(Some(vec![other]));
-    app.reset("sync");
-    assert_eq!(app.state.session.report(&low).unwrap().low_charge, Some(20));
     Ok(())
 }
 

@@ -88,11 +88,11 @@ async fn switch_to_game(expired: bool) -> Result<()> {
     session.report(&frame(0x26, 2)).unwrap();
     session.sent("level", 49);
     session.sent("level", 0);
-    app.trigger.manual();
     session.report(&frame(0x2e, 49)).unwrap();
     if expired {
         session.expire_edits(session.edit_deadline().unwrap());
     }
+    app.pair_restore().trigger.manual();
 
     app.on_application(Some("game".into()), None, None).await;
     let device = &app.state.session.device;
@@ -132,7 +132,7 @@ async fn returning_to_a_connected_pair_preserves_its_manual_override() -> Result
     app.preferred = Some(second.id.clone());
     app.use_pairs(Some(vec![first.clone(), second.clone()]));
     assert_eq!(app.state.current, Some(second.id.clone()));
-    assert_eq!(app.trigger.change(music()), Some("music"));
+    assert_eq!(app.pair_restore().trigger.change(music()), Some("music"));
     app.preferred = Some(first.id.clone());
     app.use_pairs(Some(vec![first.clone(), second.clone()]));
     app.state.simulate(model);
@@ -152,8 +152,21 @@ async fn returning_to_a_connected_pair_preserves_its_manual_override() -> Result
     app.refresh_pairs(Ok(Some(vec![first.clone()])));
     app.preferred = Some(second.id.clone());
     app.use_pairs(Some(vec![first, second]));
-    assert_eq!(app.trigger.change(music()), Some("music"));
+    assert_eq!(app.pair_restore().trigger.change(music()), Some("music"));
     Ok(())
+}
+
+#[tokio::test]
+async fn a_demo_reconnect_starts_its_app_rule_again() {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    let music = || Some("music".to_owned());
+    app.pair_restore().trigger.change(music());
+    app.reset("offline");
+    app.reset("ready");
+    let rule = app.pair_restore().trigger.change(music());
+    assert_eq!(rule, Some("music"));
 }
 
 #[tokio::test]
@@ -308,7 +321,9 @@ async fn cancelling_an_app_rule_clears_its_warning() -> Result<()> {
         assert_eq!(shown_error(&mut app), "Could not apply listening profile");
 
         if !blocked {
-            app.trigger.blocked = None;
+            let trigger = &mut app.pair_restore().trigger;
+            trigger.failed = trigger.blocked.take();
+            assert_eq!(shown_error(&mut app), "Could not apply listening profile");
         }
         if !expected.is_empty() {
             app.prefs
@@ -468,7 +483,7 @@ async fn a_blocked_rule_keeps_its_warning_across_a_control_retry() -> Result<()>
     app.state.session.report(&one_bud);
     app.state.session.report(&mode(3));
     app.on_application(Some("music".into()), None, None).await;
-    assert!(app.trigger.blocked.is_some());
+    assert!(app.pair_restore().trigger.blocked.is_some());
 
     app.reset("unavailable");
     app.use_pairs(Some(vec![pair]));
@@ -499,7 +514,7 @@ async fn a_failed_rule_warns_after_retry_until_matched_or_cancelled() -> Result<
         app.state.profiles.bind("1:music")?;
         app.state.session.sent("mode", 3);
         app.on_application(Some("music".into()), None, None).await;
-        assert!(app.trigger.failed.is_some());
+        assert!(app.pair_restore().trigger.failed.is_some());
         if cancelled {
             app.cancel_rule();
         }
