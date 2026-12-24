@@ -65,6 +65,7 @@ impl App<'_> {
     // The warning can outlast the retry, because a failed write is never retried.
     pub(super) fn cancel_rule(&mut self) {
         self.trigger.blocked = None;
+        self.trigger.failed = None;
         self.state.session.resolve(Warning::Profile);
     }
 

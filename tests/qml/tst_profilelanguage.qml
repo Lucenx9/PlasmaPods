@@ -42,6 +42,36 @@ TestCase {
         })
     }
 
+    function test_apply_waits_for_a_mode_reading() {
+        const apply = findChild(page, "applyProfile")
+        bridge.state = Object.assign({}, bridge.state, {modes: [2, 3], device: {settings: {}}})
+        verify(!apply.enabled)
+        bridge.state = Object.assign({}, bridge.state, {device: {settings: {mode: 3}}})
+        verify(apply.enabled)
+        mouseClick(apply)
+        compare(bridge.commands, [["profileApply", 1]])
+    }
+
+    function test_delete_then_recreate_data() {
+        return [{tag: "accepted"}, {tag: "rejected", reject: true}, {tag: "new draft", edit: true}]
+    }
+    function test_delete_then_recreate(data) {
+        report(null, 41)
+        const rule = findChild(page, "appRule")
+        rule.text = "org.example.Unsaved"
+        mouseClick(findChild(page, "deleteProfile"))
+        const deleted = bridge.reply
+        if (!data.reject) {
+            bridge.state = Object.assign({}, bridge.state, {device: {settings: {mode: 2}}})
+            mouseClick(findChild(page, "saveProfile"))
+            compare(bridge.commands, [["profileDelete", 1], ["profileSave", 1]])
+            report(null, 43)
+        }
+        if (data.edit) rule.text = "org.example.New"
+        if (deleted) deleted(!data.reject, data.reject ? 0 : 42)
+        compare(rule.text, data.edit ? "org.example.New" : data.reject ? "org.example.Unsaved" : "")
+    }
+
     function test_edit_after_submit() {
         const rule = findChild(page, "appRule")
         rule.forceActiveFocus(Qt.TabFocusReason)

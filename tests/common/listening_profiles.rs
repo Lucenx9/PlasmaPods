@@ -442,3 +442,66 @@ async fn choosing_the_settings_of_a_failed_rule_clears_its_warning() -> Result<(
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_blocked_rule_keeps_its_warning_across_a_control_retry() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    let mode = |value| [4, 0, 4, 0, 9, 0, 0x0d, value, 0, 0, 0];
+    let one_bud = [4, 0, 4, 0, 6, 0, 0, 1];
+    app.state.session.report(&mode(2));
+    app.apply(&request("profileSave", 1).0, None, None).await?;
+    let (mut rule, _) = request("profileRule", 0);
+    rule.text = Some("1:music".into());
+    app.apply(&rule, None, None).await?;
+    app.state.demo = false;
+    app.state.session.report(&one_bud);
+    app.state.session.report(&mode(3));
+    app.on_application(Some("music".into()), None, None).await;
+    assert!(app.trigger.blocked.is_some());
+
+    app.reset("unavailable");
+    app.use_pairs(Some(vec![pair]));
+    app.reset("sync");
+    app.state.session.device.model = Some(model);
+    app.state.session.report(&one_bud);
+    app.state.session.report(&mode(3));
+    app.on_application(None, None, None).await;
+    assert_eq!(app.state.session.error, "Could not apply listening profile");
+    app.on_application(Some("other".into()), None, None).await;
+    assert_eq!(app.state.session.error, "");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_rule_warns_after_retry_until_matched_or_cancelled() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let model = Model::lookup("A3048").unwrap();
+    let mode = |value| [4, 0, 4, 0, 9, 0, 0x0d, value, 0, 0, 0];
+    for cancelled in [false, true] {
+        let mut app = app(&bus);
+        ready_pair(&mut app, model);
+        app.state.demo = false;
+        app.state.session.report(&mode(2));
+        app.state.profiles.save(1, &app.state.session)?;
+        app.state.profiles.bind("1:music")?;
+        app.state.session.sent("mode", 3);
+        app.on_application(Some("music".into()), None, None).await;
+        assert!(app.trigger.failed.is_some());
+        if cancelled {
+            app.cancel_rule();
+        }
+        app.reset("unavailable");
+        app.reset("sync");
+        app.state.session.device.model = Some(model);
+        app.state.session.report(&mode(3));
+        app.update_readings(&mode(3));
+        assert_eq!(app.state.session.error.is_empty(), cancelled);
+        app.state.session.report(&mode(2));
+        app.update_readings(&mode(2));
+        assert_eq!(app.state.session.error, "");
+    }
+    Ok(())
+}
