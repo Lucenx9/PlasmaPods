@@ -19,6 +19,7 @@ ChoiceDraft {
     readonly property bool canReselect: !inFlight.length &&
         (pending ? pending.state === "unconfirmed" : api.isDefault(setting))
     readonly property var value: draft ?? pending?.value ?? api.settings[setting]
-    readonly property string label: pending ? title + " · " + api.translate(pending.state)
-                                            : api.fallbackLabel(setting, title)
+    readonly property string label: inFlight.length ? title
+        : pending ? title + " · " + api.translate(pending.state)
+        : api.fallbackLabel(setting, title)
 }
