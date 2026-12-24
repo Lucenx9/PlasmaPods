@@ -80,7 +80,12 @@ fn directory() -> Result<PathBuf> {
     let root = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")));
+        .or_else(|| {
+            if cfg!(test) {
+                panic!("This test would use the real battery history. Set XDG_STATE_HOME for it.");
+            }
+            std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state"))
+        });
     Ok(root
         .context("Battery history unavailable")?
         .join("plasmapods/history"))

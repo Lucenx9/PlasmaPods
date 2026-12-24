@@ -6,7 +6,12 @@ fn config() -> Result<std::path::PathBuf> {
     let root = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .filter(|root| root.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
+        .or_else(|| {
+            if cfg!(test) {
+                panic!("This test would use the real settings. Set XDG_CONFIG_HOME for it.");
+            }
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+        });
     Ok(root
         .context("Settings unavailable")?
         .join("plasmapods/preferences.json"))

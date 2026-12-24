@@ -203,7 +203,7 @@ async fn returning_to_the_saved_microphone_side_clears_its_warning() -> Result<(
     Ok(())
 }
 
-async fn private_store() -> Result<Option<PathBuf>> {
+pub(super) async fn private_store() -> Result<Option<PathBuf>> {
     let Some(root) = env::var_os("PLASMAPODS_TEST_RECOVERY") else {
         let tmp = tempfile::tempdir()?;
         let status = Command::new(env::current_exe()?)
