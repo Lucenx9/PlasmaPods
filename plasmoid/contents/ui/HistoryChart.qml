@@ -36,17 +36,17 @@ QQC.Control {
         return (samples[i].at - samples[0].at) / (samples[maximumValue].at - samples[0].at)
     }
 
-    property int preview: -1
+    property bool previewing: false
     property var pin: null
     // A clock correction can repeat a timestamp. Prefer its original slot
     // until the 48-reading window moves past it.
     readonly property int pinned: {
         if (!pin) return -1
         for (let i = Math.min(pin.index, maximumValue); i >= 0; --i)
-            if (samples[i]?.at === pin.at) return i
+            if (samples[i]?.at === pin.at && samples[i].levels.every((v, k) => v === pin.levels[k])) return i
         return -1
     }
-    readonly property int selected: preview >= 0 && preview <= maximumValue ? preview
+    readonly property int selected: previewing ? pointer.nearest()
         : pinned >= 0 ? pinned : maximumValue
     readonly property int minimumValue: 0
     readonly property int maximumValue: Math.max(0, samples.length - 1)
@@ -59,9 +59,9 @@ QQC.Control {
         value = selected
     }
     function select(i) {
-        preview = -1
+        previewing = false
         const index = Math.max(0, i)
-        pin = index >= maximumValue ? null : {index, at: samples[index].at}
+        pin = index >= maximumValue ? null : {index, at: samples[index].at, levels: samples[index].levels}
     }
     Connections {
         target: chart.api
@@ -73,7 +73,9 @@ QQC.Control {
 
     padding: 0
     implicitHeight: contentItem.implicitHeight
-    focusPolicy: maximumValue ? Qt.StrongFocus : Qt.NoFocus
+    // Qt cannot drop Tab focus while the chart is the active focus item.
+    onMaximumValueChanged: if (!maximumValue) focus = false
+    focusPolicy: maximumValue || activeFocus ? Qt.StrongFocus : Qt.NoFocus
     Accessible.role: maximumValue ? Accessible.Slider : Accessible.StaticText
     Accessible.name: api.translate("Battery history")
     Accessible.description: Qt.formatDateTime(stamp, dateFormat + " hh:mm") + ", " +
@@ -232,13 +234,13 @@ QQC.Control {
                             if (pos < (chart.fraction(i - 1) + chart.fraction(i)) / 2) return i - 1
                         return chart.maximumValue
                     }
-                    onPositionChanged: if (pressed ? start >= 0 : containsMouse) chart.preview = nearest()
-                    onExited: if (!pressed) chart.preview = -1
-                    onCanceled: { start = -1; chart.preview = -1 }
+                    onPositionChanged: if (pressed ? start >= 0 : containsMouse) chart.previewing = true
+                    onExited: if (!pressed) chart.previewing = false
+                    onCanceled: { start = -1; chart.previewing = false }
                     onPressed: {
                         chart.forceActiveFocus(Qt.MouseFocusReason)
                         start = nearest()
-                        chart.preview = start
+                        chart.previewing = true
                     }
                     onReleased: {
                         if (start < 0) return
