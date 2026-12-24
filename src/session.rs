@@ -212,8 +212,15 @@ impl App<'_> {
             self.state.name = pair.name.clone();
         }
         self.apply_preferences();
+        self.restore_warnings(status);
+    }
+
+    fn restore_warnings(&mut self, status: &str) {
         // The same Bluetooth connection still owes the choices that failed to send.
         if matches!(status, "sync" | "unavailable") {
+            if self.trigger.blocked.is_some() || self.trigger.failed.is_some() {
+                self.state.session.warn(plasmapods::Warning::Profile);
+            }
             self.resolve_replay_warning();
         }
     }
