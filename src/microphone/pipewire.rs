@@ -160,6 +160,8 @@ async fn serve(
             result = async {
                 let start = async {
                     if retrying {
+                        // A busy session sends STOP only once it receives the last phase.
+                        let _ = events.reserve().await;
                         tokio::time::sleep(super::STOP_SETTLE).await;
                     }
                     // The AirPods send no audio while neither one is worn.

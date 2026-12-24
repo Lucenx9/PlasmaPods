@@ -352,6 +352,29 @@ async fn the_same_reader_waits_for_an_airpod_to_be_worn() -> Result<()> {
 
 #[tokio::test]
 #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+async fn a_busy_session_still_lets_the_stop_settle() -> Result<()> {
+    let _bus = lab().await?;
+    let radio = Radio::default();
+    let mut mic = after_call(&radio).await?;
+    let mut reader = consumer(48000).await?;
+    let mut pcm = reader.stdout.take().unwrap();
+    let drain =
+        tokio::spawn(async move { tokio::io::copy(&mut pcm, &mut tokio::io::sink()).await });
+    expect_phase(&mut mic, &radio, Phase::Starting).await?;
+    // The request times out after three seconds, but the session is busy for two more.
+    sleep(Duration::from_secs(5)).await;
+    expect_phase(&mut mic, &radio, Phase::Ready).await?;
+    let stopped = Instant::now();
+    expect_phase(&mut mic, &radio, Phase::Starting).await?;
+    let settled = stopped.elapsed();
+    assert!(settled >= Duration::from_millis(900), "only {settled:?}");
+    reader.kill().await?;
+    drain.await??;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires scripts/mic-lab's isolated PipeWire"]
 async fn next_reader_does_not_get_the_previous_call() -> Result<()> {
     let _bus = lab().await?;
     let (input, packets) = mpsc::channel(8);
