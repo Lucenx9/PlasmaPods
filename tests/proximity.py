@@ -85,8 +85,14 @@ class Wallet(dbus.service.Object):
         assert key == PAIR
         if self.locked:
             return -1
+        if not self.present:
+            return -3
         self.present = False
         return 0
+
+    @dbus.service.method(WALLET, in_signature="i", out_signature="b")
+    def isOpen(self, handle):
+        return not self.locked
 
     @dbus.service.method(WALLET, in_signature="ibs", out_signature="i")
     def close(self, handle, force, app):
@@ -347,6 +353,81 @@ class Sandbox:
         assert cfg.read_text() == "{" and history.exists()
         cfg.write_bytes(original)
 
+    def delayed_removal(self, env):
+        second = Node(self.bus, "/org/bluez/hci0/dev_00_11_22_33_44_01", device,
+                      Alias="Pair One", Paired=True, Connected=False,
+                      UUIDs=dbus.Array(["74ec2172-0bad-4d01-8f77-997b2be0722a"], signature="s"))
+        pending = []
+
+        def hold_deletion(bus, message):
+            if not message.is_method_call(WALLET, "removeEntry"):
+                return wire.HANDLER_RESULT_NOT_YET_HANDLED
+            assert message.get_args_list()[2] == "00:11:22:33:44:01"
+            pending.append(wire.MethodReturnMessage(message))
+            return wire.HANDLER_RESULT_HANDLED
+
+        self.bus.add_message_filter(hold_deletion)
+        index = len(self.radio.monitors)
+        client = dbus.bus.BusConnection(env["DBUS_SESSION_BUS_ADDRESS"], mainloop=dbus.mainloop.NULL_MAIN_LOOP)
+        with daemon(env):
+            discovery(self.bus, self.radio, index)
+            app = client.get_object(APP, "/PlasmaPods", introspect=False)
+
+            def state():
+                return json.loads(app.Wait("", dbus_interface=APP))
+
+            ids = {p["name"]: p["id"] for p in state()["pairs"]}
+            zero, one = ids["Pair Zero"], ids["Pair One"]
+
+            def fresh(packet, expected):
+                self.advertise(packet)
+                return state()["nearby"].get(zero, {}).get("levels") == expected
+
+            wait(lambda: fresh(self.packet, [47, 90, None]))
+            app.Set("forgetPair", one, dbus_interface=APP)
+            wait(lambda: pending)
+            discovery(self.bus, self.radio, index + 1)
+            flipped = bytearray(self.packet)
+            flipped[5] = 0
+            wait(lambda: fresh(flipped, [90, 47, None]))
+            self.buds.change(Alias="Renamed")
+            discovery(self.bus, self.radio, index + 2)
+            wait(lambda: fresh(self.packet, [47, 90, None]))
+            assert state()["keyRemovals"][one] == "pending"
+            self.bus.remove_message_filter(hold_deletion)
+            pending[0].append(0, signature="i")
+            self.bus.send_message(pending[0])
+            wait(lambda: not state()["keyRemovals"])
+        self._root.InterfacesRemoved("/org/bluez/hci0/dev_00_11_22_33_44_01", [device])
+        second.remove_from_connection()
+
+    def retry_opt_out(self, env, cfg):
+        prefs = json.loads(cfg.read_text())
+        prefs["devices"][PAIR]["proximity"] = True
+        cfg.write_text(json.dumps(prefs))
+        self.wallet.present = self.wallet.locked = True
+        client = dbus.bus.BusConnection(env["DBUS_SESSION_BUS_ADDRESS"], mainloop=dbus.mainloop.NULL_MAIN_LOOP)
+        for restart in (False, True):
+            with daemon(env):
+                wait(lambda: client.name_has_owner(APP))
+                app = client.get_object(APP, "/PlasmaPods", introspect=False)
+
+                def state():
+                    return json.loads(app.Wait("", dbus_interface=APP))
+
+                wait(lambda: state()["status"] == "offline")
+                target = state()["current"]
+                if not restart:
+                    app.SetFor(target, "forget", target, dbus_interface=APP)
+                wait(lambda: state()["keyRemovals"].get(target) == "failed")
+                assert not state()["proximity"] and self.wallet.present
+                if restart:
+                    self.wallet.locked = False
+                    app.SetFor(target, "retryKeys", target, dbus_interface=APP)
+                    wait(lambda: not self.wallet.present and not state()["keyRemovals"])
+                    assert json.loads(cfg.read_text())["devices"][PAIR]["pause"] == prefs["devices"][PAIR]["pause"]
+            wait(lambda: not client.name_has_owner(APP))
+
     def forget_pair(self, env, cfg):
         other = "00:11:22:33:44:01"
         prefs = json.loads(cfg.read_text())
@@ -357,6 +438,7 @@ class Sandbox:
             prefs["controls"][key] = dict(level=35)
             prefs["profiles"][key] = [dict(settings=dict(mode=3), app=None)] * 4
             (folder / f"{key}.json").write_text("[]")
+        prefs["devices"][PAIR]["proximity"] = True
         cfg.write_text(json.dumps(prefs))
         self.wallet.present = self.wallet.locked = True
         # Blocking widget calls must not hold the connection serving BlueZ and KWallet.
@@ -381,7 +463,16 @@ class Sandbox:
             saved = json.loads(cfg.read_text())
             for group in ("devices", "controls", "profiles"):
                 assert PAIR not in saved[group] and other in saved[group]
-            self.wallet.locked = False
+            assert saved.pop("pending_key_removals") == [PAIR]
+        wait(lambda: not client.name_has_owner(APP))
+        self.wallet.locked = False
+        with daemon(env):
+            wait(lambda: client.name_has_owner(APP))
+            app = client.get_object(APP, "/PlasmaPods", introspect=False)
+            wait(lambda: state()["status"] == "offline")
+            target = state()["current"]
+            assert state()["keyRemovals"] == {target: "failed"}
+            assert self.wallet.present and not state()["proximity"]
             app.SetFor(target, "retryKeys", target, dbus_interface=APP)
             wait(lambda: not self.wallet.present and not state()["keyRemovals"])
             assert json.loads(cfg.read_text()) == saved
@@ -394,6 +485,7 @@ def exercise(bus, env):
     try:
         sandbox.missing_keys(env)
         sandbox.default_notice(env)
+        sandbox.delayed_removal(env)
         cfg = Path(env["XDG_CONFIG_HOME"], "plasmapods", "preferences.json")
         settings = json.loads(cfg.read_text())
         settings["devices"][PAIR].update(lid_popup=True, auto_connect=True)
@@ -401,6 +493,7 @@ def exercise(bus, env):
         sandbox.busy_then_free(env)
         sandbox.busy_then_free(env, resume=True)
         sandbox.nearby(env)
+        sandbox.retry_opt_out(env, cfg)
         sandbox.forget_pair(env, cfg)
         print(
             "Verified isolated BLE monitor, KWallet, lid events, BLE levels, auto-connect, wake and opt-out"

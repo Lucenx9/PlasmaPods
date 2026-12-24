@@ -84,6 +84,7 @@ impl Desktop {
             }
             "localWallet" => bus.reply(&header, &"test").await,
             "open" => bus.reply(&header, &4i32).await,
+            "isOpen" => bus.reply(&header, &true).await,
             "close" => bus.reply(&header, &0i32).await,
             "hasFolder" => bus.reply(&header, &true).await,
             "writeEntry" => {
@@ -110,8 +111,16 @@ impl Desktop {
                 .await
             }
             "removeEntry" => {
-                self.entries.remove(&key);
-                bus.reply(&header, &0i32).await
+                let status = if key.1 == bluer::Address([3; 6]).to_string() {
+                    -1
+                } else if self.entries.remove(&key).is_some() {
+                    0i32
+                } else if key.1 == bluer::Address([1; 6]).to_string() {
+                    -3
+                } else {
+                    -1
+                };
+                bus.reply(&header, &status).await
             }
             _ => panic!("Unexpected KWallet operation"),
         }
@@ -132,8 +141,16 @@ async fn wallet_preserves_keys_across_sessions_and_removes_only_the_selected_pai
         access(&bus, addr, Save(&keys)).await.unwrap();
     }
     access(&bus, first, Delete).await.unwrap();
+    // A restart can leave the deletion recorded after the entry is gone.
+    access(&bus, first, Delete).await.unwrap();
     assert!(access(&bus, first, Load).await.unwrap().is_none());
     assert!(access(&bus, second, Load).await.unwrap().as_ref() == Some(&keys));
+    // Recent KWallet versions return -1 for an absent entry.
+    access(&bus, second, Delete).await.unwrap();
+    access(&bus, second, Delete).await.unwrap();
+    assert!(access(&bus, second, Load).await.unwrap().is_none());
+    // An empty write by itself does not confirm removal.
+    assert!(access(&bus, bluer::Address([3; 6]), Delete).await.is_err());
 }
 #[tokio::test]
 async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_reconnect() {

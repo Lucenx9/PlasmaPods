@@ -9,8 +9,9 @@ impl App<'_> {
         let pair_id = pair.id.clone();
         ensure!(self.prefs.get(Some(&key)).proximity, "Command unavailable");
         let mut next = self.prefs.clone();
-        next.update(Some(key), "proximity", 0)?;
+        next.update(Some(key.clone()), "proximity", 0)?;
         if let Some(device) = &pair.device {
+            next.pending_key_removals.insert(key);
             next.save().context("Could not save settings")?;
             self.nearby.forget(device.address(), self.state.language);
         }

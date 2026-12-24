@@ -100,8 +100,7 @@ impl Service {
                 tokio::select! {
                     biased;
                     Some(request) = forget.recv() => {
-                        scan.history.remove(&request.addr);
-                        worker.remove(request).await;
+                        worker.remove_while_scanning(request, &mut active, &mut scan).await;
                     }
                     event=changed.changed()=>{
                         if event.is_err(){break}
@@ -158,6 +157,12 @@ impl Service {
         let addr = pair.device.as_ref()?.address();
         let opts = prefs.get(Some(&addr.to_string()));
         if !opts.proximity {
+            // After a restart, offer an explicit retry without opening the wallet.
+            if prefs.pending_key_removals.contains(&addr.to_string()) {
+                self.removals
+                    .entry(addr)
+                    .or_insert_with(|| watch::channel(Removal::Failed).1);
+            }
             return None;
         }
         self.removals.remove(&addr);
@@ -236,6 +241,13 @@ impl Service {
         }
     }
 
+    pub fn take_removed(&mut self) -> Vec<String> {
+        self.removals
+            .extract_if(.., |_, status| *status.borrow() == Removal::Removed)
+            .map(|(addr, _)| addr.to_string())
+            .collect()
+    }
+
     pub fn removal_failed(&self, addr: Address) -> bool {
         self.removals
             .get(&addr)
@@ -262,14 +274,39 @@ struct Worker {
     waiting: HashSet<Address>,
 }
 impl Worker {
-    async fn remove(&mut self, request: DeleteKeys) {
+    async fn remove_while_scanning(
+        &mut self,
+        request: DeleteKeys,
+        active: &mut Settings,
+        scan: &mut monitor::ScanState,
+    ) {
+        let addr = request.addr;
+        scan.history.remove(&addr);
+        // Observe target changes without consuming the main loop's wallet refresh.
+        let mut updates = self.publisher.current.clone();
+        active.transition(updates.borrow_and_update().clone(), &mut scan.history);
+        self.loaded.remove(&addr);
+        self.waiting.remove(&addr);
+        // Keep wallet operations ordered while other enrolled pairs continue reporting.
+        let removal = self.remove(request);
+        tokio::pin!(removal);
+        loop {
+            tokio::select! {
+                _ = &mut removal => break,
+                Ok(()) = updates.changed() => {
+                    active.transition(updates.borrow_and_update().clone(), &mut scan.history);
+                }
+                _ = self.monitor(active, scan, monitor::wake()) => {}
+            }
+        }
+    }
+
+    async fn remove(&self, request: DeleteKeys) {
         let DeleteKeys {
             addr,
             language,
             result,
         } = request;
-        self.loaded.remove(&addr);
-        self.waiting.remove(&addr);
         let removed = wallet::access(&self.bus, addr, Operation::Delete)
             .await
             .is_ok();

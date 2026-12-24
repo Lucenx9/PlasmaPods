@@ -51,6 +51,12 @@ impl App<'_> {
             .collect();
         // Acknowledge the shared wakeup before reading the wallet worker's result.
         self.state.nearby = self.nearby.snapshots(&self.state.nearby_ids);
+        let removed = self.nearby.take_removed();
+        if !self.state.demo && !removed.is_empty() {
+            // If cleanup fails, the next save clears the marker. A restart can
+            // conservatively offer a retry, but must never enable proximity.
+            let _ = self.prefs.removed_keys(&removed);
+        }
         self.state.key_removals = self.nearby.removals(&self.state.pairs);
         self.state.history = self.history.view(
             self.preference_key().as_deref(),

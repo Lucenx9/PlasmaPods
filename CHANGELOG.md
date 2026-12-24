@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a call, the HD microphone stays available if the app briefly reopens the input without receiving audio. It retries once if the app keeps listening ([#380](https://github.com/Lucenx9/PlasmaPods/pull/380)).
 - Battery history keeps the selected reading as samples roll over and updates the preview under a stationary pointer ([#389](https://github.com/Lucenx9/PlasmaPods/pull/389)).
 - If deleting battery history fails, you can retry after restarting PlasmaPods without displaying the old readings ([#389](https://github.com/Lucenx9/PlasmaPods/pull/389)).
+- You can retry a failed KWallet key removal after restarting PlasmaPods, and nearby readings for other pairs continue while the wallet waits ([#394](https://github.com/Lucenx9/PlasmaPods/pull/394)).
 - **AirPods controls** offers **Refresh controls** when a change such as press speed, press and hold, swipe interval or tone volume stays unconfirmed. Before, only reconnecting the AirPods could confirm it ([#381](https://github.com/Lucenx9/PlasmaPods/pull/381)).
 - Device details no longer shows serial numbers for another pair or brings back a completed rename after an external name change ([#390](https://github.com/Lucenx9/PlasmaPods/pull/390)).
 - Inserting the second AirPod during a conversation no longer cancels playback resumption ([#393](https://github.com/Lucenx9/PlasmaPods/pull/393)).
