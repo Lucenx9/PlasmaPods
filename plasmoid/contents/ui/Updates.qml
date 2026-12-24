@@ -72,7 +72,7 @@ ColumnLayout {
             }
             info = next ?? {}
             starting = false
-            if (busy || (info.method === "user" && info.update?.automatic)) poll.restart()
+            if (busy || (info.method === "user" && (!info.update || info.update.automatic))) poll.restart()
         }, updateInterface)
     }
 

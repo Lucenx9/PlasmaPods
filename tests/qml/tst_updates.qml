@@ -108,6 +108,18 @@ TestCase {
         compare(item("updateStatus").text, bridge.translate("PlasmaPods is up to date."))
     }
 
+    function test_missing_status_on_open() {
+        const original = info
+        info = {method: "user", update: null}
+        item("openUpdates").clicked()
+        const poll = item("updatePoll")
+        verify(poll.running)
+        info = original
+        poll.triggered()
+        compare(item("updateStatus").text, bridge.translate("PlasmaPods is up to date."))
+        verify(!poll.running)
+    }
+
     function test_manual_check() {
         item("openUpdates").clicked()
         compare(requests, ["UpdateStatus"])
