@@ -225,13 +225,14 @@ impl crate::Device {
         frame.extend_from_slice(name.as_bytes());
         Some(frame)
     }
-    fn confirmed_enabled(&self, key: &str) -> bool {
+    /// Whether the Reading has this value and no Pending edit can still change it.
+    pub fn confirmed(&self, key: &str, value: u8) -> bool {
         // A rapid off/on sequence can leave a stale positive report.
-        self.settings.get(key) == Some(&1) && self.pending_edits.control(key).is_none()
+        self.settings.get(key) == Some(&value) && self.pending_edits.control(key).is_none()
     }
 
     fn off_allowed(&self) -> bool {
-        !self.supports("allowOff") || self.confirmed_enabled("allowOff")
+        !self.supports("allowOff") || self.confirmed("allowOff", 1)
     }
 
     pub fn cycle_mask(&self) -> u8 {
@@ -251,7 +252,7 @@ impl crate::Device {
             return Vec::new();
         }
         let single = !self.headphones && self.worn == Some(1);
-        let reduced = single && !self.confirmed_enabled("one");
+        let reduced = single && !self.confirmed("one", 1);
         let mut modes = vec![3];
         if !reduced {
             modes.push(2);

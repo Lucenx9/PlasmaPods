@@ -245,6 +245,29 @@ impl App<'_> {
         Ok(())
     }
 
+    /// Returns whether nothing needs a write: the AirPods already use this value or,
+    /// for the listening mode, it is already sent.
+    /// Many AirPods never answer a change. Writing the value they already reported
+    /// would leave a confirmed setting unconfirmed.
+    fn keep_current(&mut self, key: &str, value: u8) -> bool {
+        if key != "mode" {
+            let confirmed = self.state.session.device.confirmed(key, value);
+            if confirmed {
+                self.pair_restore().waiting.remove(key);
+            }
+            return confirmed;
+        }
+        if self.state.session.needs_mode(value) {
+            return false;
+        }
+        // Only choosing the current Reading supersedes an expired save.
+        if self.state.session.pending_mode().is_none() {
+            self.pair_restore().save_pending_mode = None;
+        }
+        self.state.session.keep_mode();
+        true
+    }
+
     pub(super) async fn send_control(
         &mut self,
         key: &str,
@@ -257,15 +280,10 @@ impl App<'_> {
             .device
             .command(key, value)
             .context("Command unavailable")?;
+        if self.keep_current(key, value) {
+            return Ok(());
+        }
         if key == "mode" {
-            if !self.state.session.needs_mode(value) {
-                // Only choosing the current Reading supersedes an expired save.
-                if self.state.session.pending_mode().is_none() {
-                    self.pair_restore().save_pending_mode = None;
-                }
-                self.state.session.keep_mode();
-                return Ok(());
-            }
             self.state.session.ensure_mode_idle()?;
         }
         send(&frame).await.context("Could not send command")?;
