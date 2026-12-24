@@ -108,7 +108,8 @@ impl Fade {
     }
     fn owns(&self, sink: &Sink) -> bool {
         self.name == sink.name
-            && self.index.is_none_or(|index| index == sink.index)
+            // A short call can replace the stereo output before the next check.
+            && (self.stereo_a2dp || self.index.is_none_or(|index| index == sink.index))
             && self.channel_map == sink.channel_map
             && sink.raw.is_some_and(|raw| self.matches_volume(raw))
     }
@@ -283,7 +284,7 @@ impl Transition {
 
     // Returns false once there is nothing left to change or restore.
     async fn advance(&mut self, sink: Result<Sink>) -> bool {
-        if self.next >= self.deadline {
+        if !self.restoring && self.next >= self.deadline {
             self.set_limit(Level::Cap(100))
         }
         let in_call = sink.as_ref().is_ok_and(|s| self.fade.left_stereo(s));
@@ -391,4 +392,37 @@ async fn run(
         return Some(fade);
     }
     fade.restore(address).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn output(protocol: &str) -> Sink {
+        let data = json!({
+            "index": 42, "name": "bluez_output.00_11_22_33_44_55.1", "mute": false,
+            "properties": {"bluetooth.protocol": protocol}, "channel_map": "front-left,front-right",
+            "volume": {"front-left": {"value": 40000}, "front-right": {"value": 40000}}
+        });
+        Sink::select(&[data], "00:11:22:33:44:55").unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_long_call_keeps_the_restore_and_a_later_loss_still_ends_it() {
+        let fade = Fade::start(&output("a2dp_sink"), 25).unwrap();
+        let mut restore = Transition::new(fade);
+        restore.set_limit(Level::Cap(100));
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(44) {
+            sleep_until(restore.next).await;
+            assert!(restore.advance(Ok(output("headset"))).await);
+        }
+        // The speech deadline passes while the output is missing.
+        let lost = Instant::now();
+        while restore.advance(Err(anyhow::anyhow!("missing"))).await {
+            sleep_until(restore.next).await;
+        }
+        assert!(lost.elapsed() < GIVE_UP + HEADSET_CHECK);
+    }
 }
