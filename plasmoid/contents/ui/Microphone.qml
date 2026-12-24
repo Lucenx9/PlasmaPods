@@ -64,7 +64,9 @@ ColumnLayout {
         QQC.Button {
             id: picker
             objectName: "micPicker"
+            PairPressGuard { api: mic.api; button: picker }
             visible: mic.sides || mic.recording
+            enabled: visible
             Layout.minimumHeight: 40
             Layout.preferredWidth: Math.max(150, implicitWidth)
             // The desktop style draws its own menu arrow for this role.

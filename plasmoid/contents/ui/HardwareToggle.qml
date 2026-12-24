@@ -7,6 +7,7 @@ Toggle {
     readonly property bool unconfirmed: choice.pending?.state === "unconfirmed"
     objectName: setting
     visible: api.supports(setting)
+    enabled: visible
     text: choice.label
     known: choice.value !== undefined
     enabledValue: !!choice.value

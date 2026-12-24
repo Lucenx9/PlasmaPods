@@ -35,6 +35,16 @@ TestCase {
             {tag: "retryHD", page: "Audio", before: {hdMic: "failed", hdMicError: "noAudio"}, after: {hdMic: "opening"}},
             {tag: "pauseLast", page: "Audio", before: {pause: true}, after: {pause: false}},
             {tag: "duck", page: "Audio", key: Qt.Key_Down, before: {duckMode: 1}, after: {duckMode: 2}},
+            {tag: "duckMode", page: "Audio", key: Qt.Key_Down, before: {revision: 42, duckMode: 0},
+                after: {revision: 1, device: {model: null}}},
+            {tag: "stem", page: "Audio", before: {revision: 42}, after: {revision: 1, device: {model: null}}},
+            {tag: "restore", page: "Audio", before: {restore: true}, after: {device: {model: null}}},
+            ...["one", "allowOff", "personal", "micPicker"].map(tag => ({
+                tag, page: "Audio", before: {revision: 42, hdMic: "off"},
+                after: {revision: 1, device: {model: null}}, menu: true
+            })),
+            {tag: "personal reading", control: "personal", page: "Audio", before: {revision: 42},
+                after: {revision: 1, device: {model: null, settings: {personal: 1}}}},
             {tag: "clearHistory", page: "History", before: {history: {unavailable: true}}, after: {history: {}}},
             {tag: "serialToggle", page: "Diagnostics", after: {device: {model: null}}},
             {tag: "nameEditor", page: "Diagnostics", key: Qt.Key_Return, before: {revision: 42},
@@ -49,7 +59,7 @@ TestCase {
     }
 
     function test_hidden_action(data) {
-        const model = {name: "AirPods", number: "A3048", controls: ["conversation"]}
+        const model = {name: "AirPods", number: "A3048", controls: ["conversation", "stem", "mode", "microphone", "one", "allowOff", "personal"]}
         const original = Object.assign({
             current: "one", status: data.offline ? "offline" : "ready",
             pairs: [{id: "one", name: "A"}, {id: "two", name: "B"}],
@@ -59,7 +69,7 @@ TestCase {
         panel.preferences = !!data.page
         if (data.page) findChild(panel, "open" + data.page).clicked()
         const root = data.offline ? findChild(panel, "offlinePicker").parent : panel
-        const action = findChild(root, data.tag)
+        const action = findChild(root, data.control ?? data.tag)
         verify(action.visible && action.enabled)
         action.forceActiveFocus(Qt.TabFocusReason)
         verify(action.activeFocus)
@@ -67,6 +77,10 @@ TestCase {
         verify(!action.visible)
         if (data.tag === "nameEditor") keyClick(Qt.Key_X)
         keyClick(data.key ?? Qt.Key_Space)
+        if (data.menu) {
+            const menu = data.tag === "micPicker" ? findChild(root, "micOptions") : findChild(action, "toggleOptions")
+            verify(!menu.visible)
+        }
         compare(commands.length, 0)
         compare(panel.preferences, !!data.page)
         if (data.tag === "forgetPair") verify(!findChild(action.parent, "confirmForget").visible)
