@@ -145,6 +145,10 @@ Flickable {
                 Layout.minimumHeight: 32
                 icon.name: panel.preferences ? "go-previous" : "configure"
                 Accessible.name: panel.preferences ? panel.api.translate("Back") : panel.api.translate("AirPods Settings")
+                QQC.ToolTip.text: Accessible.name
+                QQC.ToolTip.delay: K.Units.toolTipDelay
+                // Refresh the shared tooltip if the action changes during the delay.
+                QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus) && QQC.ToolTip.text.length > 0
                 onClicked: {
                     if (!panel.ready) {
                         const keyboard = visualFocus
@@ -275,6 +279,9 @@ Flickable {
                     }
                     icon.name: mute.value ? "audio-volume-muted" : "audio-volume-high"
                     Accessible.name: mute.value ? panel.api.translate("Unmute") : panel.api.translate("Mute")
+                    QQC.ToolTip.text: Accessible.name
+                    QQC.ToolTip.delay: K.Units.toolTipDelay
+                    QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus) && QQC.ToolTip.text.length > 0
                     onClicked: mute.select(Number(!mute.value))
                 }
                 ChoiceDraft {

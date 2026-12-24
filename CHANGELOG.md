@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Hover over the settings, back, mute or delete profile button or focus it with Tab to see what it does ([#400](https://github.com/Lucenx9/PlasmaPods/pull/400)).
+
 ### Changed
 
 - The press and hold options are named Standard, Shorter and Shortest, as on Apple devices. In Italian, the swipe interval options are Standard, Lungo and Più lungo ([#383](https://github.com/Lucenx9/PlasmaPods/pull/383)).
