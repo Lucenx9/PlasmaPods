@@ -54,6 +54,15 @@ TestCase {
         fuzzyCompare(several.bottom - several.top, single.bottom - single.top, 1)
     }
 
+    function changedPixels(first, second, item) {
+        const at = item.mapToItem(panel, 0, 0)
+        let changed = 0
+        for (let x = Math.ceil(at.x); x < at.x + item.width; x++)
+            for (let y = Math.ceil(at.y); y < at.y + item.height; y++)
+                if (!Qt.colorEqual(first.pixel(x, y), second.pixel(x, y))) changed++
+        return changed
+    }
+
     function test_long_name_keeps_the_pair_number() {
         const name = "AirPods Pro ".repeat(8).trim()
         show(name, [name])
@@ -63,12 +72,19 @@ TestCase {
         bridge.state = Object.assign({}, bridge.state, {current: "b0"})
         compare(picker.displayText, name + " (2)")
         waitForRendering(panel, 250)
-        const second = grabImage(panel)
-        const at = picker.mapToItem(panel, 0, 0)
-        let changed = 0
-        for (let x = Math.ceil(at.x); x < at.x + picker.width; x++)
-            for (let y = Math.ceil(at.y); y < at.y + picker.height; y++)
-                if (!Qt.colorEqual(first.pixel(x, y), second.pixel(x, y))) changed++
-        verify(changed > 0, "The pair number must stay visible on long names")
+        verify(changedPixels(first, grabImage(panel), picker) > 0, "The pair number must stay visible on long names")
+    }
+
+    function test_keyboard_focus_is_visible() {
+        show("AirPods Pro 2", ["Max"])
+        const picker = findChild(panel, "pairPicker")
+        findChild(panel, "preferences").forceActiveFocus(Qt.TabFocusReason)
+        waitForRendering(panel, 250)
+        const before = grabImage(panel)
+        picker.forceActiveFocus(Qt.TabFocusReason)
+        verify(picker.visualFocus)
+        waitForRendering(panel, 250)
+        const changed = changedPixels(before, grabImage(panel), picker)
+        verify(changed > picker.width, "The focus frame must stay visible, changed pixels " + changed)
     }
 }

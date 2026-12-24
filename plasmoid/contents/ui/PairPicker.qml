@@ -25,7 +25,8 @@ Picker {
     // Plasma's style paints the text itself, ignoring font, and other styles cut long names
     // before the pair number. As a title, replace that text with a label.
     readonly property alias title: title
-    Binding { target: picker.contentItem; property: "visible"; value: false; when: picker.flat }
+    // Fusion draws its focus frame inside contentItem, so keep the item and clear only its text.
+    Binding { target: picker.contentItem; property: "color"; value: "transparent"; when: picker.flat }
     Binding {
         target: picker.background
         property: "text"
