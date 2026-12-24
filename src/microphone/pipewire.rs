@@ -170,7 +170,7 @@ async fn serve(
             } => {
                 match result? {
                     Phase::NoAudio if capture.take_retry() => {
-                        eprintln!("HD microphone: keeping the input ready to retry");
+                        eprintln!("HD microphone: keeping the input ready to request audio again");
                         true
                     }
                     phase => return Ok(phase),
@@ -275,13 +275,17 @@ impl Capture {
     }
 
     // `serve` waits for an AirPod to be worn, so any change since then explains the
-    // silence, even if one is back in. Otherwise the decoder must have requested
-    // audio, and a source that worked before can retry once.
+    // silence, even if one is back in. A source for a single call cannot wait again.
+    fn removed(&self) -> bool {
+        self.demand.is_some() && self.unworn.has_changed().unwrap_or(false)
+    }
+
+    // Without a removal, the decoder must have requested audio, and a source that
+    // worked before can retry once.
     fn take_retry(&mut self) -> bool {
-        self.demand.as_ref().is_some_and(|demand| {
-            self.unworn.has_changed().unwrap_or(false)
-                || demand.borrow().is_some() && std::mem::take(&mut self.can_retry)
-        })
+        self.removed()
+            || self.demand.as_ref().is_some_and(|d| d.borrow().is_some())
+                && std::mem::take(&mut self.can_retry)
     }
 }
 
@@ -357,7 +361,10 @@ async fn transfer(
         result = pump => result,
         result = feed => result.map(|()| Phase::Off),
     };
-    report_startup(&result, units_sent, decoded);
+    // Silence after a removal is not a failure to diagnose.
+    if !matches!(result, Ok(Phase::NoAudio)) || !capture.removed() {
+        report_startup(&result, units_sent, decoded);
+    }
     result
 }
 

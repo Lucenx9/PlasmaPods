@@ -288,18 +288,31 @@ async fn the_same_reader_waits_for_an_airpod_to_be_worn() -> Result<()> {
     let _bus = lab().await?;
     let radio = Radio::default();
     let mut mic = armed(&radio).await?;
+    let mut requested = mic.worker.as_ref().unwrap().demand.clone().unwrap();
     let mut reader = consumer(48000).await?;
     let mut pcm = reader.stdout.take().unwrap();
-    let drain =
-        tokio::spawn(async move { tokio::io::copy(&mut pcm, &mut tokio::io::sink()).await });
+    let (heard, heard_so_far) = watch::channel(0);
+    let drain = tokio::spawn(async move {
+        let mut block = [0; 4096];
+        while let n @ 1.. = pcm.read(&mut block).await? {
+            heard.send_modify(|total| *total += n);
+        }
+        std::io::Result::Ok(())
+    });
     // One is back in before the first request times out. Its silence is explained.
     expect_phase(&mut mic, &radio, Phase::Starting).await?;
     mic.report_worn(Some(0));
     mic.report_worn(Some(1));
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
-    // Both come out while the next request is queued. It is never sent.
-    assert_eq!(mic.changed().await, Phase::Starting);
+    // Both come out while a busy session leaves the next request queued. The app
+    // keeps getting silence, and the request is never sent.
+    drop(requested.wait_for(Option::is_some).await?);
     mic.report_worn(Some(0));
+    let before = *heard_so_far.borrow();
+    sleep(Duration::from_millis(1500)).await;
+    let silence = *heard_so_far.borrow() - before;
+    assert!(silence > 96_000, "only {silence} bytes in 1.5 seconds");
+    assert_eq!(mic.changed().await, Phase::Starting);
     mic.advance(Phase::Starting, &radio).await;
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
     mic.report_worn(Some(1));
