@@ -485,6 +485,8 @@ async fn a_failed_rule_warns_after_retry_until_matched_or_cancelled() -> Result<
         ready_pair(&mut app, model);
         app.state.demo = false;
         app.state.session.report(&mode(2));
+        let level = |value| [4, 0, 4, 0, 9, 0, 0x2e, value, 0, 0, 0];
+        app.state.session.report(&level(80));
         app.state.profiles.save(1, &app.state.session)?;
         app.state.profiles.bind("1:music")?;
         app.state.session.sent("mode", 3);
@@ -501,7 +503,12 @@ async fn a_failed_rule_warns_after_retry_until_matched_or_cancelled() -> Result<
         assert_eq!(app.state.session.error.is_empty(), cancelled);
         app.state.session.report(&mode(2));
         app.update_readings(&mode(2));
-        assert_eq!(app.state.session.error, "");
+        assert_eq!(app.state.session.error.is_empty(), cancelled);
+        for value in [20, 80] {
+            app.state.session.report(&level(value));
+            app.update_readings(&level(value));
+            assert_eq!(app.state.session.error.is_empty(), cancelled || value == 80);
+        }
     }
     Ok(())
 }
