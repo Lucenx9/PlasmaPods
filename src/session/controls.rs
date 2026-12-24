@@ -50,7 +50,7 @@ impl App<'_> {
     ) -> Result<()> {
         self.control(key, value, link).await?;
         if key == "mode" && self.state.session.pending_mode().is_some() {
-            self.state.save_pending_mode = Some(value);
+            self.pair_restore().save_pending_mode = Some(value);
         } else {
             self.save_manual_choice(key, value);
         }
@@ -83,7 +83,7 @@ impl App<'_> {
         if reported.is_none() || self.state.session.pending_mode().is_some() {
             return;
         }
-        let Some(mode) = self.state.save_pending_mode.take() else {
+        let Some(mode) = self.pair_restore().save_pending_mode.take() else {
             return;
         };
         if reported == Some(mode) {

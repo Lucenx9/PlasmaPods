@@ -43,8 +43,6 @@ struct State {
     #[serde(rename = "canRefreshOne")]
     can_refresh_one: bool,
     #[serde(skip)]
-    save_pending_mode: Option<u8>,
-    #[serde(skip)]
     readback_at: Option<Instant>,
     #[serde(skip)]
     hd_ear_deadline: Option<Instant>,

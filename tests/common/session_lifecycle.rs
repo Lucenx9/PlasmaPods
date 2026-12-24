@@ -454,7 +454,7 @@ async fn a_late_mode_report_settles_the_manual_choice() -> Result<()> {
     for (choice, late, saved) in [(2, 2, Some(&2)), (3, 1, Some(&2))] {
         let before = app.state.saved_controls.get("mode").copied();
         app.state.session.sent("mode", choice);
-        app.state.save_pending_mode = Some(choice);
+        app.pair_restore().save_pending_mode = Some(choice);
         assert!(app.waiting());
         let deadline = app.state.session.edit_deadline().unwrap();
         app.state.session.expire_edits(deadline);
@@ -469,7 +469,7 @@ async fn a_late_mode_report_settles_the_manual_choice() -> Result<()> {
     assert_eq!(app.state.saved_controls.get("mode"), Some(&2));
     // A newer choice of the current mode needs no write but supersedes the pending save.
     app.state.session.sent("mode", 2);
-    app.state.save_pending_mode = Some(2);
+    app.pair_restore().save_pending_mode = Some(2);
     let busy = app.choose_control("mode", 3, None).await.unwrap_err();
     assert_eq!(busy.to_string(), "Listening mode change in progress");
     let deadline = app.state.session.edit_deadline().unwrap();
@@ -486,7 +486,7 @@ async fn a_late_mode_report_settles_the_manual_choice() -> Result<()> {
     let deadline = app.state.session.edit_deadline().unwrap();
     app.state.session.expire_edits(deadline);
     app.state.session.sent("mode", 4);
-    app.state.save_pending_mode = Some(4);
+    app.pair_restore().save_pending_mode = Some(4);
     report(&mut app, &mode(3));
     assert!(app.waiting());
     assert!(app.state.session.error.is_empty());
@@ -508,7 +508,7 @@ async fn failed_replacement_preserves_the_manual_mode_save() -> Result<()> {
     let mut app = app(&bus);
     ready_pair(&mut app, Model::lookup("A3048").unwrap());
     app.state.session.sent("mode", 2);
-    app.state.save_pending_mode = Some(2);
+    app.pair_restore().save_pending_mode = Some(2);
     let deadline = app.state.session.edit_deadline().unwrap();
     app.state.session.expire_edits(deadline);
 
@@ -527,7 +527,7 @@ async fn duplicate_request_preserves_the_manual_mode_save() -> Result<()> {
     let mut app = app(&bus);
     ready_pair(&mut app, Model::lookup("A3048").unwrap());
     app.state.session.sent("mode", 2);
-    app.state.save_pending_mode = Some(2);
+    app.pair_restore().save_pending_mode = Some(2);
 
     app.apply(&request("mode", 2).0, None, None).await?;
     assert_eq!(app.state.session.pending_mode(), Some(2));
@@ -546,7 +546,7 @@ async fn a_profile_matching_the_reading_supersedes_an_expired_mode() -> Result<(
     let mode = |value| [4, 0, 4, 0, 9, 0, 0x0d, value, 0, 0, 0];
     app.state.session.report(&mode(3)).unwrap();
     app.state.session.sent("mode", 2);
-    app.state.save_pending_mode = Some(2);
+    app.pair_restore().save_pending_mode = Some(2);
     let deadline = app.state.session.edit_deadline().unwrap();
     app.state.session.expire_edits(deadline);
 
