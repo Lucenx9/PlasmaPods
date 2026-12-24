@@ -139,6 +139,9 @@ ColumnLayout {
             enabled: !!root.saved
             icon.name: "edit-delete"
             Accessible.name: root.api.translate("Delete profile")
+            QQC.ToolTip.text: Accessible.name
+            QQC.ToolTip.delay: K.Units.toolTipDelay
+            QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus) && QQC.ToolTip.text.length > 0
             PairPressGuard { api: root.api; button: deleteProfile }
             onClicked: root.submitRule("profileDelete", root.slot, {app: ""})
         }
