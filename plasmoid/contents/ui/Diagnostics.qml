@@ -12,6 +12,7 @@ ColumnLayout {
     DeviceDetails {
         api: root.api
         visible: !!root.device?.model
+        enabled: visible
         Layout.fillWidth: true
     }
     K.Separator { Layout.fillWidth: true }

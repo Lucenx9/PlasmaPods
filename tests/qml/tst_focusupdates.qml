@@ -36,6 +36,9 @@ TestCase {
             {tag: "pauseLast", page: "Audio", before: {pause: true}, after: {pause: false}},
             {tag: "duck", page: "Audio", key: Qt.Key_Down, before: {duckMode: 1}, after: {duckMode: 2}},
             {tag: "clearHistory", page: "History", before: {history: {unavailable: true}}, after: {history: {}}},
+            {tag: "serialToggle", page: "Diagnostics", after: {device: {model: null}}},
+            {tag: "nameEditor", page: "Diagnostics", key: Qt.Key_Return, before: {revision: 42},
+                after: {revision: 1, device: {model: null}}},
             {tag: "retryKeys", page: "Diagnostics", before: {keyRemovals: {one: "failed"}},
                 after: {keyRemovals: {one: "pending"}}},
             {tag: "offlinePicker", offline: true, key: Qt.Key_Down, after: {status: "sync"}},
@@ -62,8 +65,9 @@ TestCase {
         verify(action.activeFocus)
         bridge.state = Object.assign({}, original, data.after)
         verify(!action.visible)
+        if (data.tag === "nameEditor") keyClick(Qt.Key_X)
         keyClick(data.key ?? Qt.Key_Space)
-        compare(commands, [])
+        compare(commands.length, 0)
         compare(panel.preferences, !!data.page)
         if (data.tag === "forgetPair") verify(!findChild(action.parent, "confirmForget").visible)
         verify(!action.activeFocus)
