@@ -13,12 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In **Audio and playback**, hidden controls ignore keystrokes and releasing a press after a service restart no longer opens the microphone menu ([#386](https://github.com/Lucenx9/PlasmaPods/pull/386)).
 - A successful change to another setting no longer suppresses a late save error ([#392](https://github.com/Lucenx9/PlasmaPods/pull/392)).
 - Switching connected pairs no longer repeats battery alerts, reconnecting no longer announces the initial listening mode, and turning off the lid popup discards outstanding openings ([#392](https://github.com/Lucenx9/PlasmaPods/pull/392)).
+- An unrelated volume or battery update no longer interrupts a serial number request on a service that reports session changes ([#392](https://github.com/Lucenx9/PlasmaPods/pull/392)).
 - In **Device and diagnostics**, the hidden name field and serial number button no longer respond to keystrokes while the AirPods model is unknown ([#385](https://github.com/Lucenx9/PlasmaPods/pull/385)).
 - **Panel and notifications** shows shortcut instructions only for AirPods with listening modes. Pressing Space can no longer toggle the hidden mode notification switch ([#384](https://github.com/Lucenx9/PlasmaPods/pull/384)).
+- A pending choice no longer appears as a default or a saved value while the widget is sending it ([#388](https://github.com/Lucenx9/PlasmaPods/pull/388)).
+- A delayed report can no longer enable noise cancellation with one AirPod after you turned it back off ([#388](https://github.com/Lucenx9/PlasmaPods/pull/388)).
 - After a call, the HD microphone stays available if the app briefly reopens the input without receiving audio. It retries once if the app keeps listening ([#380](https://github.com/Lucenx9/PlasmaPods/pull/380)).
+- Battery history keeps the selected reading as samples roll over and updates the preview under a stationary pointer ([#389](https://github.com/Lucenx9/PlasmaPods/pull/389)).
+- If deleting battery history fails, you can retry after restarting PlasmaPods without displaying the old readings ([#389](https://github.com/Lucenx9/PlasmaPods/pull/389)).
 - **AirPods controls** offers **Refresh controls** when a change such as press speed, press and hold, swipe interval or tone volume stays unconfirmed. Before, only reconnecting the AirPods could confirm it ([#381](https://github.com/Lucenx9/PlasmaPods/pull/381)).
+- Device details no longer shows serial numbers for another pair or brings back a completed rename after an external name change ([#390](https://github.com/Lucenx9/PlasmaPods/pull/390)).
 - Holding the mouse button on a picker option while the widget switches pairs or the service restarts no longer changes a setting on release ([#382](https://github.com/Lucenx9/PlasmaPods/pull/382)).
 
 ## [0.1.0-beta.7] - 2026-12-23

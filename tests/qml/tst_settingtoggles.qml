@@ -451,6 +451,26 @@ TestCase {
         compare(commands.length, 2)
     }
 
+    function test_restart_cancels_held_mic_picker_data() {
+        return [{tag: "keyboard"}, {tag: "pointer", mouse: true}]
+    }
+    function test_restart_cancels_held_mic_picker(data) {
+        report({revision: 42, hdMic: "off"})
+        const picker = open("Audio", "micPicker")
+        const menu = findChild(panel, "micOptions")
+        picker.forceActiveFocus(Qt.TabFocusReason)
+        if (data.mouse) mousePress(picker)
+        else keyPress(Qt.Key_Space)
+        verify(picker.pressed)
+        report({revision: 1, hdMic: "off"})
+        if (data.mouse) mouseRelease(picker)
+        else keyRelease(Qt.Key_Space)
+        verify(!menu.visible)
+        mouseClick(picker)
+        tryCompare(menu, "opened", true)
+        menu.close()
+    }
+
     function test_restart_cancels_held_action_data() {
         return [
             {tag: "deleteProfile", page: "Profiles"},
