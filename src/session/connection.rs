@@ -134,6 +134,7 @@ pub(super) struct PairRestore {
     pub(super) noticed: bool,
     /// The app rule state while another pair is active.
     pub(super) inactive_trigger: Trigger,
+    pub(super) inactive_alerts: plasmapods::Alerts,
 }
 
 impl Restore {

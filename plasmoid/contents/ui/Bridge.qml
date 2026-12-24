@@ -182,8 +182,15 @@ QtObject {
     property string lastError: ""
     readonly property string failure: errorMessage(lastError)
     property int commandId: 0
-    onPickerSessionChanged: { commandId++; lastError = "" }
-    onCurrentChanged: { commandId++; lastError = "" }
+    readonly property var latestCommands: new Map()
+    property int errorId: 0
+    function resetCommands() {
+        commandId++
+        latestCommands.clear()
+        lastError = ""
+    }
+    onPickerSessionChanged: resetCommands()
+    onCurrentChanged: resetCommands()
     property string previous: ""
     // A restart between Wait calls can reset the revision without a failed reply.
     readonly property DBus.DBusServiceWatcher serviceWatcher: DBus.DBusServiceWatcher {
@@ -223,6 +230,9 @@ QtObject {
     }
     function send(key, value, finished) {
         const id = ++commandId
+        const perSlot = ["profileSave", "profileDelete", "profileDetect", "profileRule"].includes(key)
+        const command = perSlot ? key + "." + String(value).split(":")[0] : key
+        latestCommands.set(command, id)
         lastError = ""
         const remember = current && state.savedControls && supports(key) && key !== "microphone"
         const args = [remember ? "remember." + key : key, String(value)]
@@ -233,7 +243,13 @@ QtObject {
                 const revision = reply.isError ? 0 : Number(String(reply.value ?? "")) || 0
                 finished(!reply.isError, revision)
             }
-            if (id === commandId && reply.isError) lastError = reply.error.message
+            // Only a retry of the same command supersedes its unanswered request.
+            if (latestCommands.get(command) !== id) return
+            latestCommands.delete(command)
+            if (reply.isError && id > errorId) {
+                errorId = id
+                lastError = reply.error.message
+            }
         })
     }
     function resetWatch() {

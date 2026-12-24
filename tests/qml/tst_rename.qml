@@ -188,6 +188,18 @@ TestCase {
         const stale = data.switched || data.invalid || data.revision
         compare(page.serials, data.closed ? [] : stale ? [null] : ["FIXTURE"])
     }
+    function test_serial_numbers_across_session_revisions_data() {
+        return [{tag: "volume", session: 4, valid: true}, {tag: "reconnect", session: 8},
+                {tag: "restart", session: 4, revision: 1}, {tag: "downgrade"}]
+    }
+    function test_serial_numbers_across_session_revisions(data) {
+        bridge.state = Object.assign({}, bridge.state, {revision: 7, sessionRevision: 4})
+        findChild(page, "serialToggle").clicked()
+        respond({value: '["FIXTURE"]'})
+        respond({value: JSON.stringify({status: "ready", current: "demo-0",
+                revision: data.revision ?? 9, sessionRevision: data.session})})
+        compare(page.serials, data.valid ? ["FIXTURE"] : [null])
+    }
     function test_reopen_ignores_late_serial_numbers() {
         findChild(page, "serialToggle").clicked()
         const serialReply = respond

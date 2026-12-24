@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - In **Audio and playback**, hidden controls ignore keystrokes and releasing a press after a service restart no longer opens the microphone menu ([#386](https://github.com/Lucenx9/PlasmaPods/pull/386)).
+- A successful change to another setting no longer suppresses a late save error ([#392](https://github.com/Lucenx9/PlasmaPods/pull/392)).
+- Switching connected pairs no longer repeats battery alerts, reconnecting no longer announces the initial listening mode, and turning off the lid popup discards outstanding openings ([#392](https://github.com/Lucenx9/PlasmaPods/pull/392)).
+- An unrelated volume or battery update no longer interrupts a serial number request on a service that reports session changes ([#392](https://github.com/Lucenx9/PlasmaPods/pull/392)).
 - In **Device and diagnostics**, the hidden name field and serial number button no longer respond to keystrokes while the AirPods model is unknown ([#385](https://github.com/Lucenx9/PlasmaPods/pull/385)).
 - **Listening profiles** waits for a mode reading before enabling Apply, clears the previous rule draft when a profile is recreated and keeps reporting blocked rules through control retries ([#387](https://github.com/Lucenx9/PlasmaPods/pull/387)).
 - **Panel and notifications** shows shortcut instructions only for AirPods with listening modes. Pressing Space can no longer toggle the hidden mode notification switch ([#384](https://github.com/Lucenx9/PlasmaPods/pull/384)).

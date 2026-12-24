@@ -142,6 +142,14 @@ impl Service {
         record(&self.sender, id, Observation::new(&reading, true), animate);
     }
 
+    pub fn dismiss_opening(&self, id: &str) {
+        self.sender.send_if_modified(|all| {
+            all.get_mut(id)
+                .and_then(|entry| entry.opened_at.take())
+                .is_some()
+        });
+    }
+
     pub fn clear(&self, id: &str) {
         self.sender.send_if_modified(|all| all.remove(id).is_some());
     }

@@ -121,6 +121,7 @@ ColumnLayout {
             }
             const pair = details.api.current
             const revision = details.api.revision
+            const session = details.api.state.sessionRevision
             details.api.call("SerialNumbers", [], reply => {
                 if (details.requestId !== id || !details.visible) return
                 const serials = reply.isError ? [null] : JSON.parse(reply.value)
@@ -138,8 +139,11 @@ ColumnLayout {
                     } catch (error) {
                         snapshot = null
                     }
-                    details.serials = snapshot?.current === pair && snapshot.status === "ready" &&
-                        (snapshot.revision ?? 0) === revision ? serials : [null]
+                    const next = snapshot?.revision ?? 0
+                    const unchanged = session === undefined ? next === revision
+                        : snapshot?.sessionRevision === session && next >= revision
+                    details.serials = unchanged && snapshot?.current === pair && snapshot.status === "ready"
+                        ? serials : [null]
                 })
             })
         }

@@ -3,6 +3,15 @@ use anyhow::Result;
 use plasmapods::Warning;
 
 impl State {
+    // A long poll may skip every snapshot between two ready sessions.
+    pub(super) fn next_session_revision(&self) -> u64 {
+        if self.session.status == "ready" {
+            self.revision + 1
+        } else {
+            self.session_revision
+        }
+    }
+
     fn publish(&mut self, tx: &watch::Sender<Published>) -> Result<()> {
         self.modes = self.session.device.available_modes();
         self.cycle_mask = self.session.device.cycle_mask();
@@ -27,6 +36,11 @@ impl App<'_> {
     pub(super) fn publish(&mut self) -> Result<()> {
         if !self.state.demo {
             self.nearby.configure(&self.state.pairs, &self.prefs);
+        }
+        if !self.state.lid_popup
+            && let Some(id) = &self.state.current
+        {
+            self.nearby.dismiss_opening(id);
         }
         self.state.nearby_ids = self
             .state

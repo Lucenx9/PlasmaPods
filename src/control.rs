@@ -45,7 +45,7 @@ pub struct Session {
     #[serde(skip)]
     save_errors: BTreeMap<String, (u8, String)>,
     #[serde(skip)]
-    thresholds: crate::battery::Alerts,
+    pub thresholds: crate::battery::Alerts,
     pub alerts: bool,
 }
 
