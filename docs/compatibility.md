@@ -134,7 +134,7 @@ During the same sighting, the initial BlueZ value after a monitor restart or pri
 
 Open **AirPods Settings → Device and diagnostics → Forget pair…** or choose the named pair on the disconnected screen. Check the name before confirming **Delete data**. This permanently deletes the pair’s saved controls, preferences, listening profiles, app assignments and battery history. It stops HD capture for that pair, clears nearby readings and requests deletion of its proximity keys from KWallet. Bluetooth pairing, global widget settings and other pairs stay intact.
 
-KWallet may ask you to unlock it even if proximity is off. If KWallet cannot confirm deletion, unlock the wallet and choose **Retry key removal**. This only retries deletion of that pair’s keys. To remove the keys while keeping the pair’s other settings, disable proximity instead.
+KWallet may ask you to unlock it even if proximity is off. If KWallet cannot confirm deletion, unlock the wallet and choose **Retry key removal**. If proximity was enabled, the private preferences file retains the pair address until deletion is confirmed so that the retry remains available after a service restart. Restarting does not unlock the wallet or retry deletion automatically. Retry only requests deletion of that pair’s keys. To remove the keys while keeping the pair’s other settings, disable proximity instead.
 
 ## Appearance
 

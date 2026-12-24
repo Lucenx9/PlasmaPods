@@ -84,6 +84,7 @@ impl Desktop {
             }
             "localWallet" => bus.reply(&header, &"test").await,
             "open" => bus.reply(&header, &4i32).await,
+            "isOpen" => bus.reply(&header, &true).await,
             "close" => bus.reply(&header, &0i32).await,
             "hasFolder" => bus.reply(&header, &true).await,
             "writeEntry" => {
@@ -110,8 +111,12 @@ impl Desktop {
                 .await
             }
             "removeEntry" => {
-                self.entries.remove(&key);
-                bus.reply(&header, &0i32).await
+                let status = if self.entries.remove(&key).is_some() {
+                    0i32
+                } else {
+                    -3
+                };
+                bus.reply(&header, &status).await
             }
             _ => panic!("Unexpected KWallet operation"),
         }
@@ -131,6 +136,8 @@ async fn wallet_preserves_keys_across_sessions_and_removes_only_the_selected_pai
         assert!(access(&bus, addr, Load).await.unwrap().is_none());
         access(&bus, addr, Save(&keys)).await.unwrap();
     }
+    access(&bus, first, Delete).await.unwrap();
+    // A restart can leave the deletion recorded after the entry is gone.
     access(&bus, first, Delete).await.unwrap();
     assert!(access(&bus, first, Load).await.unwrap().is_none());
     assert!(access(&bus, second, Load).await.unwrap().as_ref() == Some(&keys));

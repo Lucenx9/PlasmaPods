@@ -63,7 +63,12 @@ async fn entry(
         Operation::Delete => {
             // Both hasEntry and keyDoesNotExist can report absence on a lookup error.
             let status: i32 = proxy.call("removeEntry", &params).await?;
-            ensure!(status == 0);
+            // KWallet 6.13 returns -3 for an absent entry in an existing folder.
+            // Confirm the handle is still open. A generic -1 remains ambiguous.
+            ensure!(
+                status == 0
+                    || (status == -3 && proxy.call::<_, _, bool>("isOpen", &handle).await?)
+            );
         }
     }
     Ok(None)

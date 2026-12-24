@@ -211,6 +211,9 @@ pub struct Preferences {
     controls: BTreeMap<String, Controls>,
     #[serde(default)]
     pub profiles: BTreeMap<String, crate::profiles::Profiles>,
+    // Opt-out and the obligation to remove the wallet entry are saved atomically.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub pending_key_removals: BTreeSet<String>,
 }
 
 impl Preferences {
@@ -259,10 +262,27 @@ impl Preferences {
                 device.remembered_hd = None;
             }
         }
+        if !demo && next.get(Some(key)).proximity {
+            next.pending_key_removals.insert(key.to_owned());
+        }
         next.devices.remove(key);
         next.controls.remove(key);
         next.profiles.remove(key);
         Ok(next)
+    }
+
+    pub fn removed_keys(&mut self, removed: &[String]) -> Result<()> {
+        self.pending_key_removals
+            .retain(|key| !removed.contains(key));
+        // The wallet can take a minute. Preserve intervening changes on disk.
+        let mut next = Self::read()?;
+        let count = next.pending_key_removals.len();
+        next.pending_key_removals
+            .retain(|key| !removed.contains(key));
+        if next.pending_key_removals.len() != count {
+            next.save()?;
+        }
+        Ok(())
     }
 
     pub fn disable_history(&mut self) {
@@ -325,6 +345,9 @@ impl Preferences {
             "language" | "indicator" => anyhow::bail!("Invalid value"),
             _ => {
                 let id = device.context("Device unavailable")?;
+                if key == "proximity" && v == 1 {
+                    self.pending_key_removals.remove(&id);
+                }
                 let prefs = self.devices.entry(id).or_insert(self.defaults);
                 prefs.update(key, v)?;
             }
@@ -496,7 +519,11 @@ mod tests {
             "on":{"pause":true,"popup":false,"proximity":true,"auto_connect":true,"lid_popup":true}
         }}"#;
         let mut prefs = Preferences::parse(data).unwrap();
+        prefs.pending_key_removals.insert("off".into());
+        prefs.update(Some("off".into()), "proximity", 0).unwrap();
+        assert!(prefs.pending_key_removals.contains("off"));
         prefs.update(Some("off".into()), "proximity", 1).unwrap();
+        assert!(prefs.pending_key_removals.is_empty());
         let enabled = prefs.get(Some("off"));
         assert!(enabled.proximity && !enabled.auto_connect && !enabled.lid_popup);
         let other = prefs.get(Some("on"));
