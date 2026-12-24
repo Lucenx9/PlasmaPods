@@ -47,7 +47,7 @@ rmdir "$prefs"
 
 echo '{' > "$prefs"
 start_service
-check_snapshot '{"pause":false,"resume":false}'
+check_snapshot '{"pause":false,"resume":false,"error":"Settings unavailable"}'
 # Repairing the file does not make the running daemon's fallback safe to save.
 for contents in '{' '{"pause":true,"popup":true,"controls":{"one":{"level":35},"two":{"level":0}}}'; do
     echo "$contents" > "$prefs"
@@ -60,6 +60,7 @@ for contents in '{' '{"pause":true,"popup":true,"controls":{"one":{"level":35},"
 done
 stop_service
 start_service
+check_snapshot '{"error":""}'
 busctl --user call "$name" /PlasmaPods "$name" Set ss language 2
 python3 - "$prefs" <<'PY'
 import json, sys

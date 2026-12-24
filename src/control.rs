@@ -14,6 +14,7 @@ pub enum Warning {
     MicrophoneSide,
     History,
     ProximityKeys,
+    Settings,
 }
 
 impl Warning {
@@ -26,6 +27,7 @@ impl Warning {
             Self::Controls | Self::MicrophoneSide => "Could not send command",
             Self::History => "Battery history unavailable",
             Self::ProximityKeys => "Could not request proximity keys",
+            Self::Settings => "Settings unavailable",
         }
     }
 }
