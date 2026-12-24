@@ -271,7 +271,7 @@ async fn failed_offline_history_removal_publishes_saved_opt_out() -> Result<()> 
     // Block removal while leaving the consent preference writable.
     let file = store.join(format!("history/{id}.json"));
     fs::remove_file(&file)?;
-    fs::create_dir(file)?;
+    fs::create_dir(&file)?;
     let (mut req, reply) = request("history", 0);
     req.target = Some(id.into());
     app.idle(req).await?;
@@ -284,6 +284,19 @@ async fn failed_offline_history_removal_publishes_saved_opt_out() -> Result<()> 
     assert_eq!(state["history_enabled"], false);
     assert_eq!(state["history"]["samples"], serde_json::json!([]));
     assert_eq!(state["history"]["unavailable"], true);
+
+    // A restart drops the in-memory error. The file must still be erasable from the widget.
+    app.history = Default::default();
+    app.prefs = Preferences::load();
+    app.apply_preferences();
+    app.publish()?;
+    assert!(app.state.history.unavailable);
+    fs::remove_dir(&file)?;
+    fs::write(&file, "[]")?;
+    app.history_command(&request("clearHistory", 1).0)?;
+    app.publish()?;
+    assert!(!app.state.history.unavailable);
+    assert!(!file.exists());
     Ok(())
 }
 

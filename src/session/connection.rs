@@ -261,6 +261,7 @@ impl App<'_> {
     fn reset_connection_state(&mut self) {
         if let Some(id) = self.state.current.as_deref() {
             self.restore.rearm(id);
+            self.state.session.resolve(Warning::Profile);
             self.state.session.resolve(Warning::Controls);
             self.state.session.rearm_alerts();
             self.restore.refreshing = None;
@@ -758,6 +759,23 @@ mod tests {
         assert!(claim(&mut app.restore, "demo-0"));
         // The warning belonged to the connection that ended.
         assert!(!shown.borrow().json.contains("Could not send command"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn queued_reconnect_clears_the_previous_profile_warning() -> Result<()> {
+        let (_daemon, bus, mut retry) = listen(Device::PendingReconnect).await?;
+        let mut app = app(&bus);
+        app.state.current = Some("demo-0".into());
+        app.state
+            .simulate(plasmapods::Model::lookup("A3048").unwrap());
+        app.state.demo = false;
+        app.trigger.failed = Some(crate::preferences::Preset::capture(&app.state.session)?);
+        app.reset("sync");
+        assert_eq!(app.state.session.error, "Could not apply listening profile");
+        app.sync_restore(&mut retry).await?;
+        assert!(app.trigger.failed.is_none());
+        assert_eq!(app.state.session.error, "");
         Ok(())
     }
 

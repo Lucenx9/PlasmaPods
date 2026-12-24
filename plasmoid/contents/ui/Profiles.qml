@@ -128,7 +128,8 @@ ColumnLayout {
             objectName: "applyProfile"
             api: root.api
             Layout.fillWidth: true
-            enabled: !!root.saved && !root.api.modePending && (root.api.state.modes ?? []).includes(root.saved.mode)
+            enabled: !!root.saved && !!root.api.state.device?.settings?.mode && !root.api.modePending
+                && (root.api.state.modes ?? []).includes(root.saved.mode)
             text: root.api.translate("Apply")
             onClicked: root.api.send("profileApply", root.slot)
         }
@@ -139,7 +140,7 @@ ColumnLayout {
             icon.name: "edit-delete"
             Accessible.name: root.api.translate("Delete profile")
             PairPressGuard { api: root.api; button: deleteProfile }
-            onClicked: root.api.send("profileDelete", root.slot)
+            onClicked: root.submitRule("profileDelete", root.slot, {app: ""})
         }
     }
     K.Separator { Layout.fillWidth: true }

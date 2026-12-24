@@ -63,6 +63,7 @@ ColumnLayout {
         api: view.api
         setting: "stem"
         visible: view.api.supports("stem")
+        enabled: visible
         symbol: Qt.resolvedUrl("../images/next.svg")
         text: view.api.translate("Double press for next, triple for previous")
         reported: view.api.state.device?.stem ? 1 : 0
@@ -71,6 +72,7 @@ ColumnLayout {
         columns: view.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
         Layout.fillWidth: true
         visible: view.api.supports("conversation")
+        enabled: visible
         QQC.Label {
             id: modeTitle
             Layout.fillWidth: true
@@ -130,7 +132,7 @@ ColumnLayout {
         api: view.api
         setting: "restore"
         visible: view.api.supports("mode")
-        enabled: !!view.api.state.restore || (!!view.api.state.device?.settings?.mode && !view.api.modePending)
+        enabled: visible && (!!view.api.state.restore || (!!view.api.state.device?.settings?.mode && !view.api.modePending))
         symbol: Qt.resolvedUrl("../images/restore.svg")
         text: view.api.translate("Restore these settings on reconnect")
     }

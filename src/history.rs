@@ -173,7 +173,11 @@ impl History {
 
     pub fn view(&mut self, key: Option<&str>, enabled: bool, demo: bool) -> View {
         let Some(key) = key.filter(|_| enabled) else {
-            let unavailable = key.and_then(|k| self.0.get(k)).is_some_and(Log::failed);
+            // A failed opt-out can leave a file across restarts. Never read its samples.
+            let unavailable = key.is_some_and(|k| {
+                self.0.get(k).is_some_and(Log::failed)
+                    || (!demo && path(k).is_ok_and(|file| file.try_exists().unwrap_or(true)))
+            });
             return View {
                 unavailable,
                 ..View::default()

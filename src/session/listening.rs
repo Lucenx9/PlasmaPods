@@ -55,8 +55,14 @@ impl App<'_> {
         };
         let session = &self.state.session;
         // `profile_changes` ignores a mode that is unavailable or still pending.
-        let mode_settled = self.mode_available(preset) && session.pending_mode().is_none();
-        if mode_settled && preset.profile_changes(&session.device).is_empty() {
+        if !self.mode_available(preset) || session.pending_mode().is_some() {
+            return;
+        }
+        // After a control retry the mode can arrive before the other Readings.
+        let reported = preset.controls().all(|(key, _)| {
+            !session.device.supports(&key) || session.device.settings.contains_key(key.as_str())
+        });
+        if reported && preset.profile_changes(&session.device).is_empty() {
             self.trigger.failed = None;
             self.state.session.resolve(Warning::Profile);
         }
@@ -65,6 +71,7 @@ impl App<'_> {
     // The warning can outlast the retry, because a failed write is never retried.
     pub(super) fn cancel_rule(&mut self) {
         self.trigger.blocked = None;
+        self.trigger.failed = None;
         self.state.session.resolve(Warning::Profile);
     }
 

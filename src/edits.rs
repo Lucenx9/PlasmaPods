@@ -137,7 +137,7 @@ impl PendingEdits {
     }
 
     /// Edits past their deadline keep the explicit choice but become unconfirmed.
-    /// Conversation reversals still need to distinguish a late On from a rejection.
+    /// A late On must not re-enable speech handling or one-AirPod ANC after a reversal.
     pub(crate) fn expire(&mut self, now: Instant) {
         for (&key, edit) in &mut self.0 {
             if edit.state != State::Sent || edit.deadline > now {
@@ -145,7 +145,7 @@ impl PendingEdits {
             }
             edit.state = State::Unconfirmed;
             match key {
-                "conversation" => continue,
+                "conversation" | "one" => continue,
                 "allowOff" => {
                     edit.writes.pop();
                     edit.writes.fill(None);

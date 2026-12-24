@@ -40,16 +40,7 @@ async fn entry(
 ) -> Result<Option<Keys>> {
     let params = (handle, APP, id, APP);
     match op {
-        Operation::Save(keys) => {
-            let folder = (handle, APP, APP);
-            if !proxy.call::<_, _, bool>("hasFolder", &folder).await? {
-                ensure!(proxy.call::<_, _, bool>("createFolder", &folder).await?);
-            }
-            let status: i32 = proxy
-                .call("writeEntry", &(handle, APP, id, keys.bytes(), APP))
-                .await?;
-            ensure!(status == 0);
-        }
+        Operation::Save(keys) => write(proxy, handle, id, keys.bytes()).await?,
         Operation::Load => {
             let value: Vec<u8> = proxy.call("readEntry", &params).await?;
             let value = Zeroizing::new(value);
@@ -60,16 +51,40 @@ async fn entry(
                 ));
             }
         }
-        Operation::Delete => {
-            // Both hasEntry and keyDoesNotExist can report absence on a lookup error.
-            let status: i32 = proxy.call("removeEntry", &params).await?;
-            // KWallet 6.13 returns -3 for an absent entry in an existing folder.
-            // Confirm the handle is still open. A generic -1 remains ambiguous.
-            ensure!(
-                status == 0
-                    || (status == -3 && proxy.call::<_, _, bool>("isOpen", &handle).await?)
-            );
-        }
+        Operation::Delete => remove(proxy, handle, id).await?,
     }
     Ok(None)
+}
+
+async fn remove(proxy: &Proxy<'_>, handle: i32, id: &str) -> Result<()> {
+    // Both hasEntry and keyDoesNotExist can report absence on a lookup error.
+    let params = (handle, APP, id, APP);
+    let status: i32 = proxy.call("removeEntry", &params).await?;
+    if status == 0 {
+        return Ok(());
+    }
+    ensure!(proxy.call::<_, _, bool>("isOpen", &handle).await?);
+    // KWallet 6.13 reports an absent entry in an existing folder as -3.
+    if status == -3 {
+        return Ok(());
+    }
+    // Recent backends return -1 for absence and failure alike. Require a
+    // confirmed write and removal of an empty entry at the same address.
+    ensure!(status == -1);
+    write(proxy, handle, id, &[]).await?;
+    let retry: i32 = proxy.call("removeEntry", &params).await?;
+    ensure!(retry == 0);
+    Ok(())
+}
+
+async fn write(proxy: &Proxy<'_>, handle: i32, id: &str, value: &[u8]) -> Result<()> {
+    let folder = (handle, APP, APP);
+    if !proxy.call::<_, _, bool>("hasFolder", &folder).await? {
+        ensure!(proxy.call::<_, _, bool>("createFolder", &folder).await?);
+    }
+    let status: i32 = proxy
+        .call("writeEntry", &(handle, APP, id, value, APP))
+        .await?;
+    ensure!(status == 0);
+    Ok(())
 }

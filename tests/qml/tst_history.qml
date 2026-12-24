@@ -148,6 +148,42 @@ TestCase {
         compare(findChild(chart, "historyLevel0").text, "65%")
     }
 
+    function test_pin_survives_a_repeated_time_in_a_rolling_window() {
+        const rows = Array.from({length: 50}, (_, i) =>
+            ({at: 1700000000 + i * 300, levels: [100 - i, 50, 50]}))
+        rows[4].at = rows[2].at
+        const chart = open(rows.slice(0, 48))
+        chart.value = 2
+        for (let i = 1; i <= 2; ++i) {
+            publish(rows.slice(i, i + 48))
+            compare(findChild(chart, "historyLevel0").text, "98%")
+        }
+    }
+
+    function test_preview_tracks_the_nearest_sample_when_data_changes() {
+        const chart = open(samples)
+        const plot = findChild(chart, "historyPlot")
+        mouseMove(plot, Math.round(plot.width * 0.6), 45)
+        compare(chart.value, 1)
+        publish([...samples, {at: 1700001800, levels: [64, 60, 0]}])
+        compare(chart.value, 2)
+        mouseMove(panel, 0, 0)
+    }
+
+    function test_static_chart_leaves_the_tab_order() {
+        const chart = open(samples)
+        chart.forceActiveFocus(Qt.TabFocusReason)
+        verify(chart.activeFocus)
+        publish(samples.slice(0, 1))
+        compare(chart.Accessible.role, Accessible.StaticText)
+        verify(!chart.activeFocus)
+        findChild(panel, "clearHistory").forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Tab)
+        verify(!chart.activeFocus)
+        publish(samples)
+        verify(chart.activeFocusOnTab)
+    }
+
     function test_repeated_clock_time() {
         const rows = [...samples, {at: samples[1].at, levels: [65, 60, 0]},
                       {at: 1700001800, levels: [55, 50, 0]}]

@@ -56,7 +56,7 @@ ColumnLayout {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: {
-                if (!mic.sides || sideChoice.pending || mic.api.settings.microphone !== undefined)
+                if (!mic.sides || sideChoice.inFlight.length || sideChoice.pending || mic.api.settings.microphone !== undefined)
                     return sideChoice.label
                 return sideChoice.title + " · " + (mic.savedSide == null ? mic.api.translate("default") : mic.api.translate("saved"))
             }
@@ -64,7 +64,9 @@ ColumnLayout {
         QQC.Button {
             id: picker
             objectName: "micPicker"
+            PairPressGuard { api: mic.api; button: picker }
             visible: mic.sides || mic.recording
+            enabled: visible
             Layout.minimumHeight: 40
             Layout.preferredWidth: Math.max(150, implicitWidth)
             // The desktop style draws its own menu arrow for this role.
