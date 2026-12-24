@@ -95,7 +95,7 @@ Flickable {
                     visible: panel.api.multiple && !panel.preferences
                     Layout.fillWidth: true
                     // Start the flat title where the status line and sections start.
-                    Layout.leftMargin: -(contentItem?.leftPadding ?? 0)
+                    Layout.leftMargin: -title.anchors.leftMargin
                 }
                 QQC.Label {
                     visible: panel.preferences || !panel.api.multiple

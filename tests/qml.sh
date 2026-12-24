@@ -11,4 +11,6 @@ export QT_SCALE_FACTOR=1 QT_FONT_DPI=96 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKE
 QT_QUICK_CONTROLS_STYLE=Fusion /usr/lib/qt6/bin/qmltestrunner -input tests/qml
 # Fusion ignores the wheel. Plasma's style enables it on pickers and sliders.
 QT_QUICK_CONTROLS_STYLE=org.kde.desktop /usr/lib/qt6/bin/qmltestrunner -input tests/qml/tst_wheel.qml
+# Plasma's style paints picker text itself.
+QT_QUICK_CONTROLS_STYLE=org.kde.desktop /usr/lib/qt6/bin/qmltestrunner -input tests/qml/tst_pairtitle.qml
 TEST
