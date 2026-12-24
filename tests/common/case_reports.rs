@@ -332,3 +332,165 @@ async fn speech_resume() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn speech_after_a_removal_keeps_the_automatic_resume() -> Result<()> {
+    pulse::isolated(speech_after_removal)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn speech_after_removal() -> Result<()> {
+    let (_daemon, player, bus, mut calls) = mpris::setup(true).await?;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.control("conversation", 1, None).await?;
+    std::fs::write("volume", "40000\n")?;
+    app.start_conversation("00:11:22:33:44:55".parse()?);
+    let transport = player
+        .object_server()
+        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+        .await?;
+    let speech = |status| [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
+    // Playing by hand before speaking makes the pause for speech the newer one.
+    for (mode, played, expected) in [
+        (0, false, &[("reinsertion", "Play")][..]),
+        (2, false, &[("reinsertion", "Play")]),
+        (2, true, &[("speech", "Pause")]),
+    ] {
+        app.preference("duckMode", mode)?;
+        app.preference("duck", 25)?;
+        app.state.session.device.worn = None;
+        transport.get_mut().await.playing = true;
+        pulse::music_stream(false)?;
+        report_positions(&mut app, [EAR, EAR]).await;
+        report_positions(&mut app, [OUT, EAR]).await;
+        assert_eq!(calls.try_recv()?, "Pause");
+        transport.get_mut().await.playing = played;
+        pulse::music_stream(!played)?;
+        app.conversation_event(&speech(1)).await;
+        pulse::music_stream(true)?;
+        let mut seen = Vec::new();
+        for step in ["speech", "reinsertion"] {
+            if step == "speech" {
+                app.conversation_event(&speech(6)).await;
+            } else {
+                report_positions(&mut app, [EAR, EAR]).await;
+            }
+            while let Ok(Some(call)) = timeout(Duration::from_millis(150), calls.recv()).await {
+                seen.push((step, call));
+            }
+        }
+        assert_eq!(seen, expected, "mode {mode}, played by hand: {played}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_manual_pause_during_the_speech_checks_ends_the_ticket() -> Result<()> {
+    pulse::isolated(manual_pause)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn manual_pause() -> Result<()> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    // Only status reads after the reset below count.
+    static READS: AtomicUsize = AtomicUsize::new(2);
+    static PLAYING: tokio::sync::Notify = tokio::sync::Notify::const_new();
+    let (_daemon, player, bus, mut calls) = mpris::setup_with_status(true, || {
+        if READS.fetch_add(1, Ordering::Relaxed) == 1 {
+            PLAYING.notify_one();
+        }
+    })
+    .await?;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.control("conversation", 1, None).await?;
+    app.preference("duckMode", 2)?;
+    std::fs::write("volume", "40000\n")?;
+    pulse::music_stream(false)?;
+    app.start_conversation("00:11:22:33:44:55".parse()?);
+    let transport = player
+        .object_server()
+        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+        .await?;
+    report_positions(&mut app, [EAR, EAR]).await;
+    report_positions(&mut app, [OUT, EAR]).await;
+    assert_eq!(calls.try_recv()?, "Pause");
+
+    // The player starts again without a signal, then the user pauses it by hand
+    // while the pause for speech is still checking the output.
+    transport.get_mut().await.playing = true;
+    READS.store(0, Ordering::Relaxed);
+    {
+        let speech = [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, 1];
+        let mut event = std::pin::pin!(app.conversation_event(&speech));
+        tokio::select! {
+            biased;
+            _ = PLAYING.notified() => {}
+            _ = &mut event => panic!("missing status check"),
+        }
+        let mut player = transport.get_mut().await;
+        player.playing = false;
+        player
+            .playback_status_changed(transport.signal_emitter())
+            .await?;
+        drop(player);
+        event.await;
+    }
+    pulse::music_stream(true)?;
+    report_positions(&mut app, [EAR, EAR]).await;
+    let call = timeout(Duration::from_millis(150), calls.recv()).await;
+    assert!(call.is_err(), "manual pause overridden: {call:?}");
+    Ok(())
+}
+
+/// Another player whose stream closes as soon as it reports Playing.
+struct ShortSound;
+#[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
+impl ShortSound {
+    #[zbus(property)]
+    fn playback_status(&self) -> &str {
+        pulse::music_stream(true).unwrap();
+        "Playing"
+    }
+}
+
+#[test]
+fn another_player_that_stops_by_itself_keeps_the_ticket() -> Result<()> {
+    pulse::isolated(short_sound)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn short_sound() -> Result<()> {
+    let (_daemon, _player, bus, mut calls) = mpris::setup(true).await?;
+    let path = "/org/mpris/MediaPlayer2";
+    let entry = "com.example.Sound";
+    bus.object_server()
+        .at(path, mpris::Desktop { entry })
+        .await?;
+    bus.object_server().at(path, ShortSound).await?;
+    bus.request_name("org.mpris.MediaPlayer2.Sound").await?;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.preference("resume", 1)?;
+    std::fs::write("volume", "40000\n")?;
+    pulse::music_stream(false)?;
+    report_positions(&mut app, [EAR, EAR]).await;
+    report_positions(&mut app, [OUT, EAR]).await;
+    assert_eq!(calls.try_recv()?, "Pause");
+
+    let inputs = serde_json::json!([
+        {"index":7,"sink":42,"corked":true,
+            "properties":{"pipewire.access.portal.app_id":"com.example.Music"}},
+        {"index":8,"sink":42,"corked":false,
+            "properties":{"pipewire.access.portal.app_id":entry}},
+    ]);
+    std::fs::write("streams", format!("{inputs}\n"))?;
+    report_positions(&mut app, [OUT, OUT]).await;
+    let streams = std::fs::read_to_string("streams")?;
+    assert!(!streams.contains(entry), "the other player was not checked");
+    report_positions(&mut app, [EAR, EAR]).await;
+    let call = timeout(Duration::from_millis(500), calls.recv()).await;
+    assert_eq!(call.ok().flatten(), Some("Play"));
+    Ok(())
+}

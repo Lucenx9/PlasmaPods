@@ -597,7 +597,10 @@ pub async fn pause_routed(
     sink: &Sink,
     streams: &[Value],
 ) -> Result<Option<Paused>> {
-    let Some(playing) = confirm_playing(bus, sink, streams, None).await? else {
+    let Some(playing) = Playing::observe(bus, sink, streams).await? else {
+        return Ok(None);
+    };
+    let Some(playing) = confirm_playing(bus, playing, sink, None).await? else {
         return Ok(None);
     };
     pause_confirmed(bus, playing, sink).await
@@ -610,7 +613,13 @@ async fn pause_on(
 ) -> Result<Option<Paused>> {
     let sink = Sink::find(address).await?;
     let streams = streams().await?;
-    let Some(playing) = confirm_playing(bus, &sink, &streams, Some(address)).await? else {
+    let Some(playing) = Playing::observe(bus, &sink, &streams).await? else {
+        return Ok(None);
+    };
+    // The paused player has started again, so its ticket is over. Drop it before the next
+    // checks, because the user can pause by hand while they run.
+    recent.take_if(|(_, ticket)| ticket.owner == playing.owner);
+    let Some(playing) = confirm_playing(bus, playing, &sink, Some(address)).await? else {
         return Ok(None);
     };
     // From here an earlier ticket could resume a player other than the one paused now.
@@ -643,13 +652,10 @@ pub(super) async fn confirmed_profile_app(
 
 async fn confirm_playing(
     bus: &Connection,
+    mut playing: Playing,
     sink: &Sink,
-    streams: &[Value],
     address: Option<bluer::Address>,
 ) -> Result<Option<Playing>> {
-    let Some(mut playing) = Playing::observe(bus, sink, streams).await? else {
-        return Ok(None);
-    };
     // A stale first status reply must not give us permission to resume.
     let player = transport(bus, &playing.owner).await?;
     if player.get_property::<String>("PlaybackStatus").await? != "Playing" {
@@ -823,7 +829,6 @@ impl Playback {
         if !speech.start {
             return Ok(());
         }
-        self.cancel_resume();
         // An interrupted lookup must not suppress the next speech start.
         self.speech = None;
         let paused = pause_on(bus, address, &mut self.recent).await?;
