@@ -100,6 +100,38 @@ TestCase {
         compare(commands, [["demo-0", "osd", "1"]])
     }
 
+    function test_profile_errors_belong_to_the_slot_data() {
+        return ["profileSave", "profileDelete", "profileRule", "profileDetect"].map(tag => ({tag}))
+    }
+    function test_profile_errors_belong_to_the_slot(data) {
+        report({revision: 41})
+        bridge.send(data.tag, data.tag === "profileRule" ? "1:music" : 1)
+        bridge.send(data.tag, data.tag === "profileRule" ? "2:music" : 2)
+        replies[1]({value: "42"})
+        replies[0]({isError: true, error: {message: "Could not save settings"}})
+        compare(bridge.lastError, "Could not save settings")
+    }
+
+    function test_late_setting_error_data() {
+        return [{tag: "independent"}, {tag: "retry", retry: true}, {tag: "restart", restart: true}]
+    }
+    function test_late_setting_error(data) {
+        report({revision: 41})
+        const alerts = open("Desktop", "alerts")
+        mouseClick(alerts)
+        mouseClick(data.retry ? alerts : findChild(panel, "indicator"))
+        compare(commands.length, 2)
+        report({revision: data.restart ? 1 : 42, indicator: !data.retry})
+        replies[1]({value: "42"})
+        const failure = "Could not save settings"
+        replies[0]({isError: true, error: {message: failure}})
+        const error = findChild(panel, "commandError")
+        compare(error.text, data.restart || data.retry ? "" : bridge.translate(failure))
+        mouseClick(alerts)
+        replies[2]({value: "43"})
+        compare(error.text, "")
+    }
+
     function test_indicator_reply_while_page_is_hidden() {
         report({revision: 1, indicator: false})
         mouseClick(open("Desktop", "indicator"))

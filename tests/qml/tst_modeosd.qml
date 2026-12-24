@@ -55,6 +55,15 @@ TestCase {
         compare(messages.signalArguments[0][0], "Transparency")
     }
 
+    function test_reconnect_skipped_by_wait() {
+        report(4, {revision: 10, sessionRevision: 1})
+        report(2, {revision: 14, sessionRevision: 11})
+        wait(10)
+        compare(messages.count, 0)
+        report(3, {revision: 15, sessionRevision: 11})
+        tryCompare(messages, "count", 1)
+    }
+
     function test_no_osd_on_connect_or_when_disabled() {
         report(3)
         report(1, {osd: false})

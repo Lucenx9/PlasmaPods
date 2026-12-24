@@ -78,7 +78,7 @@ impl Device {
 }
 
 #[derive(Default)]
-pub(crate) struct Alerts {
+pub struct Alerts {
     warned: [[bool; 2]; 2],
 }
 

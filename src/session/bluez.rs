@@ -118,6 +118,7 @@ impl App<'_> {
         self.state.pairs = pairs.unwrap_or_default();
         // Keep each app rule's manual override for the lifetime of its Bluetooth connection.
         self.pair_restore().inactive_trigger = std::mem::take(&mut self.trigger);
+        self.pair_restore().inactive_alerts = std::mem::take(&mut self.state.session.thresholds);
         self.restore.observe(&self.state.pairs);
         let preferred = self.restore.refreshing.as_ref().or(self.preferred.as_ref());
         let chosen = self
@@ -136,9 +137,9 @@ impl App<'_> {
             .map(|pair| std::mem::take(&mut self.restore.pair(Some(&pair.id)).inactive_trigger))
             .unwrap_or_default();
         let current = chosen.map(|p| p.id.clone());
-        if active.is_none() || current != self.state.current {
-            self.state.session.rearm_alerts();
-        }
+        let alerts = active
+            .map(|pair| std::mem::take(&mut self.restore.pair(Some(&pair.id)).inactive_alerts))
+            .unwrap_or_default();
         self.state.current = current;
         let name = chosen.map(|p| p.name.clone()).unwrap_or_default();
         let status = match (powered, self.state.pairs.len()) {
@@ -148,6 +149,8 @@ impl App<'_> {
             _ => "multiple",
         };
         self.reset(status);
+        // Applying another pair's alert preference may have rearmed the thresholds.
+        self.state.session.thresholds = alerts;
         self.state.name = name;
         self.apply_preferences();
         device

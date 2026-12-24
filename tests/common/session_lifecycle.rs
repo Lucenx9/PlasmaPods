@@ -203,9 +203,12 @@ async fn revision_tracks_changes_across_session_resets() -> Result<()> {
     app.state.language = 2;
     app.publish()?;
     assert_eq!(revision(&app)?, initial + 1);
+    app.state.session.status = "ready";
     app.reset("offline");
     app.publish()?;
     assert_eq!(revision(&app)?, initial + 2);
+    let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
+    assert_eq!(state["sessionRevision"], initial + 2);
     Ok(())
 }
 
@@ -1154,3 +1157,6 @@ mod control_replay;
 
 #[path = "case_reports.rs"]
 mod case_reports;
+
+#[path = "notifications.rs"]
+mod notifications;

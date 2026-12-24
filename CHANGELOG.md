@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A successful change to another setting no longer suppresses a late save error ([#392](https://github.com/Lucenx9/PlasmaPods/pull/392)).
+- Switching connected pairs no longer repeats battery alerts, reconnecting no longer announces the initial listening mode, and turning off the lid popup discards outstanding openings ([#392](https://github.com/Lucenx9/PlasmaPods/pull/392)).
 - In **Device and diagnostics**, the hidden name field and serial number button no longer respond to keystrokes while the AirPods model is unknown ([#385](https://github.com/Lucenx9/PlasmaPods/pull/385)).
 - **Panel and notifications** shows shortcut instructions only for AirPods with listening modes. Pressing Space can no longer toggle the hidden mode notification switch ([#384](https://github.com/Lucenx9/PlasmaPods/pull/384)).
 - After a call, the HD microphone stays available if the app briefly reopens the input without receiving audio. It retries once if the app keeps listening ([#380](https://github.com/Lucenx9/PlasmaPods/pull/380)).

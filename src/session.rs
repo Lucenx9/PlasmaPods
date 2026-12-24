@@ -27,6 +27,8 @@ use tokio::sync::{mpsc, watch};
 #[derive(Default, Serialize)]
 struct State {
     revision: u64,
+    #[serde(rename = "sessionRevision")]
+    session_revision: u64,
     #[serde(flatten)]
     microphone: crate::microphone::Microphone,
     #[serde(rename = "rememberedHD")]
@@ -199,6 +201,7 @@ impl App<'_> {
         self.stop_conversation();
         self.state = State {
             revision: self.state.revision,
+            session_revision: self.state.next_session_revision(),
             demo: self.state.demo,
             pairs: std::mem::take(&mut self.state.pairs),
             current: self.state.current.take(),
