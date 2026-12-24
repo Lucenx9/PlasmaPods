@@ -18,9 +18,15 @@ impl App<'_> {
             volume: state.duck,
             resume: state.duck_resume,
         };
-        if let Some(speech) = policy.speech(&state.session.device, frame)
-            && let Some(worker) = &self.conversation
-        {
+        let Some(speech) = policy.speech(&state.session.device, frame) else {
+            return;
+        };
+        // Apple lowers media here, not calls. While HD captures, the user is talking to
+        // an app through the same stereo output. Still restore what was changed before.
+        if speech.limit != 100 && state.microphone.requested() {
+            return;
+        }
+        if let Some(worker) = &self.conversation {
             let action = self.playback.conversation(self.bus, worker, speech);
             let _ = timeout(Duration::from_secs(2), action).await;
         }
