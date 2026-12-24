@@ -1,7 +1,6 @@
 use super::{App, Duration, Instant, Link, Request, audio::Output, watch};
 use crate::microphone::{Mode, Phase, Request as HdRequest};
 use anyhow::{Context, Result, ensure};
-use plasmapods::Warning;
 
 impl App<'_> {
     pub(super) async fn choose_microphone_side(
@@ -12,7 +11,6 @@ impl App<'_> {
         let address = self.preference_key().context("Device unavailable")?;
         self.control("microphone", side, link).await?;
         self.pair_restore().microphone_done = true;
-        self.state.session.resolve(Warning::MicrophoneSide);
         let saved = if self.state.microphone_side == Some(side) {
             Ok(())
         } else {
@@ -37,11 +35,15 @@ impl App<'_> {
         if !device.supports("microphone") || device.settings.get("microphone") == Some(&side) {
             return true;
         }
-        if self.control("microphone", side, link).await.is_err() {
-            self.state.session.warn(Warning::MicrophoneSide);
-            return false;
+        self.control("microphone", side, link).await.is_ok()
+    }
+
+    // A matching Reading ends the retry of a side that failed to send.
+    pub(super) fn settle_microphone_side(&mut self) {
+        let reported = self.state.session.device.settings.get("microphone");
+        if reported.is_some() && reported == self.state.microphone_side.as_ref() {
+            self.pair_restore().microphone_done = true;
         }
-        true
     }
 
     pub(super) async fn restore_hd(&mut self, link: &Link, pending: &mut bool) -> Result<()> {

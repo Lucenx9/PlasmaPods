@@ -23,16 +23,22 @@ fn mode_feedback_preserves_an_unsaved_choice_until_retry() {
 #[test]
 fn a_resolved_warning_uncovers_the_one_it_hid() {
     let mut session = Session::new("ready", false);
-    session.warn(Warning::Controls);
-    session.warn(Warning::Profile);
-    session.resolve(Warning::Profile);
-    assert_eq!(session.error, "Could not send command");
+    // The newest warning wins, whatever the order of the causes.
+    for (rule, error) in [
+        (false, "Could not send command"),
+        (true, "Could not apply listening profile"),
+        (true, "Could not apply listening profile"),
+        (false, "Could not send command"),
+    ] {
+        session.show_warnings([(Warning::Profile, rule), (Warning::Controls, true)]);
+        assert_eq!(session.error, error);
+    }
 }
 
 #[test]
 fn a_mode_change_keeps_warnings_about_other_settings() {
     let mut session = Session::new("ready", false);
-    session.warn(Warning::Controls);
+    session.show_warnings([(Warning::Controls, true)]);
     session.sent("mode", 2);
     assert_eq!(session.error, "Could not send command");
     session.report(TRANSPARENT);

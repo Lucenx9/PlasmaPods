@@ -156,15 +156,27 @@ impl Session {
         self.show_error();
     }
 
+    /// Pairs each warning with whether its cause is active now. The session raises the
+    /// two about an unexpected or missing mode Reading itself.
+    pub fn show_warnings(&mut self, causes: impl IntoIterator<Item = (Warning, bool)>) {
+        for (warning, active) in causes {
+            if active {
+                self.warn(warning);
+            } else {
+                self.resolve(warning);
+            }
+        }
+    }
+
     /// A repeated warning keeps its place, so a retry cannot hide a newer one.
-    pub fn warn(&mut self, warning: Warning) {
+    fn warn(&mut self, warning: Warning) {
         if !self.warnings.contains(&warning) {
             self.warnings.push(warning);
         }
         self.show_error();
     }
 
-    pub fn resolve(&mut self, warning: Warning) {
+    fn resolve(&mut self, warning: Warning) {
         self.warnings.retain(|&active| active != warning);
         self.show_error();
     }

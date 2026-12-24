@@ -1,6 +1,5 @@
 use super::{App, Link, Request, Startup, State};
 use anyhow::{Context, Result, ensure};
-use plasmapods::Warning;
 
 impl State {
     // A second click can wait in the queue until the first one has connected the pair.
@@ -174,7 +173,7 @@ impl App<'_> {
                 link.send(crate::proximity::REQUEST)
                     .await
                     .context("Could not request proximity keys")?;
-                self.state.session.resolve(Warning::ProximityKeys);
+                self.pair_restore().keys_failed = false;
                 self.preference(&req.key, req.value)
             }
             (

@@ -55,6 +55,12 @@ pub(super) fn app(bus: &Connection) -> App<'_> {
     }
 }
 
+// The panel shows warnings as of the last published state.
+pub(super) fn shown_error(app: &mut App<'_>) -> String {
+    app.publish().unwrap();
+    app.state.session.error.clone()
+}
+
 // Marks the saved mode as restored. True if it was still due.
 pub(super) fn claim(restore: &mut Restore, id: &str) -> bool {
     !std::mem::replace(&mut restore.pair(Some(id)).mode_done, true)
@@ -418,7 +424,6 @@ async fn aacp_retry_keeps_changes_made_after_the_replay() -> Result<()> {
     let replay = async |app: &mut App<'_>| {
         let mut startup = Startup::default();
         app.replay_saved(None, &mut startup).await;
-        app.resolve_replay_warning();
         app.state
             .session
             .device

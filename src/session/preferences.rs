@@ -1,15 +1,8 @@
 use super::{App, Preferences, Request};
 use anyhow::{Context, Result, ensure};
-use plasmapods::Warning;
 
 impl App<'_> {
     pub(super) fn apply_preferences(&mut self) {
-        // Only a restart or forgetting a pair reads a repaired file.
-        if self.prefs.ensure_loaded().is_ok() {
-            self.state.session.resolve(Warning::Settings);
-        } else {
-            self.state.session.warn(Warning::Settings);
-        }
         let prefs = self.prefs.get(self.preference_key().as_deref());
         self.state.session.pause = prefs.pause;
         self.state.resume = prefs.resume;
@@ -26,9 +19,6 @@ impl App<'_> {
             .unwrap_or_default();
         self.state.osd = prefs.osd;
         self.state.proximity = prefs.proximity;
-        if !prefs.proximity {
-            self.state.session.resolve(Warning::ProximityKeys);
-        }
         self.state.lid_popup = prefs.proximity && prefs.lid_popup;
         self.state.pause_last = prefs.pause_last;
         self.state.duck_mode = prefs.duck_mode;
@@ -75,14 +65,8 @@ impl App<'_> {
                 }
                 // Cached levels can populate the chart but aren't a new report.
                 let levels = self.state.session.device.levels;
-                if self
-                    .history
-                    .snapshot(&key, levels, self.state.demo)
-                    .is_err()
-                {
-                    // The opt-in is saved and the next report writes again.
-                    self.state.session.warn(Warning::History);
-                }
+                // If this fails, the opt-in is still saved and the next report writes again.
+                let _ = self.history.snapshot(&key, levels, self.state.demo);
                 Ok(())
             }
             _ => anyhow::bail!("Invalid value"),

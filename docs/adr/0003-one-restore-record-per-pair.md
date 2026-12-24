@@ -8,9 +8,10 @@ That progress used to be split between maps kept for the Bluetooth connection an
 
 - **`waiting`** holds the saved controls that failed to send or that the AirPods could not take yet. A control leaves it when any write for that control goes out. It also leaves when an applied profile matches its Reading, when the saved choice changes or when the pair is forgotten.
 - **`failed`** names the controls in `waiting` that failed to send. Their warning stays while they wait, even if a permission goes away or the AACP session is retried. A control that never failed waits without a warning.
-- **`microphone_done`** covers the saved microphone side. A failed side waits for the next AACP session. A matching Reading or a new choice ends that retry.
-- **`mode_done`** covers the saved mode. The mode waits for its Reading and permissions and for a short settling interval, so it is not in `waiting`. It is done once the write goes out, the Reading already matches or an explicit choice replaces it. A failed write leaves it due.
+- **`microphone_done`** covers the saved microphone side. A failed side waits for the next AACP session and keeps its warning until then. A matching Reading or a new choice ends that retry.
+- **`mode_done`** covers the saved mode. The mode waits for its Reading and permissions and for a short settling interval, so it is not in `waiting`. It is done once the write goes out, the Reading already matches or an explicit choice replaces it. A failed write leaves it due, and `mode_unsent` keeps its warning until it is done.
 - **`save_pending_mode`** is a mode the user chose that is saved only when a Reading confirms it. It says nothing about what to restore, but it lasts as long. A Reading from a new AACP session on the same Bluetooth connection can still confirm the choice.
+- **`keys_failed`** says that the last request for proximity keys did not go out. It restores nothing either, but the next AACP session asks again, so its warning lasts across the retry.
 
 `Startup` keeps only what ends with the AACP session: its timers, the subscription and the HD microphone restore.
 
@@ -21,5 +22,6 @@ That progress used to be split between maps kept for the Bluetooth connection an
 
 ## Consequences
 
+- The warnings about a restore are read from this record each time the state is published. Nothing raises or clears one by hand, so a new path cannot forget to. They show only while the pair is in use, because a pair the user has just left stays current until the next catalog read.
 - An unidentified model supports no controls. Nothing may read `waiting` as unsupported before the model is known, or the choices would be dropped.
 - Retrying the microphone side leaves later profile changes and session-only stem consent intact.

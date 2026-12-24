@@ -2,7 +2,6 @@ use super::{App, Catalog, Link, Pair, Request, Startup, bluetooth};
 use crate::{preferences::Controls, profiles::Trigger};
 use anyhow::{Context, Result};
 use futures_util::{FutureExt, StreamExt};
-use plasmapods::Warning;
 use std::{
     collections::{BTreeSet, HashMap},
     future::pending,
@@ -121,6 +120,8 @@ pub(super) struct Restore {
 pub(super) struct PairRestore {
     /// The saved mode was sent or already matched, or an explicit choice replaced it.
     pub(super) mode_done: bool,
+    /// The saved mode failed to send. The warning lasts until `mode_done`.
+    pub(super) mode_unsent: bool,
     /// An explicit mode to save once a Reading confirms it. A new control channel
     /// can bring that Reading.
     pub(super) save_pending_mode: Option<u8>,
@@ -132,12 +133,29 @@ pub(super) struct PairRestore {
     pub(super) waiting: Controls,
     /// The waiting controls that failed to send. Only these have a warning.
     pub(super) failed: BTreeSet<String>,
+    /// The last request for proximity keys failed to send.
+    pub(super) keys_failed: bool,
     /// Consent for stem presses is local. No Reading returns it after an AACP retry.
     pub(super) stem: bool,
     pub(super) noticed: bool,
     /// The app rule state while another pair is active.
     pub(super) inactive_trigger: Trigger,
     pub(super) inactive_alerts: plasmapods::Alerts,
+}
+
+impl PairRestore {
+    pub(super) fn mode_failed(&self) -> bool {
+        self.mode_unsent && !self.mode_done
+    }
+
+    /// The side has its turn just before the other controls. Only a failed one is still due.
+    pub(super) fn microphone_failed(&self) -> bool {
+        self.replayed && !self.microphone_done
+    }
+
+    pub(super) fn controls_failed(&self) -> bool {
+        self.failed.iter().any(|key| self.waiting.contains_key(key))
+    }
 }
 
 impl Restore {
@@ -265,8 +283,6 @@ impl App<'_> {
     fn reset_connection_state(&mut self) {
         if let Some(id) = self.state.current.as_deref() {
             self.restore.rearm(id);
-            self.state.session.resolve(Warning::Profile);
-            self.state.session.resolve(Warning::Controls);
             self.state.session.rearm_alerts();
             self.restore.refreshing = None;
             self.playback.cancel_resume();
@@ -414,7 +430,6 @@ impl App<'_> {
     // A socket that closes during initial sync has not consumed the Bluetooth reconnect.
     pub(super) fn consume_restore(&mut self, startup: &mut Startup) {
         self.pair_restore().mode_done = true;
-        self.state.session.resolve(Warning::ModeRestore);
         startup.restore_at = None;
     }
 }
@@ -422,7 +437,7 @@ impl App<'_> {
 #[cfg(test)]
 mod tests {
     use super::super::lifecycle::{
-        app, claim, private_bus, private_bus_address, ready_pair, request,
+        app, claim, private_bus, private_bus_address, ready_pair, request, shown_error,
     };
     use super::*;
 
@@ -776,10 +791,10 @@ mod tests {
         app.state.demo = false;
         app.trigger.failed = Some(crate::preferences::Preset::capture(&app.state.session)?);
         app.reset("sync");
-        assert_eq!(app.state.session.error, "Could not apply listening profile");
+        assert_eq!(shown_error(&mut app), "Could not apply listening profile");
         app.sync_restore(&mut retry).await?;
         assert!(app.trigger.failed.is_none());
-        assert_eq!(app.state.session.error, "");
+        assert_eq!(shown_error(&mut app), "");
         Ok(())
     }
 
@@ -859,7 +874,7 @@ mod tests {
         let (link, peer) = Link::local(device.clone())?;
         drop(peer);
         app.replay_saved(Some(&link), &mut startup).await;
-        assert_eq!(app.state.session.error, "Could not send command");
+        assert_eq!(shown_error(&mut app), "Could not send command");
 
         // Sends work again. The user enables Off before the next Reading.
         let (link, peer) = Link::local(device)?;
@@ -870,13 +885,13 @@ mod tests {
         let mut sent = [0; 16];
         let size = peer.recv(&mut sent)?;
         assert_eq!(sent[..size], [4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0]);
-        assert_eq!(app.state.session.error, "Could not send command");
+        assert_eq!(shown_error(&mut app), "Could not send command");
 
         app.handle_frame(&link, &mut sent[..size], &mut startup)
             .await?;
         let size = peer.recv(&mut sent)?;
         assert_eq!(sent[..size], [4, 0, 4, 0, 9, 0, 0x1a, 6, 0, 0, 0]);
-        assert_eq!(app.state.session.error, "");
+        assert_eq!(shown_error(&mut app), "");
         Ok(())
     }
 
@@ -902,7 +917,7 @@ mod tests {
         app.restore_listening(&mut startup, Some(&link)).await;
         assert_eq!(app.state.session.pending_mode(), None);
         assert_eq!(
-            app.state.session.error,
+            shown_error(&mut app),
             "Could not restore listening settings"
         );
         // The next report on this link schedules another try.
@@ -925,6 +940,53 @@ mod tests {
         app.schedule_restore(&mut startup);
         assert!(startup.restore_at.is_none());
         assert!(app.pair_restore().mode_done);
+        Ok(())
+    }
+
+    // One AACP session on the same Bluetooth connection, up to its settling interval.
+    async fn restore_over(app: &mut App<'_>, link: &Link) {
+        app.reset("ready");
+        app.state.session.device.model = plasmapods::Model::lookup("A3048");
+        let transparency = [4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0];
+        app.state.session.report(&transparency).unwrap();
+        let mut startup = Startup::default();
+        app.replay_saved(Some(link), &mut startup).await;
+        app.restore_listening(&mut startup, Some(link)).await;
+    }
+
+    #[tokio::test]
+    async fn an_aacp_retry_keeps_the_warning_of_a_failed_restore() -> Result<()> {
+        let Some((bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+        for (key, warning) in [
+            ("level", "Could not send command"),
+            ("microphone", "Could not send command"),
+            ("mode", "Could not restore listening settings"),
+        ] {
+            let mut app = app(&bus);
+            let model = plasmapods::Model::lookup("A3048").unwrap();
+            let pair = ready_pair(&mut app, model).preference_key();
+            app.state.demo = false;
+            if key == "microphone" {
+                app.prefs.set_microphone_side(pair, 2);
+            } else {
+                app.prefs.remember_control(pair, key, 2);
+            }
+            let (link, peer) = Link::local(device.clone())?;
+            peer.shutdown(std::net::Shutdown::Both)?;
+            restore_over(&mut app, &link).await;
+            assert_eq!(shown_error(&mut app), warning, "{key}");
+            // Only the control channel closes. Bluetooth stays connected.
+            for status in ["unavailable", "sync"] {
+                app.reset(status);
+                assert_eq!(shown_error(&mut app), warning, "{key} {status}");
+            }
+            let (link, _peer) = Link::local(device.clone())?;
+            restore_over(&mut app, &link).await;
+            assert_eq!(shown_error(&mut app), "", "{key}");
+        }
         Ok(())
     }
 
@@ -956,7 +1018,7 @@ mod tests {
         }
         let mut startup = Startup::default();
         app.replay_saved(Some(&link), &mut startup).await;
-        assert_eq!(app.state.session.error, "Could not send command");
+        assert_eq!(shown_error(&mut app), "Could not send command");
         let mut sent = [0; 16];
         while peer.recv(&mut sent).is_ok() {}
 
@@ -982,7 +1044,7 @@ mod tests {
             peer.recv(&mut sent).is_err(),
             "unexpected second write: {sent:?}"
         );
-        assert_eq!(app.state.session.error, "");
+        assert_eq!(shown_error(&mut app), "");
         Ok(())
     }
 
@@ -1001,7 +1063,7 @@ mod tests {
         let (link, peer) = Link::local(device.clone())?;
         drop(peer);
         app.replay_saved(Some(&link), &mut Startup::default()).await;
-        assert_eq!(app.state.session.error, "Could not send command");
+        assert_eq!(shown_error(&mut app), "Could not send command");
 
         // The next AACP session reports a Reading before it identifies the model.
         app.reset("ready");
@@ -1045,7 +1107,7 @@ mod tests {
         app.pair_restore().replayed = true;
         app.pair_restore().waiting = [("level".into(), 0)].into();
         app.pair_restore().failed.insert("level".into());
-        app.resolve_replay_warning();
+        assert_eq!(shown_error(&mut app), "Could not send command");
 
         // Leave room in the socket for one frame, so the second write times out.
         let (full, _peer) = Link::local(device.clone())?;
@@ -1069,7 +1131,7 @@ mod tests {
             "Could not send command"
         );
         assert!(app.pair_restore().waiting.is_empty());
-        assert_eq!(app.state.session.error, "");
+        assert_eq!(shown_error(&mut app), "");
         Ok(())
     }
 
@@ -1081,14 +1143,23 @@ mod tests {
         let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
         let mut app = app(&bus);
         let pair = ready_pair(&mut app, plasmapods::Model::lookup("A3048").unwrap());
-        app.state.session.warn(Warning::ProximityKeys);
+        app.prefs
+            .update(Some(pair.preference_key()), "proximity", 1)?;
+        app.apply_preferences();
+        app.pair_restore().keys_failed = true;
+        // The keys are still missing after the control channel closes.
+        for status in ["unavailable", "ready"] {
+            app.reset(status);
+            assert_eq!(shown_error(&mut app), "Could not request proximity keys");
+        }
+        app.state.session.device.model = Some(plasmapods::Model::lookup("A3048").unwrap());
         let (link, _peer) = Link::local(device)?;
         let (mut enable, mut reply) = request("proximity", 1);
         enable.target = Some(pair.id);
         app.request(enable, Some(&link), &mut Startup::default())
             .await?;
         reply.try_recv()??;
-        assert_eq!(app.state.session.error, "");
+        assert_eq!(shown_error(&mut app), "");
         Ok(())
     }
 }

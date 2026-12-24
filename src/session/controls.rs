@@ -1,7 +1,6 @@
 use super::{App, Link, Request, Startup};
 use crate::preferences::Controls;
 use anyhow::{Context, Result};
-use plasmapods::Warning;
 use tokio::time::{Duration, Instant};
 
 const CYCLE_OFF: u8 = 1;
@@ -178,7 +177,6 @@ impl App<'_> {
             }
             _ => {}
         }
-        self.resolve_replay_warning();
         match req.key.as_str() {
             "duck" | "duckMode" | "duckResume" => self.restore_volume().await,
             "pauseLast" => self.playback.cancel_resume(),
@@ -254,26 +252,6 @@ impl App<'_> {
                 .await;
             self.pair_restore().waiting.extend(failed);
         }
-        self.resolve_replay_warning();
-    }
-
-    pub(super) fn resolve_replay_warning(&mut self) {
-        let device = &self.state.session.device;
-        let restore = self.restore.pair(self.state.current.as_deref());
-        let side = self.state.microphone_side;
-        let side_done = side.is_none() || device.settings.get("microphone") == side.as_ref();
-        restore
-            .failed
-            .retain(|key| restore.waiting.contains_key(key));
-        if restore.failed.is_empty() {
-            self.state.session.resolve(Warning::Controls);
-        } else {
-            self.state.session.warn(Warning::Controls);
-        }
-        if side_done {
-            restore.microphone_done = true;
-            self.state.session.resolve(Warning::MicrophoneSide);
-        }
     }
 
     // A pinned preset hides the manual choices it covers.
@@ -346,7 +324,6 @@ impl App<'_> {
             }
             if self.control(&key, value, link).await.is_err() {
                 self.pair_restore().failed.insert(key.clone());
-                self.state.session.warn(Warning::Controls);
                 // The next report or AACP session retries the write.
                 waiting.insert(key, value);
             }

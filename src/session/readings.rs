@@ -1,6 +1,6 @@
 use super::{App, Duration, Instant, Link, Startup, timeout};
 use anyhow::Result;
-use plasmapods::{Warning, audio};
+use plasmapods::audio;
 
 impl App<'_> {
     pub(super) async fn handle_frame(
@@ -28,7 +28,7 @@ impl App<'_> {
             } else {
                 self.retry_waiting(startup, Some(link)).await;
             }
-            self.resolve_replay_warning();
+            self.settle_microphone_side();
         }
         self.schedule_restore(startup);
         Ok(())
@@ -71,15 +71,17 @@ impl App<'_> {
         {
             self.state.name.clone_from(alias);
         }
-        if frame.starts_with(&[4, 0, 4, 0, 4, 0]) && self.record_battery().is_err() {
-            self.state.session.warn(Warning::History);
+        if frame.starts_with(&[4, 0, 4, 0, 4, 0]) {
+            // The history remembers a failed write until the next one succeeds.
+            let _ = self.record_battery();
         }
         self.settle_rule();
     }
 
     async fn on_ready(&mut self, link: &Link) {
-        if self.state.proximity && link.send(crate::proximity::REQUEST).await.is_err() {
-            self.state.session.warn(Warning::ProximityKeys);
+        if self.state.proximity {
+            let sent = link.send(crate::proximity::REQUEST).await;
+            self.pair_restore().keys_failed = sent.is_err();
         }
         if self.connection_notice_due(link.device.address()) {
             tokio::spawn(audio::notify(self.state.language, None));
