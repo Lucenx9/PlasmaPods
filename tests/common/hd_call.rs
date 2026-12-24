@@ -22,6 +22,10 @@ async fn speech_in_hd_call() -> Result<()> {
     // The call starts while the volume is lowered. The end of speech restores it.
     app.state.microphone.set(Hd::Enable, None).await?;
     app.conversation_event(&speech(2)).await;
+    // An immediate end would cancel a change before the worker makes it.
+    let settle = || tokio::time::sleep(Duration::from_millis(150));
+    settle().await;
+    assert_eq!(std::fs::read_to_string("volume")?, "16384\n");
     app.conversation_event(&speech(6)).await;
     pulse::wait_for("40000").await?;
     let written = std::fs::read_to_string("written")?;
@@ -30,8 +34,7 @@ async fn speech_in_hd_call() -> Result<()> {
     for mode in 0..=2 {
         app.state.duck_mode = mode;
         app.conversation_event(&speech(1)).await;
-        // An immediate end would cancel the change before the worker makes it.
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        settle().await;
         app.conversation_event(&speech(6)).await;
         assert_eq!(std::fs::read_to_string("written")?, written, "mode {mode}");
         assert!(calls.try_recv().is_err(), "speech paused the call's audio");
