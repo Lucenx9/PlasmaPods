@@ -127,6 +127,7 @@ ColumnLayout {
     RowLayout {
         objectName: "adaptiveLevel"
         visible: root.api.supports("level") && root.api.settings.mode === 4 && adaptive.value !== undefined
+        enabled: visible
         QQC.Label { text: root.api.translate("Less noise"); font.pixelSize: 12 }
         PairSlider {
             objectName: "noiseAllowed"

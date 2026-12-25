@@ -139,10 +139,12 @@ ColumnLayout {
         }
     }
     QQC.Button {
+        objectName: "installGuide"
         Layout.fillWidth: true
         Layout.minimumHeight: 40
         flat: true
         visible: !root.busy && (!root.installable || !!root.controller?.failure)
+        enabled: visible
         icon.name: "help-contents"
         text: root.api.translate("Installation guide")
         onClicked: Qt.openUrlExternally("https://github.com/Lucenx9/PlasmaPods/blob/main/docs/packaging.md#"

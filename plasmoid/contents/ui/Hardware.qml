@@ -120,6 +120,7 @@ ColumnLayout {
     ColumnLayout {
         Layout.fillWidth: true
         visible: view.api.supports("chime")
+        enabled: visible
         RowLayout {
             QQC.Label {
                 objectName: "toneTitle"
@@ -171,6 +172,7 @@ ColumnLayout {
             readonly property int first: modelData[3]
             Layout.fillWidth: true
             visible: view.api.supports(key)
+            enabled: visible
             HardwareChoice {
                 id: choice
                 api: view.api

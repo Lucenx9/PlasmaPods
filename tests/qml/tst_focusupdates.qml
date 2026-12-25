@@ -27,10 +27,31 @@ TestCase {
     }
 
     function test_hidden_action_data() {
+        const basic = {name: "AirPods 2", number: "A2031", controls: ["microphone"]}
+        const max = {name: "AirPods Max 1", number: "A2096", controls: ["mode", "press"]}
         return [
             {tag: "preferences", after: {status: "offline"}},
             {tag: "pairPicker", key: Qt.Key_Down, after: {status: "offline"}},
             {tag: "stopMic", before: {hdMic: "active"}, after: {hdMic: "off"}},
+            {tag: "conversation", before: {revision: 42},
+                after: {current: "two", device: {model: max, headphones: true, settings: {}, levels: [], charging: []}}, menu: true},
+            {tag: "noiseAllowed", key: Qt.Key_Right,
+                before: {device: {model: {name: "AirPods", number: "A3048", controls: ["mode", "level"]},
+                    settings: {mode: 4, level: 40}, levels: [], charging: []}},
+                after: {device: {model: {name: "AirPods", number: "A3048", controls: ["mode", "level"]},
+                    settings: {mode: 3, level: 40}, levels: [], charging: []}}},
+            {tag: "openProfiles", preferences: true,
+                after: {current: "two", device: {model: basic, settings: {}, levels: [], charging: []}}},
+            {tag: "openHardware", preferences: true,
+                after: {current: "two", device: {model: basic, settings: {}, levels: [], charging: []}}},
+            {tag: "openNearby", preferences: true,
+                after: {current: "two", device: {model: max, headphones: true, settings: {}, levels: [], charging: []}}},
+            ...["swipeInterval", "hold", "press", "calls"].map(tag => ({
+                tag, page: "Hardware", key: Qt.Key_Down, before: {revision: 42},
+                after: {revision: 1, device: {model: null, settings: {}, levels: [], charging: []}}
+            })),
+            {tag: "chime", page: "Hardware", key: Qt.Key_Right, before: {revision: 42},
+                after: {revision: 1, device: {model: null, settings: {}, levels: [], charging: []}}},
             {tag: "forgetHD", page: "Audio", before: {rememberedHD: "plain", hdMic: "off"}, after: {hdMic: "ready"}},
             {tag: "retryHD", page: "Audio", before: {hdMic: "failed", hdMicError: "noAudio"}, after: {hdMic: "opening"}},
             {tag: "pauseLast", page: "Audio", before: {pause: true}, after: {pause: false}},
@@ -59,14 +80,17 @@ TestCase {
     }
 
     function test_hidden_action(data) {
-        const model = {name: "AirPods", number: "A3048", controls: ["conversation", "stem", "mode", "microphone", "one", "allowOff", "personal"]}
+        const model = {name: "AirPods", number: "A3048", controls: [
+            "conversation", "stem", "mode", "level", "microphone", "one", "allowOff", "personal",
+            "swipeInterval", "hold", "press", "calls", "chime"
+        ]}
         const original = Object.assign({
             current: "one", status: data.offline ? "offline" : "ready",
             pairs: [{id: "one", name: "A"}, {id: "two", name: "B"}],
             device: {model, settings: {}, levels: [], charging: []}
         }, data.before)
         bridge.state = original
-        panel.preferences = !!data.page
+        panel.preferences = !!(data.page || data.preferences)
         if (data.page) findChild(panel, "open" + data.page).clicked()
         const root = data.offline ? findChild(panel, "offlinePicker").parent : panel
         const action = findChild(root, data.control ?? data.tag)
@@ -82,7 +106,8 @@ TestCase {
             verify(!menu.visible)
         }
         compare(commands.length, 0)
-        compare(panel.preferences, !!data.page)
+        compare(panel.preferences, !!(data.page || data.preferences))
+        if (data.preferences) verify(findChild(panel, "openAudio").visible, "A hidden entry opened its settings page")
         if (data.tag === "forgetPair") verify(!findChild(action.parent, "confirmForget").visible)
         verify(!action.activeFocus)
         bridge.state = original

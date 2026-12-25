@@ -298,6 +298,7 @@ Flickable {
                     symbol: Qt.resolvedUrl("../images/talk.svg")
                     objectName: "conversation"
                     visible: panel.api.supports("conversation")
+                    enabled: visible
                     text: panel.api.conversation.label
                     known: panel.api.conversation.value !== undefined
                     enabledValue: !!panel.api.conversation.value

@@ -108,6 +108,7 @@ ColumnLayout {
                 visible: (modelData[0] !== "Profiles" || settings.api.supports("mode")) &&
                          (modelData[0] !== "Hardware" || settings.api.supports("press")) &&
                          (modelData[0] !== "Nearby" || (settings.api.state.device?.model != null && !settings.api.headphones))
+                enabled: visible
                 icon.name: modelData[2]
                 text: settings.api.translate(modelData[1])
                 background: Rectangle {
