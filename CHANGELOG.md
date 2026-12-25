@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - When only the signal strength of nearby AirPods changes for 90 seconds, their next update no longer counts as a new arrival. It repeated the nearby notification and could reconnect AirPods you had disconnected in Plasma ([#412](https://github.com/Lucenx9/PlasmaPods/pull/412)).
+- Choosing **Connect** or a pair while auto-connect or Plasma is already connecting it no longer shows “Bluetooth connection failed” ([#411](https://github.com/Lucenx9/PlasmaPods/pull/411)).
+- After you take out one AirPod and close the case, the battery popup no longer appears a second time when that AirPod sends an update ([#410](https://github.com/Lucenx9/PlasmaPods/pull/410)).
 - With **During conversations** set to **Pause playback**, speaking after taking out an AirPod no longer keeps playback paused when you put it back in ([#409](https://github.com/Lucenx9/PlasmaPods/pull/409)).
 - Choosing the option already in use for press speed, press and hold, swipe interval or a single press on a call no longer turns a confirmed setting into an unconfirmed one ([#408](https://github.com/Lucenx9/PlasmaPods/pull/408)).
 - If a saved listening mode, a microphone side, a proximity key request or a battery history entry fails, its warning now stays until a retry succeeds. It used to disappear when the AirPods controls were lost for a moment ([#404](https://github.com/Lucenx9/PlasmaPods/pull/404)).

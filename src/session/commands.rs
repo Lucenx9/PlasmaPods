@@ -21,7 +21,7 @@ impl App<'_> {
     async fn select(&mut self, req: &Request) -> Result<()> {
         let pair = self.pair(req.text.as_deref())?;
         let id = pair.id.clone();
-        if pair.connect().await? {
+        if pair.connect(true).await? {
             // The catalog can miss that an inactive pair left and came back.
             self.restore.rearm(&id);
         }
@@ -60,9 +60,11 @@ impl App<'_> {
                     .context("Device unavailable")?;
                 self.disconnect(&device).await
             }
-            "connect" if self.state.session.status == "offline" => {
-                self.pair(req.target.as_deref())?.connect().await.map(drop)
-            }
+            "connect" if self.state.session.status == "offline" => self
+                .pair(req.target.as_deref())?
+                .connect(true)
+                .await
+                .map(drop),
             "language" | "indicator" => self.preference(&req.key, req.value),
             "refresh" => Ok(()),
             _ => Err(anyhow::anyhow!("AirPods disconnected")),

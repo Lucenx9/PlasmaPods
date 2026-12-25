@@ -72,16 +72,25 @@ impl Pair {
             demo: None,
         })
     }
-    /// Returns whether this opened a new Bluetooth connection.
-    pub async fn connect(&self) -> Result<bool> {
+    /// Returns whether a new Bluetooth connection opened during this call.
+    /// `wait` retries while another program or auto-connect is connecting the pair.
+    pub async fn connect(&self, wait: bool) -> Result<bool> {
         let device = self.device.as_ref().context("Device unavailable")?;
         timeout(Duration::from_secs(9), async {
             ensure!(supported(device).await?, "Device unavailable");
             if device.is_connected().await? {
                 return Ok(false);
             }
-            device.connect().await?;
-            Ok::<_, anyhow::Error>(true)
+            while let Err(error) = device.connect().await {
+                if !wait || error.kind != ErrorKind::InProgress {
+                    return Err(error.into());
+                }
+                sleep(Duration::from_millis(250)).await;
+                if device.is_connected().await? {
+                    break;
+                }
+            }
+            Ok(true)
         })
         .await
         .context("Connection timed out")?

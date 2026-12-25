@@ -161,6 +161,7 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
         levels: [Some((47, false)), Some((90, true)), None],
         free: true,
         lid_open: true,
+        source: (Address([1; 6]), 1),
     };
     let address = bluer::Address([0x51, 0x52, 0x53, 0x6b, 0xec, 0x81]);
     let popup = notice::Popup {
@@ -276,6 +277,7 @@ pub(super) const FREE: wire::Reading = wire::Reading {
     levels: [Some((47, false)), None, None],
     free: true,
     lid_open: true,
+    source: (Address([1; 6]), 1),
 };
 const BUSY: wire::Reading = wire::Reading {
     free: false,
