@@ -1,7 +1,8 @@
+use crate::session::shortcuts::LastShortcut;
 use anyhow::Result;
 use tokio::{
     sync::{mpsc, oneshot, watch},
-    time::{Duration, timeout},
+    time::{Duration, Instant, timeout},
 };
 use zbus::{connection::Builder, fdo};
 
@@ -23,6 +24,7 @@ pub struct Request {
 struct Interface {
     state: watch::Receiver<Published>,
     actions: mpsc::Sender<Request>,
+    shortcut: std::sync::Mutex<LastShortcut>,
 }
 
 #[zbus::interface(name = "io.github.Lucenx9.PlasmaPods")]
@@ -44,6 +46,14 @@ impl Interface {
 
     async fn set(&self, key: &str, value: &str) -> fdo::Result<String> {
         let current = self.state.borrow().current.clone();
+        // The desktop shortcuts use Set. The widget and the CLI name their pair with SetFor.
+        let held = self
+            .shortcut
+            .lock()
+            .is_ok_and(|mut last| last.repeats(key, current.as_deref(), Instant::now()));
+        if held {
+            return Err(fdo::Error::Failed("Command unavailable".into()));
+        }
         self.send(current, key, value).await
     }
 
@@ -91,7 +101,14 @@ pub async fn serve(
     demo: bool,
 ) -> Result<zbus::Connection> {
     let conn = Builder::session()
-        .serve_at("/PlasmaPods", Interface { state, actions })
+        .serve_at(
+            "/PlasmaPods",
+            Interface {
+                state,
+                actions,
+                shortcut: Default::default(),
+            },
+        )
         .serve_at("/PlasmaPods", crate::updates::Updates::new(demo))
         .build()
         .await?;

@@ -102,6 +102,11 @@ impl PendingEdits {
             .map(|edit| edit.value)
     }
 
+    /// The chosen mode still awaiting a Reading, including after expiry.
+    pub(crate) fn last_mode(&self) -> Option<u8> {
+        self.0.get("mode").map(|edit| edit.value)
+    }
+
     /// Non-mode controls still awaiting Readings, including after expiry.
     pub fn control(&self, key: &str) -> Option<u8> {
         self.0

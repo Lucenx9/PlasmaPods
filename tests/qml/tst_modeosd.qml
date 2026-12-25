@@ -64,6 +64,55 @@ TestCase {
         tryCompare(messages, "count", 1)
     }
 
+    function test_conversation_awareness() {
+        const settings = (mode, conversation) => ({device: {settings: {mode, conversation}}})
+        report(3, settings(3, undefined))
+        report(3, settings(3, 0))
+        report(3, Object.assign(settings(3, 0), {device: {settings: {mode: 3, conversation: 0},
+                                                         pendingEdits: {conversation: {value: 1, state: "sent"}}}}))
+        wait(10)
+        compare(messages.count, 0)
+        report(3, settings(3, 1))
+        tryCompare(messages, "count", 1)
+        compare(messages.signalArguments[0][0], "Conversation Awareness on")
+        report(3, Object.assign(settings(3, 0), {language: 2}))
+        tryCompare(messages, "count", 2)
+        compare(messages.signalArguments[1][0], "Rilevamento conversazione disattivato")
+        // A profile can change both. The mode is the one to show.
+        report(2, settings(2, 1))
+        tryCompare(messages, "count", 3)
+        compare(messages.signalArguments[2][0], "Noise Cancellation")
+        report(2, Object.assign(settings(2, 0), {current: "max"}))
+        report(2, Object.assign(settings(2, 1), {current: "max", osd: false}))
+        wait(10)
+        compare(messages.count, 3)
+    }
+
+    function test_late_conversation_reading_data() {
+        const sent = value => ({conversation: value})
+        return [{tag: "current", edits: (value, state) => ({pendingEdits: {conversation: {value, state}}})},
+                {tag: "older service", edits: value => ({sent: sent(value)})}]
+    }
+    // On, then Off: a late On answers the first choice while Off is still on its way.
+    function test_late_conversation_reading(data) {
+        const change = (conversation, edits, updates = {}) =>
+            report(3, Object.assign({device: Object.assign({settings: {mode: 3, conversation}}, edits)}, updates))
+        change(0)
+        change(0, data.edits(0, "sent"))
+        change(1, data.edits(0, "sent"))
+        change(1, data.edits(0, "unconfirmed"))
+        change(0)
+        wait(10)
+        compare(messages.count, 0)
+        // Another pair's last value says nothing about this one.
+        change(0, data.edits(1, "sent"), {current: "max"})
+        change(1, {}, {current: "max"})
+        wait(10)
+        compare(messages.count, 0)
+        change(0, {}, {current: "max"})
+        tryCompare(messages, "count", 1)
+    }
+
     function test_no_osd_on_connect_or_when_disabled() {
         report(3)
         report(1, {osd: false})

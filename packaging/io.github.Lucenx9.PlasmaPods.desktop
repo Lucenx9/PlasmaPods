@@ -4,7 +4,7 @@ Name=PlasmaPods
 Icon=audio-headphones
 StartupNotify=false
 X-KDE-GlobalShortcutType=Service
-Actions=Off;NoiseCancellation;Transparency;Adaptive;
+Actions=Off;NoiseCancellation;Transparency;Adaptive;NextMode;ConversationAwareness;Connect;Disconnect;
 
 [Desktop Action Off]
 Name=Noise Control Off
@@ -25,3 +25,23 @@ Exec=busctl --user call io.github.Lucenx9.PlasmaPods /PlasmaPods io.github.Lucen
 Name=Adaptive
 Name[it]=Adattiva
 Exec=busctl --user call io.github.Lucenx9.PlasmaPods /PlasmaPods io.github.Lucenx9.PlasmaPods Set ss mode 4
+
+[Desktop Action NextMode]
+Name=Next Listening Mode
+Name[it]=Modalità di ascolto successiva
+Exec=busctl --user call io.github.Lucenx9.PlasmaPods /PlasmaPods io.github.Lucenx9.PlasmaPods Set ss nextMode 1
+
+[Desktop Action ConversationAwareness]
+Name=Toggle Conversation Awareness
+Name[it]=Attiva o disattiva Rilevamento conversazione
+Exec=busctl --user call io.github.Lucenx9.PlasmaPods /PlasmaPods io.github.Lucenx9.PlasmaPods Set ss toggleConversation 1
+
+[Desktop Action Connect]
+Name=Connect AirPods
+Name[it]=Connetti le AirPods
+Exec=busctl --user call io.github.Lucenx9.PlasmaPods /PlasmaPods io.github.Lucenx9.PlasmaPods Set ss connect 1
+
+[Desktop Action Disconnect]
+Name=Disconnect AirPods
+Name[it]=Disconnetti le AirPods
+Exec=busctl --user call io.github.Lucenx9.PlasmaPods /PlasmaPods io.github.Lucenx9.PlasmaPods Set ss disconnect 1

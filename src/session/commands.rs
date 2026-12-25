@@ -73,13 +73,14 @@ impl App<'_> {
 
     pub(super) async fn request(
         &mut self,
-        req: Request,
+        mut req: Request,
         link: Option<&Link>,
         startup: &mut Startup,
     ) -> Result<bool> {
         if req.reply.is_closed() {
             return Ok(false);
         }
+        self.resolve_shortcut(&mut req);
         let result = self.link_request(&req, link, Some(startup)).await;
         let quit = matches!(result, Ok(true));
         // A rejected, stale, or unrelated request must not cancel the active pair's restore.
