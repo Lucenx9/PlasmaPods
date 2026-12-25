@@ -14,7 +14,7 @@ ColumnLayout {
         model: [
             ["indicator", "Show battery percentage in panel", "battery-full-symbolic"],
             ["popup", "Connection Notification", "notifications-symbolic"],
-            ["alerts", "Low battery alerts at 20% and 10%", "battery-low"],
+            ["alerts", "Low battery alerts at 20%, 10% and 5%", "battery-low"],
             ["osd", "Show listening mode changes on screen", "preferences-desktop-display-randr-symbolic"],
             ["exportBattery", "Share battery level with Plasma", "battery-good"]
         ]

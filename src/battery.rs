@@ -79,7 +79,7 @@ impl Device {
 
 #[derive(Default)]
 pub struct Alerts {
-    warned: [[bool; 2]; 2],
+    warned: [[bool; 3]; 2],
 }
 
 impl Alerts {
@@ -91,9 +91,10 @@ impl Alerts {
             .filter_map(|(slot, warnings)| {
                 let level = device.levels[slot]?;
                 let charging = device.on_power(slot);
-                // Update both thresholds when one report crosses both.
+                // Update every threshold, even when one report crosses several.
                 let notify = Self::crossed(&mut warnings[0], 20, level, charging)
-                    | Self::crossed(&mut warnings[1], 10, level, charging);
+                    | Self::crossed(&mut warnings[1], 10, level, charging)
+                    | Self::crossed(&mut warnings[2], 5, level, charging);
                 notify.then_some(level)
             })
             .min()

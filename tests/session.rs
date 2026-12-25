@@ -75,6 +75,17 @@ fn low_charge_warns_once_per_threshold_and_ignores_charging_or_missing_parts() {
     assert_eq!(sample(2, 10, 2), None);
     assert_eq!(sample(2, 77, 1), None);
     assert_eq!(sample(2, 18, 2), Some(18));
+    assert_eq!(sample(2, 6, 2), Some(6));
+    assert_eq!(sample(2, 5, 2), Some(5));
+    // The level has to climb clear of 5% before that warning can repeat.
+    assert_eq!(sample(2, 8, 2), None);
+    assert_eq!(sample(2, 5, 2), None);
+    assert_eq!(sample(2, 9, 2), None);
+    assert_eq!(sample(2, 4, 2), Some(4));
+    // One report that crosses every threshold warns once.
+    assert_eq!(sample(2, 77, 1), None);
+    assert_eq!(sample(2, 3, 2), Some(3));
+    assert_eq!(sample(2, 2, 2), None);
 }
 
 #[test]

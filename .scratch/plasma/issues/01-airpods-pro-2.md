@@ -18,7 +18,7 @@ Record the BlueZ, Plasma and AirPods firmware versions before claiming hardware 
 12. With Resume enabled, test reinsertion within 30 seconds. Repeat after manually pausing and moving the stream to speakers. Playback must remain stopped in those two cases.
 13. With Conversation Awareness enabled, select a volume cap and speak. Check recovery after speech and that a manual volume change wins. Check double and triple presses only if native track skipping is absent.
 14. Record the original controls before trying changes. Verify the mode cycle on the stem, press speed, volume swipe interval, tone level and call actions. Restore the original values and report any setting that remains unconfirmed.
-15. Check alerts as each earbud discharges through 20% and 10%. Verify the two wearing states in Settings when only one earbud is in the case. Primary and secondary roles can swap.
+15. Check alerts as each earbud discharges through 20%, 10% and 5%. Verify the two wearing states in Settings when only one earbud is in the case. Primary and secondary roles can swap.
 16. Assign a shortcut after logging in. Confirm one on-screen notification for a mode change and none for the initial reading. Select the AirPods output explicitly and check the default in Plasma.
 17. Save a listening preset and make a manual change. If only AACP reconnects, the manual change should remain. A full Bluetooth reconnect should restore the saved settings. Disable restoration when done.
 18. If testing sharing, check the battery monitor before and after enabling it and after disconnecting. Note whether BlueZ already provides a level and whether UPower displays a reading.
