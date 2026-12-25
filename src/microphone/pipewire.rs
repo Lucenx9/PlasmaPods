@@ -377,20 +377,25 @@ async fn read_block(
     start: Option<Arc<Notify>>,
     unworn: &watch::Receiver<bool>,
 ) -> Option<std::io::Result<usize>> {
+    let read = pcm.read_exact(block);
+    tokio::pin!(read);
     if let Some(started) = start {
         let mut unworn = unworn.clone();
-        let sent = async {
+        let wait = async {
             tokio::select! {
                 biased;
-                () = started.notified() => true,
-                Ok(()) = unworn.changed() => false,
+                result = &mut read => Some(Some(result)),
+                () = started.notified() => None,
+                Ok(()) = unworn.changed() => Some(None),
             }
         };
-        if !timeout(START_TIMEOUT, sent).await.unwrap_or(false) {
-            return None;
+        match timeout(START_TIMEOUT, wait).await {
+            Ok(Some(result)) => return result,
+            Ok(None) => {}
+            Err(_) => return None,
         }
     }
-    timeout(PCM_TIMEOUT, pcm.read_exact(block)).await.ok()
+    timeout(PCM_TIMEOUT, read).await.ok()
 }
 
 fn report_startup(result: &Result<Phase>, units_sent: Option<u64>, decoded: bool) {
@@ -624,6 +629,60 @@ mod tests {
         admitted -= STALL;
         let stalled = drain(&mut tx, &mut audio, &mut admitted).await;
         assert!(stalled.unwrap_err().to_string().contains("stalled"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn decoder_exit_before_start_fails_immediately() -> Result<()> {
+        let (_unworn_tx, unworn) = watch::channel(false);
+        let (tx, mut pcm) = tokio::net::unix::pipe::pipe()?;
+        drop(tx);
+        let mut block = [0; BLOCK];
+        let started = Arc::new(Notify::new());
+        let result = timeout(
+            Duration::from_millis(200),
+            read_block(&mut pcm, &mut block, Some(started), &unworn),
+        )
+        .await
+        .context("waited for START_TIMEOUT after decoder exit")?;
+        let error = result
+            .expect("misclassified decoder exit as NoAudio")
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+
+        // Control: a live decoder still waits for START and reads PCM once started.
+        let (mut tx, mut pcm) = tokio::net::unix::pipe::pipe()?;
+        let started = Arc::new(Notify::new());
+        let notify = started.clone();
+        let producer = async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            notify.notify_one();
+            tx.write_all(&[7; BLOCK]).await?;
+            Ok::<_, std::io::Error>(())
+        };
+        let (read, _) = tokio::join!(
+            read_block(&mut pcm, &mut block, Some(started), &unworn),
+            producer
+        );
+        assert_eq!(read.unwrap()?, BLOCK);
+        assert!(block.iter().all(|&b| b == 7));
+
+        // Control: removing both AirPods before START still returns None.
+        let (unworn_tx, unworn) = watch::channel(false);
+        let (_tx, mut pcm) = tokio::net::unix::pipe::pipe()?;
+        let started = Arc::new(Notify::new());
+        let remove = async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            unworn_tx.send_replace(true);
+        };
+        let (read, ()) = tokio::join!(
+            timeout(
+                Duration::from_millis(200),
+                read_block(&mut pcm, &mut block, Some(started), &unworn)
+            ),
+            remove
+        );
+        assert!(read?.is_none());
         Ok(())
     }
 
