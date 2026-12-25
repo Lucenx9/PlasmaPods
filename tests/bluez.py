@@ -17,13 +17,17 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as data:
         services = Path(data, "dbus-1", "services")
         services.mkdir(parents=True)
+        # Only the simulated BlueZ can be activated.
+        config = Path(data, "session.conf")
+        config.write_text(Path("session.conf").read_text().replace(
+            "</busconfig>", f"<servicedir>{services}</servicedir></busconfig>"))
         for startup, vanish in ((True, False), (False, False), (False, True)):
             service = services / "org.bluez.service"
             service.write_text(
                 f"[D-BUS Service]\nName=org.bluez\nExec={sys.executable} -B -c 'from bluez import activate; activate()'\n")
             if not startup:
                 service.rename(service.with_suffix(".disabled"))
-            subprocess.run(["dbus-run-session", "--", sys.executable, "-B", "-c",
+            subprocess.run(["dbus-run-session", f"--config-file={config}", "--", sys.executable, "-B", "-c",
                             f"from bluez import run; run({startup}, {vanish})"],
                            env=dict(os.environ, XDG_DATA_HOME=data, PYTHONPATH=os.getcwd()), check=True)
     sys.exit()

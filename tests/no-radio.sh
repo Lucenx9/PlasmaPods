@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-exec dbus-run-session -- bash -euo pipefail -s <<'TEST'
+exec dbus-run-session --config-file=tests/session.conf -- bash -euo pipefail -s <<'TEST'
 name=io.github.Lucenx9.PlasmaPods
 tmp=$(mktemp -d)
 export XDG_CONFIG_HOME="$tmp" XDG_STATE_HOME="$tmp/state" DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/plasmapods

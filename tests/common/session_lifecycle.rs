@@ -6,11 +6,17 @@ use tokio::{
 };
 use zbus::{Connection, connection::Builder};
 
-pub(super) async fn private_bus_address() -> (tokio::process::Child, String) {
+pub(crate) async fn private_bus_address() -> (tokio::process::Child, String) {
     let mut daemon = Command::new("dbus-daemon")
-        .args(["--session", "--nofork", "--print-address=1"])
-        .env("XDG_DATA_DIRS", "/nonexistent")
-        .env("XDG_DATA_HOME", "/nonexistent")
+        .args([
+            concat!(
+                "--config-file=",
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/session.conf"
+            ),
+            "--nofork",
+            "--print-address=1",
+        ])
         .kill_on_drop(true)
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -23,7 +29,7 @@ pub(super) async fn private_bus_address() -> (tokio::process::Child, String) {
     (daemon, line.trim().to_owned())
 }
 
-pub(super) async fn private_bus() -> (tokio::process::Child, Connection) {
+pub(crate) async fn private_bus() -> (tokio::process::Child, Connection) {
     let (daemon, address) = private_bus_address().await;
     let bus = Builder::address(address.as_str()).build().await.unwrap();
     (daemon, bus)

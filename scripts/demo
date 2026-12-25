@@ -12,7 +12,7 @@ if [[ ${PLASMAPODS_DARK:-} == 1 ]]; then cp /usr/share/color-schemes/BreezeDark.
 ln -s "$PWD/plasmoid" "$XDG_DATA_HOME/plasma/plasmoids/io.github.Lucenx9.PlasmaPods"
 # Expansion belongs to the isolated shell.
 # shellcheck disable=SC2016
-dbus-run-session -- bash -ec '
+dbus-run-session --config-file=tests/session.conf -- bash -ec '
 target/debug/plasmapods --demo "$@" &
 pid=$!
 trap "kill $pid 2>/dev/null || true" EXIT

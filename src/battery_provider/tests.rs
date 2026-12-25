@@ -1,11 +1,9 @@
 use super::Provider;
+use crate::session::lifecycle::private_bus_address;
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use plasmapods::Device;
-use std::process::Stdio;
 use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    process::Command,
     sync::mpsc,
     time::{Duration, timeout},
 };
@@ -52,16 +50,7 @@ async fn session(
     Provider,
     mpsc::UnboundedReceiver<(String, OwnedObjectPath)>,
 )> {
-    let mut daemon = Command::new("dbus-daemon")
-        .args(["--session", "--nofork", "--print-address=1"])
-        .stdout(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
-    let address = BufReader::new(daemon.stdout.take().unwrap())
-        .lines()
-        .next_line()
-        .await?
-        .context("bus")?;
+    let (daemon, address) = private_bus_address().await;
     let (tx, rx) = mpsc::unbounded_channel();
     let bluez = Builder::address(address.as_str())
         .name("org.bluez")
