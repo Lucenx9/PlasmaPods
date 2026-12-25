@@ -52,6 +52,7 @@ struct State {
     pairs: Vec<Pair>,
     current: Option<String>,
     indicator: bool,
+    setup: bool,
     osd: bool,
     default_output: bool,
     restore: bool,

@@ -8,7 +8,7 @@ Timer {
     required property string setting
     property bool available: true
     property int reported: api.state[setting] ? 1 : 0
-    readonly property int session: available ? api.pickerSession : -1
+    property int session: available ? api.pickerSession : -1
     readonly property double revision: api.revision
     property var requests: []
     readonly property var latest: requests[requests.length - 1]

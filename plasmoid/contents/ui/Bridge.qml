@@ -9,6 +9,8 @@ QtObject {
     property var state: ({})
     readonly property bool ready: state.status === "ready"
     property int pickerSession: 0
+    // Unlike pickerSession, this ignores pair switches and reconnects.
+    property int serviceSession: 0
     property double revision: 0
     property string activeSession: ""
     signal revisionReset()
@@ -19,6 +21,10 @@ QtObject {
         const reset = next < revision
         const session = state.status === "ready"
             ? (state.current ?? "") + "\0" + (state.sessionRevision ?? "") : ""
+        if (!state.status || reset) {
+            latestCommands.clear()
+            serviceSession++
+        }
         if (!state.status || reset || session !== activeSession) pickerSession++
         activeSession = session
         revision = next
@@ -190,7 +196,10 @@ QtObject {
     property int errorId: 0
     function resetCommands() {
         commandId++
+        // Every pair shares the setup answer, so its failure still matters after a switch.
+        const setup = latestCommands.get("setup")
         latestCommands.clear()
+        if (setup) latestCommands.set("setup", setup)
         lastError = ""
     }
     onPickerSessionChanged: resetCommands()

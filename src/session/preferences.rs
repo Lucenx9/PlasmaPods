@@ -31,6 +31,7 @@ impl App<'_> {
         self.state.export_battery = prefs.export_battery;
         self.state.language = self.prefs.language;
         self.state.indicator = self.prefs.indicator;
+        self.state.setup = self.prefs.setup;
         if !self.state.resume {
             self.playback.cancel_resume()
         }

@@ -65,7 +65,7 @@ impl App<'_> {
                 .connect(true)
                 .await
                 .map(drop),
-            "language" | "indicator" => self.preference(&req.key, req.value),
+            "language" | "indicator" | "setup" => self.preference(&req.key, req.value),
             "refresh" => Ok(()),
             _ => Err(anyhow::anyhow!("AirPods disconnected")),
         }
@@ -181,7 +181,7 @@ impl App<'_> {
             (
                 "pause" | "popup" | "alerts" | "osd" | "exportBattery" | "proximity"
                 | "autoConnect" | "lidPopup" | "pauseLast" | "duckMode" | "duckResume" | "restore"
-                | "language" | "resume" | "duck" | "indicator",
+                | "language" | "resume" | "duck" | "indicator" | "setup",
                 _,
             ) => self.preference(&req.key, req.value),
             ("disconnect", Some(link)) => {
