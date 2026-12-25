@@ -43,6 +43,15 @@ impl History {
         self.pending_connect = None;
     }
 
+    /// An unchanged advertisement arrived. It keeps a sighting going but never starts one.
+    pub fn heard(&mut self, now: Instant, since_boot: Duration) {
+        if let Some((seen, boot)) = &mut self.last_seen
+            && since_boot.saturating_sub(*boot) < SIGHTING_GAP
+        {
+            (*seen, *boot) = (now, since_boot);
+        }
+    }
+
     pub async fn nearby(
         &mut self,
         popup: &Popup<'_>,
