@@ -105,13 +105,21 @@ TestCase {
     }
 
     function test_reset_data() {
-        return [{tag: "pair"}, {tag: "reconnect"}, {tag: "restart"}, {tag: "downgrade"}]
+        return [{tag: "pair"}, {tag: "reconnect"}, {tag: "coalesced"}, {tag: "restart"}, {tag: "downgrade"}]
     }
     function test_reset(data) {
+        if (data.tag === "coalesced") bridge.state = Object.assign({}, bridge.state, {sessionRevision: 1})
         choose()
         if (data.tag === "reconnect") bridge.state = {status: "offline", current: "a", revision: 11}
         const revision = data.tag === "restart" ? 1 : data.tag === "downgrade" ? undefined : 12
-        snapshot(revision, 4, undefined, data.tag === "pair" ? "b" : "a")
+        if (data.tag === "coalesced") {
+            const model = {controls: ["mode", "level"]}
+            bridge.state = {status: "ready", current: "a", revision, sessionRevision: 11,
+                            modes: [1,2,3,4], savedControls: {mode: 4},
+                            device: {model, settings: {mode: 4}, pendingEdits: {}}}
+        } else {
+            snapshot(revision, 4, undefined, data.tag === "pair" ? "b" : "a")
+        }
         reply({value: "15"})
         checkMode(4, false)
     }

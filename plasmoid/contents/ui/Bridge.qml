@@ -8,16 +8,19 @@ QtObject {
     property bool storeWidget: false
     property var state: ({})
     readonly property bool ready: state.status === "ready"
-    readonly property string activePair: ready ? current : ""
     property int pickerSession: 0
     property double revision: 0
+    property string activeSession: ""
     signal revisionReset()
-    onActivePairChanged: pickerSession++
     onStateChanged: {
         // An offline picker has no active pair, but its choices still belong to one service.
+        // A long poll can skip every snapshot between two ready sessions of the same pair.
         const next = state.revision ?? 0
         const reset = next < revision
-        if (!state.status || reset) pickerSession++
+        const session = state.status === "ready"
+            ? (state.current ?? "") + "\0" + (state.sessionRevision ?? "") : ""
+        if (!state.status || reset || session !== activeSession) pickerSession++
+        activeSession = session
         revision = next
         if (state.status && reset) revisionReset()
     }

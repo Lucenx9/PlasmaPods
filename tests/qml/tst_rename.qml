@@ -211,16 +211,18 @@ TestCase {
         compare(page.sentName, "New")
     }
     function test_pair_change_during_rename_data() {
-        return [{tag: "switch"}, {tag: "reconnect"}, {tag: "restart"}]
+        return [{tag: "switch"}, {tag: "reconnect"}, {tag: "coalesced"}, {tag: "restart"}]
     }
     function test_pair_change_during_rename(data) {
-        bridge.state = Object.assign({}, bridge.state, {revision: 42})
+        bridge.state = Object.assign({}, bridge.state, {revision: 42, sessionRevision: 1})
         rename("First")
         if (data.tag === "reconnect") {
             page.visible = false
             bridge.state = Object.assign({}, bridge.state, {status: "offline", revision: 43})
             bridge.state = Object.assign({}, bridge.state, {status: "ready", revision: 44})
             page.visible = true
+        } else if (data.tag === "coalesced") {
+            bridge.state = Object.assign({}, bridge.state, {status: "ready", revision: 44, sessionRevision: 43})
         } else if (data.tag === "restart") bridge.state = Object.assign({}, bridge.state, {revision: 1})
         else bridge.state = {status: "ready", current: "demo-1", name: "Other", revision: 43}
         const editor = findChild(page, "nameEditor")
