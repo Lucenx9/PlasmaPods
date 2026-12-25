@@ -556,6 +556,83 @@ mod tests {
         Ok(())
     }
 
+    #[derive(Debug, zbus::DBusError)]
+    #[zbus(prefix = "org.bluez.Error")]
+    enum BluezError {
+        InProgress(String),
+        Failed(String),
+    }
+
+    // BlueZ refuses Connect while another attempt runs: auto-connect, the user or the
+    // Plasma applet. That attempt ends after two refusals.
+    struct Busy {
+        attempts: u8,
+        connects: bool,
+        fails: bool,
+    }
+
+    #[zbus::interface(name = "org.bluez.Device1")]
+    impl Busy {
+        async fn connect(&mut self) -> Result<(), BluezError> {
+            self.attempts += 1;
+            match self.attempts {
+                1..=2 => Err(BluezError::InProgress("br-connection-busy".into())),
+                _ if self.fails => Err(BluezError::Failed("br-connection-page-timeout".into())),
+                _ => Ok(()),
+            }
+        }
+
+        #[zbus(property)]
+        fn connected(&self) -> bool {
+            self.connects && self.attempts >= 2
+        }
+
+        #[zbus(property)]
+        fn paired(&self) -> bool {
+            true
+        }
+
+        #[zbus(property, name = "UUIDs")]
+        fn uuids(&self) -> Vec<&str> {
+            vec!["74ec2172-0bad-4d01-8f77-997b2be0722a"]
+        }
+    }
+
+    #[tokio::test]
+    async fn only_an_explicit_connect_waits_for_an_attempt_in_progress() -> Result<()> {
+        let Some((bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let mut pair = Pair::simulated(1, plasmapods::Model::lookup("A3048").unwrap());
+        for (id, wait, connects, fails, attempts) in [
+            (2, true, true, false, 2),
+            (3, true, false, false, 3),
+            (4, true, false, true, 3),
+            // Auto-connect must not undo a connection that the user cancels.
+            (5, false, false, false, 1),
+        ] {
+            let address = bluer::Address([id; 6]);
+            let path = PATH.replace("01", &format!("{id:02}"));
+            let device = Busy {
+                attempts: 0,
+                connects,
+                fails,
+            };
+            bus.object_server().at(path.as_str(), device).await?;
+            pair.device = Some(session.adapter("hci0")?.device(address)?);
+            let result = pair.connect(wait).await;
+            if wait && !fails {
+                assert!(result?);
+            } else {
+                let error = result.unwrap_err();
+                assert_eq!(error.to_string(), "Bluetooth connection failed");
+            }
+            let device = bus.object_server().interface::<_, Busy>(path).await?;
+            assert_eq!(device.get().await.attempts, attempts);
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     async fn same_pair_on_another_adapter_uses_the_new_device() -> Result<()> {
         let Some((bus, session)) = isolated_bluez().await? else {
