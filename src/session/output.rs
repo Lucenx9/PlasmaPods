@@ -73,7 +73,7 @@ impl App<'_> {
             let action = self.playback.wear(self.bus, address, change);
             let _ = timeout(Duration::from_secs(2), action).await;
         }
-        // The same conversation goes on while an AirPod stays in, unless Auto Pause just ended it.
+        // The same conversation goes on while an AirPod stays in.
         if before != worn && !matches!((before, worn), (Some(1 | 2), Some(1 | 2))) {
             self.playback.cancel_conversation();
         }
