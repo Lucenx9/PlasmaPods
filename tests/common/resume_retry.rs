@@ -38,6 +38,26 @@ async fn an_aacp_retry_keeps_the_automatic_resume() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_failed_bluez_read_keeps_the_automatic_resume() -> Result<()> {
+    run(auto_pause, async |desktop| {
+        let (airpods, mut calls) = pause_on_removal(desktop).await?;
+        let server = desktop.bluez.object_server();
+        let adapter = server.interface::<_, Adapter>("/org/bluez/hci0").await?;
+        adapter.get_mut().await.responds = false;
+        airpods.report(&[]).await?;
+        desktop.shows("/status", json!("radio")).await?;
+        adapter.get_mut().await.responds = true;
+        // Retry skips the wait before the next read.
+        desktop.set("refresh", 1).await?;
+        let airpods = desktop.airpods().await?;
+        airpods.report(&worn(0)).await?;
+        assert_eq!(timeout(LIMIT, calls.recv()).await?, Some("Play"));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn choosing_another_pair_ends_the_automatic_resume() -> Result<()> {
     run(auto_pause, async |desktop| {
         let other = Headset {

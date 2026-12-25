@@ -34,7 +34,8 @@ impl Adapter {
     #[zbus(property)]
     async fn powered(&self) -> bool {
         if !self.responds {
-            pending::<()>().await;
+            // Longer than the service waits. Then a test can make the adapter answer again.
+            tokio::time::sleep(Duration::from_secs(6)).await;
         }
         true
     }
