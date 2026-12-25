@@ -710,6 +710,12 @@ async fn pause_confirmed(
     }))
 }
 
+struct Interrupted {
+    /// The AirPods in ear when the channel closed.
+    worn: u8,
+    goes_on: bool,
+}
+
 #[derive(Default)]
 pub struct Playback {
     recent: Option<(u8, Paused)>,
@@ -717,7 +723,7 @@ pub struct Playback {
     tried_in_case: bool,
     speech: Option<(Instant, Option<Paused>)>,
     /// The control channel closed during `speech`, so its end may never be reported.
-    interrupted: bool,
+    interrupted: Option<Interrupted>,
     last_press: Option<(crate::Press, Instant)>,
 }
 
@@ -782,32 +788,57 @@ impl Playback {
 
     pub fn cancel_conversation(&mut self) {
         self.speech = None;
-        self.interrupted = false;
+        self.interrupted = None;
     }
 
-    pub fn interrupt_conversation(&mut self) {
-        self.interrupted = self.speech.is_some();
-    }
-
-    /// The new control channel reports this conversation, so it will report its end.
-    pub fn follow_conversation(&mut self) {
-        self.interrupted = false;
-    }
-
-    /// End speech that the control channel stopped reporting.
-    pub async fn end_interrupted(
-        &mut self,
-        bus: &Connection,
-        address: bluer::Address,
-        resume: bool,
-    ) -> Result<()> {
-        if std::mem::take(&mut self.interrupted) {
-            self.end_speech(bus, address, resume).await?;
+    pub fn interrupt_conversation(&mut self, worn: Option<u8>) {
+        if self.speech.is_some() {
+            // The channel can close again before it reports wear.
+            let earlier = self.interrupted.take().map(|speech| speech.worn);
+            self.interrupted = Some(Interrupted {
+                worn: earlier.or(worn).unwrap_or(0),
+                goes_on: false,
+            });
         }
-        Ok(())
     }
 
-    async fn end_speech(
+    /// The next channel can report speech before the model and before wear.
+    pub fn interrupted_speech(&mut self, status: u8) {
+        let Some(interrupted) = &mut self.interrupted else {
+            return;
+        };
+        match status {
+            1..=3 => interrupted.goes_on = true,
+            4 | 6 | 7 => interrupted.goes_on = false,
+            8 | 9 => self.cancel_conversation(),
+            _ => {}
+        }
+    }
+
+    /// The first wear report of the next channel decides what interrupted speech becomes.
+    /// Returns whether it has ended.
+    pub fn settle_interrupted(&mut self, worn: u8, policy: PausePolicy) -> bool {
+        let Some(interrupted) = self.interrupted.take() else {
+            return false;
+        };
+        let removal = Wear::with_policy(Some(interrupted.worn), Some(worn), policy);
+        if let Some(Wear::Removed { before, resume }) = removal {
+            self.await_reinsertion(before, resume);
+        }
+        worn > 0 && !interrupted.goes_on
+    }
+
+    /// A player that speech already paused now waits for the AirPod instead.
+    /// Keep the time of the speech, so that a repeated start cannot pause again.
+    fn await_reinsertion(&mut self, before: u8, resume: bool) {
+        let paused = self.speech.as_mut().and_then(|(_, ticket)| ticket.take());
+        if let Some(ticket) = paused.filter(|_| resume) {
+            self.recent = Some((before, ticket));
+            self.tried_in_case = false;
+        }
+    }
+
+    pub async fn end_speech(
         &mut self,
         bus: &Connection,
         address: bluer::Address,
@@ -838,6 +869,8 @@ impl Playback {
         match mode {
             0 => worker.limit(limit, start).await,
             1 => worker.relative(limit, start).await,
+            // The first wear report tells whether the AirPods are still worn.
+            2 if limit == 100 && self.interrupted.is_some() => {}
             2 if limit == 100 => self.end_speech(bus, worker.address, resume).await?,
             2 => self.pause_speech(bus, worker.address, speech).await?,
             _ => {}
@@ -863,7 +896,7 @@ impl Playback {
             return Ok(());
         }
         // An interrupted lookup must not suppress the next speech start.
-        self.speech = None;
+        self.cancel_conversation();
         let paused = pause_on(bus, address, &mut self.recent).await?;
         self.speech = Some((now, if speech.resume { paused } else { None }));
         Ok(())
@@ -877,13 +910,7 @@ impl Playback {
     ) -> Result<()> {
         match change {
             Wear::Removed { before, resume } => {
-                // A player that speech already paused now waits for the AirPod instead.
-                // Keep the time of the speech, so that a repeated start cannot pause again.
-                let paused = self.speech.as_mut().and_then(|(_, ticket)| ticket.take());
-                if let Some(ticket) = paused.filter(|_| resume) {
-                    self.recent = Some((before, ticket));
-                    self.tried_in_case = false;
-                }
+                self.await_reinsertion(before, resume);
                 if let Some(ticket) = pause_on(bus, address, &mut self.recent).await? {
                     self.recent = resume.then_some((before, ticket));
                     self.tried_in_case = false;

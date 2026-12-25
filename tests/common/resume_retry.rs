@@ -119,7 +119,8 @@ async fn speech_across_an_aacp_retry(first: Option<[u8; 10]>) -> Result<()> {
         airpods.report(&worn(0)).await?;
         if first == Some(START) {
             desktop.shows("/device/worn", json!(2)).await?;
-            assert!(calls.try_recv().is_err());
+            let early = timeout(Duration::from_millis(300), calls.recv()).await;
+            assert!(early.is_err(), "resumed during the conversation");
             airpods.report(&END).await?;
         }
         assert_eq!(timeout(LIMIT, calls.recv()).await?, Some("Play"));

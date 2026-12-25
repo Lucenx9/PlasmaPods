@@ -193,7 +193,8 @@ impl App<'_> {
             .pair(self.state.current.as_deref())
             .is_ok_and(|pair| pair.connected)
         {
-            self.playback.interrupt_conversation();
+            let worn = self.state.session.device.worn;
+            self.playback.interrupt_conversation(worn);
         } else {
             self.playback = Default::default();
         }

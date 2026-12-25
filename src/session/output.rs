@@ -12,12 +12,9 @@ impl App<'_> {
     }
 
     pub(super) async fn conversation_event(&mut self, frame: &[u8]) {
-        // This can arrive before the model, which the policy below needs. An end that comes
-        // too early leaves the resume to the first wear report.
-        if let [4, 0, 4, 0, 0x4b, 0, _, _, _, status] = frame
-            && !matches!(status, 4 | 6 | 7)
-        {
-            self.playback.follow_conversation();
+        // This can arrive before the model, which the policy below needs.
+        if let [4, 0, 4, 0, 0x4b, 0, _, _, _, status] = frame {
+            self.playback.interrupted_speech(*status);
         }
         let state = &self.state;
         let policy = audio::ConversationPolicy {
@@ -61,14 +58,14 @@ impl App<'_> {
             resume: self.state.resume,
             last_only: self.state.pause_last,
         };
+        if let (None, Some(count)) = (before, worn) {
+            self.settle_speech(address, count, policy).await;
+        }
         let change = match (before, worn) {
-            // An AirPod in its case no longer holds back the worn one.
-            _ if policy.resume && self.state.session.device.other_in_case() => {
-                Some(audio::Wear::Reinserted {
-                    worn: 1,
-                    in_case: true,
-                })
-            }
+            _ if self.last_worn_can_resume() => Some(audio::Wear::Reinserted {
+                worn: 1,
+                in_case: true,
+            }),
             // Only a pause retained across control channels can resume on the first report.
             (None, Some(count)) if policy.resume => Some(audio::Wear::Reinserted {
                 worn: count,
@@ -80,26 +77,37 @@ impl App<'_> {
             let action = self.playback.wear(self.bus, address, change);
             let _ = timeout(Duration::from_secs(2), action).await;
         }
-        self.settle_speech(address, before, worn).await;
+        self.end_unworn_speech(before, worn);
+    }
+
+    fn end_unworn_speech(&mut self, before: Option<u8>, worn: Option<u8>) {
+        // The same conversation goes on while an AirPod stays in.
+        let still_worn = before != Some(0) && matches!(worn, Some(1 | 2));
+        if before != worn && !still_worn {
+            self.playback.cancel_conversation();
+        }
+    }
+
+    /// An AirPod in its case no longer holds back the worn one.
+    fn last_worn_can_resume(&self) -> bool {
+        self.state.resume && self.state.session.device.other_in_case()
     }
 
     async fn settle_speech(
         &mut self,
         address: bluer::Address,
-        before: Option<u8>,
-        worn: Option<u8>,
+        worn: u8,
+        policy: audio::PausePolicy,
     ) {
-        match (before, worn) {
-            // The first report on a new control channel tells that the AirPods are still worn.
-            (None, Some(1 | 2)) => {
-                let resume = self.state.duck_resume;
-                let action = self.playback.end_interrupted(self.bus, address, resume);
-                let _ = timeout(Duration::from_secs(2), action).await;
-            }
-            // The same conversation goes on while an AirPod stays in.
-            (Some(1 | 2), Some(1 | 2)) => {}
-            _ if before != worn => self.playback.cancel_conversation(),
-            _ => {}
+        // The report only asks for a pause when the same control channel saw the removal.
+        let policy = audio::PausePolicy {
+            enabled: self.state.session.pause && !self.last_worn_can_resume(),
+            ..policy
+        };
+        if self.playback.settle_interrupted(worn, policy) {
+            let resume = self.state.duck_resume;
+            let action = self.playback.end_speech(self.bus, address, resume);
+            let _ = timeout(Duration::from_secs(2), action).await;
         }
     }
 
