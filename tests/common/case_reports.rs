@@ -390,11 +390,63 @@ fn taking_an_airpod_out_while_speaking_keeps_the_automatic_resume() -> Result<()
     pulse::isolated(removal_after_speech)
 }
 
+/// The control channel closes and the next one starts with these speech reports.
+async fn reopen_channel(app: &mut App<'_>, early: &[u8]) {
+    let model = app.state.session.device.model;
+    app.reset("unavailable");
+    app.start_conversation("00:11:22:33:44:55".parse().unwrap());
+    // Speech can be reported before or after the model.
+    if early == [6] {
+        app.state.session.device.model = model;
+    }
+    for status in early {
+        app.conversation_event(&[4, 0, 4, 0, 0x4b, 0, 2, 0, 1, *status])
+            .await;
+    }
+    app.state.session.device.model = model;
+}
+
+/// Returns the calls after the speech and after both AirPods are back in ear.
+async fn speech_and_removal(
+    app: &mut App<'_>,
+    calls: &mut mpsc::Receiver<&'static str>,
+    out: [u8; 2],
+    next_channel: Option<&[u8]>,
+) -> Result<[Option<&'static str>; 2]> {
+    let speech = |status| [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
+    pulse::music_stream(false)?;
+    report_positions(app, [EAR, EAR]).await;
+    app.conversation_event(&speech(1)).await;
+    assert_eq!(calls.try_recv()?, "Pause");
+    pulse::music_stream(true)?;
+    if let Some(reports) = next_channel {
+        reopen_channel(app, reports).await;
+    }
+    report_positions(app, out).await;
+    // The end can be lost with the channel, or already reported.
+    if matches!(next_channel, None | Some([1])) {
+        let early = timeout(Duration::from_millis(50), calls.recv()).await;
+        assert!(early.is_err(), "resumed during the conversation");
+        app.conversation_event(&speech(6)).await;
+    }
+    let after_speech = timeout(Duration::from_millis(150), calls.recv()).await;
+    report_positions(app, [EAR, EAR]).await;
+    let after_return = timeout(Duration::from_millis(150), calls.recv()).await;
+    let resumed = [after_speech, after_return].map(|call| call.ok().flatten());
+    if resumed != [None, None] {
+        pulse::music_stream(false)?;
+        app.conversation_event(&speech(1)).await;
+        assert_eq!(calls.try_recv(), Ok("Pause"), "the next conversation");
+    }
+    Ok(resumed)
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn removal_after_speech() -> Result<()> {
     let (_daemon, player, bus, mut calls) = mpris::setup(true).await?;
     let mut app = app(&bus);
-    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    let model = Model::lookup("A3048").unwrap();
+    ready_pair(&mut app, model);
     app.control("conversation", 1, None).await?;
     app.preference("duckMode", 2)?;
     std::fs::write("volume", "40000\n")?;
@@ -406,9 +458,13 @@ async fn removal_after_speech() -> Result<()> {
     let speech = |status| [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
     const PLAY: Option<&str> = Some("Play");
     // Speech pauses the player, then an AirPod comes out, the speech ends and it goes back in.
+    // The outcome is the same if the control channel closes before the removal is reported,
+    // even if the next channel starts with the end of the speech.
     for (pause, last_only, resume, duck_resume, out, expected) in [
         (1, 0, 1, 1, [OUT, EAR], [None, PLAY]),
         (1, 0, 1, 1, [OUT, OUT], [None, PLAY]),
+        // An AirPod in its case does not hold back the other one.
+        (1, 0, 1, 1, [EAR, CASE], [PLAY, None]),
         // Each resume option covers only its own pause.
         (1, 0, 0, 1, [OUT, EAR], [None, None]),
         (1, 0, 1, 0, [OUT, EAR], [None, None]),
@@ -427,24 +483,17 @@ async fn removal_after_speech() -> Result<()> {
         ] {
             app.preference(key, value)?;
         }
-        app.playback = Default::default();
-        app.state.session.device.worn = None;
-        transport.get_mut().await.playing = true;
-        pulse::music_stream(false)?;
-        report_positions(&mut app, [EAR, EAR]).await;
-        app.conversation_event(&speech(1)).await;
-        assert_eq!(calls.try_recv()?, "Pause");
-        pulse::music_stream(true)?;
-        report_positions(&mut app, out).await;
-        app.conversation_event(&speech(6)).await;
-        let after_speech = timeout(Duration::from_millis(150), calls.recv()).await;
-        report_positions(&mut app, [EAR, EAR]).await;
-        let after_return = timeout(Duration::from_millis(150), calls.recv()).await;
-        let seen = [after_speech, after_return].map(|call| call.ok().flatten());
-        assert_eq!(
-            seen, expected,
-            "pause {pause}, last only {last_only}, resume {resume}/{duck_resume}, {out:?}"
-        );
+        for next_channel in [None, Some(&[][..]), Some(&[1]), Some(&[6]), Some(&[1, 6])] {
+            ready_pair(&mut app, model);
+            app.playback = Default::default();
+            transport.get_mut().await.playing = true;
+            let seen = speech_and_removal(&mut app, &mut calls, out, next_channel).await?;
+            assert_eq!(
+                seen, expected,
+                "pause {pause}, last only {last_only}, resume {resume}/{duck_resume}, {out:?}, \
+                 next channel {next_channel:?}"
+            );
+        }
     }
 
     // Putting the AirPod back resumes during the conversation. A repeated start is not a new one.
