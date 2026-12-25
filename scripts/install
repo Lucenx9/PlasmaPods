@@ -63,7 +63,7 @@ cleanup() {
         stage=${stages[i]}
         if ! "$committed"; then
             if [[ ! -e $stage/new && -e $path ]]; then mv -T "$path" "$stage/new"; fi
-            if [[ -e $stage/old ]]; then mv -T "$stage/old" "$path"; fi
+            if [[ -e $stage/old && ! $stage/old -ef $path ]]; then mv -T "$stage/old" "$path"; fi
         fi
         rm -rf -- "$stage"
     done
@@ -86,11 +86,16 @@ stage_file() {
     paths+=("$2")
     stages+=("$stage")
 }
-if [[ $metadata == "$service_metadata" ]]; then
-    stage_file plasmoid/metadata.json "$service_metadata" 644
-else
-    stage_file plasmoid "$dest" directory
-fi
+stage_version() {
+    if [[ $metadata == "$service_metadata" ]]; then
+        stage_file plasmoid/metadata.json "$service_metadata" 644
+    else
+        stage_file plasmoid "$dest" directory
+    fi
+}
+# An update replaces the version last, so that the next one repeats it if it is killed.
+# A first installation starts with it, because it marks the other files as its own.
+if "$first"; then stage_version; fi
 stage_file target/release/plasmapods "$bin/plasmapods" 755
 stage_file target/release/plasmapods-cli "$bin/plasmapods-cli" 755
 stage_file packaging/plasmapods.service "$unit" 644
@@ -101,11 +106,17 @@ if (( $# )); then
     stage_file packaging/plasmapods-update.service "$update_unit" 644
     stage_file packaging/plasmapods-update.timer "$timer" 644
 fi
+if ! "$first"; then stage_version; fi
 for i in "${!paths[@]}"; do
     path=${paths[i]}
     stage=${stages[i]}
-    if [[ -e $path ]]; then mv -T "$path" "$stage/old"; fi
-    mv -T "$stage/new" "$path"
+    if [[ -d $path ]]; then
+        mv -T "$path" "$stage/old"
+    elif [[ -e $path ]]; then
+        # Replace files in one step. The next update needs the updater, its key and its units.
+        ln "$path" "$stage/old"
+    fi
+    mv -fT "$stage/new" "$path"
 done
 
 service_ready() {

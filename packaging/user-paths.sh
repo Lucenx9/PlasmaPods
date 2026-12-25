@@ -41,8 +41,17 @@ if [[ -d "$dest" ]]; then
     grep -Fq "\"$id\"" "$dest/metadata.json" || unsafe "$dest"
 fi
 
+remove_folders() {
+    local folder
+    for folder; do
+        if [[ -d $folder && ! -L $folder ]]; then rm -rf -- "$folder"; fi
+    done
+}
+
 # Serialize manual installs, scheduled updates and removal without a stale lock file.
 lock_installation() {
     exec 9<"${unit%/*}"
     flock -n 9 || { echo "Another installation is in progress." >&2; exit 1; }
+    # A killed installation cannot remove its staging folders. See stage_file in scripts/install.
+    remove_folders {"$bin","${unit%/*}","$data","${shortcut%/*}","${dest%/*}"}/.plasmapods.????????
 }
