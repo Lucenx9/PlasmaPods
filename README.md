@@ -44,7 +44,7 @@ On a new setup, the panel offers [**Set up**](docs/images/setup-en.png) when you
 
 ## Install or update
 
-**[Beta 7](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.7)** puts all 48 battery readings on one interactive chart and improves playback controls, keyboard navigation and recovery after reconnecting. [See what changed](CHANGELOG.md). Using Beta 4 or earlier? [Check the upgrade steps](docs/packaging.md#upgrading-from-an-older-beta) for your installation.
+**[Beta 8](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.8)** adds keyboard shortcuts, shows a battery card when your AirPods connect, and offers a setup guide for new installations. [See what changed](CHANGELOG.md). Using Beta 4 or earlier? [Check the upgrade steps](docs/packaging.md#upgrading-from-an-older-beta) for your installation.
 
 On a fresh install, if the installer asks `[Y/n]`, choose how to receive updates.
 
@@ -61,7 +61,7 @@ The installer offers APT on Debian and Ubuntu, DNF on Fedora and Pacman on [supp
 2. In Plasma, open **Add Widgets** and add **PlasmaPods** to your panel.
 3. Open the [standalone widget](docs/packaging.md#kde-store-widget) and choose the suggested package manager or **Only for me**. The widget installs and starts the service.
 
-To install from a local file instead, download `plasmapods.plasmoid` from the [Beta 7 release](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.7), [verify it](CONTRIBUTING.md#verify-a-download) and choose **Install Widget From Local File** in Plasma. Continue with step 2.
+To install from a local file instead, download `plasmapods.plasmoid` from the [Beta 8 release](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.8), [verify it](CONTRIBUTING.md#verify-a-download) and choose **Install Widget From Local File** in Plasma. Continue with step 2.
 
 The full package and the terminal installer already include a widget. Use only one installation method.
 
