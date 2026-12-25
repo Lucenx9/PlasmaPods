@@ -113,7 +113,15 @@ pub async fn setup_with_status(
     mpsc::Receiver<&'static str>,
 )> {
     let mut daemon = Command::new("/usr/bin/dbus-daemon")
-        .args(["--session", "--nofork", "--print-address=1"])
+        .args([
+            concat!(
+                "--config-file=",
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/session.conf"
+            ),
+            "--nofork",
+            "--print-address=1",
+        ])
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;

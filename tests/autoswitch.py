@@ -317,6 +317,6 @@ cat "$HOME/sources.json"
                    PATH=tmp + os.pathsep + os.environ["PATH"])
         if "--mic" in sys.argv:
             env["PLASMAPODS_MIC_LAB"] = tmp
-        sp.run(["dbus-run-session", "--", sys.executable, "-B", "-c",
+        sp.run(["dbus-run-session", "--config-file=session.conf", "--", sys.executable, "-B", "-c",
                 "from autoswitch import isolated; isolated()"], env=env,
                cwd=Path(__file__).parent, check=True, timeout=25)

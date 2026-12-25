@@ -513,9 +513,9 @@ if __name__ == "__main__":
         cfg.parent.mkdir()
         opts = dict(pause=False, popup=True, proximity=True)
         cfg.write_text(json.dumps(dict(pause=False, popup=True, language=1, devices={PAIR: opts})))
-        env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_STATE_HOME=tmp, XDG_DATA_HOME=tmp, XDG_DATA_DIRS=tmp)
+        env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_STATE_HOME=tmp)
         with subprocess.Popen(
-            ["dbus-daemon", "--session", "--nofork", "--print-address=1"],
+            ["dbus-daemon", "--config-file=tests/session.conf", "--nofork", "--print-address=1"],
             stdout=subprocess.PIPE,
             text=True,
             env=env,
