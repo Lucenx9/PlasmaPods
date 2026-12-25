@@ -35,12 +35,12 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: view.api.translate("Battery sharing is unavailable or another provider is active.")
     }
-    K.Separator { visible: view.supportsModes && !view.setup; Layout.fillWidth: true }
+    K.Separator { visible: !view.setup; Layout.fillWidth: true }
     QQC.Label {
-        visible: view.supportsModes && !view.setup
+        visible: !view.setup
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         opacity: 0.8
-        text: view.api.translate("Assign listening modes in System Settings → Keyboard → Shortcuts → PlasmaPods.")
+        text: view.api.translate("Assign keyboard shortcuts in System Settings → Keyboard → Shortcuts → PlasmaPods.")
     }
 }

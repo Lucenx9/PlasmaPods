@@ -123,6 +123,12 @@ call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["
 first=$(call Wait s '' | python3 -c 'import json,sys; print(json.load(sys.stdin)["current"])')
 second=$(call Wait s '' | python3 -c 'import json,sys; print(json.load(sys.stdin)["pairs"][1]["id"])')
 call Set ss mode 3
+call Set ss nextMode 1
+call Set ss toggleConversation 1
+# A held key runs its shortcut again.
+if busctl --user call "$name" /PlasmaPods "$name" Set ss toggleConversation 1 2>/dev/null; then exit 1; fi
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin)["device"]["settings"]; assert s["mode"] == 2 and s["conversation"] == 0, s'
+call Set ss mode 3
 "$cli" status | python3 -c 'import json,sys;s=json.load(sys.stdin);assert s["mode"]==3 and s["model"]=="A3048"'
 "$cli" diagnostics | python3 -c 'import json,sys;s=json.load(sys.stdin);assert s["wear_sensor_seen"] and "DEMO123" not in str(s) and "pairs" not in s'
 "$cli" profile save music

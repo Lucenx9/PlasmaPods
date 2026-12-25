@@ -124,6 +124,18 @@ Other models retain the [LibrePods Android scale at 89356c0](https://github.com/
 
 The [LibrePods feature list](https://github.com/librepods-org/librepods#feature-availability) distinguishes Android support from Linux support. Sleep detection remains experimental until a reliable event and playback response can be verified on Linux. Head gestures need motion events and an action target. Spatial audio needs motion tracking and an audio renderer. Multipoint and transparency tuning may require host identity changes. PlasmaPods does not change the Bluetooth identity, replace the system audio pipeline or offer those experimental features.
 
+## Keyboard shortcuts
+
+Assign keys in **System Settings → Keyboard → Shortcuts → PlasmaPods**. No key is assigned by default.
+
+- **Next Listening Mode** follows the modes chosen for press and hold, in the order of the panel buttons, and skips those unavailable at the moment. Until the AirPods report that choice or you make one in PlasmaPods, it uses the [default cycle](#hardware-controls), Noise Cancellation and Transparency. While the AirPods have yet to confirm a mode, another press does nothing until the change is confirmed or times out.
+- **Toggle Conversation Awareness** switches from the state shown in the panel. PlasmaPods remembers this choice and the next mode for the pair, a mode only once the AirPods confirm it. Settings covered by **Restore these settings on reconnect** stay as pinned. The shortcuts for a single mode apply until the next connection.
+- **Connect AirPods** and **Disconnect AirPods** do nothing if that is already the case. With several pairs in Plasma and none connected, choose one in the panel first.
+
+With **Show listening mode changes on screen** on, Plasma also shows Conversation Awareness once the AirPods confirm it. [Some AirPods never do](#hardware-controls).
+
+[Before Plasma 6.5](https://github.com/KDE/kglobalacceld/blob/v6.4.0/src/kserviceactioncomponent.cpp#L56), a held key runs its shortcut again and again. PlasmaPods ignores a second Conversation Awareness or disconnect press within one second and a second mode press within a quarter of a second. A key held for more than half a second can therefore advance the mode twice.
+
 ## Nearby auto-connect
 
 With auto-connect enabled for a pair, a first free report can trigger an immediate connection. If the pair is busy, PlasmaPods waits up to two minutes from the nearby notice for a live report that indicates both availability and an open case. Time spent suspended counts toward the deadline. Repeated busy reports do not extend it. A gap of 90 seconds starts a new sighting. BlueZ [reports advertised data only when it changes](https://github.com/bluez/bluez/blob/5.88/src/shared/ad.c#L827-L847), so a reported change in signal strength also counts as a sign that the pair is still there. BlueZ [omits changes under 8 dB](https://github.com/bluez/bluez/blob/5.88/src/device.c#L7344-L7381), so a very steady signal can still look like a gap. The approach follows [podsd](https://github.com/madeitdisfar/podsd/blob/e4325ab6c85187e7d7bb37e3d56d2ba695c9467c/src/bluetooth/le.rs#L292-L297). Time spent suspended counts toward that gap only for a live report. The two-minute cooldown between attempts still applies.

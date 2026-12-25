@@ -102,13 +102,14 @@ impl App<'_> {
         self.show_demo(Some("demo-0")).await?;
         self.publish()?;
         loop {
-            let req = tokio::select! {
+            let mut req = tokio::select! {
                 _ = self.nearby.changed() => { self.publish()?; continue; }
                 req = self.rx.recv() => match req { Some(req) => req, None => break },
             };
             if req.reply.is_closed() {
                 continue;
             }
+            self.resolve_shortcut(&mut req);
             let result = self.demo_request(&req).await;
             self.finish_request(req, result, false)?;
         }

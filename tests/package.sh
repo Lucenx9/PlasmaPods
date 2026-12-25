@@ -176,8 +176,10 @@ busctl --user --json=short call org.kde.kglobalaccel /kglobalaccel org.kde.KGlob
     allActionsForComponent as 1 io.github.Lucenx9.PlasmaPods.desktop |
     python3 -c 'import json, sys
 actions = json.load(sys.stdin)["data"][0]
-assert {row[1] for row in actions} == {"Off", "NoiseCancellation", "Transparency", "Adaptive"}, actions
-print("KGlobalAccel registered all four listening shortcuts")'
+assert {row[1] for row in actions} == {
+    "Off", "NoiseCancellation", "Transparency", "Adaptive",
+    "NextMode", "ConversationAwareness", "Connect", "Disconnect"}, actions
+print("KGlobalAccel registered every shortcut")'
 SHORTCUTS
 else
     echo "Skipping KGlobalAccel registration check (requires kglobalacceld, xvfb-run and xauth)"
@@ -213,7 +215,7 @@ def activate(action):
     assert action in shortcuts["Desktop Entry"]["Actions"].split(";")
     command = shortcuts["Desktop Action " + action]["Exec"]
     subprocess.run(shlex.split(command), check=True, stdout=subprocess.DEVNULL)
-    return snapshot()["device"]["settings"]["mode"]
+    return snapshot()["device"]["settings"].get("mode")
 
 assert activate("Off") == 1
 assert activate("NoiseCancellation") == 2
@@ -222,6 +224,14 @@ pro = snapshot()["pairs"][1]["id"]
 subprocess.run(bus + ["Set", "ss", "select", pro], check=True, stdout=subprocess.DEVNULL)
 assert activate("Transparency") == 3
 assert activate("Adaptive") == 4
+assert activate("NextMode") == 2
+before = snapshot()["device"]["settings"]["conversation"]
+activate("ConversationAwareness")
+assert snapshot()["device"]["settings"]["conversation"] == 1 - before
+activate("Disconnect")
+assert snapshot()["status"] == "offline"
+activate("Connect")
+assert snapshot()["status"] == "ready" and snapshot()["current"] == pro
 cli = os.path.expanduser("~/.local/bin/plasmapods-cli")
 subprocess.run([cli, "mode", "anc"], check=True)
 assert json.loads(subprocess.check_output([cli, "status"]))["mode"] == 2

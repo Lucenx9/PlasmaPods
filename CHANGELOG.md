@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- New keyboard shortcuts switch to the next listening mode, toggle Conversation Awareness, and connect or disconnect the AirPods. With **Show listening mode changes on screen** on, Plasma also shows when Conversation Awareness changes ([#433](https://github.com/Lucenx9/PlasmaPods/pull/433)).
 - On a new setup, the panel offers **Set up** once your AirPods connect. One page gathers the options for battery sharing with Plasma, the case battery popup and auto-connect. They stay off until you turn them on ([#429](https://github.com/Lucenx9/PlasmaPods/pull/429)).
 - Hover over the settings, back, mute or delete profile button or focus it with Tab to see what it does ([#400](https://github.com/Lucenx9/PlasmaPods/pull/400)).
 

@@ -265,4 +265,21 @@ impl crate::Device {
         }
         modes
     }
+
+    /// The available mode after the current one, in the order of the widget's buttons.
+    pub fn next_mode(&self, cycle: u8) -> Option<u8> {
+        const ORDER: [u8; 4] = [1, 3, 4, 2];
+        let current = self
+            .pending_edits
+            .last_mode()
+            .or_else(|| self.settings.get("mode").copied())?;
+        let start = ORDER.iter().position(|mode| *mode == current)?;
+        let available = self.available_modes();
+        ORDER
+            .into_iter()
+            .cycle()
+            .skip(start + 1)
+            .take(ORDER.len() - 1)
+            .find(|mode| cycle >> (mode - 1) & 1 == 1 && available.contains(mode))
+    }
 }

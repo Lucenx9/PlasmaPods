@@ -15,6 +15,7 @@ AirPods battery levels, noise control and volume in your KDE Plasma panel.
 
 - Battery levels for the buds and case, or for Max headphones, with optional battery history.
 - Listening modes, Auto Pause and volume from the panel.
+- [Keyboard shortcuts](docs/compatibility.md#keyboard-shortcuts) for listening modes, Conversation Awareness and connecting.
 - [Device controls](docs/compatibility.md#hardware-controls) such as press actions, call controls and tone volume, depending on the model.
 - Optional [nearby auto-connect](docs/compatibility.md#nearby-auto-connect) when you open the case.
 - An experimental [HD microphone](docs/microphone.md) input designed to keep stereo playback, offered on models where Apple supports studio-quality recording.

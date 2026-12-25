@@ -11,6 +11,7 @@ mod output;
 mod preferences;
 mod publish;
 mod readings;
+pub mod shortcuts;
 
 use crate::{
     bluetooth::{self, Catalog, Link, Pair},
