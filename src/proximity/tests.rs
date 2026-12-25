@@ -24,7 +24,7 @@ async fn private_daemon() -> (tokio::process::Child, String) {
     (daemon, line.trim().to_owned())
 }
 
-async fn private_bus() -> (tokio::process::Child, Connection) {
+pub(super) async fn private_bus() -> (tokio::process::Child, Connection) {
     let (daemon, address) = private_daemon().await;
     let bus = Builder::address(address.as_str()).build().await.unwrap();
     (daemon, bus)
@@ -49,7 +49,7 @@ struct Desktop {
     entries: Entries,
 }
 
-async fn desktop(bus: &Connection) -> mpsc::UnboundedReceiver<Notification> {
+pub(super) async fn desktop(bus: &Connection) -> mpsc::UnboundedReceiver<Notification> {
     use futures_util::StreamExt;
     let (notices, rx) = mpsc::unbounded_channel();
     let mut desktop = Desktop {
@@ -263,7 +263,7 @@ async fn configured_auto_connect_respects_other_pairs_and_manual_disconnect() {
     assert_eq!(generation(&service), None);
 }
 
-fn auto_connect_popup(bus: &Connection) -> notice::Popup<'_> {
+pub(super) fn auto_connect_popup(bus: &Connection) -> notice::Popup<'_> {
     notice::Popup {
         bus,
         language: 1,
@@ -272,7 +272,7 @@ fn auto_connect_popup(bus: &Connection) -> notice::Popup<'_> {
     }
 }
 
-const FREE: wire::Reading = wire::Reading {
+pub(super) const FREE: wire::Reading = wire::Reading {
     levels: [Some((47, false)), None, None],
     free: true,
     lid_open: true,
@@ -286,7 +286,7 @@ const CLOSED: wire::Reading = wire::Reading {
     ..FREE
 };
 
-fn live(reading: &wire::Reading, observed_at: Instant) -> readings::Observation<'_> {
+pub(super) fn live(reading: &wire::Reading, observed_at: Instant) -> readings::Observation<'_> {
     static CLOCKS: std::sync::LazyLock<(Instant, Duration)> =
         std::sync::LazyLock::new(|| (Instant::now(), readings::since_boot()));
     let (start, boot) = &*CLOCKS;
