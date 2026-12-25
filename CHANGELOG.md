@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- If turning off automatic HD microphone access cannot be saved, turning HD off or on for one session tries again. It used to report success without saving, so HD could turn itself back on after a restart ([#415](https://github.com/Lucenx9/PlasmaPods/pull/415)).
 - When only the signal strength of nearby AirPods changes for 90 seconds, their next update no longer counts as a new arrival. It repeated the nearby notification and could reconnect AirPods you had disconnected in Plasma ([#412](https://github.com/Lucenx9/PlasmaPods/pull/412)).
 - With **During conversations** set to **Pause playback**, taking out an AirPod while you speak no longer keeps playback paused if both resume options are on. It resumes when you put the AirPod back in and stays on for the rest of that conversation. If **Auto Pause** ignores the removal, it resumes at the end of the conversation ([#413](https://github.com/Lucenx9/PlasmaPods/pull/413), [#414](https://github.com/Lucenx9/PlasmaPods/pull/414)).
 - Choosing **Connect** or a pair while auto-connect or Plasma is already connecting it no longer shows “Bluetooth connection failed” ([#411](https://github.com/Lucenx9/PlasmaPods/pull/411)).

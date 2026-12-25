@@ -374,6 +374,9 @@ impl Preferences {
             .or_insert(self.defaults)
             .remembered_hd = mode;
     }
+    pub fn hd_opt_out_unsaved(&self, device: &str) -> bool {
+        self.pending_hd_opt_outs.contains(device)
+    }
     pub fn set_preset(&mut self, device: String, preset: Option<Preset>) {
         self.devices.entry(device).or_insert(self.defaults).preset = preset;
     }

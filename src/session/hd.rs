@@ -56,8 +56,14 @@ impl App<'_> {
         Ok(())
     }
 
+    // The file can still allow HD after an opt-out that could not be saved.
+    fn hd_opt_out_unsaved(&self) -> bool {
+        self.preference_key()
+            .is_some_and(|key| self.prefs.hd_opt_out_unsaved(&key))
+    }
+
     pub(super) fn remember_hd(&mut self, mode: Option<Mode>) -> Result<()> {
-        if mode == self.state.remembered_hd {
+        if mode == self.state.remembered_hd && !self.hd_opt_out_unsaved() {
             return Ok(());
         }
         let address = self.preference_key().context("Device unavailable")?;
@@ -75,7 +81,7 @@ impl App<'_> {
 
     pub(super) async fn hd_request(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
         let request = match (req.key.as_str(), req.value) {
-            ("hdMic", 0) if self.state.remembered_hd.is_some() => {
+            ("hdMic", 0) if self.state.remembered_hd.is_some() || self.hd_opt_out_unsaved() => {
                 // Always shut down capture, even if saving the opt-out fails.
                 self.state
                     .microphone
