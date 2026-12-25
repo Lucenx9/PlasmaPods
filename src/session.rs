@@ -188,12 +188,12 @@ impl App<'_> {
         if self.state.demo {
             self.pair_restore().trigger = Default::default();
         }
-        // The same Bluetooth connection can still resume a player paused on removal.
+        // The same Bluetooth connection can still resume a player paused on removal or by speech.
         if self
             .pair(self.state.current.as_deref())
             .is_ok_and(|pair| pair.connected)
         {
-            self.playback.cancel_conversation();
+            self.playback.interrupt_conversation();
         } else {
             self.playback = Default::default();
         }

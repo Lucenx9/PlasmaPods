@@ -133,7 +133,7 @@ impl App<'_> {
             .and_then(|pair| pair.device.clone());
         let current = chosen.map(|p| p.id.clone());
         if current != self.state.current {
-            self.playback.cancel_resume();
+            self.playback = Default::default();
         }
         self.state.current = current;
         let name = chosen.map(|p| p.name.clone()).unwrap_or_default();

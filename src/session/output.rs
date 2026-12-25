@@ -12,6 +12,13 @@ impl App<'_> {
     }
 
     pub(super) async fn conversation_event(&mut self, frame: &[u8]) {
+        // This can arrive before the model, which the policy below needs. An end that comes
+        // too early leaves the resume to the first wear report.
+        if let [4, 0, 4, 0, 0x4b, 0, _, _, _, status] = frame
+            && !matches!(status, 4 | 6 | 7)
+        {
+            self.playback.follow_conversation();
+        }
         let state = &self.state;
         let policy = audio::ConversationPolicy {
             mode: state.duck_mode,
@@ -73,9 +80,26 @@ impl App<'_> {
             let action = self.playback.wear(self.bus, address, change);
             let _ = timeout(Duration::from_secs(2), action).await;
         }
-        // The same conversation goes on while an AirPod stays in.
-        if before != worn && !matches!((before, worn), (Some(1 | 2), Some(1 | 2))) {
-            self.playback.cancel_conversation();
+        self.settle_speech(address, before, worn).await;
+    }
+
+    async fn settle_speech(
+        &mut self,
+        address: bluer::Address,
+        before: Option<u8>,
+        worn: Option<u8>,
+    ) {
+        match (before, worn) {
+            // The first report on a new control channel tells that the AirPods are still worn.
+            (None, Some(1 | 2)) => {
+                let resume = self.state.duck_resume;
+                let action = self.playback.end_interrupted(self.bus, address, resume);
+                let _ = timeout(Duration::from_secs(2), action).await;
+            }
+            // The same conversation goes on while an AirPod stays in.
+            (Some(1 | 2), Some(1 | 2)) => {}
+            _ if before != worn => self.playback.cancel_conversation(),
+            _ => {}
         }
     }
 

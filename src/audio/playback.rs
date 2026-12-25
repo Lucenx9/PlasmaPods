@@ -716,6 +716,8 @@ pub struct Playback {
     /// `recent` has had its one attempt with the other AirPod in the case.
     tried_in_case: bool,
     speech: Option<(Instant, Option<Paused>)>,
+    /// The control channel closed during `speech`, so its end may never be reported.
+    interrupted: bool,
     last_press: Option<(crate::Press, Instant)>,
 }
 
@@ -780,6 +782,45 @@ impl Playback {
 
     pub fn cancel_conversation(&mut self) {
         self.speech = None;
+        self.interrupted = false;
+    }
+
+    pub fn interrupt_conversation(&mut self) {
+        self.interrupted = self.speech.is_some();
+    }
+
+    /// The new control channel reports this conversation, so it will report its end.
+    pub fn follow_conversation(&mut self) {
+        self.interrupted = false;
+    }
+
+    /// End speech that the control channel stopped reporting.
+    pub async fn end_interrupted(
+        &mut self,
+        bus: &Connection,
+        address: bluer::Address,
+        resume: bool,
+    ) -> Result<()> {
+        if std::mem::take(&mut self.interrupted) {
+            self.end_speech(bus, address, resume).await?;
+        }
+        Ok(())
+    }
+
+    async fn end_speech(
+        &mut self,
+        bus: &Connection,
+        address: bluer::Address,
+        resume: bool,
+    ) -> Result<()> {
+        if let Some((_, Some(ticket))) = self.speech.take()
+            && resume
+        {
+            ticket
+                .resume_on(bus, address, ResumeTrigger::Conversation)
+                .await?;
+        }
+        Ok(())
     }
 
     pub async fn conversation(
@@ -797,15 +838,7 @@ impl Playback {
         match mode {
             0 => worker.limit(limit, start).await,
             1 => worker.relative(limit, start).await,
-            2 if limit == 100 => {
-                if let Some((_, Some(ticket))) = self.speech.take()
-                    && resume
-                {
-                    ticket
-                        .resume_on(bus, worker.address, ResumeTrigger::Conversation)
-                        .await?;
-                }
-            }
+            2 if limit == 100 => self.end_speech(bus, worker.address, resume).await?,
             2 => self.pause_speech(bus, worker.address, speech).await?,
             _ => {}
         }
