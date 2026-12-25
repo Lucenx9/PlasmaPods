@@ -19,13 +19,14 @@ QtObject {
 
     onStateChanged: {
         const labels = ["", "Noise Control Off", "Noise Cancellation", "Transparency", "Adaptive"]
-        const mode = state.device?.settings?.mode
         const pair = state.status === "ready" && state.osd === true ? state.current : ""
         const revision = state.revision ?? 0
         const session = state.sessionRevision ?? 0
         const same = pair && pair === previousPair && session === previousSession && revision >= previousRevision
         const settled = same ? previousConversation : undefined
         // While a choice is pending, a Reading can still answer an earlier one.
+        const pendingMode = state.device?.pendingEdits?.mode ?? state.pending
+        const mode = pendingMode ? (same ? previousMode : 0) : state.device?.settings?.mode
         const edits = state.device?.pendingEdits ?? state.device?.sent
         const conversation = edits?.conversation === undefined ? state.device?.settings?.conversation : settled
         if (same) {

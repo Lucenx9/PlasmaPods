@@ -113,6 +113,33 @@ TestCase {
         tryCompare(messages, "count", 1)
     }
 
+    function test_late_mode_reading_data() {
+        return [
+            {tag: "sent", state: "sent"},
+            {tag: "unconfirmed", state: "unconfirmed"},
+            {tag: "older service", pending: 4}
+        ]
+    }
+
+    function test_late_mode_reading(data) {
+        report(2)
+        // Transparency expired. Its Reading arrives while Adaptive is still on the way.
+        const pendingEdits = data.state ? {mode: {value: 4, state: data.state}} : undefined
+        const late = {pending: data.pending, device: {settings: {mode: 3}, pendingEdits}}
+        report(3, late)
+        wait(10)
+        compare(messages.count, 0)
+        report(4)
+        tryCompare(messages, "count", 1)
+        compare(messages.signalArguments[0][0], "Adaptive")
+
+        // A reconnect hidden by Wait has no previous confirmed mode to compare against.
+        report(3, Object.assign({sessionRevision: 2}, late))
+        report(2, {sessionRevision: 2})
+        wait(10)
+        compare(messages.count, 1)
+    }
+
     function test_no_osd_on_connect_or_when_disabled() {
         report(3)
         report(1, {osd: false})
