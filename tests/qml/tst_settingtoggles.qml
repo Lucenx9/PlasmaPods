@@ -524,6 +524,32 @@ TestCase {
         compare(commands.length, 1)
     }
 
+    function test_unconfirmed_mode_disables_save_and_pin_but_keeps_apply_and_unpin() {
+        const profiles = [{settings: {mode: 2}}]
+        const unconfirmed = {mode: {value: 2, state: "unconfirmed"}}
+        report({revision: 1, profiles, modes: [2, 3, 4], device: {settings: {mode: 3}, pendingEdits: unconfirmed}})
+        const apply = open("Profiles", "applyProfile")
+        const save = findChild(panel, "saveProfile")
+        verify(!save.enabled)
+        verify(apply.enabled)
+        mouseClick(findChild(panel, "preferences"))
+        open("Audio", "personal")
+        const restore = findChild(panel, "restore")
+        verify(!restore.enabled)
+        report({revision: 2, restore: true, profiles, modes: [2, 3, 4],
+                device: {settings: {mode: 3}, pendingEdits: unconfirmed}})
+        verify(restore.enabled)
+        report({revision: 3, profiles, modes: [2, 3, 4], device: {settings: {mode: 2}, pendingEdits: {}}})
+        verify(restore.enabled)
+        mouseClick(findChild(panel, "preferences"))
+        verify(open("Profiles", "saveProfile").enabled)
+        // Older services without pendingEdits.mode still gate save and pin on top-level pending.
+        report({revision: 4, profiles, modes: [2, 3, 4], pending: 3, device: {settings: {mode: 2}}})
+        verify(!findChild(panel, "saveProfile").enabled)
+        report({revision: 5, profiles, modes: [2, 3, 4], pending: null, device: {settings: {mode: 2}}})
+        verify(findChild(panel, "saveProfile").enabled)
+    }
+
     function test_partial_pinned_reconnect() {
         const model = {number: "A3048", controls: ["mode", "personal", "level", "conversation"]}
         const settings = {mode: 3, personal: 1, level: 0, conversation: 0}
