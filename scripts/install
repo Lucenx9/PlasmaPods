@@ -62,8 +62,9 @@ cleanup() {
         path=${paths[i]}
         stage=${stages[i]}
         if ! "$committed"; then
-            if [[ ! -e $stage/new && -e $path ]]; then mv -T "$path" "$stage/new"; fi
-            if [[ -e $stage/old && ! $stage/old -ef $path ]]; then mv -T "$stage/old" "$path"; fi
+            # The backup of a file replaces it in one step, as below.
+            if [[ ! -e $stage/new && -e $path && ! -f $stage/old ]]; then mv -T "$path" "$stage/new"; fi
+            if [[ -e $stage/old && ! $stage/old -ef $path ]]; then mv -fT "$stage/old" "$path"; fi
         fi
         rm -rf -- "$stage"
     done
@@ -110,11 +111,15 @@ if ! "$first"; then stage_version; fi
 for i in "${!paths[@]}"; do
     path=${paths[i]}
     stage=${stages[i]}
+    # A power loss must not leave empty files, or the new version with old ones.
+    if (( i == 0 || i == ${#paths[@]} - 1 )); then sync -f "$bin" "$data" "${unit%/*}"; fi
     if [[ -d $path ]]; then
         mv -T "$path" "$stage/old"
     elif [[ -e $path ]]; then
         # Replace files in one step. The next update needs the updater, its key and its units.
-        ln "$path" "$stage/old"
+        # Some file systems have no hard links.
+        ln "$path" "$stage/old" 2>/dev/null ||
+            { cp -p "$path" "$stage/copy"; mv -T "$stage/copy" "$stage/old"; }
     fi
     mv -fT "$stage/new" "$path"
 done
