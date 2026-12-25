@@ -5,6 +5,9 @@ fn auto_pause(prefs: &mut crate::preferences::Preferences) {
     prefs.update(Some(ADDRESS.into()), "pause", 1).unwrap();
 }
 
+const START: [u8; 10] = [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, 1];
+const END: [u8; 10] = [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, 6];
+
 fn worn(second: u8) -> [u8; 8] {
     [4, 0, 4, 0, 6, 0, 0, second]
 }
@@ -85,4 +88,57 @@ async fn choosing_another_pair_ends_the_automatic_resume() -> Result<()> {
         Ok(())
     })
     .await
+}
+
+/// Speech pauses the player, then the control channel closes and opens again.
+/// The new channel can start with a speech report.
+async fn speech_across_an_aacp_retry(first: Option<[u8; 10]>) -> Result<()> {
+    let speech_pause = |prefs: &mut crate::preferences::Preferences| {
+        for (key, value) in [("duckMode", 2), ("duckResume", 1)] {
+            prefs.update(Some(ADDRESS.into()), key, value).unwrap();
+        }
+    };
+    run(speech_pause, async |desktop| {
+        let mut calls = lifecycle::mpris::serve(&desktop.bluez, true, || {}).await?;
+        pulse::music_stream(false)?;
+        let airpods = desktop.airpods().await?;
+        for frame in [&identity()[..], &worn(0), &START] {
+            airpods.report(frame).await?;
+        }
+        assert_eq!(timeout(LIMIT, calls.recv()).await?, Some("Pause"));
+        pulse::music_stream(true)?;
+        airpods.report(&[]).await?;
+        desktop.shows("/status", json!("unavailable")).await?;
+        let airpods = desktop.airpods().await?;
+        // Only the next channel can tell that the AirPods are still worn.
+        assert!(calls.try_recv().is_err());
+        if let Some(speech) = first {
+            airpods.report(&speech).await?;
+        }
+        airpods.report(&identity()).await?;
+        airpods.report(&worn(0)).await?;
+        if first == Some(START) {
+            desktop.shows("/device/worn", json!(2)).await?;
+            assert!(calls.try_recv().is_err());
+            airpods.report(&END).await?;
+        }
+        assert_eq!(timeout(LIMIT, calls.recv()).await?, Some("Play"));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn an_aacp_retry_resumes_playback_paused_by_speech() -> Result<()> {
+    speech_across_an_aacp_retry(None).await
+}
+
+#[tokio::test]
+async fn speech_that_goes_on_after_an_aacp_retry_resumes_at_its_end() -> Result<()> {
+    speech_across_an_aacp_retry(Some(START)).await
+}
+
+#[tokio::test]
+async fn speech_that_ends_right_after_an_aacp_retry_resumes_playback() -> Result<()> {
+    speech_across_an_aacp_retry(Some(END)).await
 }

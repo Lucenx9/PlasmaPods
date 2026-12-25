@@ -283,7 +283,7 @@ impl App<'_> {
         if let Some(id) = self.state.current.as_deref() {
             self.restore.rearm(id);
             self.restore.refreshing = None;
-            self.playback.cancel_resume();
+            self.playback = Default::default();
         }
     }
 
