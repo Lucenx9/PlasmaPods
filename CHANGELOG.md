@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- On a new setup, the panel offers **Set up** once your AirPods connect. One page gathers the options for listening mode changes on screen, battery sharing with Plasma, the case battery popup and auto-connect. They stay off until you turn them on ([#429](https://github.com/Lucenx9/PlasmaPods/pull/429)).
 - Hover over the settings, back, mute or delete profile button or focus it with Tab to see what it does ([#400](https://github.com/Lucenx9/PlasmaPods/pull/400)).
 
 ### Changed

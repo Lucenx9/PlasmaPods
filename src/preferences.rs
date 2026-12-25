@@ -214,6 +214,9 @@ pub struct Preferences {
     pub language: u8,
     #[serde(default)]
     pub indicator: bool,
+    /// Offer the optional setup until it is answered. Files from before it existed never do.
+    #[serde(default)]
+    pub setup: bool,
     #[serde(default)]
     devices: BTreeMap<String, DevicePrefs>,
     #[serde(default, deserialize_with = "saved_controls")]
@@ -303,7 +306,10 @@ impl Preferences {
     fn read() -> Result<Self> {
         match std::fs::read(config()?) {
             Ok(data) => Self::parse(&data),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self {
+                setup: true,
+                ..Self::default()
+            }),
             Err(error) => Err(error.into()),
         }
     }
@@ -351,7 +357,8 @@ impl Preferences {
         match key {
             "language" if v <= 2 => self.language = v,
             "indicator" if v <= 1 => self.indicator = v == 1,
-            "language" | "indicator" => anyhow::bail!("Invalid value"),
+            "setup" if v <= 1 => self.setup = v == 1,
+            "language" | "indicator" | "setup" => anyhow::bail!("Invalid value"),
             _ => {
                 let id = device.context("Device unavailable")?;
                 if key == "proximity" && v == 1 {
@@ -613,7 +620,7 @@ mod tests {
 
     #[test]
     fn invalid_global_values_are_independent_of_device_selection() {
-        for (key, value) in [("language", 3), ("indicator", 2)] {
+        for (key, value) in [("language", 3), ("indicator", 2), ("setup", 2)] {
             let error = Preferences::default().update(None, key, value).unwrap_err();
             assert_eq!(error.to_string(), "Invalid value");
         }

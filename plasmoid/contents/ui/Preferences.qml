@@ -18,7 +18,11 @@ ColumnLayout {
         ["Diagnostics", "Device and diagnostics", "help-about"],
         ["Updates", "About and updates", "system-software-update"]
     ]
-    readonly property string title: api.translate(pages.find(item => item[0] === page)?.[1] ?? "AirPods Settings")
+    // Setup reuses the pages below, so a choice stays on screen if the same switch is opened there.
+    readonly property bool setup: page === "Setup"
+    readonly property string title: api.translate(setup ? "Set up PlasmaPods"
+        : pages.find(item => item[0] === page)?.[1] ?? "AirPods Settings")
+    signal setupFinished()
     onVisibleChanged: if (!visible) page = ""
     Connections {
         target: settings.api
@@ -188,10 +192,36 @@ ColumnLayout {
         needed: selected || (!!settings.api.sent && Object.keys(settings.api.sent).length > 0)
         Hardware { api: settings.api; enabled: visible; visible: hardware.selected; Layout.fillWidth: true }
     }
+    QQC.Label {
+        visible: settings.setup
+        Layout.fillWidth: true
+        text: settings.api.translate("These options apply to this pair. You can change them later in AirPods Settings.")
+        wrapMode: Text.Wrap
+    }
     DeferredPage {
         id: desktop
-        selected: settings.page === "Desktop"
-        Desktop { api: settings.api; enabled: visible; visible: desktop.selected; Layout.fillWidth: true }
+        selected: settings.page === "Desktop" || settings.setup
+        Desktop { api: settings.api; setup: settings.setup; enabled: visible; visible: desktop.selected; Layout.fillWidth: true }
     }
-    Nearby { api: settings.api; enabled: visible; visible: settings.page === "Nearby"; Layout.fillWidth: true }
+    K.Separator { visible: settings.setup && nearby.visible; Layout.fillWidth: true }
+    Nearby {
+        id: nearby
+        api: settings.api
+        enabled: visible
+        visible: settings.page === "Nearby" ||
+                 (settings.setup && settings.api.state.device?.model != null && !settings.api.headphones)
+        Layout.fillWidth: true
+    }
+    CommandButton {
+        objectName: "finishSetup"
+        api: settings.api
+        visible: settings.setup
+        enabled: visible
+        Layout.fillWidth: true
+        Layout.minimumHeight: 34
+        Layout.topMargin: 5
+        icon.name: "dialog-ok-apply"
+        text: settings.api.translate("Done")
+        onClicked: settings.setupFinished()
+    }
 }

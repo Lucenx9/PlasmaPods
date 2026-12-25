@@ -35,13 +35,24 @@ assert actual==expected, (actual,expected)' "$1"
 }
 
 start_service
-check_snapshot '{"pause":true,"resume":true,"pauseLast":false,"duckResume":false}'
+check_snapshot '{"pause":true,"resume":true,"pauseLast":false,"duckResume":false,"setup":true}'
+# Saving another choice before answering must keep the setup offer.
+busctl --user call "$name" /PlasmaPods "$name" Set ss language 1
 stop_service
+start_service
+check_snapshot '{"language":1,"setup":true}'
+busctl --user call "$name" /PlasmaPods "$name" Set ss setup 0
+check_snapshot '{"setup":false}'
+stop_service
+start_service
+check_snapshot '{"language":1,"setup":false}'
+stop_service
+rm "$prefs"
 
 # A directory in place of the file forces a read error even as root.
 mkdir "$prefs"
 start_service
-check_snapshot '{"pause":false,"resume":false}'
+check_snapshot '{"pause":false,"resume":false,"setup":false}'
 stop_service
 rmdir "$prefs"
 
@@ -72,12 +83,12 @@ stop_service
 
 echo '{"pause":false,"popup":false,"resume":false}' > "$prefs"
 start_service
-check_snapshot '{"pause":false,"resume":false,"popup":false}'
+check_snapshot '{"pause":false,"resume":false,"popup":false,"setup":false}'
 stop_service
 
 echo '[true,false]' > "$prefs"
 start_service
-check_snapshot '{"pause":true,"resume":false,"popup":false,"language":0}'
+check_snapshot '{"pause":true,"resume":false,"popup":false,"language":0,"setup":false}'
 history_dir="$XDG_STATE_HOME/plasmapods/history"
 mkdir -p "$history_dir"
 echo '[]' > "$history_dir/00:11:22:33:44:55.json"

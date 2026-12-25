@@ -140,7 +140,7 @@ KWallet may ask you to unlock it even if proximity is off. If KWallet cannot con
 
 The expanded view and settings use the same illustrations. AirPods 1 and 2 share a long stem and tall case. AirPods 3 use a shorter stem. AirPods 4, 4 ANC and 5 share an open design and compact case. Pro 1 and 2 share a silicone tip illustration. Pro 3 have a separate illustration. Both Max generations use one headphone gauge. Case artwork follows the model family, even if a different case is in use.
 
-PlasmaPods requests the height of the visible content up to 562 logical pixels. The shared Plasma tray can impose its own page size. Larger pages give the battery rings more room. Longer settings pages scroll.
+PlasmaPods requests the height of the visible content up to 562 logical pixels, plus the setup offer while it is shown. The shared Plasma tray can impose its own page size. Larger pages give the battery rings more room. Longer settings pages scroll.
 
 ## Verify a model
 
