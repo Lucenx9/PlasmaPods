@@ -236,20 +236,23 @@ TestCase {
             }, updates)
         }
         try {
+            const now = Date.now()
             report({status: "multiple", current: "", name: ""})
             announcements.clear()
-            report({current: "two", name: "Home Buds", language: 2, revision: 2, connectedAt: Date.now()})
+            report({current: "two", name: "Home Buds", language: 2, revision: 2, connectedAt: now - 20})
             tryCompare(announcements, "count", 1)
             compare(announcements.signalArguments[0][0], "Home Buds, Connesse")
 
             // Switching directly from another ready pair announces the new pair's name.
-            report({current: "one", name: "Work Buds", language: 1, sessionRevision: 2, revision: 3, connectedAt: Date.now() + 1})
+            report({current: "one", name: "Work Buds", language: 1, sessionRevision: 2, revision: 3, connectedAt: now - 10})
             tryCompare(announcements, "count", 2)
             compare(announcements.signalArguments[1][0], "Work Buds, Connected")
 
             // A disconnect before the deferred announcement cancels it.
-            report({current: "two", name: "Home Buds", sessionRevision: 3, revision: 4, connectedAt: Date.now() + 2})
+            report({current: "two", name: "Home Buds", sessionRevision: 3, revision: 4, connectedAt: now})
+            verify(popup.visible && popup.connected)
             report({status: "offline", current: "two", name: "Home Buds", sessionRevision: 3, revision: 5})
+            verify(!popup.visible)
             wait(10)
             compare(announcements.count, 2)
         } finally {
