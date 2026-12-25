@@ -107,6 +107,10 @@ impl Preset {
             device.settings.get(key).copied()
         };
         session.ensure_mode_idle()?;
+        ensure!(
+            !device.pending_edits.is_unconfirmed("mode"),
+            "Listening mode unavailable"
+        );
         Ok(Self {
             mode: confirmed("mode").context("Listening mode unavailable")?,
             level: confirmed("level"),
@@ -724,5 +728,33 @@ mod tests {
                 [("personal", 1), ("level", level)]
             );
         }
+    }
+
+    #[test]
+    fn unconfirmed_mode_cannot_be_captured_from_stale_reading() {
+        let mut session = listening_session();
+        session.sent("mode", 2);
+        assert_eq!(
+            Preset::capture(&session).err().unwrap().to_string(),
+            "Listening mode change in progress"
+        );
+        session.expire_edits(session.edit_deadline().unwrap());
+        assert_eq!(
+            Preset::capture(&session).err().unwrap().to_string(),
+            "Listening mode unavailable"
+        );
+        session
+            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0])
+            .unwrap();
+        assert_eq!(Preset::capture(&session).unwrap().mode, 2);
+
+        session.sent("mode", 3);
+        session.expire_edits(session.edit_deadline().unwrap());
+        assert_eq!(
+            Preset::capture(&session).err().unwrap().to_string(),
+            "Listening mode unavailable"
+        );
+        session.keep_mode();
+        assert_eq!(Preset::capture(&session).unwrap().mode, 2);
     }
 }

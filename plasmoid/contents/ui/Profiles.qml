@@ -120,7 +120,7 @@ ColumnLayout {
             objectName: "saveProfile"
             api: root.api
             Layout.fillWidth: true
-            enabled: !!root.api.state.device?.settings?.mode && !root.api.modePending
+            enabled: root.api.modeConfirmed
             text: root.api.translate(root.saved ? "Replace" : "Save")
             onClicked: root.api.send("profileSave", root.slot)
         }

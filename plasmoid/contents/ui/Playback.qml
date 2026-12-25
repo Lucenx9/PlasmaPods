@@ -132,7 +132,7 @@ ColumnLayout {
         api: view.api
         setting: "restore"
         visible: view.api.supports("mode")
-        enabled: visible && (!!view.api.state.restore || (!!view.api.state.device?.settings?.mode && !view.api.modePending))
+        enabled: visible && (!!view.api.state.restore || view.api.modeConfirmed)
         symbol: Qt.resolvedUrl("../images/restore.svg")
         text: view.api.translate("Restore these settings on reconnect")
     }
