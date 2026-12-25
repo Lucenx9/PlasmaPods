@@ -559,6 +559,42 @@ async fn a_mode_confirmed_by_the_next_control_channel_is_saved() -> Result<()> {
 }
 
 #[tokio::test]
+async fn repeating_an_unsaved_hd_opt_out_saves_it() -> Result<()> {
+    use crate::{microphone::Mode, preferences::Preferences};
+    const FILE: &str = "plasmapods/preferences.json";
+    let saved = |prefs: &mut Preferences| {
+        prefs.remember_hd(ADDRESS.into(), Some(Mode::Stereo));
+        prefs.save().unwrap();
+    };
+    run(saved, async |desktop| {
+        desktop.airpods().await?.report(&identity()).await?;
+        desktop.shows("/rememberedHD", json!("stereo")).await?;
+        desktop.shows("/status", json!("ready")).await?;
+
+        // Block the write. The opt-out holds, but no repeat may report success.
+        fs::rename(FILE, "backup")?;
+        fs::create_dir(FILE)?;
+        for _ in 0..2 {
+            let error = desktop.set("hdMic", 0).await.unwrap_err();
+            assert_eq!(error.to_string(), "Could not save settings");
+            desktop.shows("/rememberedHD", json!(null)).await?;
+        }
+        fs::remove_dir(FILE)?;
+        fs::rename("backup", FILE)?;
+
+        // A restart reads the file, and must not turn HD back on.
+        let load = || Preferences::load().get(Some(ADDRESS));
+        assert!(load().remembered_hd.is_some());
+        desktop.set("hdMic", 0).await?;
+        assert!(load().remembered_hd.is_none());
+        // A lost or unreadable file would also load without HD, but with the popup on.
+        assert!(!load().popup);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn selecting_a_pair_that_left_unnoticed_starts_a_new_connection() -> Result<()> {
     let saved = |prefs: &mut crate::preferences::Preferences| {
         prefs.remember_control(ADDRESS.into(), "mode", 3);
