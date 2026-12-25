@@ -26,6 +26,7 @@ ColumnLayout {
             text: view.api.translate(modelData[1])
             available: setting !== "osd" || view.supportsModes
             visible: available && (!view.setup || ["osd", "exportBattery"].includes(setting))
+            enabled: visible
         }
     }
     QQC.Label {

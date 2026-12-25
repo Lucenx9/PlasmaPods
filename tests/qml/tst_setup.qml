@@ -12,6 +12,7 @@ TestCase {
 
     ToggleBridge { id: bridge }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
+    Component { id: popup; Pods.Panel { api: bridge; width: implicitWidth; height: implicitHeight } }
 
     property int revision: 0
     function report(changes = {}) {
@@ -65,6 +66,19 @@ TestCase {
         waitForRendering(panel, 250)
         verify(panel.implicitHeight <= 562)
         verify(offered <= overflow() + 1, offered + " px hidden with the offer, " + overflow() + " without")
+    }
+
+    // The popup can be created after the service has already answered.
+    function test_offer_in_a_new_popup_data() {
+        return [{tag: "offered", setup: true}, {tag: "answered", setup: false}]
+    }
+    function test_offer_in_a_new_popup(data) {
+        report({setup: data.setup})
+        failOnWarning(/Binding loop/)
+        const created = createTemporaryObject(popup, test)
+        waitForRendering(created, 250)
+        compare(findChild(created, "setupOffer").visible, data.setup)
+        compare(created.height, Math.ceil(created.contentHeight))
     }
 
     function test_offer_hidden_data() {
@@ -200,6 +214,20 @@ TestCase {
         compare(bridge.commands[2], ["a", data.tag, "0"])
     }
 
+    // An assistive tool can leave a page without moving the focus off its switch.
+    function test_hidden_switch_ignores_keys() {
+        openSettings("Desktop")
+        tryVerify(() => item("alerts").visible && item("alerts").width > 0)
+        item("alerts").forceActiveFocus(Qt.TabFocusReason)
+        item("preferences").clicked()
+        item("preferences").clicked()
+        verify(!panel.preferences)
+        item("openSetup").clicked()
+        verify(item("finishSetup").visible && !item("alerts").visible)
+        keyClick(Qt.Key_Space)
+        compare(bridge.commands.length, 0)
+    }
+
     function test_hidden_offer_ignores_keys_data() {
         return [{tag: "openSetup"}, {tag: "declineSetup"}]
     }
@@ -239,13 +267,22 @@ TestCase {
     }
 
     // The answer belongs to the app, so choosing another pair must not hide its failure.
-    function test_failed_answer_survives_a_pair_switch() {
+    function test_failed_answer_survives_a_pair_switch_data() {
+        return [{tag: "before the switch", steps: 0}, {tag: "during the switch", steps: 1}, {tag: "after the switch", steps: 2}]
+    }
+    function test_failed_answer_survives_a_pair_switch(data) {
+        const pairs = [{id: "a", name: "Buds"}, {id: "b", name: "Max"}]
         press("declineSetup")
-        report({current: "b", pairs: [{id: "a", name: "Buds"}, {id: "b", name: "Max"}]})
+        const steps = [{status: "starting", current: "b", pairs}, {current: "b", pairs}]
+        for (const step of steps.slice(0, data.steps)) report(step)
         verify(!item("setupOffer").visible, "The offer returned before the reply")
         bridge.replies[0]({isError: true, error: {message: "Could not save settings"}})
+        for (const step of steps.slice(data.steps)) report(step)
         tryVerify(() => item("setupOffer").visible)
         compare(item("commandError").text, bridge.translate("Could not save settings"))
+        // A new service has not failed to save anything.
+        report({revision: revision = 1})
+        verify(!item("commandError").visible, "The failure outlived its service")
     }
 
     function test_restart_drops_the_answer() {

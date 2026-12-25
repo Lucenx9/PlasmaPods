@@ -14,7 +14,7 @@ impl State {
 
 impl App<'_> {
     pub(super) fn check_target(&self, req: &Request) -> Result<()> {
-        ensure!(req.target == self.state.current, "Device changed");
+        ensure!(req.is_for(self.state.current.as_deref()), "Device changed");
         Ok(())
     }
 
@@ -151,7 +151,8 @@ impl App<'_> {
             return self.history_command(req);
         }
         ensure!(
-            self.state.session.status == "ready" || req.key == "disconnect",
+            self.state.session.status == "ready"
+                || matches!(req.key.as_str(), "disconnect" | "setup"),
             "Controls unavailable"
         );
         match (req.key.as_str(), link) {
@@ -334,5 +335,27 @@ mod tests {
         }
         connect.target = Some("other".into());
         assert!(app.idle_request(&connect).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_setup_answer_survives_a_pair_switch() {
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        // The widget still names the pair it showed before the switch.
+        let (mut answer, _reply) = request("setup", 0);
+        answer.target = Some("previous".into());
+        for status in ["sync", "ready"] {
+            app.state.session.status = status;
+            app.prefs.setup = true;
+            let quit = app.link_request(&answer, None, None).await;
+            assert!(matches!(quit, Ok(false)), "{status}: {quit:?}");
+            assert!(!app.prefs.setup, "{status}");
+        }
+        app.prefs.setup = true;
+        assert!(app.idle_request(&answer).await.is_ok());
+        assert!(!app.prefs.setup);
+        answer.key = "pause".into();
+        assert!(app.link_request(&answer, None, None).await.is_err());
     }
 }

@@ -33,7 +33,9 @@ Flickable {
     }
     implicitWidth: 402
     // Make room for the setup offer instead of scrolling the controls below it.
-    readonly property real offerHeight: setupMessage.visible ? setupMessage.implicitHeight + content.spacing : 0
+    property real offerHeight: 0
+    // Measuring the offer while the panel is being created makes its height depend on itself.
+    Component.onCompleted: offerHeight = Qt.binding(() => setupMessage.visible ? setupMessage.implicitHeight + content.spacing : 0)
     implicitHeight: Math.min(562 + offerHeight, Math.ceil(contentHeight))
     Layout.minimumWidth: 335
     Layout.minimumHeight: implicitHeight

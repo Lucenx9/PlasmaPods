@@ -23,6 +23,7 @@ QtObject {
             ? (state.current ?? "") + "\0" + (state.sessionRevision ?? "") : ""
         if (!state.status || reset) {
             latestCommands.clear()
+            lastError = ""
             serviceSession++
         }
         if (!state.status || reset || session !== activeSession) pickerSession++
@@ -190,6 +191,7 @@ QtObject {
         return title + " · " + translate(documented ? "default" : "widget default")
     }
     property string lastError: ""
+    property string failedCommand: ""
     readonly property string failure: errorMessage(lastError)
     property int commandId: 0
     readonly property var latestCommands: new Map()
@@ -200,7 +202,7 @@ QtObject {
         const setup = latestCommands.get("setup")
         latestCommands.clear()
         if (setup) latestCommands.set("setup", setup)
-        lastError = ""
+        if (failedCommand !== "setup") lastError = ""
     }
     onPickerSessionChanged: resetCommands()
     onCurrentChanged: resetCommands()
@@ -261,6 +263,7 @@ QtObject {
             latestCommands.delete(command)
             if (reply.isError && id > errorId) {
                 errorId = id
+                failedCommand = command
                 lastError = reply.error.message
             }
         })

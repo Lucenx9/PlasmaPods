@@ -8,6 +8,11 @@ const CYCLE_OFF: u8 = 1;
 const MAY_NOT_REPORT: [&str; 3] = ["allowOff", "cycle", "microphone"];
 
 impl Request {
+    // Every pair shares the setup answer, so a pair switch must not reject it.
+    pub(super) fn is_for(&self, current: Option<&str>) -> bool {
+        self.key == "setup" || self.target.as_deref() == current
+    }
+
     // Existing Set and SetFor integrations keep their session-only commands.
     pub(super) fn remembered_control(&self) -> Option<&str> {
         self.key

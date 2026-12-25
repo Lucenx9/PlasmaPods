@@ -184,6 +184,10 @@ call SetFor sss "$first" select "$first"
 call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["volume"] == 41'
 call Set ss select "$second"
 if busctl --user call "$name" /PlasmaPods "$name" SetFor sss "$first" pause 0 2>/dev/null; then exit 1; fi
+# Every pair shares the setup answer, even one the widget has just left.
+call SetFor sss "$first" setup 1
+call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["setup"]'
+call SetFor sss "$first" setup 0
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert not s["restore"] and not s["proximity"] and not s["autoConnect"] and not s["exportBattery"] and not s["alerts"] and not s["osd"] and not s["default_output"] and s["indicator"] and s["language"]==2 and s["pause"] and s["popup"] and not s["duck"] and s["device"]["headphones"]'
 call Set ss select "$first"
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["restore"] and s["device"]["settings"]["mode"]==3 and s["device"]["settings"]["level"]==12 and not s["pause"] and not s["popup"] and s["duck"]==40 and not s["device"]["headphones"]'
