@@ -386,6 +386,70 @@ async fn speech_after_removal() -> Result<()> {
 }
 
 #[test]
+fn taking_an_airpod_out_while_speaking_keeps_the_automatic_resume() -> Result<()> {
+    pulse::isolated(removal_after_speech)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn removal_after_speech() -> Result<()> {
+    let (_daemon, player, bus, mut calls) = mpris::setup(true).await?;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.control("conversation", 1, None).await?;
+    app.preference("duckMode", 2)?;
+    std::fs::write("volume", "40000\n")?;
+    app.start_conversation("00:11:22:33:44:55".parse()?);
+    let transport = player
+        .object_server()
+        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
+        .await?;
+    let speech = |status| [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
+    const PLAY: Option<&str> = Some("Play");
+    // Speech pauses the player, then an AirPod comes out, the speech ends and it goes back in.
+    for (pause, last_only, resume, duck_resume, out, expected) in [
+        (1, 0, 1, 1, [OUT, EAR], [None, PLAY]),
+        (1, 0, 1, 1, [OUT, OUT], [None, PLAY]),
+        // Each resume option covers only its own pause.
+        (1, 0, 0, 1, [OUT, EAR], [None, None]),
+        (1, 0, 1, 0, [OUT, EAR], [None, None]),
+        // Auto Pause ignores these removals, so the conversation goes on in the other ear.
+        (1, 1, 1, 1, [OUT, EAR], [PLAY, None]),
+        (0, 0, 1, 1, [OUT, EAR], [PLAY, None]),
+        (0, 0, 1, 1, [OUT, OUT], [None, None]),
+    ] {
+        for (key, value) in [
+            // The options of Auto Pause can only change while it is on.
+            ("pause", 1),
+            ("pauseLast", last_only),
+            ("resume", resume),
+            ("pause", pause),
+            ("duckResume", duck_resume),
+        ] {
+            app.preference(key, value)?;
+        }
+        app.playback = Default::default();
+        app.state.session.device.worn = None;
+        transport.get_mut().await.playing = true;
+        pulse::music_stream(false)?;
+        report_positions(&mut app, [EAR, EAR]).await;
+        app.conversation_event(&speech(1)).await;
+        assert_eq!(calls.try_recv()?, "Pause");
+        pulse::music_stream(true)?;
+        report_positions(&mut app, out).await;
+        app.conversation_event(&speech(6)).await;
+        let after_speech = timeout(Duration::from_millis(150), calls.recv()).await;
+        report_positions(&mut app, [EAR, EAR]).await;
+        let after_return = timeout(Duration::from_millis(150), calls.recv()).await;
+        let seen = [after_speech, after_return].map(|call| call.ok().flatten());
+        assert_eq!(
+            seen, expected,
+            "pause {pause}, last only {last_only}, resume {resume}/{duck_resume}, {out:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_manual_pause_during_the_speech_checks_ends_the_ticket() -> Result<()> {
     pulse::isolated(manual_pause)
 }
