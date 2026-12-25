@@ -116,16 +116,16 @@ TestCase {
     function test_page_choices_and_finish() {
         openPage()
         verify(!item("lidPopup").enabled && !item("autoConnect").enabled)
-        for (const key of ["osd", "exportBattery", "proximity"]) {
+        for (const key of ["exportBattery", "proximity"]) {
             compare(item(key).checked, false, key)
             item(key).clicked()
         }
-        compare(bridge.commands, [["a", "osd", "1"], ["a", "exportBattery", "1"], ["a", "proximity", "1"]])
+        compare(bridge.commands, [["a", "exportBattery", "1"], ["a", "proximity", "1"]])
         for (const reply of bridge.replies) reply({isError: false, value: "2"})
-        report({osd: true, exportBattery: true, proximity: true})
+        report({exportBattery: true, proximity: true})
         tryVerify(() => item("lidPopup").enabled && item("autoConnect").enabled)
         item("finishSetup").clicked()
-        compare(bridge.commands[3], ["a", "setup", "0"])
+        compare(bridge.commands[2], ["a", "setup", "0"])
         verify(!panel.preferences)
         verify(!item("setupOffer").visible)
     }
@@ -150,17 +150,14 @@ TestCase {
         const model = {number: "A2096", name: "AirPods Max 1", controls: ["mode"]}
         report({device: {model, headphones: true, settings: {}, levels: [80], charging: []}})
         openPage()
-        verify(item("osd").visible && item("exportBattery").visible)
+        verify(item("exportBattery").visible)
         verify(!item("proximity").visible)
-        const basic = {number: "A2032", name: "AirPods 2", controls: ["microphone"]}
-        report({device: {model: basic, settings: {}, levels: [80, 80, 80], charging: []}})
-        verify(!item("osd").visible && item("proximity").visible)
     }
 
     function test_page_shows_only_the_setup_options() {
         openPage()
-        for (const key of ["osd", "exportBattery", "proximity", "lidPopup", "autoConnect"]) verify(item(key).visible, key)
-        for (const key of ["indicator", "popup", "alerts"]) verify(!item(key).visible, key)
+        for (const key of ["exportBattery", "proximity", "lidPopup", "autoConnect"]) verify(item(key).visible, key)
+        for (const key of ["indicator", "popup", "alerts", "osd"]) verify(!item(key).visible, key)
         item("preferences").clicked()
         openSettings("Desktop")
         for (const key of ["indicator", "popup", "alerts", "osd", "exportBattery"]) verify(item(key).visible, key)
@@ -169,14 +166,14 @@ TestCase {
 
     function test_service_restart_returns_to_the_offer() {
         openPage()
-        item("osd").clicked()
+        item("exportBattery").clicked()
         bridge.publish(test, {status: "starting"})
         verify(!panel.preferences)
         revision = 0
         report()
         verify(item("setupOffer").visible)
         openPage()
-        verify(!item("osd").checked, "An unanswered choice outlived its service")
+        verify(!item("exportBattery").checked, "An unanswered choice outlived its service")
     }
 
     function test_keyboard() {
@@ -200,7 +197,7 @@ TestCase {
         item("open" + page).clicked()
     }
     function test_choice_follows_to_the_settings_page_data() {
-        return [{tag: "osd", page: "Desktop"}, {tag: "exportBattery", page: "Desktop"}, {tag: "proximity", page: "Nearby"}]
+        return [{tag: "exportBattery", page: "Desktop"}, {tag: "proximity", page: "Nearby"}]
     }
     // Wait can still be behind the reply when another page shows the same switch.
     function test_choice_follows_to_the_settings_page(data) {

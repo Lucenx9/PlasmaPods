@@ -25,7 +25,7 @@ ColumnLayout {
             symbol: modelData[2]
             text: view.api.translate(modelData[1])
             available: setting !== "osd" || view.supportsModes
-            visible: available && (!view.setup || ["osd", "exportBattery"].includes(setting))
+            visible: available && (!view.setup || setting === "exportBattery")
             enabled: visible
         }
     }

@@ -130,6 +130,10 @@ With auto-connect enabled for a pair, a first free report can trigger an immedia
 
 During the same sighting, the initial BlueZ value after a monitor restart or private address change cannot extend the sighting or trigger the pending attempt. If the pair becomes free at that moment and its [advertised data stays identical](https://github.com/bluez/bluez/blob/5.88/src/shared/ad.c#L827-L847), BlueZ may send no further update before the deadline. The [availability flag](https://github.com/librepods-org/librepods/blob/672e65ad36eebf21ff1c1a508066f9197ee56d17/linux-rust/src/bluetooth/le.rs#L167-L169) and lid state are inferred from the protocol and tested with synthetic packets. Hardware behavior remains unverified.
 
+## Alerts and mode changes on screen
+
+On a fresh setup, the [widget defaults](../src/preferences.rs) turn on **Low battery alerts** and **Show listening mode changes on screen** for every pair. PlasmaPods treats a missing settings file as a fresh setup, so this includes an installation where you never changed a setting. Apple documents [battery alerts on iPhone and iPad](https://support.apple.com/en-us/119912) but no macOS default for either option. Existing settings keep saved choices. If the file lacks these options or PlasmaPods cannot read it, they are off.
+
 ## Forget a pair
 
 Open **AirPods Settings → Device and diagnostics → Forget pair…** or choose the named pair on the disconnected screen. Check the name before confirming **Delete data**. This permanently deletes the pair’s saved controls, preferences, listening profiles, app assignments and battery history. It stops HD capture for that pair, clears nearby readings and requests deletion of its proximity keys from KWallet. Bluetooth pairing, global widget settings and other pairs stay intact.

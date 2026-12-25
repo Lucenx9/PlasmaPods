@@ -308,6 +308,12 @@ impl Preferences {
             Ok(data) => Self::parse(&data),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self {
                 setup: true,
+                // Files from before these were on by default keep them off.
+                defaults: DevicePrefs {
+                    alerts: true,
+                    osd: true,
+                    ..DevicePrefs::default()
+                },
                 ..Self::default()
             }),
             Err(error) => Err(error.into()),
@@ -595,6 +601,19 @@ mod tests {
         assert!(first.pause && !first.resume);
         assert!(!second.pause && !second.resume);
         assert!(other.pause && other.resume);
+    }
+
+    #[test]
+    fn notification_opt_outs_survive_reload_for_each_pair() {
+        let mut prefs = Preferences::default();
+        (prefs.defaults.alerts, prefs.defaults.osd) = (true, true);
+        prefs.update(Some("first".into()), "alerts", 0).unwrap();
+        prefs.update(Some("first".into()), "osd", 0).unwrap();
+        let saved = Preferences::parse(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+        let first = saved.get(Some("first"));
+        let other = saved.get(Some("other"));
+        assert!(!first.alerts && !first.osd);
+        assert!(other.alerts && other.osd);
     }
 
     #[test]
