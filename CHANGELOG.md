@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- If FFmpeg exits before the HD microphone starts, PlasmaPods now reports HD as unavailable immediately instead of waiting six seconds and blaming missing audio from the AirPods ([#426](https://github.com/Lucenx9/PlasmaPods/pull/426)).
 - Pending controls, drags, open menus, renames and dialogs now reset when the AirPods controls reconnect between two widget updates ([#425](https://github.com/Lucenx9/PlasmaPods/pull/425)).
 - Saving a listening profile or pinning current settings for reconnects no longer saves the previous listening mode while a mode change is unconfirmed ([#424](https://github.com/Lucenx9/PlasmaPods/pull/424)).
 - A per-user update killed before it has replaced every file no longer counts as installed. The next check repeats it, unless the widget folder itself went missing at that moment and you need to run the installer again. A later update, or removing PlasmaPods, now deletes the hidden folders left behind, about 15 MB each time ([#419](https://github.com/Lucenx9/PlasmaPods/pull/419), [#423](https://github.com/Lucenx9/PlasmaPods/pull/423)).
