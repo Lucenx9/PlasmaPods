@@ -1,34 +1,9 @@
 use super::*;
+pub(super) use crate::session::lifecycle::private_bus;
+use crate::session::lifecycle::private_bus_address;
 use std::collections::HashMap;
-use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    process::Command,
-    time::{Duration, Instant},
-};
-use zbus::{Connection, connection::Builder};
-
-async fn private_daemon() -> (tokio::process::Child, String) {
-    let mut daemon = Command::new("dbus-daemon")
-        .args(["--session", "--nofork", "--print-address=1"])
-        .env("XDG_DATA_DIRS", "/nonexistent")
-        .env("XDG_DATA_HOME", "/nonexistent")
-        .kill_on_drop(true)
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut line = String::new();
-    BufReader::new(daemon.stdout.take().unwrap())
-        .read_line(&mut line)
-        .await
-        .unwrap();
-    (daemon, line.trim().to_owned())
-}
-
-pub(super) async fn private_bus() -> (tokio::process::Child, Connection) {
-    let (daemon, address) = private_daemon().await;
-    let bus = Builder::address(address.as_str()).build().await.unwrap();
-    (daemon, bus)
-}
+use tokio::time::{Duration, Instant};
+use zbus::Connection;
 
 type Entry = (String, String);
 type Entries = HashMap<Entry, Vec<u8>>;
@@ -217,8 +192,8 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
 async fn configured_auto_connect_respects_other_pairs_and_manual_disconnect() {
     // bluer reads the system bus address from the environment. Isolate it from parallel tests.
     if std::env::var_os("PLASMAPODS_TEST_BLUEZ").is_none() {
-        let (_daemon, address) = private_daemon().await;
-        let status = Command::new(std::env::current_exe().unwrap())
+        let (_daemon, address) = private_bus_address().await;
+        let status = tokio::process::Command::new(std::env::current_exe().unwrap())
             .arg("--exact")
             .arg(std::thread::current().name().unwrap())
             .env("PLASMAPODS_TEST_BLUEZ", &address)

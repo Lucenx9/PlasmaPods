@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-exec dbus-run-session -- bash -euo pipefail -s <<'TEST'
+exec dbus-run-session --config-file=tests/session.conf -- bash -euo pipefail -s <<'TEST'
 target/debug/plasmapods --demo A3048 A2096 A3454 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT

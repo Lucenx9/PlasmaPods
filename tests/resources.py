@@ -56,6 +56,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_DATA_HOME=tmp,
                    XDG_DATA_DIRS=tmp, XDG_RUNTIME_DIR=tmp)
-        subprocess.run(["dbus-run-session", "--", sys.executable, "-B", "-c",
+        subprocess.run(["dbus-run-session", "--config-file=session.conf", "--", sys.executable, "-B", "-c",
                         "from resources import check; check()"],
                        cwd=Path(__file__).resolve().parent, env=env, check=True)

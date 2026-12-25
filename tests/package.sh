@@ -161,7 +161,7 @@ if [[ -n "$accel" ]] && command -v xvfb-run >/dev/null && command -v xauth >/dev
     export XDG_RUNTIME_DIR="$tmp/run" XDG_CACHE_HOME="$tmp/cache"
     mkdir -m700 "$XDG_RUNTIME_DIR"
     XDG_DATA_DIRS="$XDG_DATA_HOME" QT_NO_XDG_DESKTOP_PORTAL=1 QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11 \
-        dbus-run-session -- xvfb-run -a bash -euo pipefail -s "$accel" <<'SHORTCUTS'
+        dbus-run-session --config-file=tests/session.conf -- xvfb-run -a bash -euo pipefail -s "$accel" <<'SHORTCUTS'
 unset WAYLAND_DISPLAY
 export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS
 "$1" &
@@ -182,7 +182,7 @@ SHORTCUTS
 else
     echo "Skipping KGlobalAccel registration check (requires kglobalacceld, xvfb-run and xauth)"
 fi
-dbus-run-session -- bash -euo pipefail -s <<'TEST'
+dbus-run-session --config-file=tests/session.conf -- bash -euo pipefail -s <<'TEST'
 name=io.github.Lucenx9.PlasmaPods
 "$HOME/.local/bin/plasmapods" --demo A2096 A3048 &
 pid=$!

@@ -1,8 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-exec dbus-run-session -- bash -euo pipefail -s <<'TEST'
+exec dbus-run-session --config-file=tests/session.conf -- bash -euo pipefail -s <<'TEST'
 name=io.github.Lucenx9.PlasmaPods
+# A test must never start an installed service such as the user's KWallet.
+test "$(busctl --user call org.freedesktop.DBus / org.freedesktop.DBus ListActivatableNames)" = 'as 1 "org.freedesktop.DBus"'
 cli=target/debug/plasmapods-cli
 # Invalid arguments must show usage even when the service is stopped.
 expect_usage() {
