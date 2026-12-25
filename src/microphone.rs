@@ -100,6 +100,7 @@ pub struct Microphone {
     stop_sent: bool,
     shutdown_link: Option<Link>,
     reopening: Vec<Reopening>,
+    postponed_reopen: Option<bluer::Address>,
     /// Neither AirPod is worn. False until the AirPods report it.
     pub unworn: watch::Sender<bool>,
 }
@@ -242,6 +243,9 @@ impl Microphone {
 
     /// Forget the link, but keep the playback restarts still due.
     pub fn released(&mut self) -> Self {
+        if let Some(pair) = self.postponed_reopen.take() {
+            self.schedule_reopening(pair);
+        }
         Self {
             reopening: std::mem::take(&mut self.reopening),
             ..Self::default()
@@ -307,12 +311,16 @@ impl Microphone {
             timeout(Duration::from_millis(500), link.transmit(STOP)).await,
             Ok(Ok(()))
         );
+        let postponed = self.postponed_reopen.take();
+        let active = self.phase == Some(Phase::Active);
         // If capture never ran and STOP failed too, the control channel is gone
-        // and playback is intact.
-        if self.uncertain_stop && self.phase != Some(Phase::Active) {
-            return;
-        }
-        if let Some(pair) = link.pair() {
+        // and playback is intact, unless this call postponed an earlier restart.
+        let pair = if self.uncertain_stop && !active {
+            postponed
+        } else {
+            postponed.or_else(|| link.pair())
+        };
+        if let Some(pair) = pair {
             self.schedule_reopening(pair);
         }
     }
@@ -359,18 +367,14 @@ impl Microphone {
         if !self.wants_audio() {
             return;
         }
-        let postponed = match link.pair() {
-            Some(pair) if self.postpone_reopening(pair).await => Some(pair),
-            _ => None,
-        };
+        if let Some(pair) = link.pair()
+            && self.postpone_reopening(pair).await
+        {
+            self.postponed_reopen = Some(pair);
+        }
         if self.wants_audio() {
             self.request_audio(link).await;
-            // A new call takes over the restart. A successful STOP schedules it.
-            if self.requested() || !self.uncertain_stop {
-                return;
-            }
-        }
-        if let Some(pair) = postponed {
+        } else if let Some(pair) = self.postponed_reopen.take() {
             self.schedule_reopening(pair);
         }
     }

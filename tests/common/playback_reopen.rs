@@ -107,6 +107,34 @@ async fn call_again() -> Result<()> {
 }
 
 #[test]
+fn a_postponed_restart_survives_a_failed_stop_before_audio() -> Result<()> {
+    pulse::isolated(postponed_then_failed_stop)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn postponed_then_failed_stop() -> Result<()> {
+    fs::write("volume", "32768\n")?;
+    for release in [false, true] {
+        let mut link = Headset::default();
+        let (mut mic, _packets) = armed();
+        capture(&mut mic, &link).await;
+        mic.advance(Phase::Ready, &link).await;
+        // Call 2 postpones Call 1's restart and START succeeds, then the link fails before Active.
+        mic.advance(Phase::Starting, &link).await;
+        link.fail = true;
+        if release {
+            mic.released().finish_reopening().await;
+        } else {
+            mic.advance(Phase::Ready, &link).await;
+            mic.finish_reopening().await;
+        }
+        assert_eq!(suspends(), REOPENED, "release={release}");
+        fs::remove_file("suspends")?;
+    }
+    Ok(())
+}
+
+#[test]
 fn a_new_call_cancels_a_restart_still_reading_the_output() -> Result<()> {
     pulse::isolated(call_during_read)
 }
