@@ -63,6 +63,9 @@ call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["
 if busctl --user call "$name" /PlasmaPods "$name" Set ss volume 45 2>/dev/null; then exit 1; fi
 call Set ss connect 1
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["status"]=="ready" and not s["pause"] and not s["resume"] and not s["device"]["stem"] and s["duck"]==25 and s["language"]==2'
+call Wait s '' | python3 -c 'import json,sys,time; s=json.load(sys.stdin); assert 0 <= time.time()*1000 - s["connectedAt"] < 5000'
+call SetFor sss demo-0 connectionShown 1
+if busctl --user call "$name" /PlasmaPods "$name" SetFor sss demo-0 connectionShown now 2>/dev/null; then exit 1; fi
 for model in A3053 A2096 A3454; do
     kill "$pid"
     wait "$pid" || test "$?" -eq 143

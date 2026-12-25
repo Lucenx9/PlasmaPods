@@ -2,7 +2,7 @@
 mod monitor;
 mod notice;
 mod readings;
-pub use readings::Snapshots;
+pub use readings::{Snapshots, now_ms};
 #[cfg(test)]
 mod tests;
 mod wallet;

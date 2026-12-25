@@ -57,6 +57,7 @@ impl App<'_> {
     }
 
     pub(super) fn publish(&mut self) -> Result<()> {
+        self.announce_connection();
         if !self.state.demo {
             self.nearby.configure(&self.state.pairs, &self.prefs);
         }

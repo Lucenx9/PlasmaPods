@@ -1,6 +1,26 @@
 use super::{App, Duration, Instant, Link, Startup, timeout};
 use anyhow::Result;
 use plasmapods::audio;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const CARD_WAIT: Duration = Duration::from_millis(1500);
+
+/// The last `connectedAt` a widget showed. Its answer skips the request
+/// queue, which a slow write to the AirPods can hold for longer than the notification waits.
+static SHOWN: AtomicU64 = AtomicU64::new(0);
+
+pub fn connection_shown(at: u64) {
+    SHOWN.store(at, Ordering::Relaxed);
+}
+
+async fn unless_shown(at: u64, notice: impl Future<Output = ()>) {
+    tokio::time::sleep(CARD_WAIT).await;
+    // A card for a later connection covers this one too. Clock changes can leave a value far ahead.
+    let covered = at..=at + CARD_WAIT.as_millis() as u64;
+    if !covered.contains(&SHOWN.load(Ordering::Relaxed)) {
+        notice.await;
+    }
+}
 
 impl App<'_> {
     pub(super) async fn handle_frame(
@@ -93,7 +113,25 @@ impl App<'_> {
             self.pair_restore().keys_failed = sent.is_err();
         }
         if self.connection_notice_due(link.device.address()) {
-            tokio::spawn(audio::notify(self.state.language, None));
+            self.unannounced = true;
+        }
+    }
+
+    /// Lets the widget show its card. Call it just before the state goes out, since restoring
+    /// settings can delay that by seconds. A widget that is missing or older than this field does
+    /// not answer, and one that loads late ignores a connection older than a second.
+    pub(super) fn announce_connection(&mut self) {
+        if self.state.session.status != "ready" || !std::mem::take(&mut self.unannounced) {
+            return;
+        }
+        // The pair due for an announcement may have left before it went out.
+        if !self.state.popup {
+            return;
+        }
+        let at = crate::proximity::now_ms();
+        self.state.connected_at = Some(at);
+        if !self.state.demo {
+            tokio::spawn(unless_shown(at, audio::notify(self.state.language, None)));
         }
     }
 
@@ -142,5 +180,58 @@ mod tests {
         app.use_pairs(Some(vec![offline]));
         app.use_pairs(Some(vec![pair]));
         assert!(due(&mut app));
+    }
+
+    #[tokio::test]
+    async fn a_connection_is_announced_when_the_state_goes_out() {
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        app.unannounced = true;
+        // Bluetooth can restart before the connection goes out.
+        app.state.session.status = "radio";
+        app.publish().unwrap();
+        assert!(app.state.connected_at.is_none());
+        app.state.session.status = "ready";
+        // The saved settings are sent to the AirPods here.
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let before = crate::proximity::now_ms();
+        app.publish().unwrap();
+        let at = app.state.connected_at.unwrap();
+        assert!(at >= before);
+        let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json).unwrap();
+        assert_eq!(state["connectedAt"], at);
+        app.publish().unwrap();
+        assert_eq!(app.state.connected_at, Some(at));
+
+        // The next pair can have the notification off.
+        app.state.connected_at = None;
+        app.unannounced = true;
+        app.state.popup = false;
+        app.publish().unwrap();
+        assert!(app.state.connected_at.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_from_the_widget_replaces_the_notification() {
+        for (answer, notified) in [
+            (None, true),
+            (Some(1), true),
+            (Some(2), false),
+            (Some(3), false),
+            (Some(9000), true),
+        ] {
+            let sent = std::cell::Cell::new(false);
+            let notice = super::unless_shown(2, async { sent.set(true) });
+            let widget = async {
+                tokio::time::sleep(super::CARD_WAIT / 2).await;
+                assert!(!sent.get());
+                if let Some(at) = answer {
+                    super::connection_shown(at);
+                }
+            };
+            tokio::join!(notice, widget);
+            assert_eq!(sent.get(), notified, "{answer:?}");
+        }
     }
 }

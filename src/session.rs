@@ -11,6 +11,7 @@ mod output;
 mod preferences;
 mod publish;
 mod readings;
+pub use readings::connection_shown;
 pub mod shortcuts;
 
 use crate::{
@@ -87,6 +88,9 @@ struct State {
     volume: Option<u8>,
     codec: String,
     popup: bool,
+    /// When this connection became ready to announce, in Unix milliseconds.
+    #[serde(rename = "connectedAt")]
+    connected_at: Option<u64>,
     resume: bool,
     duck: u8,
     language: u8,
@@ -111,6 +115,7 @@ pub async fn run(
         rx,
         bus,
         last_notice: None,
+        unannounced: false,
         preferred: None,
         restore: Restore::default(),
         prefs: Preferences::default(),
@@ -178,6 +183,7 @@ struct App<'a> {
     preferred: Option<String>,
     restore: Restore,
     last_notice: Option<(bluer::Address, Instant)>,
+    unannounced: bool,
 }
 impl App<'_> {
     fn reset(&mut self, status: &'static str) {

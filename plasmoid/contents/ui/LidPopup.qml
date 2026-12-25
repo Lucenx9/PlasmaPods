@@ -10,7 +10,13 @@ PlasmaCore.Dialog {
     readonly property var readings: api.state.nearby
     property var previous
     property string pairId: ""
-    readonly property var sample: readings?.[pairId]
+    readonly property var sample: connected ? api.state.device : readings?.[pairId]
+    // The same card follows an opened case through to the connection.
+    property bool connected: false
+    // Until the first report, Max and earbuds look the same.
+    readonly property bool shapeKnown: !connected || api.batteryCount > 0
+    readonly property var state: api.state
+    property var previousState
     type: PlasmaCore.Dialog.OnScreenDisplay
     backgroundHints: PlasmaCore.Dialog.NoBackground
     outputOnly: true
@@ -20,23 +26,52 @@ PlasmaCore.Dialog {
     onReadingsChanged: {
         const last = previous
         previous = readings
-        if (pairId && !readings?.[pairId]?.openedAt) {
-            reveal.stop()
-            visible = false
-            pairId = ""
-        }
+        if (!connected && pairId && !readings?.[pairId]?.openedAt) dismiss()
         // A newly loaded widget must not replay the service's last event.
         if (!last || !readings) return
         for (const id of Object.keys(readings)) {
             const opened = readings[id].openedAt
             const age = Date.now() - opened
             if (opened && opened !== last[id]?.openedAt && age >= 0 && age < 3000) {
-                pairId = id
-                visible = true
-                reveal.restart()
+                reveal(id, false)
                 return
             }
         }
+    }
+    onStateChanged: {
+        const last = previousState
+        previousState = state
+        const ready = state.status === "ready"
+        // A long poll can skip a disconnect or a restart between two ready sessions.
+        const same = ready && state.current === pairId && state.sessionRevision === last?.sessionRevision &&
+            (state.revision ?? 0) >= (last?.revision ?? 0)
+        if (connected && !same) dismiss()
+        // A newly loaded widget leaves an earlier connection to the service's own notification.
+        if (!last?.status || !ready || !state.connectedAt || state.connectedAt === last.connectedAt) return
+        const age = Date.now() - state.connectedAt
+        if (age < 0 || age >= 1000) return
+        reveal(state.current, true)
+        // Qt 6.8 and later. Screen readers cannot find a card that never takes focus.
+        card.Accessible.announce?.(api.currentPairName + ", " + api.translate("Connected"))
+        // Without this answer, the service sends its notification instead.
+        api.call("SetFor", [state.current, "connectionShown", String(state.connectedAt)], () => {})
+    }
+    function dismiss() {
+        animation.stop()
+        visible = false
+        pairId = ""
+        connected = false
+    }
+    function reveal(id, connection) {
+        if (!visible) {
+            card.opacity = 0
+            card.scale = 0.94
+            artwork.opening = 0
+        }
+        pairId = id
+        connected = connection
+        visible = true
+        animation.restart()
     }
     mainItem: Item {
         width: 316
@@ -56,7 +91,8 @@ PlasmaCore.Dialog {
                 QQC.Label {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
-                    text: popup.api.pairName(popup.api.state.pairs?.findIndex(p => p.id === popup.pairId) ?? -1)
+                    text: popup.connected ? popup.api.currentPairName :
+                        popup.api.pairName(popup.api.state.pairs?.findIndex(p => p.id === popup.pairId) ?? -1)
                     textFormat: Text.PlainText
                     font.bold: true
                     font.pixelSize: 17
@@ -64,24 +100,49 @@ PlasmaCore.Dialog {
                 }
                 QQC.Label {
                     Layout.alignment: Qt.AlignHCenter
-                    text: popup.api.translate("Case open")
+                    text: popup.api.translate(popup.connected ? "Connected" : "Case open")
                     font.pixelSize: 12
                     opacity: 0.8
                 }
-                OpenCase { id: artwork; Layout.alignment: Qt.AlignHCenter }
-                NearbyLevels { api: popup.api; reading: popup.sample; Layout.fillWidth: true }
+                OpenCase { id: artwork; visible: !popup.connected; Layout.alignment: Qt.AlignHCenter }
+                RowLayout {
+                    visible: popup.connected
+                    opacity: popup.shapeKnown ? 1 : 0
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredHeight: artwork.implicitHeight
+                    spacing: 12
+                    Repeater {
+                        model: popup.api.headphones ? 1 : 2
+                        Image {
+                            required property int index
+                            Layout.preferredWidth: popup.api.headphones ? 96 : 60
+                            Layout.preferredHeight: popup.api.headphones ? 96 : 80
+                            sourceSize.height: 2 * Layout.preferredHeight
+                            fillMode: Image.PreserveAspectFit
+                            mirror: index === 1
+                            source: popup.api.earpiece
+                        }
+                    }
+                }
+                NearbyLevels {
+                    api: popup.api
+                    reading: popup.sample
+                    opacity: popup.shapeKnown ? 1 : 0
+                    single: popup.connected && popup.api.headphones
+                    Layout.fillWidth: true
+                }
             }
         }
         SequentialAnimation {
-            id: reveal
+            id: animation
             ParallelAnimation {
-                NumberAnimation { target: card; property: "opacity"; from: 0; to: 1; duration: K.Units.shortDuration }
-                NumberAnimation { target: card; property: "scale"; from: 0.94; to: 1; duration: K.Units.longDuration; easing.type: Easing.OutCubic }
-                NumberAnimation { target: artwork; property: "opening"; from: 0; to: 1; duration: 2 * K.Units.longDuration; easing.type: Easing.OutCubic }
+                NumberAnimation { target: card; property: "opacity"; to: 1; duration: K.Units.shortDuration }
+                NumberAnimation { target: card; property: "scale"; to: 1; duration: K.Units.longDuration; easing.type: Easing.OutCubic }
+                NumberAnimation { target: artwork; property: "opening"; to: 1; duration: 2 * K.Units.longDuration; easing.type: Easing.OutCubic }
             }
             PauseAnimation { duration: 4000 }
             NumberAnimation { target: card; property: "opacity"; to: 0; duration: K.Units.shortDuration }
-            ScriptAction { script: popup.visible = false }
+            ScriptAction { script: popup.dismiss() }
         }
     }
 }
