@@ -129,7 +129,8 @@ ColumnLayout {
             }
             QQC.Label {
                 objectName: "chimePercent"
-                text: tone.known || tone.modified ? Math.round(tone.value) + "%" : "—"
+                text: tone.known || (tone.modified && !tone.canceled)
+                    ? Math.round(tone.canceled ? tone.targetValue : tone.value) + "%" : "—"
             }
         }
         HardwareChoice {
@@ -149,7 +150,7 @@ ColumnLayout {
             inFlight: chime.inFlight.length
             canReselect: chime.canReselect
             known: chime.value !== undefined
-            opacity: known || modified ? 1 : 0.6
+            opacity: known || (modified && !canceled) ? 1 : 0.6
             targetValue: chime.value ?? 0
             onSelected: amount => chime.select(amount)
         }
