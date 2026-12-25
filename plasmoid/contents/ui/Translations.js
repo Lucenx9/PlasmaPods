@@ -135,7 +135,7 @@ const italian = {
     "Default audio output": "Uscita audio predefinita",
     "Restore these settings on reconnect": "Ripristina queste impostazioni alla riconnessione",
     "Pin the confirmed listening settings for reconnects. While pinned, changes to those settings are temporary. Turn off to clear the snapshot.": "Fissa le impostazioni di ascolto confermate per le prossime connessioni. Le modifiche a queste voci restano temporanee finché non disattivi il ripristino.",
-    "Low battery alerts at 20% and 10%": "Avvisi batteria al 20% e al 10%",
+    "Low battery alerts at 20%, 10% and 5%": "Avvisi batteria al 20%, al 10% e al 5%",
     "Share battery level with Plasma": "Condividi il livello batteria con Plasma",
     "Battery sharing is unavailable or another provider is active.": "Condivisione non disponibile o già gestita da un altro servizio.",
     "Assign listening modes in System Settings → Keyboard → Shortcuts → PlasmaPods.": "Assegna le modalità in Impostazioni di sistema → Tastiera → Scorciatoie → PlasmaPods.",

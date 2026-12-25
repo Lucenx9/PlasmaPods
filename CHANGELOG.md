@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Low battery alerts** also warn at 5%, after the ones at 20% and 10% ([#430](https://github.com/Lucenx9/PlasmaPods/pull/430)).
 - The press and hold options are named Standard, Shorter and Shortest, as on Apple devices. In Italian, the swipe interval options are Standard, Lungo and Più lungo ([#383](https://github.com/Lucenx9/PlasmaPods/pull/383)).
 
 ### Fixed
