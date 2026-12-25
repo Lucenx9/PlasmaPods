@@ -12,6 +12,8 @@ pub struct Reading {
     pub levels: [Option<(u8, bool)>; 3],
     pub free: bool,
     pub lid_open: bool,
+    /// The bud that sent this reading and its count of lid openings, from 0 to 7.
+    pub source: (Address, u8),
 }
 
 // Apple manufacturer data can contain several records. The upper three
@@ -80,6 +82,7 @@ impl Keys {
             free: *state == 0,
             // LibrePods BLEManager, manufacturer payload without company ID.
             lid_open: lid & 0x08 == 0,
+            source: (addr, lid & 0x07),
         })
     }
 }
@@ -188,8 +191,10 @@ pub(super) mod tests {
         assert_paired_reading(&keys, addr, &data);
         data[8] = 0xff;
         assert!(!keys.read(addr, &data).unwrap().lid_open);
-        data[8] = 0xf7;
-        assert!(keys.read(addr, &data).unwrap().lid_open);
+        data[8] = 0xf2;
+        let open = keys.read(addr, &data).unwrap();
+        assert!(open.lid_open);
+        assert_eq!(open.source, (addr, 2));
         assert!(keys.read(addr, &data[..26]).is_none());
         data[5] = 0;
         data[10] = 4;
