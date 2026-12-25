@@ -211,7 +211,8 @@ impl Scan<'_> {
             .await
         {
             // Connect only through the paired classic device. Pair::connect rechecks AACP.
-            let _ = target.pair.connect().await;
+            // Never wait for another attempt. The user can still cancel that one.
+            let _ = target.pair.connect(false).await;
         }
     }
 }
