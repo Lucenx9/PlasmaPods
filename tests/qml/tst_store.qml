@@ -187,4 +187,18 @@ TestCase {
             mock.running = ""
         }
     }
+    function test_hidden_guide_ignores_keys() {
+        mock.failure = 1
+        const guide = item("installGuide")
+        verify(guide.visible && guide.enabled)
+        guide.forceActiveFocus(Qt.TabFocusReason)
+        verify(guide.activeFocus)
+        mock.running = "apt"
+        verify(!guide.visible)
+        keyPress(Qt.Key_Space)
+        const pressed = guide.down
+        if (!pressed) keyRelease(Qt.Key_Space)
+        verify(!pressed, "Hidden installation guide reacted to Space")
+        verify(!guide.activeFocus)
+    }
 }
