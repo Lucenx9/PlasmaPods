@@ -49,6 +49,7 @@ pub(super) fn app(bus: &Connection) -> App<'_> {
         rx,
         bus,
         last_notice: None,
+        unannounced: false,
         preferred: None,
         restore: Restore::default(),
         prefs: Preferences::default(),

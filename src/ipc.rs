@@ -58,6 +58,13 @@ impl Interface {
     }
 
     async fn set_for(&self, pair: &str, key: &str, value: &str) -> fdo::Result<String> {
+        if key == "connectionShown" {
+            let at = value.parse();
+            crate::session::connection_shown(
+                at.map_err(|_| fdo::Error::InvalidArgs("Invalid value".into()))?,
+            );
+            return Ok("ok".into());
+        }
         self.send(Some(pair.into()), key, value).await
     }
 }

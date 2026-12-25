@@ -6,9 +6,10 @@ RowLayout {
     id: row
     required property Bridge api
     required property var reading
+    property bool single: false
     spacing: 16
     Repeater {
-        model: [row.api.translate("Left"), row.api.translate("Right"), row.api.translate("Case")]
+        model: row.single ? [row.api.translate("Headphones")] : [row.api.translate("Left"), row.api.translate("Right"), row.api.translate("Case")]
         ColumnLayout {
             id: slot
             required property int index

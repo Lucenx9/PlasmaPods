@@ -124,7 +124,11 @@ impl App<'_> {
             "forget" if self.state.session.status != "ready" => self.forget(req.text.as_deref()),
             "select" | "connect" if self.state.already_connected(req) => Ok(()),
             "select" => self.show_demo(req.text.as_deref()).await,
-            "connect" => self.show_demo(req.target.as_deref()).await,
+            "connect" => {
+                self.show_demo(req.target.as_deref()).await?;
+                self.unannounced = true;
+                Ok(())
+            }
             "language" | "indicator" | "setup" => self.preference(&req.key, req.value),
             _ if self.state.session.status != "ready" => anyhow::bail!("AirPods disconnected"),
             "demoApp" => {

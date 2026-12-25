@@ -13,6 +13,120 @@ TestCase {
     Pods.LidPopup { id: popup; api: bridge }
     Pods.NearbyReadings { id: offline; api: bridge; width: parent.width }
 
+    function cleanup() { popup.dismiss() }
+
+    function test_connection() {
+        tryCompare(bridge, "ready", true)
+        verify(!popup.visible)
+        bridge.send("disconnect", 1)
+        tryCompare(bridge, "ready", false)
+        bridge.send("connect", 1)
+        tryCompare(popup, "visible", true)
+        verify(popup.connected)
+        compare(findChild(popup.mainItem, "bleLevel0").text, bridge.state.device.levels[0] + "%")
+        bridge.send("disconnect", 1)
+        tryCompare(popup, "visible", false)
+        bridge.send("connect", 1)
+        tryCompare(bridge, "ready", true)
+        try {
+            bridge.send("popup", 0)
+            tryVerify(() => !bridge.state.popup)
+            popup.dismiss()
+            bridge.send("disconnect", 1)
+            tryCompare(bridge, "ready", false)
+            bridge.send("connect", 1)
+            tryCompare(bridge, "ready", true)
+            wait(200)
+            verify(!popup.visible)
+        } finally {
+            bridge.send("popup", 1)
+            tryVerify(() => bridge.state.popup)
+        }
+    }
+
+    function test_connection_events_data() {
+        return [
+            {tag: "new", shown: true},
+            {tag: "headphones", shown: true, headphones: true},
+            {tag: "old", age: 2000},
+            {tag: "widget just loaded", first: true},
+            {tag: "older service", field: false},
+            {tag: "not ready", status: "sync"}
+        ]
+    }
+
+    function test_connection_events(data) {
+        tryCompare(bridge, "ready", true)
+        const original = bridge.state
+        const pairs = [{id: "one", name: "One"}, {id: "two", name: "Two"}]
+        let model
+        function report(connectedAt, levels, current = "one", session = 1, revision = 1) {
+            bridge.state = {
+                status: connectedAt === null ? "offline" : data.status ?? "ready",
+                current, pairs, sessionRevision: session, revision, connectedAt: data.field === false ? undefined : connectedAt,
+                device: {model, headphones: !!model && !!data.headphones, levels, charging: [false, false, false]}
+            }
+        }
+        try {
+            bridge.state = {}
+            if (!data.first) report(null, [null, null, null])
+            const at = Date.now() - (data.age ?? 0)
+            const calls = bridge.pending.size
+            report(at, [null, null, null])
+            compare(popup.visible, !!data.shown)
+            // The answer stops the service from sending its own notification.
+            compare(bridge.pending.size, calls + (data.shown ? 1 : 0))
+            if (!data.shown) return
+            // Nothing tells Max from earbuds yet.
+            verify(!popup.shapeKnown)
+            model = {}
+            report(at, [null, null, null])
+            verify(popup.shapeKnown)
+            compare(findChild(popup.mainItem, "bleLevel0").text, "—")
+            compare(findChild(popup.mainItem, "bleLevel1") === null, !!data.headphones)
+            // The levels can arrive after the connection.
+            report(at, [80, 70, 60])
+            compare(findChild(popup.mainItem, "bleLevel0").text, "80%")
+            report(at, [80, 70, 60], "two")
+            verify(!popup.visible)
+            // One Wait can hide a disconnect or a restart of the same pair.
+            for (const [session, revision] of [[2, 5], [1, 4]]) {
+                report(null, [null, null, null])
+                const next = Date.now()
+                report(next, [80, 70, 60], "one", 1, 5)
+                verify(popup.visible)
+                report(next, [80, 70, 60], "one", session, revision)
+                verify(!popup.visible)
+            }
+        } finally {
+            bridge.state = original
+        }
+    }
+
+    function test_opened_case_becomes_connected() {
+        tryCompare(bridge, "ready", true)
+        const original = bridge.state
+        function report(openedAt, connectedAt) {
+            bridge.state = {
+                status: connectedAt ? "ready" : "offline", current: "one", connectedAt,
+                pairs: [{id: "one", name: "One"}],
+                nearby: connectedAt ? {} : {one: {openedAt, levels: [10, 20, 30], charging: []}},
+                device: {levels: [80, 70, 60], charging: []}
+            }
+        }
+        try {
+            report(null, null)
+            report(Date.now(), null)
+            verify(popup.visible && !popup.connected)
+            compare(findChild(popup.mainItem, "bleLevel0").text, "10%")
+            report(null, Date.now())
+            verify(popup.visible && popup.connected)
+            compare(findChild(popup.mainItem, "bleLevel0").text, "80%")
+        } finally {
+            bridge.state = original
+        }
+    }
+
     function test_long_pair_names_data() {
         return [{tag: "offline"}, {tag: "popup", lid: true}]
     }
@@ -31,6 +145,7 @@ TestCase {
                 // Show the cached reading without animating a new lid event.
                 popup.pairId = id
                 popup.visible = true
+                popup.mainItem.children[0].opacity = 1
             }
             waitForRendering(view, 100)
             return grabImage(view)

@@ -146,6 +146,14 @@ During the same sighting, the initial BlueZ value after a monitor restart or pri
 
 On a fresh setup, the [widget defaults](../src/preferences.rs) turn on **Low battery alerts** and **Show listening mode changes on screen** for every pair. PlasmaPods treats a missing settings file as a fresh setup, so this includes an installation where you never changed a setting. Apple documents [battery alerts on iPhone and iPad](https://support.apple.com/en-us/119912) but no macOS default for either option. Existing settings keep saved choices. If the file lacks these options or PlasmaPods cannot read it, they are off.
 
+## Connection card
+
+With **Connection Notification** on, a card shows the pair's name and battery levels for about four seconds when your AirPods connect. If the case battery popup is still open, it turns into this card. A level the AirPods have yet to report shows as a dash and fills in when it arrives.
+
+![Connection cards for AirPods Pro 2 and AirPods Max with simulated battery levels](images/connection-card-en.png)
+
+The widget tells the service that it showed the card. Without that answer within 1.5 seconds, the service sends a desktop notification instead, for example if the widget is not in the panel or tray. The card is on screen like a volume change, so **Do Not Disturb** does not hide it. Turn off **Connection Notification** to hide both.
+
 ## Forget a pair
 
 Open **AirPods Settings → Device and diagnostics → Forget pair…** or choose the named pair on the disconnected screen. Check the name before confirming **Delete data**. This permanently deletes the pair’s saved controls, preferences, listening profiles, app assignments and battery history. It stops HD capture for that pair, clears nearby readings and requests deletion of its proximity keys from KWallet. Bluetooth pairing, global widget settings and other pairs stay intact.

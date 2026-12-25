@@ -32,7 +32,7 @@ pub struct Snapshot {
     open_buds: Vec<(Address, u8)>,
 }
 
-fn now_ms() -> u64 {
+pub fn now_ms() -> u64 {
     SystemTime::UNIX_EPOCH
         .elapsed()
         .unwrap_or_default()
