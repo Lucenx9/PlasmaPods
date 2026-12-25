@@ -5,6 +5,7 @@ fn opening_after_repeat(gap: u64) -> Option<u64> {
         levels: [None; 3],
         free: false,
         lid_open: false,
+        worn: false,
         source: (bluer::Address::any(), 0),
     };
     let mut previous = Snapshot::new(&closed);
@@ -39,6 +40,7 @@ fn a_bud_outside_the_case_cannot_reopen_a_closed_lid() {
             levels: [Some((level, false)), None, None],
             free: false,
             lid_open,
+            worn: false,
             source: (advertiser, openings),
         };
         super::record(

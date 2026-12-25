@@ -136,6 +136,7 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
         levels: [Some((47, false)), Some((90, true)), None],
         free: true,
         lid_open: true,
+        worn: false,
         source: (Address([1; 6]), 1),
     };
     let address = bluer::Address([0x51, 0x52, 0x53, 0x6b, 0xec, 0x81]);
@@ -151,6 +152,7 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
         address,
         Target {
             pair,
+            disconnects: 0,
             enrollment: 1,
             connect_generation: None,
             lid_popup: false,
@@ -159,6 +161,7 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
     let mut offline = active.clone();
     let target = offline.targets.get_mut(&address).unwrap();
     target.pair.connected = false;
+    target.disconnects = 1;
     target.connect_generation = Some(1);
     let mut recent = BTreeMap::new();
     active.transition(offline, &mut recent);
@@ -233,6 +236,12 @@ async fn configured_auto_connect_respects_other_pairs_and_manual_disconnect() {
     service.configure(&pairs, &prefs);
     let restored = generation(&service);
     assert!(restored.is_some() && restored != first);
+    let disconnects = |s: &Service| s.settings.borrow().targets[&addr].disconnects;
+    for (connected, expected) in [(true, 0), (false, 1), (false, 1), (true, 1), (false, 2)] {
+        pairs[0].connected = connected;
+        service.configure(&pairs, &prefs);
+        assert_eq!(disconnects(&service), expected);
+    }
     service.inhibit(addr);
     assert_eq!(generation(&service), None);
     service.configure(&pairs, &prefs);
@@ -252,13 +261,14 @@ pub(super) const FREE: wire::Reading = wire::Reading {
     levels: [Some((47, false)), None, None],
     free: true,
     lid_open: true,
+    worn: false,
     source: (Address([1; 6]), 1),
 };
-const BUSY: wire::Reading = wire::Reading {
+pub(super) const BUSY: wire::Reading = wire::Reading {
     free: false,
     ..FREE
 };
-const CLOSED: wire::Reading = wire::Reading {
+pub(super) const CLOSED: wire::Reading = wire::Reading {
     lid_open: false,
     ..FREE
 };
@@ -275,14 +285,14 @@ pub(super) fn live(reading: &wire::Reading, observed_at: Instant) -> readings::O
     }
 }
 
-fn cached(reading: &wire::Reading, observed_at: Instant) -> readings::Observation<'_> {
+pub(super) fn cached(reading: &wire::Reading, observed_at: Instant) -> readings::Observation<'_> {
     readings::Observation {
         live: false,
         ..live(reading, observed_at)
     }
 }
 
-async fn check_live_reports(
+pub(super) async fn check_live_reports(
     popup: &notice::Popup<'_>,
     reports: &[(u64, Address, &wire::Reading, bool)],
 ) {
@@ -537,6 +547,7 @@ async fn wake_rechecks_readings_even_when_the_only_pair_is_connected() {
         Address([1; 6]),
         Target {
             pair: Pair::simulated(0, plasmapods::Model::lookup("A3048").unwrap()),
+            disconnects: 0,
             enrollment: 1,
             connect_generation: None,
             lid_popup: false,

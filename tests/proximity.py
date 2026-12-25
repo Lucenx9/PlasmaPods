@@ -258,6 +258,22 @@ class Sandbox:
         self.advertise(self.packet)
         self.buds.attempts = 0
 
+    def put_on(self, env):
+        self.advertise(self.packet)
+        self.buds.attempts = 0
+        index = len(self.radio.monitors)
+        with daemon(env):
+            discovery(self.bus, self.radio, index)
+            wait(lambda: self.buds.attempts == 1)
+            # The first attempt left the pair disconnected. The same address goes into an ear.
+            worn = bytearray(self.packet)
+            worn[5] |= 0x02
+            worn[8] = 8
+            self.advertise(worn)
+            wait(lambda: self.buds.attempts == 2)
+        self.advertise(self.packet)
+        self.buds.attempts = 0
+
     def nearby(self, env):
         self.wallet.present = True
         self.popup.messages.clear()
@@ -496,11 +512,12 @@ def exercise(bus, env):
         cfg.write_text(json.dumps(settings))
         sandbox.busy_then_free(env)
         sandbox.busy_then_free(env, resume=True)
+        sandbox.put_on(env)
         sandbox.nearby(env)
         sandbox.retry_opt_out(env, cfg)
         sandbox.forget_pair(env, cfg)
         print(
-            "Verified isolated BLE monitor, KWallet, lid events, BLE levels, auto-connect, wake and opt-out"
+            "Verified isolated BLE monitor, KWallet, lid events, BLE levels, auto-connect at the opening and when put on, wake and opt-out"
         )
     finally:
         loop.quit()
