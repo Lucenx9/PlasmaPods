@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A per-user update killed before it finishes no longer counts as installed, and the next check repeats it. Installing or removing PlasmaPods now deletes the hidden folders left behind, about 15 MB each time ([#419](https://github.com/Lucenx9/PlasmaPods/pull/419)).
+- A per-user update killed before it has replaced every file no longer counts as installed. The next check repeats it, unless the widget folder itself went missing at that moment and you need to run the installer again. A later update, or removing PlasmaPods, now deletes the hidden folders left behind, about 15 MB each time ([#419](https://github.com/Lucenx9/PlasmaPods/pull/419), [#423](https://github.com/Lucenx9/PlasmaPods/pull/423)).
 - With **During conversations** set to **Pause playback**, playback paused by speech resumes if the AirPods controls are lost for a moment while you speak. If Auto Pause handles an AirPod you took out meanwhile, playback waits until you put it back in ([#420](https://github.com/Lucenx9/PlasmaPods/pull/420), [#421](https://github.com/Lucenx9/PlasmaPods/pull/421)).
 - Playback paused by taking out an AirPod still resumes when you put it back in within 30 seconds if the AirPods controls are lost or Bluetooth stops responding for a moment in between ([#416](https://github.com/Lucenx9/PlasmaPods/pull/416), [#417](https://github.com/Lucenx9/PlasmaPods/pull/417)).
 - If turning off automatic HD microphone access cannot be saved, turning HD off or on for one session tries again. It used to report success without saving, so HD could turn itself back on after a restart ([#415](https://github.com/Lucenx9/PlasmaPods/pull/415)).
