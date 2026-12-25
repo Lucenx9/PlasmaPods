@@ -77,9 +77,13 @@ print("Press guards passed")
 
 # The standard session bus can start the services installed on the computer, such as the user's KWallet.
 # distro.sh runs in an empty container without tests/session.conf, and this file holds the pattern.
-launch = re.compile(r"""dbus-run-session["', ]+--["', ]|dbus-daemon\b.{0,80}--session\b""", re.S)
-unsafe = [str(path) for folder in ("src", "tests", "scripts") for path in Path(folder).rglob("*")
-          if path.is_file() and path.suffix != ".pyc" and path.name not in ("distro.sh", "repository.py")
-          and launch.search(path.read_text())]
-assert not unsafe, f"Pass tests/session.conf to these buses: {unsafe}"
+def unsafe_buses():
+    launch = re.compile(r"""dbus-run-session["', ]+--["', ]|dbus-daemon\b.{0,80}--session\b""", re.S)
+    files = (path for folder in ("src", "tests", "scripts") for path in Path(folder).rglob("*"))
+    return [str(path) for path in files
+            if path.is_file() and path.suffix != ".pyc" and path.name not in ("distro.sh", "repository.py")
+            and launch.search(path.read_text())]
+
+
+assert not unsafe_buses(), f"Pass tests/session.conf to these buses: {unsafe_buses()}"
 print("Private bus configuration passed")
