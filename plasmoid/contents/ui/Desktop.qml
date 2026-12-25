@@ -7,6 +7,8 @@ ColumnLayout {
     id: view
     required property Bridge api
     readonly property bool supportsModes: api.supports("mode")
+    // The setup page shows only the options that start off and are easy to miss.
+    property bool setup: false
     spacing: 5
     Repeater {
         model: [
@@ -23,7 +25,8 @@ ColumnLayout {
             symbol: modelData[2]
             text: view.api.translate(modelData[1])
             available: setting !== "osd" || view.supportsModes
-            visible: available
+            visible: available && (!view.setup || setting === "exportBattery")
+            enabled: visible
         }
     }
     QQC.Label {
@@ -32,9 +35,9 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: view.api.translate("Battery sharing is unavailable or another provider is active.")
     }
-    K.Separator { visible: view.supportsModes; Layout.fillWidth: true }
+    K.Separator { visible: view.supportsModes && !view.setup; Layout.fillWidth: true }
     QQC.Label {
-        visible: view.supportsModes
+        visible: view.supportsModes && !view.setup
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         opacity: 0.8

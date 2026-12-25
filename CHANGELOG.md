@@ -9,11 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- On a new setup, the panel offers **Set up** once your AirPods connect. One page gathers the options for battery sharing with Plasma, the case battery popup and auto-connect. They stay off until you turn them on ([#429](https://github.com/Lucenx9/PlasmaPods/pull/429)).
 - Hover over the settings, back, mute or delete profile button or focus it with Tab to see what it does ([#400](https://github.com/Lucenx9/PlasmaPods/pull/400)).
 
 ### Changed
 
 - **Low battery alerts** also warn at 5%, after the ones at 20% and 10% ([#430](https://github.com/Lucenx9/PlasmaPods/pull/430)).
+- New installations start with **Low battery alerts** and **Show listening mode changes on screen** turned on, and so do existing ones where you never changed a setting. Saved settings stay as they are ([#431](https://github.com/Lucenx9/PlasmaPods/pull/431)).
 - The press and hold options are named Standard, Shorter and Shortest, as on Apple devices. In Italian, the swipe interval options are Standard, Lungo and Più lungo ([#383](https://github.com/Lucenx9/PlasmaPods/pull/383)).
 
 ### Fixed

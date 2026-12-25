@@ -124,7 +124,7 @@ impl App<'_> {
             "select" | "connect" if self.state.already_connected(req) => Ok(()),
             "select" => self.show_demo(req.text.as_deref()).await,
             "connect" => self.show_demo(req.target.as_deref()).await,
-            "language" | "indicator" => self.preference(&req.key, req.value),
+            "language" | "indicator" | "setup" => self.preference(&req.key, req.value),
             _ if self.state.session.status != "ready" => anyhow::bail!("AirPods disconnected"),
             "demoApp" => {
                 self.on_application(req.text.clone().filter(|s| !s.is_empty()), None, None)

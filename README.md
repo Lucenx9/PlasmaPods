@@ -38,6 +38,8 @@ Prefer to install without a terminal? [Get PlasmaPods on the KDE Store](https://
 
 Then pair your AirPods in Plasma, close other apps using the AirPods control channel, and add **PlasmaPods** in **System Tray Settings** or **Add Widgets**.
 
+On a new setup, the panel offers [**Set up**](docs/images/setup-en.png) when your AirPods connect. The page gathers a few options that start off, such as auto-connect. You can skip it and change them later in **AirPods Settings**.
+
 ## Install or update
 
 **[Beta 7](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.7)** puts all 48 battery readings on one interactive chart and improves playback controls, keyboard navigation and recovery after reconnecting. [See what changed](CHANGELOG.md). Using Beta 4 or earlier? [Check the upgrade steps](docs/packaging.md#upgrading-from-an-older-beta) for your installation.

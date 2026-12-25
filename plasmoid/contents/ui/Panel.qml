@@ -32,7 +32,11 @@ Flickable {
         return api.translate(pair.includes("outOfEar") ? "Not worn" : "Connected")
     }
     implicitWidth: 402
-    implicitHeight: Math.min(562, Math.ceil(contentHeight))
+    // Make room for the setup offer instead of scrolling the controls below it.
+    property real offerHeight: 0
+    // Measuring the offer while the panel is being created makes its height depend on itself.
+    Component.onCompleted: offerHeight = Qt.binding(() => setupMessage.visible ? setupMessage.implicitHeight + content.spacing : 0)
+    implicitHeight: Math.min(562 + offerHeight, Math.ceil(contentHeight))
     Layout.minimumWidth: 335
     Layout.minimumHeight: implicitHeight
     Layout.maximumHeight: preferences ? Math.ceil(contentHeight) : implicitHeight
@@ -70,6 +74,18 @@ Flickable {
         if (top < contentY) contentY = Math.max(0, top - 4)
         else if (bottom > contentY + height)
             contentY = Math.min(contentHeight - height, bottom - height + 4)
+    }
+    function finishSetup() {
+        // The button that was pressed goes away with the setup.
+        const keyboard = !!panelFocus()
+        setupOffer.submit(0)
+        preferences = false
+        if (keyboard) backButton.forceActiveFocus(Qt.TabFocusReason)
+    }
+    Connections {
+        target: panel.api
+        // The new service may not offer setup.
+        function onRevisionReset() { if (settingsView.setup) panel.preferences = false }
     }
     onPreferencesChanged: contentY = 0
     // Updates belong to the application and stay open across a service restart.
@@ -154,7 +170,7 @@ Flickable {
                         const keyboard = visualFocus
                         panel.preferences = false
                         if (keyboard && offlineUpdates.visible) offlineUpdates.forceActiveFocus(Qt.BacktabFocusReason)
-                    } else if (settingsView.page) {
+                    } else if (settingsView.page && !settingsView.setup) {
                         const entry = settingsView.previousEntry
                         settingsView.page = ""
                         if (visualFocus && entry?.visible) entry.forceActiveFocus(Qt.BacktabFocusReason)
@@ -191,6 +207,45 @@ Flickable {
                 text: panel.api.translate("Installation guide")
                 icon.name: "help-contents"
                 onTriggered: Qt.openUrlExternally("https://github.com/Lucenx9/PlasmaPods/blob/main/docs/packaging.md#troubleshoot-updates")
+            }
+        }
+        // An invitation leaves the battery levels and controls in view. A full page would hide them.
+        ColumnLayout {
+            id: setupMessage
+            objectName: "setupOffer"
+            Layout.fillWidth: true
+            Layout.fillHeight: false
+            visible: panel.ready && !panel.preferences && !!panel.device?.model && !!setupOffer.value
+            enabled: visible
+            spacing: 6
+            // Every pair shares this answer, so only a new service discards it.
+            SettingRequest { id: setupOffer; api: panel.api; setting: "setup"; session: panel.api.serviceSession }
+            K.InlineMessage {
+                Layout.fillWidth: true
+                visible: true
+                text: panel.api.translate("Choose how these AirPods work with Plasma.")
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                CommandButton {
+                    objectName: "openSetup"
+                    api: panel.api
+                    text: panel.api.translate("Set up")
+                    icon.name: "configure"
+                    onClicked: {
+                        const keyboard = visualFocus
+                        settingsView.page = "Setup"
+                        panel.preferences = true
+                        if (keyboard) backButton.forceActiveFocus(Qt.TabFocusReason)
+                    }
+                }
+                CommandButton {
+                    objectName: "declineSetup"
+                    api: panel.api
+                    text: panel.api.translate("No thanks")
+                    icon.name: "dialog-cancel"
+                    onClicked: panel.finishSetup()
+                }
             }
         }
         ColumnLayout {
@@ -321,6 +376,7 @@ Flickable {
             api: panel.api
             Layout.fillWidth: true
             property Item previousEntry
+            onSetupFinished: panel.finishSetup()
             onPageChanged: {
                 panel.contentY = 0
                 const item = panel.panelFocus()
