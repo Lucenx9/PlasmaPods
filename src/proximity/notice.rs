@@ -1,5 +1,6 @@
 use super::{
     readings::{Observation, since_boot},
+    wear::Wear,
     wire::Reading,
 };
 use bluer::Address;
@@ -35,12 +36,14 @@ pub struct History {
     pending_connect: Option<PendingConnect>,
     last_attempt: Option<Duration>,
     attempted: VecDeque<Address>,
+    wear: Wear,
 }
 
 impl History {
     pub fn disconnected(&mut self) {
         self.last_seen = Some((Instant::now(), since_boot()));
         self.pending_connect = None;
+        self.wear.disconnected();
     }
 
     /// An unchanged advertisement arrived. It keeps a sighting going but never starts one.
@@ -65,18 +68,43 @@ impl History {
             return false;
         }
         self.last_seen = Some((observation.observed_at, observation.since_boot));
+        let put_on = self.wear.put_on(observation, popup.connect_generation);
+        let permission = popup
+            .connect_generation
+            .filter(|_| put_on == Some(true) && observation.reading.free);
         if fresh {
-            self.pending_connect = popup.connect_generation.map(|generation| PendingConnect {
+            // The notice can be interrupted, so never store an attempt that going on cancels.
+            let generation = popup.connect_generation.filter(|_| put_on.is_none());
+            self.pending_connect = generation.map(|generation| PendingConnect {
                 generation,
                 started: observation.since_boot,
             });
+            self.wear.start(permission);
             popup.show(observation.reading).await;
-        } else if !observation.reading.lid_open {
-            return false;
         }
-        observation.reading.free
-            && self.take_pending(popup.connect_generation, observation)
-            && self.reserve(addr, observation.since_boot)
+        if put_on.is_some() {
+            self.worn(permission, addr, observation)
+        } else {
+            (fresh || observation.reading.lid_open)
+                && self.opened(popup.connect_generation, addr, observation)
+        }
+    }
+
+    fn opened(&mut self, permission: Option<u64>, addr: Address, report: Observation<'_>) -> bool {
+        report.reading.free
+            && self.take_pending(permission, report)
+            && self.reserve(addr, report.since_boot)
+    }
+
+    /// Going on is a new action, so the cooldown and address of earlier attempts do not
+    /// block it. It also settles an attempt still waiting for the pair to be free.
+    fn worn(&mut self, permission: Option<u64>, addr: Address, report: Observation<'_>) -> bool {
+        self.pending_connect = None;
+        let connect = permission.is_some() && self.wear.reserve(report.since_boot);
+        if connect {
+            self.attempt(addr, report.since_boot);
+        }
+        connect
     }
 
     fn starts_sighting(&self, report: Observation<'_>) -> bool {
@@ -104,11 +132,16 @@ impl History {
         if self.attempted.contains(&addr) || cooling_down {
             return false;
         }
-        // BLE provides no authenticated counter. Never retry the same recent private address.
+        self.attempt(addr, since_boot);
+        true
+    }
+
+    // BLE provides no authenticated counter. A sighting never retries a recent private address.
+    fn attempt(&mut self, addr: Address, since_boot: Duration) {
         self.last_attempt = Some(since_boot);
+        self.attempted.retain(|known| *known != addr);
         self.attempted.push_front(addr);
         self.attempted.truncate(64);
-        true
     }
 }
 

@@ -12,6 +12,8 @@ pub struct Reading {
     pub levels: [Option<(u8, bool)>; 3],
     pub free: bool,
     pub lid_open: bool,
+    /// At least one bud is in an ear.
+    pub worn: bool,
     /// The bud that sent this reading and its count of lid openings, from 0 to 7.
     pub source: (Address, u8),
 }
@@ -82,6 +84,8 @@ impl Keys {
             free: *state == 0,
             // LibrePods BLEManager, manufacturer payload without company ID.
             lid_open: lid & 0x08 == 0,
+            // Bits 1 and 3 swap ears with the primary bud and the sender. Either means worn.
+            worn: flags & 0x0a != 0,
             source: (addr, lid & 0x07),
         })
     }
@@ -182,6 +186,19 @@ pub(super) mod tests {
             [&packet[..], &packet].concat(),
         ] {
             assert!(keys.read(addr, &malformed).is_none());
+        }
+    }
+
+    #[test]
+    fn wear_follows_the_status_bits_of_either_bud() {
+        let (keys, addr, mut data) = paired_advertisement();
+        // Bit 5 names the left bud as primary and bit 6 puts the sender in the case.
+        // They only decide which ear the bits 1 and 3 describe.
+        for sender in [0, 0x20, 0x40, 0x60, 0xf5] {
+            for (ears, worn) in [(0, false), (0x02, true), (0x08, true), (0x0a, true)] {
+                data[5] = sender | ears;
+                assert_eq!(keys.read(addr, &data).unwrap().worn, worn);
+            }
         }
     }
 

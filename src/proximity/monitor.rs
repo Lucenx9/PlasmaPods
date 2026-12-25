@@ -269,6 +269,7 @@ mod tests {
         let keys = Keys::from_response(&wire::tests::response()).unwrap();
         let target = Target {
             pair: crate::bluetooth::Pair::simulated(1, plasmapods::Model::lookup("A3048").unwrap()),
+            disconnects: 0,
             enrollment: 1,
             connect_generation: Some(1),
             lid_popup: false,

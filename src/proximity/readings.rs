@@ -164,6 +164,7 @@ impl Service {
             levels: [Some((47, false)), Some((90, true)), Some((68, false))],
             free: false,
             lid_open: open,
+            worn: false,
             source: (Address::any(), 0),
         };
         record(&self.sender, id, Observation::new(&reading, true), animate);

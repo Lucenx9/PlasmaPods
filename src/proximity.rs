@@ -6,6 +6,7 @@ pub use readings::{Snapshots, now_ms};
 #[cfg(test)]
 mod tests;
 mod wallet;
+mod wear;
 mod wire;
 
 use crate::{bluetooth::Pair, preferences::Preferences};
@@ -20,6 +21,9 @@ use zbus::Connection;
 #[derive(Clone)]
 struct Target {
     pair: Pair,
+    /// The watch channel can skip a brief connection. This count reveals it, unless the
+    /// target was removed in between.
+    disconnects: u64,
     enrollment: u64,
     connect_generation: Option<u64>,
     lid_popup: bool,
@@ -44,10 +48,20 @@ struct Settings {
 
 impl Settings {
     fn transition(&mut self, next: Self, history: &mut BTreeMap<Address, notice::History>) {
-        for (&addr, target) in &self.targets {
-            if target.pair.connected && next.targets.get(&addr).is_some_and(|t| !t.pair.connected) {
-                history.entry(addr).or_default().disconnected();
-            }
+        let connected =
+            |pairs: &Self, addr| pairs.targets.get(addr).is_some_and(|t| t.pair.connected);
+        let count = |pairs: &Self, addr| pairs.targets.get(addr).map_or(0, |t| t.disconnects);
+        // A BlueZ restart removes a connected pair and resets its count to zero.
+        let dropped = self
+            .targets
+            .keys()
+            .filter(|addr| connected(self, addr) && !connected(&next, addr));
+        let missed = next
+            .targets
+            .keys()
+            .filter(|addr| ![0, count(self, addr)].contains(&count(&next, addr)));
+        for &addr in dropped.chain(missed) {
+            history.entry(addr).or_default().disconnected();
         }
         *self = next;
     }
@@ -169,6 +183,8 @@ impl Service {
         let current = self.settings.borrow();
         let previous = current.targets.get(&addr);
         let was_connected = previous.is_some_and(|old| old.pair.connected);
+        let disconnected = was_connected && !pair.connected;
+        let disconnects = previous.map_or(0, |old| old.disconnects) + u64::from(disconnected);
         let enrollment = previous.map_or(self.generation, |old| old.enrollment);
         if pair.connected && !was_connected {
             self.inhibited.remove(&addr);
@@ -181,6 +197,7 @@ impl Service {
             addr,
             Target {
                 pair: pair.clone(),
+                disconnects,
                 enrollment,
                 connect_generation,
                 lid_popup: opts.lid_popup,
@@ -281,6 +298,8 @@ impl Worker {
         scan: &mut monitor::ScanState,
     ) {
         let addr = request.addr;
+        // The pair may already be enrolled again. Its new target starts from a clean state.
+        active.targets.remove(&addr);
         scan.history.remove(&addr);
         // Observe target changes without consuming the main loop's wallet refresh.
         let mut updates = self.publisher.current.clone();
