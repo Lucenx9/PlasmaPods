@@ -131,7 +131,11 @@ impl App<'_> {
         let device = chosen
             .filter(|p| p.connected)
             .and_then(|pair| pair.device.clone());
-        self.state.current = chosen.map(|p| p.id.clone());
+        let current = chosen.map(|p| p.id.clone());
+        if current != self.state.current {
+            self.playback.cancel_resume();
+        }
+        self.state.current = current;
         let name = chosen.map(|p| p.name.clone()).unwrap_or_default();
         let status = match (powered, self.state.pairs.len()) {
             (false, _) => "radio",

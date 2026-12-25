@@ -62,7 +62,7 @@ impl App<'_> {
                     in_case: true,
                 })
             }
-            // Only a pause retained across a refresh can resume on the first report.
+            // Only a pause retained across control channels can resume on the first report.
             (None, Some(count)) if policy.resume => Some(audio::Wear::Reinserted {
                 worn: count,
                 in_case: false,

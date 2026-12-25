@@ -17,6 +17,8 @@ use std::fs;
 use tokio::{net::UnixDatagram, sync::oneshot};
 use zbus::{fdo::ObjectManager, object_server::SignalEmitter};
 
+mod resume_retry;
+
 const ADDRESS: &str = "00:11:22:33:44:55";
 const HEADSET: &str = "/org/bluez/hci0/dev_00_11_22_33_44_55";
 const OTHER: &str = "/org/bluez/hci0/dev_00_11_22_33_44_66";

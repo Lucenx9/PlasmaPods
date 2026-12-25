@@ -894,7 +894,7 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
 mod audio_readback;
 mod hd_call;
 mod listening_profiles;
-mod mpris;
+pub(super) mod mpris;
 pub(crate) mod pulse;
 
 #[test]
