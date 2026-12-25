@@ -122,34 +122,38 @@ pub async fn setup_with_status(
         .next_line()
         .await?
         .context("bus")?;
+    let player = Builder::address(address.as_str()).build().await?;
+    let calls = serve(&player, accepts_pause, on_status).await?;
+    let client = Builder::address(address.as_str()).build().await?;
+    Ok((daemon, player, client, calls))
+}
+
+/// Add a playing player to `bus`.
+pub async fn serve(
+    bus: &zbus::Connection,
+    accepts_pause: bool,
+    on_status: fn(),
+) -> Result<mpsc::Receiver<&'static str>> {
     let path = "/org/mpris/MediaPlayer2";
     let (tx, rx) = mpsc::channel(1);
-    let player = Builder::address(address.as_str())
-        .name("org.mpris.MediaPlayer2.Example")
-        .serve_at(
-            path,
-            Desktop {
-                entry: "com.example.Music",
-            },
-        )
-        .serve_at(
-            path,
-            Transport {
-                delay_confirmation: AtomicBool::new(false),
-                invalidate_on_pause: false,
-                on_status,
-                calls: tx,
-                playing: true,
-                track: None,
-                metadata_error: false,
-                accepts_pause,
-            },
-        )
-        .build()
-        .await?;
-    player
-        .request_name("org.mpris.MediaPlayer2.Example.instance1")
-        .await?;
-    let client = Builder::address(address.as_str()).build().await?;
-    Ok((daemon, player, client, rx))
+    let desktop = Desktop {
+        entry: "com.example.Music",
+    };
+    let transport = Transport {
+        delay_confirmation: AtomicBool::new(false),
+        invalidate_on_pause: false,
+        on_status,
+        calls: tx,
+        playing: true,
+        track: None,
+        metadata_error: false,
+        accepts_pause,
+    };
+    bus.object_server().at(path, desktop).await?;
+    bus.object_server().at(path, transport).await?;
+    for name in ["Example", "Example.instance1"] {
+        bus.request_name(format!("org.mpris.MediaPlayer2.{name}"))
+            .await?;
+    }
+    Ok(rx)
 }
