@@ -9,6 +9,8 @@ use tokio::sync::watch;
 
 const RETENTION_MS: u64 = 15 * 60 * 1000;
 const TRANSITION_MS: u64 = 90 * 1000;
+// Both buds advertise and their private addresses rotate.
+const OPEN_BUDS: usize = 4;
 
 pub type Snapshots = BTreeMap<String, Snapshot>;
 
@@ -23,6 +25,11 @@ pub struct Snapshot {
     lid_open: bool,
     #[serde(skip)]
     last_live_at: u64,
+    #[serde(skip)]
+    source: (Address, u8),
+    /// The buds whose last live report said that the lid was open, latest first.
+    #[serde(skip)]
+    open_buds: Vec<(Address, u8)>,
 }
 
 fn now_ms() -> u64 {
@@ -44,10 +51,29 @@ impl Snapshot {
             seen_at,
             last_live_at: seen_at,
             opened_at: None,
+            source: reading.source,
+            open_buds: reading
+                .lid_open
+                .then_some(reading.source)
+                .into_iter()
+                .collect(),
         }
     }
 
+    // A bud outside the case keeps repeating the lid state from before it left. After
+    // another bud reports a closed lid, that repeat is not a new opening.
+    fn ignore_stale_lid(&mut self, previous: &mut Self) {
+        let mut buds = std::mem::take(&mut previous.open_buds);
+        let repeated = buds.contains(&self.source);
+        buds.retain(|(bud, _)| *bud != self.source.0);
+        self.open_buds.append(&mut buds);
+        self.open_buds.truncate(OPEN_BUDS);
+        previous.open_buds.clone_from(&self.open_buds);
+        self.lid_open &= previous.lid_open || !repeated;
+    }
+
     fn observe(&mut self, previous: &mut Self, animate: bool) -> bool {
+        self.ignore_stale_lid(previous);
         let age = self
             .seen_at
             .checked_sub(previous.seen_at)
@@ -138,6 +164,7 @@ impl Service {
             levels: [Some((47, false)), Some((90, true)), Some((68, false))],
             free: false,
             lid_open: open,
+            source: (Address::any(), 0),
         };
         record(&self.sender, id, Observation::new(&reading, true), animate);
     }
