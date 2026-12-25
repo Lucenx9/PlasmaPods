@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In **AirPods controls**, the Tone volume percentage now updates to the new session's value instead of showing the canceled drag position if the pair changes or the service restarts while you hold the slider ([#428](https://github.com/Lucenx9/PlasmaPods/pull/428)).
 - When an app reopens the HD microphone right after a call and the AirPods controls drop before audio starts, PlasmaPods still restarts playback so sound returns in both ears ([#427](https://github.com/Lucenx9/PlasmaPods/pull/427)).
 - If FFmpeg exits before the HD microphone starts, PlasmaPods now reports HD as unavailable immediately instead of waiting six seconds and blaming missing audio from the AirPods ([#426](https://github.com/Lucenx9/PlasmaPods/pull/426)).
 - Pending controls, drags, open menus, renames and dialogs now reset when the AirPods controls reconnect between two widget updates ([#425](https://github.com/Lucenx9/PlasmaPods/pull/425)).

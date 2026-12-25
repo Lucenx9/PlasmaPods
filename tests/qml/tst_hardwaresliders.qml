@@ -247,6 +247,23 @@ TestCase {
         compare(commands.length, 0)
     }
 
+    function test_canceled_tone_drag_shows_new_session_value_data() {
+        return [{tag: "restart", revision: 1, pair: "demo-0"},
+                {tag: "switch", revision: 11, pair: "demo-1"}]
+    }
+    function test_canceled_tone_drag_shows_new_session_value(data) {
+        start({tag: "chime"})
+        const y = slider.height / 2
+        mousePress(slider, slider.width * 0.8, y)
+        verify(slider.pressed && slider.modified)
+        snapshot(data.revision, 35, null, data.pair)
+        verify(slider.pressed && slider.canceled)
+        compare(findChild(hardware, "chimePercent").text, "35%")
+        mouseRelease(slider, slider.width * 0.25, y)
+        check(35)
+        compare(commands.length, 0)
+    }
+
     function reselect(drag = true) {
         const x = slider.leftPadding + slider.handle.width / 2 +
             slider.position * (slider.availableWidth - slider.handle.width)
