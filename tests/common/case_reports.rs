@@ -446,6 +446,22 @@ async fn removal_after_speech() -> Result<()> {
             "pause {pause}, last only {last_only}, resume {resume}/{duck_resume}, {out:?}"
         );
     }
+
+    // Putting the AirPod back resumes during the conversation. A repeated start is not a new one.
+    app.preference("pause", 1)?;
+    app.playback = Default::default();
+    transport.get_mut().await.playing = true;
+    pulse::music_stream(false)?;
+    app.conversation_event(&speech(1)).await;
+    assert_eq!(calls.try_recv()?, "Pause");
+    pulse::music_stream(true)?;
+    report_positions(&mut app, [OUT, EAR]).await;
+    report_positions(&mut app, [EAR, EAR]).await;
+    let call = timeout(Duration::from_millis(500), calls.recv()).await;
+    assert_eq!(call.ok().flatten(), PLAY);
+    pulse::music_stream(false)?;
+    app.conversation_event(&speech(1)).await;
+    assert!(calls.try_recv().is_err(), "one conversation paused twice");
     Ok(())
 }
 
