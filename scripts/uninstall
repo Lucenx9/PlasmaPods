@@ -18,6 +18,7 @@ if [[ -f $timer || -f $update_unit ]]; then
     fi
 fi
 rm -f -- "$bin"/plasmapods{,-cli,-update} "$unit" "$update_unit" "$timer" "$update_key" "$shortcut"
+remove_folders "$HOME"/.plasmapods-update.????????
 if [[ ${XDG_RUNTIME_DIR:-} == /* ]]; then
     result="$XDG_RUNTIME_DIR/plasmapods-update.json"
     if [[ -f $result && ! -L $result ]]; then rm -f -- "$result"; fi

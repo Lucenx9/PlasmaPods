@@ -93,6 +93,15 @@ case "$url" in
     *) exit 1 ;;
 esac
 STUB
+cat > "$tmp/mock/mv" <<'STUB'
+#!/bin/bash
+if [[ -e "$FIXTURE/kill-install" && ${!#} == */plasmapods-update ]]; then
+    rm "$FIXTURE/kill-install"
+    kill -KILL "$PPID"
+    exit 1
+fi
+exec /usr/bin/mv "$@"
+STUB
 chmod +x "$tmp/mock/"*
 export PATH="$tmp/mock:$PATH"
 mkdir "$tmp/limited"
@@ -280,8 +289,15 @@ for fault in untrusted fail-restart fail-health; do
     fi
 done
 test ! -e "$tmp/notifications"
+# The next update repeats one killed while it replaces the updater and removes what it left.
+touch "$tmp/kill-install"
+if "$updater"; then echo "Update survived a kill" >&2; exit 1; fi
+test -n "$(find "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" -name '.plasmapods*')"
+mkdir "$HOME/.plasmapods-update.download"
+touch -d '2 days ago' "$HOME/.plasmapods-update.download"
 LANGUAGE=it "$updater"
 check_result updated
+test -z "$(find "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" -name '.plasmapods*')"
 grep -F "PlasmaPods aggiornato alla versione ${tag#v}" "$tmp/notifications"
 grep -F "releases/tag/$tag" "$tmp/notifications"
 diff -r plasmoid "$widget"

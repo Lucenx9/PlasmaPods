@@ -115,6 +115,10 @@ def update():
         options.append("--service-only")
     else:
         metadata = data / "plasma/plasmoids" / ID / "metadata.json"
+    # A shutdown during a download leaves its folder behind. No update lasts a day.
+    for stale in Path.home().glob(".plasmapods-update.????????"):
+        if time.time() - stale.stat().st_mtime > 86400:
+            shutil.rmtree(stale, ignore_errors=True)
     installed = metadata.read_bytes()
     current = widget_tag(installed)
     with tempfile.TemporaryDirectory(dir=Path.home(), prefix=".plasmapods-update.") as directory:
