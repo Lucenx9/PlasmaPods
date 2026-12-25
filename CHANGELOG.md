@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-beta.8] - 2026-12-25
+
 ### Added
 
 - New keyboard shortcuts switch to the next listening mode, toggle Conversation Awareness, and connect or disconnect the AirPods. With **Show listening mode changes on screen** on, Plasma also shows when Conversation Awareness changes ([#433](https://github.com/Lucenx9/PlasmaPods/pull/433)).
@@ -281,7 +283,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0-beta.1] - 2026-12-13
 
-[Unreleased]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.7...HEAD
+[Unreleased]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.8...HEAD
+[0.1.0-beta.8]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.7...v0.1.0-beta.8
 [0.1.0-beta.7]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.6...v0.1.0-beta.7
 [0.1.0-beta.6]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.5...v0.1.0-beta.6
 [0.1.0-beta.5]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.4...v0.1.0-beta.5
