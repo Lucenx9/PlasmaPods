@@ -12,18 +12,24 @@ pub struct Wear {
     out_since: Option<Duration>,
     /// The pair was disconnected and has not been put away or left out since.
     held: bool,
+    /// The connect generation of an attempt that has not reached `reserve` yet.
+    unfinished: Option<u64>,
     last_attempt: Option<Duration>,
 }
 
 impl Wear {
     pub fn disconnected(&mut self) {
         self.out_since = None;
+        self.unfinished = None;
         self.held = true;
     }
 
     /// `Some` when a live report shows a bud going into an ear after both were out. It says
     /// whether that may connect the pair, or whether it follows a disconnection too closely.
-    pub fn put_on(&mut self, report: Observation<'_>) -> Option<bool> {
+    /// The report after an unfinished attempt also counts, if the pair is still free and
+    /// `generation` is the same.
+    pub fn put_on(&mut self, report: Observation<'_>, generation: Option<u64>) -> Option<bool> {
+        let unfinished = self.unfinished.take();
         let Reading { worn, levels, .. } = report.reading;
         // BlueZ can replay a value from before the disconnection.
         let needs_live = self.held || *worn;
@@ -36,12 +42,21 @@ impl Wear {
             self.out_since.get_or_insert(report.since_boot);
             return None;
         }
-        let out = report.since_boot.saturating_sub(self.out_since.take()?);
+        let Some(since) = self.out_since.take() else {
+            let permission = generation.filter(|_| report.reading.free);
+            return (unfinished.is_some() && unfinished == permission).then_some(true);
+        };
+        let out = report.since_boot.saturating_sub(since);
         self.held &= out < HOLD;
         Some(!self.held)
     }
 
+    pub fn start(&mut self, permission: Option<u64>) {
+        self.unfinished = permission;
+    }
+
     pub fn reserve(&mut self, since_boot: Duration) -> bool {
+        self.unfinished = None;
         let cooling_down = self
             .last_attempt
             .is_some_and(|t| since_boot.saturating_sub(t) < COOLDOWN);
@@ -135,7 +150,12 @@ mod tests {
         let notices = desktop(&bus).await;
         let popup = auto_connect_popup(&bus);
         // Nothing arrived between the opening and the ear, so this is also a new sighting.
-        let silent = [(0, ADDR, &FREE, true), (95, ADDR, &WORN, true)];
+        let silent = [
+            (0, ADDR, &FREE, true),
+            (95, ADDR, &WORN, true),
+            // It counts once, even after the 30 seconds between attempts.
+            (130, ADDR, &WORN, false),
+        ];
         check_live_reports(&popup, &silent).await;
         // A later sighting respects the address and the cooldown of the attempt when worn.
         for (seconds, addr) in [(96, OTHER_BUD), (130, ADDR)] {
@@ -200,6 +220,53 @@ mod tests {
         assert!(notice.now_or_never().is_none());
         let free = report(&WORN_LID_OPEN, 97);
         assert!(!history.nearby(&popup, ADDR, free).await);
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_notice_leaves_the_attempt_to_the_next_report() {
+        let (_daemon, bus) = private_bus().await;
+        let _notices = desktop(&bus).await;
+        let popup = auto_connect_popup(&bus);
+        let start = Instant::now();
+        let report = |reading, seconds| live(reading, start + Duration::from_secs(seconds));
+        let again = Popup {
+            // Auto-connect was turned off and on again.
+            connect_generation: Some(2),
+            ..auto_connect_popup(&bus)
+        };
+        for (later, reports) in [
+            // The next report decides, once.
+            (&popup, [(97, ADDR, &WORN, true), (140, ADDR, &WORN, false)]),
+            (
+                &popup,
+                [(97, ADDR, &WORN_BUSY, false), (140, ADDR, &WORN, false)],
+            ),
+            (
+                &again,
+                [(97, ADDR, &WORN, false), (140, ADDR, &WORN, false)],
+            ),
+            // A new sighting does not depend on it.
+            (
+                &popup,
+                [
+                    (190, OTHER_BUD, &WORN_BUSY, false),
+                    (191, OTHER_BUD, &WORN_LID_OPEN, true),
+                ],
+            ),
+            (
+                &again,
+                [(190, OTHER_BUD, &WORN, true), (191, ADDR, &WORN, false)],
+            ),
+        ] {
+            let mut history = History::default();
+            assert!(history.nearby(&popup, ADDR, report(&FREE, 0)).await);
+            let notice = history.nearby(&popup, ADDR, report(&WORN, 95));
+            assert!(notice.now_or_never().is_none());
+            for (seconds, addr, reading, expected) in reports {
+                let report = report(reading, seconds);
+                assert_eq!(history.nearby(later, addr, report).await, expected);
+            }
+        }
     }
 
     #[tokio::test]

@@ -68,7 +68,10 @@ impl History {
             return false;
         }
         self.last_seen = Some((observation.observed_at, observation.since_boot));
-        let put_on = self.wear.put_on(observation);
+        let put_on = self.wear.put_on(observation, popup.connect_generation);
+        let permission = popup
+            .connect_generation
+            .filter(|_| put_on == Some(true) && observation.reading.free);
         if fresh {
             // The notice can be interrupted, so never store an attempt that going on cancels.
             let generation = popup.connect_generation.filter(|_| put_on.is_none());
@@ -76,10 +79,10 @@ impl History {
                 generation,
                 started: observation.since_boot,
             });
+            self.wear.start(permission);
             popup.show(observation.reading).await;
         }
-        if let Some(allowed) = put_on {
-            let permission = popup.connect_generation.filter(|_| allowed);
+        if put_on.is_some() {
             self.worn(permission, addr, observation)
         } else {
             (fresh || observation.reading.lid_open)
@@ -97,8 +100,7 @@ impl History {
     /// block it. It also settles an attempt still waiting for the pair to be free.
     fn worn(&mut self, permission: Option<u64>, addr: Address, report: Observation<'_>) -> bool {
         self.pending_connect = None;
-        let connect =
-            report.reading.free && permission.is_some() && self.wear.reserve(report.since_boot);
+        let connect = permission.is_some() && self.wear.reserve(report.since_boot);
         if connect {
             self.attempt(addr, report.since_boot);
         }
