@@ -33,16 +33,11 @@ impl App<'_> {
     }
 
     fn update_wear_state(&mut self, before: Option<u8>, worn: Option<u8>) {
-        let changed = before != worn;
-        if changed {
+        if before != worn {
             // A session can be ready before it reports wear. Keep the pair through retries until then.
             self.restore.refreshing = None;
             // Playback can take seconds to react. An audio request must not time out first.
             self.state.microphone.report_worn(worn);
-        }
-        // Inserting the second AirPod leaves the same conversation in progress.
-        if changed && (before, worn) != (Some(1), Some(2)) {
-            self.playback.cancel_conversation();
         }
     }
 
@@ -77,6 +72,10 @@ impl App<'_> {
         if let Some(change) = change {
             let action = self.playback.wear(self.bus, address, change);
             let _ = timeout(Duration::from_secs(2), action).await;
+        }
+        // The same conversation goes on while an AirPod stays in, unless Auto Pause just ended it.
+        if before != worn && !matches!((before, worn), (Some(1 | 2), Some(1 | 2))) {
+            self.playback.cancel_conversation();
         }
     }
 

@@ -844,6 +844,13 @@ impl Playback {
     ) -> Result<()> {
         match change {
             Wear::Removed { before, resume } => {
+                // A player that speech already paused now waits for the AirPod instead.
+                if let Some((_, Some(ticket))) = self.speech.take()
+                    && resume
+                {
+                    self.recent = Some((before, ticket));
+                    self.tried_in_case = false;
+                }
                 if let Some(ticket) = pause_on(bus, address, &mut self.recent).await? {
                     self.recent = resume.then_some((before, ticket));
                     self.tried_in_case = false;
