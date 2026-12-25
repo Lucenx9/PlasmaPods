@@ -11,9 +11,13 @@ TestCase {
 
     Pods.Bridge { id: bridge }
     Pods.LidPopup { id: popup; api: bridge }
+    SignalSpy { id: announcements; target: popup; signalName: "announced" }
     Pods.NearbyReadings { id: offline; api: bridge; width: parent.width }
 
-    function cleanup() { popup.dismiss() }
+    function cleanup() {
+        popup.dismiss()
+        announcements.clear()
+    }
 
     function test_connection() {
         tryCompare(bridge, "ready", true)
@@ -217,6 +221,39 @@ TestCase {
             tryCompare(bridge, "ready", true)
             if (bridge.state.proximity) bridge.send("proximity", 0)
             tryVerify(() => !bridge.state.proximity)
+        }
+    }
+
+    function test_connection_announcement() {
+        tryCompare(bridge, "ready", true)
+        const original = bridge.state
+        const pairs = [{id: "one", name: "Work Buds"}, {id: "two", name: "Home Buds"}]
+        function report(updates) {
+            bridge.state = Object.assign({
+                status: "ready", current: "one", name: "Work Buds", language: 1,
+                sessionRevision: 1, revision: 1, pairs,
+                device: {levels: [80, 70, 60], charging: [false, false, false]}
+            }, updates)
+        }
+        try {
+            report({status: "multiple", current: "", name: ""})
+            announcements.clear()
+            report({current: "two", name: "Home Buds", language: 2, revision: 2, connectedAt: Date.now()})
+            tryCompare(announcements, "count", 1)
+            compare(announcements.signalArguments[0][0], "Home Buds, Connesse")
+
+            // Switching directly from another ready pair announces the new pair's name.
+            report({current: "one", name: "Work Buds", language: 1, sessionRevision: 2, revision: 3, connectedAt: Date.now() + 1})
+            tryCompare(announcements, "count", 2)
+            compare(announcements.signalArguments[1][0], "Work Buds, Connected")
+
+            // A disconnect before the deferred announcement cancels it.
+            report({current: "two", name: "Home Buds", sessionRevision: 3, revision: 4, connectedAt: Date.now() + 2})
+            report({status: "offline", current: "two", name: "Home Buds", sessionRevision: 3, revision: 5})
+            wait(10)
+            compare(announcements.count, 2)
+        } finally {
+            bridge.state = original
         }
     }
 }

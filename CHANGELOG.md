@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When AirPods connect, the connection card now announces the newly connected pair’s name and current language to screen readers instead of the previous pair’s name or an empty name ([#437](https://github.com/Lucenx9/PlasmaPods/pull/437)).
 - Hidden Conversation Awareness, Adaptive level, settings menu, AirPods controls and setup guide controls no longer keep keyboard focus or react to keys when a pair change, mode change or service restart hides them ([#436](https://github.com/Lucenx9/PlasmaPods/pull/436)).
 - If you choose another listening mode after the first one times out, PlasmaPods no longer announces a late reply to the first choice while the new mode is pending ([#435](https://github.com/Lucenx9/PlasmaPods/pull/435)).
 - In **AirPods controls**, the Tone volume percentage now updates to the new session's value instead of showing the canceled drag position if the pair changes or the service restarts while you hold the slider ([#428](https://github.com/Lucenx9/PlasmaPods/pull/428)).

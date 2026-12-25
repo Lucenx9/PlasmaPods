@@ -17,6 +17,8 @@ PlasmaCore.Dialog {
     readonly property bool shapeKnown: !connected || api.batteryCount > 0
     readonly property var state: api.state
     property var previousState
+    signal announced(string text)
+    onAnnounced: text => card.Accessible.announce?.(text)
     type: PlasmaCore.Dialog.OnScreenDisplay
     backgroundHints: PlasmaCore.Dialog.NoBackground
     outputOnly: true
@@ -52,7 +54,15 @@ PlasmaCore.Dialog {
         if (age < 0 || age >= 1000) return
         reveal(state.current, true)
         // Qt 6.8 and later. Screen readers cannot find a card that never takes focus.
-        card.Accessible.announce?.(api.currentPairName + ", " + api.translate("Connected"))
+        // Let Bridge update currentPairName and language bindings before announcing.
+        const at = state.connectedAt
+        const id = state.current
+        const session = state.sessionRevision
+        Qt.callLater(() => {
+            if (popup.visible && popup.connected && popup.pairId === id &&
+                api.state.connectedAt === at && api.state.sessionRevision === session)
+                announced(api.currentPairName + ", " + api.translate("Connected"))
+        })
         // Without this answer, the service sends its notification instead.
         api.call("SetFor", [state.current, "connectionShown", String(state.connectedAt)], () => {})
     }
