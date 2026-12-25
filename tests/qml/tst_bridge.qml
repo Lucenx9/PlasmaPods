@@ -133,4 +133,21 @@ TestCase {
         deliver({value: '{"status":"ready","revision":5}'})
         compare(bridge.state.revision, 5)
     }
+
+    function test_coalesced_session_resets_picker_session() {
+        bridge.state = {status: "ready", current: "demo-0", revision: 10, sessionRevision: 1}
+        const session = bridge.pickerSession
+        bridge.lastError = "Command unavailable"
+        bridge.state = {status: "ready", current: "demo-0", revision: 11, sessionRevision: 1}
+        compare(bridge.pickerSession, session)
+        compare(bridge.lastError, "Command unavailable")
+        bridge.state = {status: "ready", current: "demo-0", revision: 14, sessionRevision: 11}
+        verify(bridge.pickerSession > session)
+        compare(bridge.lastError, "")
+        // Older services omit sessionRevision; normal updates stay in the same session.
+        bridge.state = {status: "ready", current: "demo-0", revision: 15}
+        const legacy = bridge.pickerSession
+        bridge.state = {status: "ready", current: "demo-0", revision: 16}
+        compare(bridge.pickerSession, legacy)
+    }
 }
