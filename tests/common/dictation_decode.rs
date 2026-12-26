@@ -242,6 +242,7 @@ async fn eligible_reader(stale: bool) -> Result<()> {
         .await?
         .unwrap();
     doap::tests::table(&peer, 7).await;
+    doap::tests::subscriptions(&peer).await?;
     if stale {
         peer.send(&[0x1b, 1, 1, 0]).await?;
     }
@@ -305,11 +306,11 @@ async fn record_then_switch_app(
         assert_eq!(address, pair);
         assert!(peer.try_recv(&mut [0; 16]).is_err());
         doap::tests::table(&fresh, 7).await;
+        doap::tests::subscriptions(&fresh).await?;
         fresh
     } else {
         peer
     };
-    doap::tests::subscriptions(&peer).await?;
     send_recording(&peer, Recording::Voice).await?;
     // A new recording needs its own socket. Replace the eligible app
     // while that discovery runs. The second check must prevent MODE_ON.
@@ -354,6 +355,7 @@ async fn late_reader() -> Result<()> {
         .await?
         .unwrap();
     doap::tests::table(&peer, 7).await;
+    doap::tests::subscriptions(&peer).await?;
     peer.send(&packet(0, 3)).await?;
     // If even a fresh channel has no matching codec, use regular HD.
     let reject = async {

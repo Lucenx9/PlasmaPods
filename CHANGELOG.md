@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The HD microphone now has one **Enable HD** button. PlasmaPods tries to keep stereo when possible and respects previously saved headset switching preferences ([#454](https://github.com/Lucenx9/PlasmaPods/pull/454)).
 - The HD microphone raises quiet speech by 14 dB and limits louder peaks to leave room for resampling ([#446](https://github.com/Lucenx9/PlasmaPods/pull/446)).
-- If you opt in to Superwhisper dictation, PlasmaPods now looks up the dictation service when you enable HD so the first recording can start sooner ([#461](https://github.com/Lucenx9/PlasmaPods/pull/461)).
+- If you opt in to Superwhisper dictation, PlasmaPods looks up the service and selects the Opus codec when you enable HD so the first recording can start sooner ([#461](https://github.com/Lucenx9/PlasmaPods/pull/461), [#470](https://github.com/Lucenx9/PlasmaPods/pull/470)).
 - The HD microphone input carries the name of your AirPods, for example “AirPods Pro (PlasmaPods HD)”. If you make it the default input in Plasma’s sound settings, WirePlumber can make it the default again each time it returns ([#442](https://github.com/Lucenx9/PlasmaPods/pull/442)).
 - Enabling the HD microphone now remembers your choice for later connections. Turn off **Remember this choice when these AirPods reconnect** first to use it for the current connection only ([#443](https://github.com/Lucenx9/PlasmaPods/pull/443)).
 - The HD microphone and its silent playback stream now connect directly to PipeWire without requiring `pw-cat` or `stdbuf` ([#462](https://github.com/Lucenx9/PlasmaPods/pull/462)).

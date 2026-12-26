@@ -79,7 +79,7 @@ pub(crate) async fn subscriptions(peer: &Channel) -> Result<()> {
 #[tokio::test]
 async fn dictation_discovers_the_current_handles_before_writing() -> Result<()> {
     let (client, peer) = Channel::pair()?;
-    let task = tokio::spawn(async { discover(client).await?.subscribe().await });
+    let task = tokio::spawn(discover(client));
     table(&peer, 7).await;
     subscriptions(&peer).await?;
     let service = task.await??;
@@ -108,7 +108,7 @@ use std::sync::Arc;
 use tokio::sync::watch;
 
 #[tokio::test]
-async fn dictation_discovers_only_for_the_enabled_pair_before_any_reader() -> Result<()> {
+async fn dictation_selects_opus_only_for_the_enabled_pair_before_any_reader() -> Result<()> {
     use crate::{bluetooth::Link, microphone::pipewire::Capture};
     let Some((_bus, session)) = crate::session::isolated_bluez().await? else {
         return Ok(());
@@ -136,6 +136,8 @@ async fn dictation_discovers_only_for_the_enabled_pair_before_any_reader() -> Re
         .unwrap();
     assert_eq!(address, pair);
     table(&peer, 7).await;
+    subscriptions(&peer).await?;
+    assert!(peer.try_recv(&mut [0; 16]).is_err());
     peer.send(&[0x0a, 1, 0]).await?;
     expect(&peer, &[1, 10, 0, 0, 6]).await;
     assert!(requests.borrow().is_none());
@@ -449,6 +451,7 @@ async fn dictation_discards_a_prepared_table_after_a_change_indication() -> Resu
     let (reader, waiting) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(async { discover(client).await?.wait(waiting).await });
     table(&peer, 7).await;
+    subscriptions(&peer).await?;
     peer.send(CHANGED).await?;
     expect(&peer, &[0x1e]).await;
     let _ = reader.send(());
@@ -459,7 +462,7 @@ async fn dictation_discards_a_prepared_table_after_a_change_indication() -> Resu
 #[tokio::test]
 async fn dictation_rejects_audio_during_subscription_before_selecting_opus() -> Result<()> {
     let (client, peer) = Channel::pair()?;
-    let task = tokio::spawn(async { discover(client).await?.subscribe().await });
+    let task = tokio::spawn(discover(client));
     table(&peer, 7).await;
     for handle in [28, 31, 34, 37] {
         expect(&peer, &[18, handle, 1, 1, 0]).await;
