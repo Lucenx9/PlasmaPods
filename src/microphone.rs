@@ -135,12 +135,17 @@ impl Drop for Worker {
 }
 
 impl Worker {
-    fn new(protect: Option<bluer::Address>, reusable: bool, unworn: watch::Receiver<bool>) -> Self {
+    fn new(
+        pair: String,
+        protect: Option<bluer::Address>,
+        reusable: bool,
+        unworn: watch::Receiver<bool>,
+    ) -> Self {
         let (input, packets) = mpsc::channel(8);
         // The previous idle transition must be received before another START.
         let (tx, events) = mpsc::channel(1);
         let (notify, demand) = reusable.then(|| watch::channel(None)).unzip();
-        let capture = pipewire::Capture::new(notify, unworn);
+        let capture = pipewire::Capture::new(pair, notify, unworn);
         let task = tokio::spawn(async move {
             let result = pipewire::run(packets, tx.clone(), protect, capture).await;
             let phase = match result {
@@ -198,7 +203,8 @@ impl Microphone {
         self.phase.is_some_and(Phase::terminal)
     }
 
-    pub async fn set(&mut self, request: Request, link: Option<&Link>) -> Result<()> {
+    /// `pair` is the link and the name shown for its input. None if simulated.
+    pub async fn set(&mut self, request: Request, pair: Option<(&Link, &str)>) -> Result<()> {
         ensure!(self.phase.is_some(), "Command unavailable");
         if self.worker.is_none() {
             self.session_mode = match request {
@@ -206,7 +212,7 @@ impl Microphone {
                 _ => None,
             };
         }
-        let Some(link) = link else {
+        let Some((link, name)) = pair else {
             self.phase = Some(match request {
                 Request::Enable | Request::Session(_) => Phase::Active,
                 _ => Phase::Off,
@@ -219,6 +225,7 @@ impl Microphone {
             self.phase = Some(Phase::Opening);
             self.shutdown_link = Some(link.clone());
             self.worker = Some(Worker::new(
+                name.to_owned(),
                 matches!(
                     request,
                     Request::KeepStereo | Request::Session(Mode::Stereo)
