@@ -34,6 +34,10 @@ call Wait s "" | python3 -c 'import sys,json;s=json.load(sys.stdin); assert s["n
 if busctl --user call "$name" /PlasmaPods "$name" Set ss rename "   " 2>/dev/null; then exit 1; fi
 echo "$before" | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["demo"] and s["device"]["levels"]==[86,92,64]'
 call Set ss microphone 2
+revision=$(call SetFor sss demo-0 hdMicKeepOn 1)
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["hdMicKeepOn"] and s["hdMic"]=="off" and s["revision"]==int(sys.argv[1])' "$revision"
+call SetFor sss demo-0 hdMicKeepOn 0
+call Wait s '' | python3 -c 'import json,sys; assert not json.load(sys.stdin)["hdMicKeepOn"]'
 revision=$(call SetFor sss demo-0 hdMic 1)
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["hdMic"]=="active" and s["device"]["settings"]["microphone"]==2 and s["revision"]==int(sys.argv[1])' "$revision"
 if busctl --user call "$name" /PlasmaPods "$name" Set ss hdMic 2 2>/dev/null; then exit 1; fi

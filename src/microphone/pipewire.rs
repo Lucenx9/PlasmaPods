@@ -3,7 +3,7 @@
 mod losses;
 mod playout;
 use super::{
-    Demand, Packet, Phase, framing,
+    Demand, Microphone, Packet, Phase, Standby, framing,
     mute::{self, Mute},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -132,6 +132,7 @@ async fn serve(
     capture.mute.opened();
     let mut retrying = false;
     loop {
+        capture.active = false;
         retrying = tokio::select! {
             biased;
             result = wait_for_transition(&mut lines, "streaming -> paused") => {
@@ -170,13 +171,16 @@ async fn serve(
         // Sending waits for a busy session, and a new app can start reading
         // meanwhile. Discard first so it cannot hear the previous call.
         discard_pcm(&output).context("Could not clear idle microphone")?;
-        // Keep the source and WirePlumber guard, but drop the decoder and
-        // ask the transport to stop before accepting a new consumer.
-        events.send(ready).await?;
-        if !retrying {
-            wait_for_transition(&mut lines, "paused -> streaming").await?;
-            capture.mute.opened();
+        if retrying {
+            // Always stop on timeout, even if an earlier call succeeded.
+            events.send(ready).await?;
+            continue;
         }
+        if !capture.try_reuse(&events, &mut lines, &mut packets).await? {
+            events.send(ready).await?;
+            wait_for_transition(&mut lines, "paused -> streaming").await?;
+        }
+        capture.mute.opened();
     }
 }
 
@@ -250,6 +254,8 @@ pub struct Capture {
     unworn: watch::Receiver<bool>,
     mute: Mute,
     retries: u8,
+    active: bool,
+    standby: watch::Receiver<Standby>,
 }
 
 impl Capture {
@@ -257,15 +263,53 @@ impl Capture {
     pub fn new(
         pair: String,
         demand: Option<watch::Sender<Demand>>,
-        unworn: watch::Receiver<bool>,
-        mute: Mute,
+        microphone: &Microphone,
     ) -> Self {
         Self {
             pair,
             demand,
-            unworn,
-            mute,
+            unworn: microphone.unworn.subscribe(),
+            mute: microphone.mute.clone(),
             retries: RETRIES,
+            active: false,
+            standby: microphone.standby.subscribe(),
+        }
+    }
+
+    fn can_hold(&self) -> bool {
+        self.active && self.standby.borrow().enabled && !self.removed()
+    }
+
+    async fn try_reuse(
+        &mut self,
+        events: &Events,
+        lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
+        packets: &mut Packets,
+    ) -> Result<bool> {
+        if !self.can_hold() {
+            return Ok(false);
+        }
+        events.send(Phase::Standby).await?;
+        let resume = self.wait_for_reader(lines, packets).await?;
+        if resume {
+            self.mute.separate_readers();
+        }
+        Ok(resume)
+    }
+
+    async fn wait_for_reader(
+        &mut self,
+        lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
+        packets: &mut Packets,
+    ) -> Result<bool> {
+        // Drop queued packets even if the session has not yet read Standby.
+        let discard = async { while packets.recv().await.is_some() {} };
+        tokio::select! {
+            biased;
+            _ = self.unworn.changed() => Ok(false),
+            () = standby_expired(&mut self.standby) => Ok(false),
+            () = discard => bail!("Microphone closed"),
+            result = wait_for_transition(lines, "paused -> streaming") => result.map(|()| true),
         }
     }
 
@@ -286,6 +330,16 @@ impl Capture {
         self.retries -= 1;
         true
     }
+}
+
+// Dropping the silent stereo player on Standby lets the sink report real playback.
+async fn standby_expired(state: &mut watch::Receiver<Standby>) {
+    let minute = tokio::time::sleep(Duration::from_secs(60));
+    tokio::select! {
+        _ = state.wait_for(|s| !s.enabled) => return,
+        () = minute => {}
+    }
+    let _ = state.wait_for(|s| !s.enabled || !s.playing).await;
 }
 
 // pw-cat blocks until each read completes. Keep it supplied so that a
@@ -347,6 +401,7 @@ async fn transfer(
         if first {
             capture.retries = RETRIES;
             events.send(Phase::Active).await?;
+            capture.active = true;
         }
     }
 }
@@ -889,12 +944,7 @@ mod tests {
 
     // The AirPods never report that neither one is worn.
     fn worn(demand: Option<watch::Sender<Demand>>) -> Capture {
-        Capture::new(
-            NAME.into(),
-            demand,
-            watch::channel(false).1,
-            Mute::default(),
-        )
+        Capture::new(NAME.into(), demand, &Microphone::default())
     }
 
     async fn lab() -> Result<zbus::Connection> {

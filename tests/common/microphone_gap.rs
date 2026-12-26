@@ -37,6 +37,111 @@ async fn armed(radio: &Radio) -> Result<Microphone> {
 }
 
 #[tokio::test]
+async fn standby_ends_on_removal_or_shutdown() -> Result<()> {
+    let radio = Radio::default();
+    let (mut mic, _packets) = crate::microphone::tests::armed();
+    mic.keep_on(true);
+    mic.playing(true);
+    let (demand, _request) = watch::channel(None);
+    let mut capture = Capture::new("AirPods".into(), Some(demand), &mic);
+    assert!(!capture.can_hold()); // A reader left before the first block.
+    capture.active = true;
+    assert!(capture.can_hold());
+    mic.advance(Phase::Starting, &radio).await;
+    mic.advance(Phase::Active, &radio).await;
+    mic.advance(Phase::Standby, &radio).await;
+    let (_tx, mut packets) = mpsc::channel(1);
+    let (input, _open) = tokio::io::duplex(128);
+    mic.report_worn(Some(0));
+    let mut lines = BufReader::new(input).lines();
+    let resume = capture.wait_for_reader(&mut lines, &mut packets);
+    assert!(!timeout(Duration::from_secs(1), resume).await??);
+    mic.stop(&radio).await;
+    assert_eq!(*radio.sent.borrow(), [START, STOP]);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn standby_ends_after_a_minute_playback_or_opt_out() {
+    for (playing, opt_out, expected) in [
+        (false, None, 60),
+        (true, None, 75),
+        (true, Some(10), 10),
+        (true, Some(70), 70),
+    ] {
+        let mic = Microphone::default();
+        mic.keep_on(true);
+        mic.playing(playing);
+        let mut state = mic.standby.subscribe();
+        let before = tokio::time::Instant::now();
+        let stop = async {
+            sleep(Duration::from_secs(opt_out.unwrap_or(75))).await;
+            if opt_out.is_some() {
+                mic.keep_on(false);
+            } else {
+                mic.playing(false);
+            }
+        };
+        let wait = async {
+            timeout(Duration::from_secs(80), standby_expired(&mut state))
+                .await
+                .unwrap();
+            assert_eq!(before.elapsed(), Duration::from_secs(expected));
+        };
+        tokio::join!(wait, stop);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+async fn two_recordings_can_share_one_start() -> Result<()> {
+    let _bus = lab().await?;
+    let radio = Radio::default();
+    let mut mic = armed(&radio).await?;
+    mic.keep_on(true);
+    for call in 0..2 {
+        let mut reader = consumer(48000).await?;
+        expect_phase(&mut mic, &radio, Phase::Starting).await?;
+        if call == 1 {
+            // Until the link drains, a packet can predate the second reader.
+            assert!(mute::silences(mic.mute.changes(), mic.mute.arriving()));
+            mic.mute.caught_up();
+            assert!(!mute::silences(mic.mute.changes(), mic.mute.arriving()));
+        }
+        let mut out = reader.stdout.take().unwrap();
+        let recording = tokio::spawn(async move {
+            let mut pcm = Vec::new();
+            out.read_to_end(&mut pcm).await.map(|_| pcm)
+        });
+        let input = mic.worker.as_ref().unwrap().input.clone();
+        send_tone(&input, 0, mic.mute.arriving()).await?;
+        expect_phase(&mut mic, &radio, Phase::Active).await?;
+        reader.kill().await?;
+        let voiced = recording
+            .await??
+            .chunks_exact(2)
+            .filter(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 300)
+            .count();
+        assert!(
+            voiced > 48000,
+            "recording {call} has only {voiced} voiced samples"
+        );
+        let idle = timeout(Duration::from_secs(2), mic.changed()).await?;
+        mic.advance(idle, &radio).await;
+        assert_eq!(*radio.sent.borrow(), [START]);
+        let state = serde_json::to_value(&mic)?;
+        assert_eq!(state["hdMic"], "active");
+        assert_eq!(state["hdMicStandby"], true);
+        assert!(state.get("hdMicMuted").is_none());
+        assert!(!mic.requested() && mic.input().sender.is_none() && !mic.input().recover);
+    }
+    mic.keep_on(false);
+    expect_phase(&mut mic, &radio, Phase::Ready).await?;
+    assert_eq!(*radio.sent.borrow(), [START, STOP]);
+    successful_call(&mut mic, &radio).await
+}
+
+#[tokio::test]
 #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
 async fn reusable_input_survives_a_silent_start() -> Result<()> {
     let _bus = lab().await?;
@@ -226,13 +331,9 @@ async fn a_mute_sends_silence_until_it_ends() -> Result<()> {
     let (input, packets) = mpsc::channel(8);
     let (events, mut phases) = mpsc::channel(1);
     let (demand, requested) = watch::channel(None);
-    let mute = Mute::default();
-    let capture = Capture::new(
-        "AirPods".into(),
-        Some(demand),
-        watch::channel(false).1,
-        mute.clone(),
-    );
+    let mic = Microphone::default();
+    let mute = mic.mute.clone();
+    let capture = Capture::new("AirPods".into(), Some(demand), &mic);
     let worker = tokio::spawn(run(packets, events, None, capture));
     assert_eq!(phases.recv().await, Some(Phase::Ready));
     let mut reader = consumer(48000).await?;
@@ -268,12 +369,7 @@ async fn a_mute_sends_silence_until_it_ends() -> Result<()> {
 async fn time_unworn_preserves_both_retries() -> Result<()> {
     let (demand, _) = watch::channel(Some(Arc::default()));
     let mic = Microphone::default();
-    let mut capture = Capture::new(
-        "AirPods".into(),
-        Some(demand),
-        mic.unworn.subscribe(),
-        mic.mute.clone(),
-    );
+    let mut capture = Capture::new("AirPods".into(), Some(demand), &mic);
     // The second time, one is back in before the request times out.
     for reports in [&[Some(0)][..], &[Some(0), Some(1)]] {
         capture.unworn.wait_for(|unworn| !unworn).await?;
@@ -308,12 +404,7 @@ async fn a_request_queued_before_a_removal_is_dropped() -> Result<()> {
     let (mut mic, _packets) = crate::microphone::tests::armed();
     let (demand, requested) = watch::channel(Some(Arc::<Notify>::default()));
     mic.worker.as_mut().unwrap().demand = Some(requested);
-    let capture = Capture::new(
-        "AirPods".into(),
-        Some(demand),
-        mic.unworn.subscribe(),
-        mic.mute.clone(),
-    );
+    let capture = Capture::new("AirPods".into(), Some(demand), &mic);
     mic.report_worn(Some(0));
     mic.advance(Phase::Starting, &radio).await;
     assert!(radio.sent.borrow().is_empty() && !mic.requested());

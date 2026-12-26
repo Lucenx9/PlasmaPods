@@ -89,6 +89,11 @@ impl Mute {
         self.state().arriving
     }
 
+    /// Keep the mute choice, but silence any backlog from before this reader.
+    pub fn separate_readers(&self) {
+        self.state().changes += 2;
+    }
+
     /// Nothing is left to read, so what comes next was said after the last change.
     pub fn caught_up(&self) {
         let mut state = self.state();

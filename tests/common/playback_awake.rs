@@ -65,7 +65,7 @@ async fn silent_calls() -> Result<()> {
     install()?;
     let link = Headset::default();
     let (mut mic, _packets) = armed();
-    for end in [Phase::Ready, Phase::Unmanaged, Phase::Off] {
+    for end in [Phase::Ready, Phase::Unmanaged, Phase::Standby, Phase::Off] {
         assert!(!fs::exists("player")?, "silence without capture");
         mic.advance(Phase::Starting, &link).await;
         let pid = player().await?;

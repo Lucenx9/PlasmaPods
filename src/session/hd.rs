@@ -70,7 +70,22 @@ impl App<'_> {
         let address = self.preference_key().context("Device unavailable")?;
         let mut next = self.prefs.clone();
         next.remember_hd(address, mode);
-        if mode.is_some() {
+        self.save_hd_choice(next, mode.is_some())
+    }
+
+    pub(super) fn keep_microphone_on(&mut self, value: u8) -> Result<()> {
+        ensure!(
+            value == 0 || self.state.microphone.offered(),
+            "Command unavailable"
+        );
+        let mut next = self.prefs.clone();
+        let address = self.preference_key().context("Device unavailable")?;
+        next.keep_microphone_on(address, value)?;
+        self.save_hd_choice(next, value == 1)
+    }
+
+    fn save_hd_choice(&mut self, mut next: super::Preferences, enabling: bool) -> Result<()> {
+        if enabling {
             return self.commit_preferences(next);
         }
         // An opt-out holds for this connection even if it cannot be saved.
@@ -135,6 +150,12 @@ impl super::State {
     ) -> Result<()> {
         let (stereo, observed) = {
             let current = output.borrow();
+            self.microphone.playing(
+                current
+                    .sink
+                    .as_ref()
+                    .is_some_and(|s| s.playback == "running"),
+            );
             (current.stereo(), current.stereo_losses)
         };
         // A loss during a blocking request still ends session-only HD, even
