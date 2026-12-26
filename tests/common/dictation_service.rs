@@ -40,7 +40,7 @@ async fn expect(peer: &Channel, bytes: &[u8]) {
     assert_eq!(&packet[..len], bytes);
 }
 
-pub(crate) async fn table(peer: &Channel, codec: u8) {
+async fn until_codec_read(peer: &Channel) {
     expect(peer, &[8, 1, 0, 255, 255, 3, 40]).await;
     peer.send(&[0x1d, 1, 0, 0]).await.unwrap();
     expect(peer, &[0x1e]).await;
@@ -60,6 +60,10 @@ pub(crate) async fn table(peer: &Channel, codec: u8) {
         peer.send(&[5, 1, handle, 1, 2, 41]).await.unwrap();
     }
     expect(peer, &[10, 21, 1]).await;
+}
+
+pub(crate) async fn table(peer: &Channel, codec: u8) {
+    until_codec_read(peer).await;
     peer.send(&[11, 1, 1, 0, 2, codec, 0]).await.unwrap();
 }
 
@@ -360,13 +364,92 @@ async fn dictation_mode_write_failure_releases_the_waiter_immediately() -> Resul
     Ok(())
 }
 
+// An indication with the full Service Changed range invalidates every handle.
+const CHANGED: &[u8] = &[0x1d, 1, 0, 1, 0, 255, 255];
+
+#[tokio::test]
+async fn dictation_invalidates_an_outstanding_codec_read() -> Result<()> {
+    let (client, peer) = Channel::pair()?;
+    let task = tokio::spawn(discover(client));
+    until_codec_read(&peer).await;
+    peer.send(CHANGED).await?;
+    expect(&peer, &[0x1e]).await;
+    // The response can arrive after the table changed or the peer closed.
+    let _ = peer.send(&[11, 1, 1, 0, 2, 7, 0]).await;
+    assert!(timeout(Duration::from_secs(1), task).await??.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_cannot_start_after_a_change_during_settle() -> Result<()> {
+    let (service, peer) = Service::simulated()?;
+    peer.send(CHANGED).await?;
+    assert!(service.begin().await.is_err());
+    expect(&peer, &[0x1e]).await;
+    assert!(peer.try_recv(&mut [0; 16]).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_cannot_use_the_old_audio_or_stop_handle_after_a_change() -> Result<()> {
+    let (service, peer) = Service::simulated()?;
+    service.begin().await?;
+    expect(&peer, &[0x52, 27, 1, 1, 0]).await;
+    peer.send(CHANGED).await?;
+    peer.send(&[0x1b, 33, 1, 1, 0, 9]).await?;
+    assert!(service.next().await.is_err());
+    expect(&peer, &[0x1e]).await;
+    assert!(
+        timeout(Duration::from_secs(1), service.next())
+            .await?
+            .is_err()
+    );
+    let (mut mic, _packets) = armed();
+    let radio = Radio::default();
+    mic.dictating = Some(service);
+    mic.send_stop(&radio).await;
+    assert_eq!(*radio.sent.borrow(), [MODE_OFF]);
+    assert!(peer.try_recv(&mut [0; 16]).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_keeps_recording_after_a_change_outside_its_handles() -> Result<()> {
+    let (service, peer) = Service::simulated()?;
+    service.begin().await?;
+    expect(&peer, &[0x52, 27, 1, 1, 0]).await;
+    peer.send(&[0x1d, 1, 0, 1, 0, 255, 0]).await?;
+    peer.send(&[0x1b, 33, 1, 1, 0, 9]).await?;
+    assert!(matches!(service.next().await?, Notification::Audio(_)));
+    expect(&peer, &[0x1e]).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_cannot_retry_a_channel_invalidated_during_stop() -> Result<()> {
+    let (service, peer) = Service::simulated()?;
+    service.begin().await?;
+    expect(&peer, &[0x52, 27, 1, 1, 0]).await;
+    let changed = async {
+        expect(&peer, &[0x52, 30, 1, 1, 0, 0]).await;
+        peer.send(CHANGED).await.unwrap();
+        expect(&peer, &[0x1e]).await;
+    };
+    let stop = timeout(Duration::from_millis(500), service.stop());
+    let (stopped, ()) = tokio::join!(stop, changed);
+    assert!(service.begin().await.is_err());
+    assert!(stopped?.is_err());
+    assert!(peer.try_recv(&mut [0; 16]).is_err());
+    Ok(())
+}
+
 #[tokio::test]
 async fn dictation_discards_a_prepared_table_after_a_change_indication() -> Result<()> {
     let (client, peer) = Channel::pair()?;
     let (reader, waiting) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(async { discover(client).await?.wait(waiting).await });
     table(&peer, 7).await;
-    peer.send(&[0x1d, 1, 0, 1, 0, 255, 255]).await?;
+    peer.send(CHANGED).await?;
     expect(&peer, &[0x1e]).await;
     let _ = reader.send(());
     assert!(task.await?.is_err());

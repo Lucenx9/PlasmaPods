@@ -3,7 +3,7 @@
 mod discovery;
 use anyhow::{Context, Result, ensure};
 use discovery::{Prepared, discover};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use tokio::{
     sync::oneshot,
     task::JoinSet,
@@ -74,7 +74,7 @@ pub(super) struct Service {
     stop: u16,
     audio: u16,
     event: u16,
-    started: AtomicBool,
+    state: AtomicU8,
 }
 
 pub(super) const MODE_ON: &[u8] = &[4, 0, 4, 0, 9, 0, 0x13, 1, 0, 0, 0];
@@ -87,6 +87,10 @@ pub(super) enum Notification {
 }
 
 impl Service {
+    const IDLE: u8 = 0;
+    const STARTED: u8 = 1;
+    const STALE: u8 = 2;
+
     #[cfg(test)]
     pub fn simulated() -> Result<(std::sync::Arc<Service>, Channel)> {
         let (socket, peer) = Channel::pair()?;
@@ -97,7 +101,7 @@ impl Service {
                 stop: 286,
                 audio: 289,
                 event: 292,
-                started: Default::default(),
+                state: Self::IDLE.into(),
             }),
             peer,
         ))
@@ -111,15 +115,30 @@ impl Service {
             () = tokio::time::sleep(Duration::from_millis(90)) => {}
         }
         let [lo, hi] = self.start.to_le_bytes();
-        self.started.store(true, Ordering::Release);
+        self.state.store(Self::STARTED, Ordering::Release);
         send(&self.socket, &[0x52, lo, hi, 1, 0]).await
     }
 
     // Audio carries a separate stream id. A stop or an end event also
     // terminates a recording that has not produced any audio yet.
     pub async fn next(&self) -> Result<Notification> {
+        // begin also calls next before retrying a silent start on this channel.
+        ensure!(
+            self.state.load(Ordering::Acquire) != Self::STALE,
+            "Stale dictation channel"
+        );
         loop {
             let packet = read(&self.socket).await?;
+            if changed_handles(&packet).is_some_and(|range| {
+                [self.start, self.stop, self.audio, self.event]
+                    .iter()
+                    .any(|handle| range.contains(handle))
+            }) {
+                // The session still resets the mode over AACP. Do not send
+                // ATT STOP to a handle that might now mean something else.
+                self.state.store(Self::STALE, Ordering::Release);
+                anyhow::bail!("Stale dictation channel");
+            }
             if let Some(message) = self.notification(packet) {
                 return Ok(message);
             }
@@ -141,7 +160,7 @@ impl Service {
             [1, 0, 3, 0] if handle == self.event => Notification::End,
             _ => return None,
         };
-        self.started.store(false, Ordering::Release);
+        self.state.store(Self::IDLE, Ordering::Release);
         Some(end)
     }
 
@@ -157,7 +176,7 @@ impl Service {
     }
 
     pub async fn stop(&self) -> Result<()> {
-        if self.started.load(Ordering::Acquire) {
+        if self.state.load(Ordering::Acquire) == Self::STARTED {
             let [lo, hi] = self.stop.to_le_bytes();
             send(&self.socket, &[0x52, lo, hi, 1, 0, 0]).await?;
             while matches!(self.next().await?, Notification::Audio(_)) {}
@@ -169,6 +188,17 @@ impl Service {
 async fn send(socket: &Channel, bytes: &[u8]) -> Result<()> {
     ensure!(socket.send(bytes).await? == bytes.len(), "Short ATT write");
     Ok(())
+}
+
+// We may still be discovering the table. Treat an indication with the
+// two-handle Service Changed format as a possible invalidation.
+fn changed_handles(packet: &[u8]) -> Option<std::ops::RangeInclusive<u16>> {
+    let [0x1d, _, _, a, b, c, d] = packet else {
+        return None;
+    };
+    let start = u16::from_le_bytes([*a, *b]);
+    let end = u16::from_le_bytes([*c, *d]);
+    (start != 0 && start <= end).then_some(start..=end)
 }
 
 // Handle the peer's own requests and indications throughout the exchange.

@@ -53,6 +53,10 @@ impl Discovery {
         send(&self.socket, packet).await?;
         loop {
             let reply = read(&self.socket).await?;
+            ensure!(
+                super::changed_handles(&reply).is_none(),
+                "Stale dictation channel"
+            );
             if !matches!(reply[0], 0x1b | 0x1d) {
                 return Ok(reply);
             }
@@ -202,7 +206,7 @@ impl Prepared {
             stop,
             audio,
             event,
-            started: Default::default(),
+            state: Service::IDLE.into(),
         })
     }
 }
