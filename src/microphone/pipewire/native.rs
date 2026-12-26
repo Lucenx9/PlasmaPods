@@ -229,7 +229,7 @@ pub(super) struct Stream {
     callbacks: *mut Callbacks,
 }
 
-// SAFETY: only the loop accesses callbacks while running. The sole owner
+// SAFETY: the loop lock serializes access to callbacks. The sole owner
 // may stop and join that loop on any thread before reclaiming its objects.
 unsafe impl Send for Stream {}
 
@@ -258,6 +258,31 @@ impl Stream {
         })
         .await
         .context("PipeWire setup timed out")?
+    }
+
+    pub(super) fn set_card(&mut self, card: Option<u32>) -> Result<()> {
+        // Updating the dictionary merges keys. Clear the old ID explicitly.
+        let id = CString::new(card.map(|id| id.to_string()).unwrap_or_default())?;
+        let item = abi::Item {
+            key: c"pods.device.id".as_ptr(),
+            value: id.as_ptr(),
+        };
+        let props = abi::Dict {
+            flags: 0,
+            n_items: 1,
+            items: &raw const item,
+        };
+        // SAFETY: the loop lock guards the live stream. PipeWire copies the
+        // dictionary during the call, while the key, value and item are live.
+        let result = unsafe {
+            (self.api.pw_thread_loop_lock)(self.thread);
+            let stream = (*self.callbacks).stream.get();
+            let result = (self.api.pw_stream_update_properties)(stream, &raw const props);
+            (self.api.pw_thread_loop_unlock)(self.thread);
+            result
+        };
+        ensure!(result >= 0, "PipeWire card update failed");
+        Ok(())
     }
 
     fn connect(props: CString, input: Option<Arc<Input>>) -> Result<(Self, States)> {

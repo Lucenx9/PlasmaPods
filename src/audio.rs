@@ -79,16 +79,17 @@ fn dictation_requires_only_recognized_running_readers_on_this_input() {
 // WirePlumber can remember the default by node name across connections.
 // Keep sources without routing permission out of this group.
 pub const HD_AUTO: &str = "PlasmaPods_HD_Auto";
+pub const DICTATION_AUTO: &str = "pods_input.plasmapods_auto";
 
 /// The source can reach PipeWire Pulse a little after the native stream becomes ready.
 /// Only one write is allowed. A later manual choice must win.
-pub async fn prefer_hd_input(instance: &str) -> Result<()> {
+pub async fn prefer_hd_input(instance: &str, name: &str) -> Result<()> {
     let index = timeout(Duration::from_secs(2), async {
         loop {
             let data = pactl(&["--format=json", "list", "sources"]).await?;
             let sources: Vec<Value> = serde_json::from_slice(&data)?;
             if let Some(source) = sources.iter().find(|source| {
-                source["name"] == HD_AUTO && source["properties"]["plasmapods.instance"] == instance
+                source["name"] == name && source["properties"]["plasmapods.instance"] == instance
             }) {
                 return source["index"].as_u64().context("Missing source index");
             }
@@ -99,7 +100,7 @@ pub async fn prefer_hd_input(instance: &str) -> Result<()> {
     pactl(&["set-default-source", &index.to_string()]).await?;
     // WirePlumber applies the configured default in a later rescan.
     timeout(Duration::from_secs(2), async {
-        while !hd_input_selected().await {
+        while !hd_input_selected(name).await {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     })
@@ -108,10 +109,10 @@ pub async fn prefer_hd_input(instance: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn hd_input_selected() -> bool {
+pub async fn hd_input_selected(expected: &str) -> bool {
     pactl(&["get-default-source"])
         .await
-        .is_ok_and(|name| name.trim_ascii() == HD_AUTO.as_bytes())
+        .is_ok_and(|name| name.trim_ascii() == expected.as_bytes())
 }
 
 async fn pactl(args: &[&str]) -> Result<Vec<u8>> {
@@ -224,9 +225,19 @@ pub struct Sink {
     channel_map: Option<String>,
     pub codec: String,
     pub stereo_a2dp: bool,
+    /// PipeWire device owning this output, distinct from its Pulse sink index.
+    pub device_id: Option<u32>,
     pub playback: &'static str,
     pub muted: bool,
     pub default_output: Option<bool>,
+}
+
+fn device_id(value: &Value) -> Option<u32> {
+    let id = match value {
+        Value::String(s) => s.parse().ok()?,
+        _ => u32::try_from(value.as_u64()?).ok()?,
+    };
+    (id != 0 && id != u32::MAX).then_some(id)
 }
 
 // pactl accepts positional volumes. JSON object order need not match the output.
@@ -305,6 +316,7 @@ impl Sink {
                 Some("SUSPENDED") => "suspended",
                 _ => "unknown",
             },
+            device_id: device_id(&props["device.id"]),
             stereo_a2dp: channels.len() == 2
                 && ["api.bluez5.profile", "bluetooth.protocol"]
                     .iter()

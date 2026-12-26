@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- With dictation enabled, the HD input advertises the name and Bluetooth card ID that Superwhisper looks for ([#472](https://github.com/Lucenx9/PlasmaPods/pull/472)).
 - You can try the AirPods dictation stream for Superwhisper with a separate opt-in for each pair. The HD input switches back to regular HD if dictation is unavailable ([#451](https://github.com/Lucenx9/PlasmaPods/pull/451)).
 - You can ask PlasmaPods to make HD the system default input each time you enable it for these AirPods ([#450](https://github.com/Lucenx9/PlasmaPods/pull/450)).
 - You can keep the HD microphone on for 60 seconds between recordings and while playback continues on these AirPods. The indicator stays on and PlasmaPods discards audio until an app listens again ([#449](https://github.com/Lucenx9/PlasmaPods/pull/449)).

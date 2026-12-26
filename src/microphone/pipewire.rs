@@ -32,13 +32,21 @@ impl<T: tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin> PcmWriter for T {}
 // The stable node name lets WirePlumber find the input again if the user made it
 // the default. The label starts with the pair's name, which can be any text. SPA-JSON
 // reads a quoted JSON string, but some versions reject control characters in it.
-fn properties(pair: &str, instance: Option<&str>) -> String {
+fn properties(pair: &str, instance: Option<&str>, dictation: Option<&str>) -> String {
     let pair: String = pair.chars().filter(|c| !c.is_control()).take(64).collect();
     let label = serde_json::Value::from(format!("{} (PlasmaPods HD)", pair.trim()).trim_start());
-    let node = match instance {
-        Some(id) => format!(r#"{} plasmapods.instance = "{id}""#, audio::HD_AUTO),
-        None => "PlasmaPods_HD".to_owned(),
+    let mut node = match (dictation, instance) {
+        (None, None) => "PlasmaPods_HD".to_owned(),
+        (None, Some(_)) => audio::HD_AUTO.to_owned(),
+        (Some(_), None) => "pods_input.plasmapods".to_owned(),
+        (Some(_), Some(_)) => audio::DICTATION_AUTO.to_owned(),
     };
+    if let Some(id) = instance {
+        node.push_str(&format!(r#" plasmapods.instance = "{id}""#));
+    }
+    if let Some(id) = dictation {
+        node.push_str(&format!(r#" plasmapods.dictation = "{id}""#));
+    }
     // The link group lets the last reader pause an otherwise unlinked
     // source even when it shares a running driver on PipeWire 1.6.
     format!(
@@ -113,15 +121,52 @@ async fn sleep_signals() -> Result<zbus::proxy::SignalStream<'static>> {
 }
 
 async fn serve(
-    mut packets: Packets,
+    packets: Packets,
     events: Events,
     ready: Phase,
     mut capture: Capture,
 ) -> Result<Phase> {
-    let (mut output, input) = Input::pipe()?;
-    capture.input = Some(input.clone());
-    let (_source, mut states) = Stream::open(capture.properties(), Some(input.clone())).await?;
-    let _routing = wait_for_consumer(&mut states, &events, ready, capture.instance.take())
+    let io = Input::pipe()?;
+    capture.input = Some(io.1.clone());
+    let (mut source, states) = Stream::open(capture.properties(), capture.input.clone()).await?;
+    let card = capture.card.take();
+    let calls = record_calls(io, states, (events, ready), (packets, capture));
+    if let Some(card) = card {
+        return with_card(card, |id| source.set_card(id), calls).await;
+    }
+    calls.await
+}
+
+async fn with_card(
+    mut card: watch::Receiver<Option<u32>>,
+    mut update: impl FnMut(Option<u32>) -> Result<()>,
+    calls: impl Future<Output = Result<Phase>>,
+) -> Result<Phase> {
+    tokio::pin!(calls);
+    loop {
+        tokio::select! {
+            result = &mut calls => return result,
+            changed = card.changed() => {
+                if changed.is_err() { return calls.await; }
+                let id = *card.borrow_and_update();
+                if let Err(error) = update(id) {
+                    // A later card change can restore discovery. A failed
+                    // stream still reports its own state transition.
+                    eprintln!("HD microphone: could not refresh card metadata: {error}");
+                }
+            }
+        }
+    }
+}
+
+async fn record_calls(
+    (mut output, input): (tokio::net::unix::pipe::Sender, Arc<Input>),
+    mut states: States,
+    (events, ready): (Events, Phase),
+    (mut packets, mut capture): (Packets, Capture),
+) -> Result<Phase> {
+    let routing = capture.automatic_route();
+    let _routing = wait_for_consumer(&mut states, &events, ready, routing)
         .await
         .context("PipeWire source unavailable")?;
     input.opened();
@@ -202,22 +247,23 @@ async fn wait_for_consumer(
     states: &mut States,
     events: &Events,
     phase: Phase,
-    instance: Option<String>,
+    instance: Option<(String, &'static str)>,
 ) -> Result<tokio::task::JoinSet<()>> {
     events.send(phase).await?;
     // Keep serving readers during selection. Dropping this source cancels
     // any lookup or request still pending for this instance.
     let mut routing = tokio::task::JoinSet::new();
-    if let Some(id) = instance {
+    if let Some((id, name)) = instance {
         let notify = events.clone();
-        routing.spawn(select_input(id, notify));
+        routing.spawn(select_input(id, name, notify));
     }
     wait_for_transition(states, State::Streaming).await?;
     Ok(routing)
 }
 
-async fn select_input(id: String, events: Events) {
-    if audio::prefer_hd_input(&id).await.is_ok() || events.send(Phase::DefaultFailed).await.is_err()
+async fn select_input(id: String, name: &str, events: Events) {
+    if audio::prefer_hd_input(&id, name).await.is_ok()
+        || events.send(Phase::DefaultFailed).await.is_err()
     {
         return;
     }
@@ -226,7 +272,7 @@ async fn select_input(id: String, events: Events) {
     let mut delay = Duration::from_secs(1);
     loop {
         tokio::time::sleep(delay).await;
-        if audio::hd_input_selected().await {
+        if audio::hd_input_selected(name).await {
             let _ = events.send(Phase::DefaultRestored).await;
             return;
         }
@@ -240,6 +286,7 @@ pub struct Capture {
     instance: Option<String>,
     dictation: Option<(bluer::Address, String)>,
     preparing: Option<super::doap::Preparation>,
+    card: Option<watch::Receiver<Option<u32>>>,
     reader: (Instant, u64),
     demand: Option<watch::Sender<Demand>>,
     unworn: watch::Receiver<bool>,
@@ -277,6 +324,7 @@ impl Capture {
             pair,
             link: microphone.link(),
             instance,
+            card: dictation.as_ref().map(|_| microphone.card.subscribe()),
             preparing: dictation
                 .as_ref()
                 .map(|(pair, _)| super::doap::Preparation::new(*pair)),
@@ -292,13 +340,20 @@ impl Capture {
         }
     }
 
+    fn automatic_route(&mut self) -> Option<(String, &'static str)> {
+        let name = if self.dictation.is_some() {
+            audio::DICTATION_AUTO
+        } else {
+            audio::HD_AUTO
+        };
+        self.instance.take().map(|id| (id, name))
+    }
+
     fn properties(&self) -> String {
-        let mut props = properties(&self.pair, self.instance.as_deref());
-        if let Some((_, id)) = &self.dictation {
-            props.insert_str(
-                props.len() - 1,
-                &format!(r#"plasmapods.dictation = "{id}" "#),
-            );
+        let id = self.dictation.as_ref().map(|(_, id)| id.as_str());
+        let mut props = properties(&self.pair, self.instance.as_deref(), id);
+        if let Some(card) = self.card.as_ref().and_then(|rx| *rx.borrow()) {
+            props.insert_str(props.len() - 1, &format!("pods.device.id = {card} "));
         }
         props
     }
@@ -732,7 +787,7 @@ mod tests {
 
     #[test]
     fn the_input_is_labelled_with_the_quoted_pair_name() {
-        let properties = properties(&format!("{NAME}\u{7f}\n\0"), None);
+        let properties = properties(&format!("{NAME}\u{7f}\n\0"), None, None);
         let label = properties.split_once("node.description = ").unwrap().1;
         let mut values = serde_json::Deserializer::from_str(label).into_iter::<String>();
         assert_eq!(values.next().unwrap().unwrap(), LABEL);
@@ -741,13 +796,13 @@ mod tests {
             (" \n", "(PlasmaPods HD)"),
             (" Buds ", "Buds (PlasmaPods HD)"),
         ] {
-            let properties = super::properties(name, None);
+            let properties = super::properties(name, None, None);
             assert!(
                 properties.contains(&format!("description = \"{label}\"")),
                 "{properties}"
             );
         }
-        assert!(super::properties(&"é".repeat(200_000), None).len() < 1000);
+        assert!(super::properties(&"é".repeat(200_000), None, None).len() < 1000);
         assert!(properties.contains("node.name = PlasmaPods_HD\n"));
     }
 
@@ -996,11 +1051,11 @@ mod tests {
         Ok(())
     }
 
-    async fn link_consumer() -> Result<()> {
+    async fn link_consumer(source: &str) -> Result<()> {
         timeout(Duration::from_secs(2), async {
             loop {
                 let status = Command::new("pw-link")
-                    .args(["PlasmaPods_HD:capture_MONO", "MicReader:input_MONO"])
+                    .args([&format!("{source}:capture_MONO"), "MicReader:input_MONO"])
                     .stderr(Stdio::null())
                     .status()
                     .await
@@ -1017,6 +1072,10 @@ mod tests {
 
     // A linked app reading the virtual source, as a call would.
     pub(super) async fn consumer(rate: usize) -> Result<Child> {
+        read_source(rate, "PlasmaPods_HD").await
+    }
+
+    async fn read_source(rate: usize, source: &str) -> Result<Child> {
         let mut command = Command::new("pw-record");
         if rate == 48000 {
             // Only the private lab reader requests this graph configuration.
@@ -1037,7 +1096,7 @@ mod tests {
             .kill_on_drop(true)
             .spawn()?;
         if !managed {
-            link_consumer().await?;
+            link_consumer(source).await?;
         }
         Ok(reader)
     }
@@ -1120,7 +1179,7 @@ mod tests {
         let _bus = lab().await?;
         let (mut output, input) = Input::pipe()?;
         let (_source, mut states) =
-            Stream::open(properties(NAME, None), Some(input.clone())).await?;
+            Stream::open(properties(NAME, None, None), Some(input.clone())).await?;
         let mut first = consumer(64000).await?;
         wait_for_transition(&mut states, State::Streaming).await?;
         input.opened();
