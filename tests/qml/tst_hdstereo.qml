@@ -509,6 +509,27 @@ TestCase {
         compare(bridge.commands[2], ["first", "sessionHD", "1"])
     }
 
+    function test_other_widget_stops_after_our_forget_data() {
+        return [{tag: "reply first"}, {tag: "reply last"}]
+    }
+
+    function test_other_widget_stops_after_our_forget(data) {
+        const publish = (revision, rememberedHD, hdMic = "off") =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD, hdMic}))
+        const reply = () => bridge.replies[0]({value: "11"})
+        publish(10, "plain")
+        mic.forget("hdMic", 0)
+        publish(11, null)
+        if (data.tag === "reply first") reply()
+        // The newer save ends the opt-out even if HD has already stopped.
+        publish(12, "stereo", "opening")
+        publish(13, null)
+        if (data.tag === "reply last") reply()
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[1], ["first", "rememberHD", "2"])
+    }
+
     function test_other_widget_save_before_our_forget_data() {
         return [{tag: "reply first"}, {tag: "reply between"}, {tag: "reply last"}]
     }

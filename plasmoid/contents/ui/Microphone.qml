@@ -45,6 +45,7 @@ ColumnLayout {
     property double forgetRevision: 0
     property int pendingSaves: 0
     property double saveRevision: 0
+    property double observedSave: 0
     readonly property var rememberedHD: api.state.rememberedHD
     onRememberedHDChanged: settleRemembered()
     function settleRemembered() {
@@ -52,6 +53,8 @@ ColumnLayout {
         // Wait for the reply and ignore snapshots older than our choice.
         const revision = api.state.revision
         if (optedOut && revision) {
+            // A later stop can hide this save before Forget replies.
+            if (forgetting && rememberedHD) observedSave = revision
             if (forgetting || pendingSaves || revision <= saveRevision) return
             if (forgetRevision !== Infinity && revision < forgetRevision) return
         }
@@ -69,7 +72,7 @@ ColumnLayout {
         target: mic.api
         function onPickerSessionChanged() {
             mic.clearForget()
-            mic.pendingSaves = mic.saveRevision = 0
+            mic.pendingSaves = mic.saveRevision = mic.observedSave = 0
             mic.optedOut = mic.choosing = false
             options.close()
         }
@@ -286,6 +289,7 @@ ColumnLayout {
     // can reopen before the service publishes that change.
     function forget(command, value) {
         const id = ++forgetId
+        observedSave = 0
         rememberChoice = null
         optedOut = true
         forgetting = true
@@ -298,7 +302,8 @@ ColumnLayout {
             if (id !== forgetId) return
             forgetting = false
             // Another widget may have saved a mode while this reply was on its way.
-            if (done && published && rememberedHD && api.revision > published) optedOut = false
+            const saved = rememberedHD ? api.revision : observedSave
+            if (done && published && saved > published) optedOut = false
         })
     }
     SettingsButton {
