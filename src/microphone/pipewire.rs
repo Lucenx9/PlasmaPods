@@ -472,7 +472,8 @@ async fn drain(
 ) -> Result<()> {
     let now = Instant::now();
     let mut waiting = queued(output)?;
-    while let Some(pcm) = playout.next(waiting, now) {
+    while let Some(mut pcm) = playout.next(waiting, now) {
+        raise_voice(&mut pcm);
         timeout(STALL, output.write_all(&pcm))
             .await
             .context("PipeWire input stalled")?
@@ -482,6 +483,21 @@ async fn drain(
     }
     ensure!(admitted.elapsed() < STALL, "PipeWire input stalled");
     Ok(())
+}
+
+// Apply once, after clock correction and fades. No history or look-ahead
+// across a mute or a call boundary. Levels are in signed 16-bit sample units.
+fn raise_voice(pcm: &mut [u8]) {
+    const GAIN: f32 = 5.011_872; // +14 dB
+    const KNEE: f32 = 16_423.0; // -6 dBFS
+    const ROOM: f32 = 23_198.0 - KNEE; // leave 3 dB for resampling
+    for pair in pcm.as_chunks_mut::<2>().0 {
+        let raised = f32::from(i16::from_le_bytes(*pair)) * GAIN;
+        let excess = (raised.abs() - KNEE).max(0.0);
+        // Unity slope at the knee, tending smoothly to the ceiling.
+        let limited = raised.abs().min(KNEE) + ROOM * excess / (ROOM + excess);
+        *pair = (limited.copysign(raised).round() as i16).to_le_bytes();
+    }
 }
 
 async fn prepare<W: tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin>(
@@ -682,19 +698,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn hd_voice_is_louder_with_headroom_for_peaks() -> Result<()> {
+        let (mut tx, mut rx) = tokio::net::unix::pipe::pipe()?;
+        let mut now = Instant::now();
+        let mut audio = Playout::new(now);
+        let mut block = [0; BLOCK];
+        let levels = [0i16, 1000, -1000, 3200, 4000, 8000, i16::MAX, i16::MIN];
+        for (out, level) in block.chunks_exact_mut(2).rev().zip(levels) {
+            out.copy_from_slice(&level.to_le_bytes());
+        }
+        for _ in 0..16 {
+            audio.push(&block, 0, now);
+        }
+        drain(&mut tx, &mut audio, &mut now).await?;
+        rx.read_exact(&mut block).await?;
+        let mut heard = block
+            .rchunks_exact(2)
+            .map(|p| i16::from_le_bytes([p[0], p[1]]));
+        let [zero, positive, negative, low, middle, high, peak, trough] =
+            std::array::from_fn(|_| heard.next().unwrap());
+        assert_eq!([zero, positive, negative, low], [0, 5012, -5012, 16038]);
+        assert!(low < middle && middle < high && high < peak);
+        assert_eq!(middle, 18784); // just above the knee
+        assert!((22000..=23198).contains(&peak));
+        assert_eq!(trough, -peak);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn graph_reads_continue_while_the_producer_is_delayed() -> Result<()> {
         let (mut tx, rx) = tokio::net::unix::pipe::pipe()?;
         let mut admitted = Instant::now();
         let mut audio = Playout::new(admitted);
         for _ in 0..16 {
-            audio.push(&[32; BLOCK], 0, admitted);
+            audio.push(&[1; BLOCK], 0, admitted);
         }
         drain(&mut tx, &mut audio, &mut admitted).await?;
         // Four 512-frame reads at 48 kHz can fall in a 42 ms scheduling gap.
         for n in READS_48_KHZ {
             let mut chunk = vec![0; n];
             assert_eq!(rustix::io::read(&rx, &mut chunk[..])?, n);
-            assert_eq!(chunk[n - 1], 32);
+            assert_eq!(chunk[n - 1], 5); // high byte of 257 at +14 dB
         }
         Ok(())
     }

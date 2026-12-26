@@ -17,6 +17,12 @@ The AirPods send microphone audio only while at least one is worn, according to 
 
 The service never selects a default input. During a capture it [keeps playback awake](#playback-during-capture) with silence. After a capture it can briefly [restart playback](#playback-after-capture) on the AirPods. WirePlumber can still choose the source automatically, especially if it is the only input or was previously selected. The stop button is available as soon as the source is armed. If audio is missing or playback changes, turn off the microphone. Keep the system's normal audio configuration. Report the model and firmware without addresses, serials, recordings or packet dumps.
 
+## Voice level
+
+The HD input raises soft speech by 14 dB. After the boost, peaks above −6 dBFS bend gradually towards a ceiling of −3 dBFS to leave room for sample rate conversion. This happens once, just before sending each sample to PipeWire. It adds no delay to wait for future samples and keeps silence at zero. It also raises background noise. If you already turned up the input to compensate, check the level in your recording app.
+
+These are provisional software defaults from [Pods 1.0.12](https://github.com/superultrainc/pods/blob/05439c2a0493b8d24775ae30a600dd4965772fd8/crates/mic/src/level.rs). Tests cover synthetic samples. We have yet to measure speech on AirPods. PlasmaPods leaves the system input volume and the standard Bluetooth microphone alone.
+
 ## Muting
 
 While an app records from the HD input, one press on the stem mutes the microphone and the next one turns it back on. If you set a single press to end calls, a double press mutes instead. It then does not skip to the next track during a recording. Plasma shows each change on screen, even with **Show listening mode changes on screen** off, and the microphone icon in the panel changes. **Mute microphone** in **Settings → Audio and playback** does the same. Without a recording, the press keeps its usual action.
