@@ -274,7 +274,7 @@ impl Playout {
                 .first
                 .is_none_or(|t| now - t < Duration::from_millis(280))
             {
-                return self.silence(waiting, now - self.last);
+                return self.pad(waiting, now);
             }
             self.steady(now);
         }
@@ -283,7 +283,12 @@ impl Playout {
         {
             return Some(self.play(frame, waiting, now));
         }
+        self.pad(waiting, now)
+    }
+
+    fn pad(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
         self.silence(waiting, now - self.last)
+            .inspect(|pcm| self.count_padding(pcm.len()))
     }
 
     fn play(&mut self, frame: Frame, waiting: u64, now: Instant) -> Pcm {
@@ -320,7 +325,6 @@ impl Playout {
             return None;
         }
         self.silent_bytes += BLOCK;
-        self.count_padding(BLOCK);
         let mut silence = Zeroizing::new(vec![0; BLOCK]);
         // Never replay the old fade after the callback supplied silence.
         if large_read && waiting == 0 {

@@ -417,6 +417,8 @@ mod tests {
         let mut audio = Playout::new(start).with_capture(&capture);
         let padded = Cell::new(false);
         // Initial padding is not a gap in speech.
+        let initial = audio.next(0, start).unwrap();
+        output.write_all(&initial).await?;
         assert!(input.read(&mut [0; 2732], &padded));
         audio.push(&[1; BLOCK], 0, start);
         audio.next(0, start + Duration::from_millis(90)).unwrap();
@@ -426,13 +428,18 @@ mod tests {
         assert_eq!(silence.len(), BLOCK);
         output.write_all(&silence).await?;
         assert!(input.read(&mut [0; 2732], &padded));
+        // While priming again the worker tops up only the missing bytes.
+        let refill = audio.next(0, start + Duration::from_millis(120)).unwrap();
+        assert_eq!(refill.len(), 1536);
+        output.write_all(&refill).await?;
+        assert!(input.read(&mut [0; 1536], &padded));
         let tag = Tag {
             kind: Block::Decoded,
             mute: 0,
         };
         audio.push_decoded((&[1; BLOCK], tag), 0, start + Duration::from_millis(150));
         audio.next(0, start + Duration::from_millis(240)).unwrap();
-        assert_eq!(mic.stats.padded_samples.load(Ordering::Relaxed), 1366);
+        assert_eq!(mic.stats.padded_samples.load(Ordering::Relaxed), 1366 + 768);
         assert_eq!(mic.stats.rebufferings.load(Ordering::Relaxed), 1);
         Ok(())
     }
