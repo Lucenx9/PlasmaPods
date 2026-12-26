@@ -49,14 +49,20 @@ TestCase {
         tryCompare(findChild(mic, "micOptions"), "opened", true)
         findChild(mic, "hdMic").Accessible.pressAction()
         tryCompare(findChild(mic, "micOptions"), "visible", false)
-        verify(findChild(mic, "keepStereo").visible)
-        verify(findChild(mic, "plainHD").visible)
+        verify(!findChild(mic, "keepStereo") && !findChild(mic, "plainHD"))
+        const enable = findChild(mic, "enableHD")
+        verify(enable.visible && enable.enabled)
+        compare(enable.Accessible.name, bridge.translate("Enable HD"))
+        compare(enable.Accessible.role, Accessible.Button)
+        verify(enable.Accessible.description.includes("Bluetooth"))
         compare(bridge.commands, [])
+        enable.Accessible.pressAction()
+        compare(bridge.commands, [["first", "rememberHD", "2"]])
     }
 
     function test_startup_timeout_data() {
-        return [{tag: "saved", language: 1, saved: "stereo", message: "waiting for audio", button: "keepStereo"},
-                {tag: "session", language: 2, saved: null, message: "in attesa dell’audio", button: "plainHD"}]
+        return [{tag: "saved", language: 1, saved: "stereo", message: "waiting for audio"},
+                {tag: "session", language: 2, saved: null, message: "in attesa dell’audio"}]
     }
 
     function test_startup_timeout(data) {
@@ -82,8 +88,8 @@ TestCase {
         compare(bridge.commands, [])
         verify(waitForPolish(mic))
         if (!data.saved) mouseClick(remember)
-        mouseClick(findChild(mic, data.button))
-        compare(bridge.commands, [data.saved ? ["first", "rememberHD", "2"] : ["first", "sessionHD", "1"]])
+        mouseClick(findChild(mic, "enableHD"))
+        compare(bridge.commands, [["first", data.saved ? "rememberHD" : "sessionHD", "2"]])
         bridge.publish(test, Object.assign({}, state, {hdMic: "active"}))
         verify(!retry.visible && bridge.capturing)
         bridge.publish(test, state)
@@ -310,7 +316,7 @@ TestCase {
         bridge.publish(test, Object.assign({}, bridge.state, {device: {model: model, settings: {microphone: 0}}}))
         compare(mic.sides, data.sides)
         chooseHD()
-        const choice = findChild(mic, "keepStereo")
+        const choice = findChild(mic, "enableHD")
         tryVerify(() => choice.visible && choice.enabled)
         verify(waitForPolish(mic))
         mouseClick(choice)
@@ -338,15 +344,18 @@ TestCase {
     }
 
     function test_consent_data() {
-        return [{tag: "stereo", button: "keepStereo", mode: 2},
-                {tag: "plain", button: "plainHD", mode: 1}]
+        return [{tag: "new", saved: null, mode: 2},
+                {tag: "stereo", saved: "stereo", mode: 2},
+                {tag: "plain", saved: "plain", mode: 1}]
     }
 
     function test_consent(data) {
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: data.saved}))
         chooseHD()
         compare(bridge.commands.length, 0)
-        const choice = findChild(mic, data.button)
-        tryVerify(() => choice.visible && choice.enabled)
+        const choice = findChild(mic, "enableHD")
+        verify(!!choice && choice.visible && choice.enabled)
+        compare(choice.Accessible.description.includes("Bluetooth"), data.mode === 2)
         mouseClick(findChild(mic, "rememberHD"))
         mouseClick(choice)
         compare(bridge.commands, [["first", "sessionHD", String(data.mode)]])
@@ -358,13 +367,14 @@ TestCase {
     }
 
     function test_keep_available(data) {
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: data.saved}))
         chooseHD()
         // One explicit activation is enough for later connections too.
         const remember = findChild(mic, "rememberHD")
         verify(remember && remember.visible && remember.enabledValue)
-        mouseClick(findChild(mic, data.button))
+        mouseClick(findChild(mic, "enableHD"))
         compare(bridge.commands, [["first", "rememberHD", String(data.mode)]])
-        bridge.publish(test, Object.assign({}, bridge.state, {hdMic: "active", rememberedHD: data.tag}))
+        bridge.publish(test, Object.assign({}, bridge.state, {hdMic: "active", rememberedHD: data.mode === 2 ? "stereo" : "plain"}))
         verify(bridge.capturing)
         bridge.publish(test, Object.assign({}, bridge.state, {hdMic: "ready"}))
         verify(!bridge.capturing && bridge.micEnabled)
@@ -382,7 +392,7 @@ TestCase {
         const remember = findChild(mic, "rememberHD")
         tryVerify(() => remember.visible)
         verify(remember.enabledValue)
-        mouseClick(findChild(mic, "keepStereo"))
+        mouseClick(findChild(mic, "enableHD"))
         compare(bridge.commands, [["first", "rememberHD", "2"]])
     }
 
@@ -396,14 +406,14 @@ TestCase {
         const remember = findChild(mic, "rememberHD")
         verify(remember.enabledValue)
         mouseClick(remember)
-        mouseClick(findChild(mic, "keepStereo"))
-        compare(bridge.commands, [["first", "sessionHD", "2"]])
+        mouseClick(findChild(mic, "enableHD"))
+        compare(bridge.commands, [["first", "sessionHD", "1"]])
 
         // Reopen before the service publishes the new preference.
         chooseHD()
         if (data.tag !== "pending") bridge.replies[0](data.tag === "accepted" ? {value: "2"} : failure)
         compare(remember.enabledValue, data.tag === "rejected")
-        mouseClick(findChild(mic, "plainHD"))
+        mouseClick(findChild(mic, "enableHD"))
         compare(bridge.commands[1], ["first", data.tag === "rejected" ? "rememberHD" : "sessionHD", "1"])
     }
 
@@ -427,8 +437,8 @@ TestCase {
             mouseClick(forget)
         }
         verify(!remember.enabledValue)
-        mouseClick(findChild(mic, "keepStereo"))
-        compare(bridge.commands[bridge.commands.length - 1], ["first", "sessionHD", "2"])
+        mouseClick(findChild(mic, "enableHD"))
+        compare(bridge.commands[bridge.commands.length - 1], ["first", "sessionHD", "1"])
     }
 
     function test_forget_clears_remember_in_open_chooser() {
@@ -443,7 +453,7 @@ TestCase {
         compare(bridge.commands, [["first", "hdMic", "0"]])
         // Enabling before the daemon publishes the change must not save it again.
         verify(!remember.enabledValue)
-        mouseClick(findChild(mic, "plainHD"))
+        mouseClick(findChild(mic, "enableHD"))
         compare(bridge.commands[1], ["first", "sessionHD", "1"])
         bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: null}))
         verify(!remember.enabledValue)
@@ -472,7 +482,7 @@ TestCase {
         tryVerify(() => remember.visible && !remember.enabledValue)
         const current = data.tag === "current"
         bridge.replies[current ? 1 : 0](failure)
-        mouseClick(findChild(mic, "plainHD"))
+        mouseClick(findChild(mic, "enableHD"))
         compare(bridge.commands[2], [pair, current ? "rememberHD" : "sessionHD", "1"])
     }
 
@@ -490,12 +500,12 @@ TestCase {
         chooseHD()
         const save = data.tag === "rejected-save" || data.tag === "save-before-reply"
         if (save) mouseClick(findChild(mic, "rememberHD"))
-        mouseClick(findChild(mic, "plainHD"))
+        mouseClick(findChild(mic, "enableHD"))
         compare(bridge.commands[1], ["first", save ? "rememberHD" : "sessionHD", "1"])
         bridge.replies[1](failure)
         if (data.tag === "late-success") bridge.replies[0]({value: "12"})
         chooseHD()
-        mouseClick(findChild(mic, "plainHD"))
+        mouseClick(findChild(mic, "enableHD"))
         compare(bridge.commands[2], ["first", "sessionHD", "1"])
     }
 
@@ -529,17 +539,17 @@ TestCase {
         publish(10, null)
         const remember = findChild(mic, "rememberHD")
         mic.choosing = true
-        mic.start(mic.plainMode)
+        mic.start()
         bridge.replies[0]({value: "12"})
         mic.choosing = true
         remember.change(false)
-        mic.start(mic.plainMode)
-        compare(bridge.commands, [["first", "rememberHD", "1"], ["first", "sessionHD", "1"]])
+        mic.start()
+        compare(bridge.commands, [["first", "rememberHD", "2"], ["first", "sessionHD", "2"]])
         // The first save can arrive before or after the reply to the opt-out.
-        publish(12, "plain")
+        publish(12, "stereo")
         verify(!remember.enabledValue)
         bridge.replies[1]({value: "14"})
-        publish(13, "plain")
+        publish(13, "stereo")
         verify(!remember.enabledValue)
         publish(14, null)
         verify(!remember.enabledValue)
@@ -553,11 +563,11 @@ TestCase {
     function test_save_reply_after_a_newer_change(data) {
         const publish = (revision, rememberedHD, current = "first") =>
             bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD, current}))
-        publish(10, "plain")
+        publish(10, null)
         mic.choosing = true
-        mic.start(mic.stereoMode)
+        mic.start()
         const pair = data.tag === "pair" ? "second" : "first"
-        publish(10, "plain", pair)
+        publish(10, null, pair)
         mic.forget("hdMic", 0)
         bridge.replies[1]({value: "12"})
         bridge.replies[0]({value: data.saved})
@@ -595,7 +605,7 @@ TestCase {
         bridge.replies[0]({value: "ok"})
         mic.choosing = true
         remember.change(true)
-        mic.start(mic.plainMode)
+        mic.start()
         mic.forget("hdMic", 0)
         bridge.replies[2](failure)
         bridge.replies[1]({value: "ok"})
@@ -607,7 +617,7 @@ TestCase {
         bridge.publish(test, Object.assign({}, bridge.state, {revision: undefined, rememberedHD: "plain"}))
         const remember = findChild(mic, "rememberHD")
         mic.choosing = true
-        mic.start(mic.stereoMode)
+        mic.start()
         mic.forget("hdMic", 0)
         bridge.replies[1]({value: "ok"})
         bridge.replies[0]({value: "ok"})
@@ -621,25 +631,26 @@ TestCase {
         bridge.publish(test, Object.assign({}, bridge.state, {revision: undefined, rememberedHD: "plain"}))
         const remember = findChild(mic, "rememberHD")
         mic.choosing = true
-        mic.start(mic.plainMode)
+        mic.start()
         mic.forget("hdMic", 0)
         mic.choosing = true
         remember.change(true)
-        mic.start(mic.stereoMode)
+        mic.start()
         compare(bridge.commands.map(command => command[1]), ["rememberHD", "hdMic", "rememberHD"])
         for (const index of [2, 0, 1]) bridge.replies[index]({value: "ok"})
         verify(remember.enabledValue)
     }
 
-    // Beta 5 has no revision and can crash WirePlumber 0.5.21 or earlier when HD
-    // keeps stereo. Remembering that would repeat the crash at each reconnect.
+    // Beta 5 has no revision and lacks the WirePlumber version check.
     function test_legacy_service_asks_before_remembering() {
         bridge.publish(test, Object.assign({}, bridge.state, {revision: undefined}))
         const remember = findChild(mic, "rememberHD")
         mic.choosing = true
         verify(!remember.enabledValue)
-        mic.start(mic.stereoMode)
-        compare(bridge.commands, [["first", "sessionHD", "2"]])
+        const enable = findChild(mic, "enableHD")
+        verify(!!enable && enable.visible && !enable.Accessible.description.includes("Bluetooth"))
+        enable.Accessible.pressAction()
+        compare(bridge.commands, [["first", "sessionHD", "1"]])
         bridge.publish(test, Object.assign({}, bridge.state, {revision: 10}))
         mic.choosing = true
         mic.optedOut = false
@@ -656,7 +667,7 @@ TestCase {
         const remember = findChild(mic, "rememberHD")
         tryVerify(() => remember.visible)
         verify(!remember.enabledValue)
-        mouseClick(findChild(mic, "plainHD"))
+        mouseClick(findChild(mic, "enableHD"))
         compare(bridge.commands[1], ["first", "sessionHD", "1"])
         // Still before the update: a session choice must not bring it back.
         const menu = findChild(mic, "micOptions")
@@ -686,7 +697,7 @@ TestCase {
         tryVerify(() => remember.visible)
         verify(remember.enabledValue)
         mouseClick(remember)
-        mouseClick(findChild(mic, "keepStereo"))
+        mouseClick(findChild(mic, "enableHD"))
         compare(bridge.commands, [["second", "sessionHD", "2"]])
     }
 
@@ -702,12 +713,12 @@ TestCase {
         compare(option.Accessible.role, Accessible.CheckBox)
         option.Accessible.toggleAction()
         compare(bridge.commands, [["first", "hdMicDictation", "1"]])
-        verify(!findChild(mic, "keepStereo").enabled && !findChild(mic, "plainHD").enabled)
+        verify(!findChild(mic, "enableHD").enabled)
         bridge.replies[0]({value:"12"})
         publish({revision: 11})
         verify(option.Accessible.checked)
         publish({revision: 12, hdMicDictation: true})
-        verify(findChild(mic, "keepStereo").enabled)
+        verify(findChild(mic, "enableHD").enabled)
         option.Accessible.toggleAction()
         compare(bridge.commands[1], ["first", "hdMicDictation", "0"])
         publish({revision: 1})
@@ -735,12 +746,12 @@ TestCase {
         compare(option.Accessible.role, Accessible.CheckBox)
         option.Accessible.toggleAction()
         compare(bridge.commands, [["first", "hdMicDefault", "1"]])
-        verify(!findChild(mic, "keepStereo").enabled && !findChild(mic, "plainHD").enabled)
+        verify(!findChild(mic, "enableHD").enabled)
         bridge.replies[0]({value:"12"})
         publish({revision: 11})
         verify(option.Accessible.checked)
         publish({revision: 12, hdMicDefault: true})
-        verify(findChild(mic, "keepStereo").enabled)
+        verify(findChild(mic, "enableHD").enabled)
         option.Accessible.toggleAction()
         compare(bridge.commands[1], ["first", "hdMicDefault", "0"])
         publish({revision: 1})
@@ -755,7 +766,7 @@ TestCase {
         verify(!option.visible && findChild(mic, "hdDefaultWarning").visible)
         publish({revision: 4, hdMic: "failed", hdMicDefaultFailed: undefined})
         verify(!findChild(mic, "hdDefaultWarning").visible)
-        compare(findChild(mic, "micStatus").text, bridge.translate("HD unavailable. Check PipeWire or try HD with system headset switching."))
+        compare(findChild(mic, "micStatus").text, bridge.translate("HD unavailable. Check PipeWire."))
         publish({revision: 5, hdMic: "off"})
         chooseHD()
         verify(option.Accessible.checked)
@@ -859,15 +870,15 @@ TestCase {
 
     // A late reply can change the switch between press and release.
     function test_press_keeps_its_remember_choice_data() {
-        return [{tag: "stereo", button: "keepStereo"}, {tag: "plain", button: "plainHD"}]
+        return [{tag: "stereo"}, {tag: "plain"}]
     }
 
     function test_press_keeps_its_remember_choice(data) {
-        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "plain"}))
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: data.tag}))
         mic.forget("hdMic", 0)
         mic.choosing = true
         const remember = findChild(mic, "rememberHD")
-        const button = findChild(mic, data.button)
+        const button = findChild(mic, "enableHD")
         verify(!remember.enabledValue)
         verify(waitForPolish(mic))
         mousePress(button)
@@ -877,6 +888,21 @@ TestCase {
         mouseRelease(button)
         compare(bridge.commands, [["first", "hdMic", "0"]])
         verify(button.enabled)
+    }
+
+    function test_held_enable_cannot_grant_new_stereo_permission() {
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "plain"}))
+        chooseHD()
+        const button = findChild(mic, "enableHD")
+        verify(!!button && button.visible)
+        mousePress(button)
+        verify(button.pressed)
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 2, rememberedHD: null}))
+        mouseRelease(button)
+        compare(bridge.commands, [])
+        verify(button.enabled && button.Accessible.description.includes("Bluetooth"))
+        mouseClick(button)
+        compare(bridge.commands, [["first", "rememberHD", "2"]])
     }
 
     // A default must not undo an opt-out the user just made.
@@ -890,7 +916,7 @@ TestCase {
             mic.choosing = true
             verify(remember.enabledValue)
             remember.change(false)
-            mic.start(mic.plainMode)
+            mic.start()
         }
         bridge.replies[0]({value: "ok"})
         bridge.publish(test, Object.assign({}, ready, {rememberedHD: null, hdMic: "active"}))
@@ -902,11 +928,11 @@ TestCase {
             mic.choosing = true
             verify(!remember.enabledValue, "a failed save undid the opt-out")
             remember.change(true)
-            mic.start(mic.plainMode)
-            compare(bridge.commands[bridge.commands.length - 1], ["first", "rememberHD", "1"])
+            mic.start()
+            compare(bridge.commands[bridge.commands.length - 1], ["first", "rememberHD", "2"])
             bridge.replies[bridge.replies.length - 1](reply)
         }
-        bridge.publish(test, Object.assign({}, ready, {rememberedHD: "plain", hdMic: "active"}))
+        bridge.publish(test, Object.assign({}, ready, {rememberedHD: "stereo", hdMic: "active"}))
         bridge.publish(test, Object.assign({}, ready, {rememberedHD: null, hdMic: "off"}))
         mic.choosing = true
         verify(remember.enabledValue)
@@ -964,7 +990,7 @@ TestCase {
 
     function test_change_pair() {
         chooseHD()
-        const choice = findChild(mic, "keepStereo")
+        const choice = findChild(mic, "enableHD")
         tryVerify(() => choice.visible)
         const remember = findChild(mic, "rememberHD")
         mouseClick(remember)

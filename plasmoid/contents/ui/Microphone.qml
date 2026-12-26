@@ -25,15 +25,15 @@ ColumnLayout {
         title: mic.api.translate("Microphone")
     }
     property bool choosing: false
-    readonly property int plainMode: 1
-    readonly property int stereoMode: 2
+    // Keep an existing opt-out. Services without revisions lack the
+    // WirePlumber version check, so leave switching to the system there.
+    readonly property bool keepStereo: api.revision > 0 && rememberedHD !== "plain"
     // A reply to Forget can arrive after the user edits the open chooser.
     property var rememberChoice: null
     // Like picking an input on a Mac, enabling HD holds for later connections.
     // Forgetting the choice, or enabling HD without it, turns the default off until
     // a choice is saved again or the control session changes. Turning HD off does not.
-    // Services without a revision can crash WirePlumber when HD keeps stereo, so
-    // remembering stays off until chosen. Each reconnect would repeat the crash.
+    // Keep remembering opt-in on older services.
     property bool optedOut: false
     readonly property bool remember: rememberChoice
         ?? (rememberedHD ? !forgetting && api.revision >= forgetRevision : api.revision > 0 && !optedOut)
@@ -176,11 +176,15 @@ ColumnLayout {
         enabled: visible
         Layout.fillWidth: true
         QQC.Label {
+            id: switching
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: mic.api.translate("Keep stereo? While HD is on, WirePlumber may pause automatic switching to hands-free mode for all Bluetooth headsets. Your default input may change.")
+            text: mic.keepStereo
+                ? mic.api.translate("To keep stereo while HD is on, PlasmaPods may pause automatic hands-free switching for all Bluetooth headsets. Your default input may change.")
+                : mic.api.translate("The system manages automatic switching to hands-free mode.")
         }
         QQC.Label {
+            id: availability
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: mic.api.translate("HD stays available between calls. Apps can start capture whenever they use this input. Turn off HD to remove it and forget your choice.")
@@ -214,21 +218,15 @@ ColumnLayout {
             explanation: mic.api.translate("Experimental. Saved immediately for these AirPods. Dictation may include audio from just before recording. Uses regular HD if unavailable.")
         }
         SettingsButton {
-            objectName: "keepStereo"
+            objectName: "enableHD"
             api: mic.api
             enabled: !defaultInput.sending && !dictation.sending
-            title: mic.api.translate("Enable HD and keep stereo")
-            target: String(mic.remember) + String(defaultInput.enabledValue) + String(dictation.enabledValue)
-            onClicked: mic.start(mic.stereoMode)
-        }
-        SettingsButton {
-            objectName: "plainHD"
-            api: mic.api
-            enabled: !defaultInput.sending && !dictation.sending
-            title: defaultInput.enabledValue ? mic.api.translate("Enable HD with system headset switching")
-                                             : mic.api.translate("Enable HD without changes")
-            target: String(mic.remember) + String(defaultInput.enabledValue) + String(dictation.enabledValue)
-            onClicked: mic.start(mic.plainMode)
+            title: mic.api.translate("Enable HD")
+            Accessible.role: Accessible.Button
+            Accessible.description: switching.text + " " + availability.text
+            Accessible.onPressAction: if (visible && enabled) clicked()
+            target: String(mic.keepStereo) + String(mic.remember) + String(defaultInput.enabledValue) + String(dictation.enabledValue)
+            onClicked: mic.start()
         }
         SettingsButton {
             objectName: "cancelHD"
@@ -237,8 +235,9 @@ ColumnLayout {
             onClicked: mic.choosing = false
         }
     }
-    function start(mode) {
-        if (!visible || !choosing || !phase || enabledHD || defaultInput.sending) return
+    function start() {
+        if (!visible || !choosing || !phase || enabledHD || defaultInput.sending || dictation.sending) return
+        const mode = keepStereo ? 2 : 1
         const persist = remember
         choosing = false
         if (persist) {
@@ -307,10 +306,8 @@ ColumnLayout {
                 if (mic.noAudio)
                     return mic.api.translate("HD timed out waiting for audio. Retry HD or select the standard Bluetooth microphone in your app.")
                 if (mic.api.state.hdMicKeepOn === undefined && mic.api.state.hdMicDefault === undefined)
-                    return mic.api.translate("HD unavailable. Check PipeWire or try HD without changes. Older services may also need FFmpeg.")
-                return mic.api.state.hdMicDefault === true
-                    ? mic.api.translate("HD unavailable. Check PipeWire or try HD with system headset switching.")
-                    : mic.api.translate("HD unavailable. Check PipeWire or try HD without changes.")
+                    return mic.api.translate("HD unavailable. Check PipeWire. Older services may also need FFmpeg.")
+                return mic.api.translate("HD unavailable. Check PipeWire.")
             default: return ""
             }
         }
