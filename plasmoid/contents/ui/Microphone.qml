@@ -245,7 +245,8 @@ ColumnLayout {
             const session = api.pickerSession
             api.send("rememberHD", mode, (done, published) => {
                 // Without revisions, a Forget accepted meanwhile is the newer request.
-                const older = published ? published < forgetRevision : previous < acceptedForget
+                const older = published && forgetRevision !== Infinity
+                    ? published < forgetRevision : previous < acceptedForget
                 if (!done || session !== api.pickerSession || older) return
                 // A newer Forget still counts, but not the ones before this save.
                 if (previous === forgetId) optedOut = forgetting = false
@@ -268,12 +269,19 @@ ColumnLayout {
         rememberChoice = null
         optedOut = true
         forgetting = true
-        api.send(command, value, (done, published) => {
-            if (done) acceptedForget = Math.max(acceptedForget, id)
+        api.send(command, value, (done, published, error) => {
+            // A failed settings write still clears HD for this connection.
+            const applied = done || error === "Could not save settings"
+            if (applied) acceptedForget = Math.max(acceptedForget, id)
             if (id <= clearedThrough) return
-            // A rejected retry cannot undo an accepted opt-out. Older services
-            // reply without a revision, so wait for rememberedHD to clear.
-            if (done && (published || rememberedHD)) forgetRevision = Math.max(forgetRevision, published || Infinity)
+            // Compare revisions when both are known. A failed save or an older
+            // service has no revision, so only a later request can supersede it.
+            if (applied && (published || rememberedHD)) {
+                if (published && forgetRevision !== Infinity)
+                    forgetRevision = Math.max(forgetRevision, published)
+                else if (id === acceptedForget)
+                    forgetRevision = published || Infinity
+            }
             if (id !== forgetId) return
             forgetting = false
             // Another widget may have saved a mode while this reply was on its way.
