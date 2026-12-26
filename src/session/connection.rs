@@ -945,6 +945,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn audio_left_unread_by_a_slow_request_stays_muted() -> Result<()> {
+        let Some((_bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+        let (link, peer) = Link::local(device)?;
+        let microphone = crate::microphone::Microphone::default();
+        let mute = &microphone.mute;
+        let mut frame = [0; 1024];
+        let battery = [4, 0, 4, 0, 4, 0, 0];
+        peer.send(&battery)?;
+        let read = microphone.input().control(&link, &mut frame).await?;
+        assert_eq!(read, Some(battery.len()));
+
+        mute.set(true);
+        let wait = Duration::from_millis(20);
+        let idle = timeout(wait, microphone.input().control(&link, &mut frame)).await;
+        assert!(idle.is_err());
+        assert_eq!(mute.arriving(), 1);
+        // The words arrive while another request keeps the session busy.
+        peer.send(&[4, 0, 4, 0, 0x58, 0, 1, 0])?;
+        peer.send(&battery)?;
+        tokio::time::sleep(wait).await;
+        mute.set(false);
+        let read = microphone.input().control(&link, &mut frame).await?;
+        assert_eq!(read, Some(battery.len()), "control frames still arrive");
+        assert_eq!(mute.arriving(), 1);
+        let idle = timeout(wait, microphone.input().control(&link, &mut frame)).await;
+        assert!(idle.is_err());
+        assert_eq!(mute.arriving(), 2);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn allowing_off_keeps_a_failed_cycle_that_excludes_off() -> Result<()> {
         let Some((bus, session)) = isolated_bluez().await? else {
             return Ok(());

@@ -383,9 +383,10 @@ async fn transfer(
             let (waiting, now) = (queued(output)?, Instant::now());
             let mute = capture.mute.changes();
             playout.set_mute(mute);
+            // Without a tag nobody knows when it was said.
             let tag = tags.try_recv().unwrap_or(Tag {
                 repeat: false,
-                mute,
+                mute: u64::MAX,
             });
             if !playout.push_decoded((&block, tag), waiting, now) {
                 // Do not add silence before the voice that follows.

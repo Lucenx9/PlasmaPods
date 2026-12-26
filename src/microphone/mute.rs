@@ -16,6 +16,8 @@ const SAME_PRESS: Duration = Duration::from_millis(350);
 struct State {
     // Odd while muted.
     changes: u64,
+    // The count for audio read from the link.
+    arriving: u64,
     closed: Option<Instant>,
     pressed: Option<Instant>,
     /// Exists while muted, so that a restart does not unmute a call.
@@ -50,6 +52,7 @@ impl Mute {
     pub fn restored(marker: PathBuf) -> Self {
         Self(Arc::new(Mutex::new(State {
             changes: marker.exists().into(),
+            arriving: 0,
             closed: Some(Instant::now()),
             pressed: None,
             marker: Some(marker),
@@ -80,6 +83,16 @@ impl Mute {
             let muted = !state.muted();
             state.change(muted);
         }
+    }
+
+    pub fn arriving(&self) -> u64 {
+        self.state().arriving
+    }
+
+    /// Nothing is left to read, so what comes next was said after the last change.
+    pub fn caught_up(&self) {
+        let mut state = self.state();
+        state.arriving = state.changes;
     }
 
     /// The app stopped reading.

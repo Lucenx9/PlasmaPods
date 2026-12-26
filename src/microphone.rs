@@ -576,7 +576,16 @@ pub struct Input {
 impl Input {
     pub async fn control(self, link: &Link, frame: &mut [u8]) -> Result<Option<usize>> {
         loop {
-            let n = link.receive(frame).await?;
+            // A slow request can leave audio from before an unmute unread.
+            let drained = async {
+                self.mute.caught_up();
+                std::future::pending().await
+            };
+            let n = tokio::select! {
+                biased;
+                n = link.receive(frame) => n?,
+                n = drained => n,
+            };
             if !self.audio(&frame[..n]) {
                 return Ok(Some(n));
             }
@@ -607,7 +616,7 @@ impl Input {
             return true;
         };
         // Never delay control messages for a stalled decoder.
-        let sent = input.try_send(Packet::new(packet.to_vec(), self.mute.changes()));
+        let sent = input.try_send(Packet::new(packet.to_vec(), self.mute.arriving()));
         if let Some(stats) = &self.startup {
             stats.audio.fetch_add(1, Relaxed);
             stats.dropped.fetch_add(u64::from(sent.is_err()), Relaxed);
@@ -733,12 +742,16 @@ mod tests {
     async fn a_packet_remembers_whether_it_arrived_muted() {
         let (mut mic, mut packets) = armed();
         mic.advance(Phase::Starting, &Radio::default()).await;
-        // Muting does not wait for the read in progress.
         let input = mic.input();
-        for (muted, changes) in [(false, 0), (true, 1), (true, 1), (false, 2)] {
-            mic.mute.set(muted);
+        let mut arrive = || {
             assert!(input.audio(&framing::AUDIO));
-            assert_eq!(packets.try_recv().unwrap().mute, changes);
+            packets.try_recv().unwrap().mute
+        };
+        for (muted, before, after) in [(false, 0, 0), (true, 0, 1), (true, 1, 1), (false, 1, 2)] {
+            mic.mute.set(muted);
+            assert_eq!(arrive(), before, "read late");
+            mic.mute.caught_up();
+            assert_eq!(arrive(), after);
         }
     }
 
