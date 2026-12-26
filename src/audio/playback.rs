@@ -1,4 +1,4 @@
-use super::{Sink, pactl, remote_player};
+use super::{SILENCE, Sink, pactl, remote_player};
 use anyhow::Result;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -174,9 +174,10 @@ impl Players {
 }
 
 pub async fn streams() -> Result<Vec<Value>> {
-    Ok(serde_json::from_slice(
-        &pactl(&["--format=json", "list", "sink-inputs"]).await?,
-    )?)
+    let data = pactl(&["--format=json", "list", "sink-inputs"]).await?;
+    let mut streams: Vec<Value> = serde_json::from_slice(&data)?;
+    streams.retain(|stream| stream["properties"]["node.name"] != SILENCE);
+    Ok(streams)
 }
 
 async fn transport<'a>(bus: &'a Connection, owner: &'a str) -> zbus::Result<Proxy<'a>> {
