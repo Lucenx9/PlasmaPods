@@ -20,7 +20,18 @@ use tokio::{
 };
 use zeroize::Zeroizing;
 
-type Packet = Zeroizing<Vec<u8>>;
+pub struct Packet {
+    audio: Zeroizing<Vec<u8>>,
+    // The changes to the mute when it arrived.
+    mute: u64,
+}
+
+impl Packet {
+    fn new(audio: Vec<u8>, mute: u64) -> Self {
+        let audio = Zeroizing::new(audio);
+        Self { audio, mute }
+    }
+}
 // Each reader gets its own START acknowledgement. None means it has left.
 type Demand = Option<Arc<Notify>>;
 
@@ -350,6 +361,7 @@ impl Microphone {
     pub fn input(&self) -> Input {
         Input {
             startup: self.startup.clone(),
+            mute: self.mute.clone(),
             sender: self
                 .worker
                 .as_ref()
@@ -535,6 +547,7 @@ impl std::fmt::Display for StartupPackets {
 // cancels the pending read before this sender can be used again.
 pub struct Input {
     sender: Option<mpsc::Sender<Packet>>,
+    mute: Mute,
     startup: Option<Arc<StartupPackets>>,
     recover: bool,
 }
@@ -573,7 +586,7 @@ impl Input {
             return true;
         };
         // Never delay control messages for a stalled decoder.
-        let sent = input.try_send(Zeroizing::new(packet.to_vec()));
+        let sent = input.try_send(Packet::new(packet.to_vec(), self.mute.changes()));
         if let Some(stats) = &self.startup {
             stats.audio.fetch_add(1, Relaxed);
             stats.dropped.fetch_add(u64::from(sent.is_err()), Relaxed);
@@ -693,6 +706,19 @@ mod tests {
         mic.advance(Phase::NoAudio, &radio).await;
         assert_eq!(mic.phase, Some(Phase::NoAudio));
         assert_eq!(*radio.sent.borrow(), [START, STOP]);
+    }
+
+    #[tokio::test]
+    async fn a_packet_remembers_whether_it_arrived_muted() {
+        let (mut mic, mut packets) = armed();
+        mic.advance(Phase::Starting, &Radio::default()).await;
+        // Muting does not wait for the read in progress.
+        let input = mic.input();
+        for (muted, changes) in [(false, 0), (true, 1), (true, 1), (false, 2)] {
+            mic.mute.set(muted);
+            assert!(input.audio(&framing::AUDIO));
+            assert_eq!(packets.try_recv().unwrap().mute, changes);
+        }
     }
 
     #[tokio::test]

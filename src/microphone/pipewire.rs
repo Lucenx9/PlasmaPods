@@ -1,8 +1,13 @@
 //! One virtual input per explicit request. No profile switches, output nodes,
 //! disk buffers, or changes to the default input. All child pipes are private.
+mod losses;
 mod playout;
-use super::{Demand, Packet, Phase, framing, mute::Mute};
+use super::{
+    Demand, Packet, Phase, framing,
+    mute::{self, Mute},
+};
 use anyhow::{Context, Result, bail, ensure};
+use losses::Losses;
 use playout::Playout;
 use std::{process::Stdio, sync::Arc, time::Instant};
 use tokio::{
@@ -330,6 +335,8 @@ async fn transfer(
     let mut start = capture.demand.as_ref().map(|_| Arc::<Notify>::default());
     let request = capture.demand.as_ref().zip(start.clone());
     let unworn = capture.unworn.clone();
+    // The decoder returns one block for each unit, in order.
+    let (tagged, mut tags) = mpsc::unbounded_channel();
     let pump = async {
         let mut block = Zeroizing::new([0; BLOCK]);
         let mut playout = Playout::new(Instant::now());
@@ -351,7 +358,7 @@ async fn transfer(
                             break;
                         }
                         _ = tick.tick() => {
-                            playout.set_muted(capture.mute.get());
+                            playout.set_mute(capture.mute.changes());
                             drain(output, &mut playout, &mut admitted).await?;
                         }
                     }
@@ -359,8 +366,17 @@ async fn transfer(
             }
             let first = !decoded;
             decoded = true;
-            playout.set_muted(capture.mute.get());
-            playout.push(&block, queued(output)?, Instant::now());
+            let (waiting, now) = (queued(output)?, Instant::now());
+            let mute = capture.mute.changes();
+            playout.set_mute(mute);
+            let tag = tags.try_recv().unwrap_or(Tag {
+                repeat: false,
+                mute,
+            });
+            if !playout.push_decoded((&block, tag), waiting, now) {
+                // Do not add silence before the voice that follows.
+                continue;
+            }
             drain(output, &mut playout, &mut admitted).await?;
             if first {
                 capture.can_retry = true;
@@ -370,7 +386,7 @@ async fn transfer(
     };
     let feed = async {
         let input = prepare(input, packets, events, request).await?;
-        send_frames(input, packets, units_sent.insert(0)).await
+        send_frames(input, packets, &tagged, units_sent.insert(0)).await
     };
     let result = tokio::select! {
         result = pump => result,
@@ -489,24 +505,54 @@ async fn prepare<W: tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin>(
     Ok(input)
 }
 
+// Goes around the decoder with each unit.
+struct Tag {
+    repeat: bool,
+    // The changes to the mute when its packet arrived.
+    mute: u64,
+}
+
+// A unit's length is one byte. The FLV tag around it adds 17.
+const LONGEST_FRAME: usize = 255 + 17;
+
 async fn send_frames(
     mut input: impl tokio::io::AsyncWrite + Unpin,
     packets: &mut Packets,
+    tagged: &mpsc::UnboundedSender<Tag>,
     units_sent: &mut u64,
 ) -> Result<()> {
     let mut data = Zeroizing::new(Vec::new());
     let mut index = 0;
+    let mut losses = Losses::default();
+    let mut mute = 0;
     while let Some(packet) = packets.recv().await {
-        let units = framing::units(&packet).context("Malformed audio")?;
-        for unit in units {
+        if packet.mute != mute {
+            // A repeat must not bring back what was said before the change.
+            mute = packet.mute;
+            losses.forget();
+        }
+        let units = framing::units(&packet.audio).context("Malformed audio")?;
+        let (last, times) = losses.before(&units);
+        // Growing the buffer later would leave voice behind in the old one.
+        data.reserve((times + units.len()) * LONGEST_FRAME);
+        let repeats = std::iter::repeat_n(&last[..], times);
+        for unit in repeats.chain(units.iter().map(|(_, unit)| *unit)) {
             framing::frame(&mut *data, index, unit)?;
             index += 1;
+        }
+        for unit in 0..times + units.len() {
+            let _ = tagged.send(Tag {
+                repeat: unit < times,
+                mute,
+            });
         }
         input
             .write_all(&data)
             .await
             .context("Decoder input closed")?;
-        *units_sent = index;
+        losses.units += units.len();
+        losses.repeats += times;
+        *units_sent += (times + units.len()) as u64;
         data.zeroize();
     }
     Ok(())
@@ -584,7 +630,7 @@ mod tests {
         let feed = async {
             let request = Some((&demand, Arc::default()));
             let input = prepare(input, &mut packets, &events, request).await?;
-            send_frames(input, &mut packets, &mut 0).await
+            send_frames(input, &mut packets, &mpsc::unbounded_channel().0, &mut 0).await
         };
         timeout(Duration::from_secs(1), async {
             tokio::try_join!(feed, reader)
@@ -793,7 +839,7 @@ mod tests {
             for i in 0..frames {
                 tick.tick().await;
                 packet[22..26].copy_from_slice(&(i * 480).to_le_bytes());
-                if input.send(Zeroizing::new(packet.clone())).await.is_err() {
+                if input.send(Packet::new(packet.clone(), 0)).await.is_err() {
                     break;
                 }
             }
@@ -889,7 +935,7 @@ mod tests {
 
     const PACKETS: u32 = 55;
 
-    async fn send_tone(input: &mpsc::Sender<Packet>, jitter_ms: u64) -> Result<()> {
+    async fn send_tone(input: &mpsc::Sender<Packet>, jitter_ms: u64, mute: u64) -> Result<()> {
         let mut due = 0;
         let begin = tokio::time::Instant::now();
         for i in 0..PACKETS {
@@ -910,7 +956,7 @@ mod tests {
             due = due.max(u64::from(i) * 30 + delay);
             tokio::time::sleep_until(begin + Duration::from_millis(due)).await;
             input
-                .try_send(Zeroizing::new(packet))
+                .try_send(Packet::new(packet, mute))
                 .map_err(|_| anyhow::anyhow!("packet queue full"))?;
         }
         Ok(())
@@ -972,7 +1018,7 @@ mod tests {
             out.read_to_end(&mut pcm).await.map(|_| pcm)
         });
         requested.borrow().as_ref().unwrap().notify_one();
-        send_tone(&input, 42).await?;
+        send_tone(&input, 42, 0).await?;
         assert_eq!(rx.recv().await, Some(Phase::Active));
         sleep(Duration::from_millis(250)).await;
         reader.kill().await?;

@@ -88,7 +88,7 @@ async fn reusable_input_retries_once_while_the_reader_stays() -> Result<()> {
         }
         if recover {
             let input = mic.worker.as_ref().unwrap().input.clone();
-            send_tone(&input, 0).await?;
+            send_tone(&input, 0, 0).await?;
             expect_phase(&mut mic, &radio, Phase::Active).await?;
             reader.kill().await?;
             expect_phase(&mut mic, &radio, Phase::Ready).await?;
@@ -119,12 +119,13 @@ async fn count_only_complete_writes_to_the_decoder() -> Result<()> {
     for _ in 0..2 {
         packet.extend([0, 0, 0, 0, 1, 0]);
     }
-    input.send(Zeroizing::new(packet.clone())).await?;
+    input.send(Packet::new(packet.clone(), 0)).await?;
     packet.pop();
-    input.send(Zeroizing::new(packet)).await?;
+    input.send(Packet::new(packet, 0)).await?;
     drop(input);
+    let (repeated, _repeats) = mpsc::unbounded_channel();
     let mut units_sent = 0;
-    let error = send_frames(tokio::io::sink(), &mut packets, &mut units_sent)
+    let error = send_frames(tokio::io::sink(), &mut packets, &repeated, &mut units_sent)
         .await
         .unwrap_err();
     assert_eq!(error.to_string(), "Malformed audio");
@@ -135,7 +136,7 @@ async fn count_only_complete_writes_to_the_decoder() -> Result<()> {
     let (writer, reader) = tokio::io::duplex(1);
     drop(reader);
     let mut units_sent = 0;
-    let error = send_frames(writer, &mut packets, &mut units_sent)
+    let error = send_frames(writer, &mut packets, &repeated, &mut units_sent)
         .await
         .unwrap_err();
     assert_eq!(error.to_string(), "Decoder input closed");
@@ -215,7 +216,7 @@ async fn same_reader_gets_voice_after_a_radio_gap() -> Result<()> {
         anyhow::bail!("Source closed during the gap");
     }
     // The continuous audio tests exercise packet jitter separately.
-    send_tone(&input, 0).await?;
+    send_tone(&input, 0, 0).await?;
     assert!(requested.borrow().is_some());
     assert_eq!(phases.try_recv(), Err(mpsc::error::TryRecvError::Empty));
 
@@ -259,7 +260,7 @@ async fn a_mute_sends_silence_until_it_ends() -> Result<()> {
     });
     for muted in [true, false, true] {
         mute.set(muted);
-        send_tone(&input, 0).await?;
+        send_tone(&input, 0, mute.changes()).await?;
         // Let the buffer drain before judging this part of the recording.
         sleep(Duration::from_millis(400)).await;
         let heard: Vec<_> = std::iter::from_fn(|| peaks.try_recv().ok()).collect();
@@ -437,7 +438,7 @@ async fn next_reader_does_not_get_the_previous_call() -> Result<()> {
     requested.borrow().as_ref().unwrap().notify_one();
     // Keep the original sender, or the worker stops when the call ends.
     let call = input.clone();
-    let voice = tokio::spawn(async move { send_tone(&call, 0).await });
+    let voice = tokio::spawn(async move { send_tone(&call, 0, 0).await });
     // A busy session leaves Active unread, so the worker cannot report Ready.
     sleep(Duration::from_millis(900)).await;
     reader.kill().await?;
@@ -462,5 +463,63 @@ async fn next_reader_does_not_get_the_previous_call() -> Result<()> {
     assert!(!worker.is_finished());
     reader.kill().await?;
     worker.abort();
+    Ok(())
+}
+
+fn numbered(start: u8, mute: u64) -> Packet {
+    let mut packet = framing::AUDIO.to_vec();
+    packet.resize(22, 0);
+    for unit in start..start + 4 {
+        packet.extend((u32::from(unit) * 180).to_le_bytes());
+        packet.extend([1, unit]);
+    }
+    Packet::new(packet, mute)
+}
+
+// A lost packet must not shorten the voice around it.
+#[tokio::test]
+async fn a_lost_packet_is_filled_with_the_last_unit() -> Result<()> {
+    let (input, mut packets) = mpsc::channel(3);
+    for start in [0, 4, 12] {
+        input.send(numbered(start, 0)).await?;
+    }
+    drop(input);
+    let (mut sent, mut frames, mut expected) = (0, Vec::new(), Vec::new());
+    let (repeated, mut repeats) = mpsc::unbounded_channel();
+    send_frames(&mut frames, &mut packets, &repeated, &mut sent).await?;
+    for (index, unit) in (0..8).chain([7; 4]).chain(12..16).enumerate() {
+        framing::frame(&mut expected, index as u64, &[unit])?;
+    }
+    assert_eq!(frames, expected);
+    assert_eq!(sent, 16);
+    // The playout buffer learns which of the decoded blocks are repeats.
+    for unit in 0..16 {
+        let repeat = repeats.recv().await.map(|tag| tag.repeat);
+        assert_eq!(repeat, Some((8..12).contains(&unit)), "{unit}");
+    }
+    Ok(())
+}
+
+// The unit before a gap can hold words from before or during a mute.
+#[tokio::test]
+async fn a_repeat_never_crosses_a_mute() -> Result<()> {
+    // The packet before the last is lost. The mute can also come and go within the gap.
+    for (before, after) in [(0, 1), (1, 2), (0, 2)] {
+        let (input, mut packets) = mpsc::channel(3);
+        for (start, mute) in [(0, before), (4, before), (12, after)] {
+            input.send(numbered(start, mute)).await?;
+        }
+        drop(input);
+        let (mut frames, mut expected) = (Vec::new(), Vec::new());
+        let (tagged, mut tags) = mpsc::unbounded_channel();
+        send_frames(&mut frames, &mut packets, &tagged, &mut 0).await?;
+        for (index, unit) in (0..8).chain(12..16).enumerate() {
+            framing::frame(&mut expected, index as u64, &[unit])?;
+            let tag = tags.recv().await.context("missing tag")?;
+            assert!(!tag.repeat);
+            assert_eq!(tag.mute, if unit < 8 { before } else { after });
+        }
+        assert_eq!(frames, expected, "{before} {after}");
+    }
     Ok(())
 }

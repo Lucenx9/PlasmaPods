@@ -14,7 +14,8 @@ const SAME_PRESS: Duration = Duration::from_millis(350);
 
 #[derive(Default)]
 struct State {
-    muted: bool,
+    // Odd while muted.
+    changes: u64,
     closed: Option<Instant>,
     pressed: Option<Instant>,
     /// Exists while muted, so that a restart does not unmute a call.
@@ -22,10 +23,14 @@ struct State {
 }
 
 impl State {
+    fn muted(&self) -> bool {
+        self.changes % 2 == 1
+    }
+
     // The mute itself works without the marker, so a failure only matters if the
     // service then restarts during this call.
     fn change(&mut self, muted: bool) {
-        self.muted = muted;
+        self.changes += u64::from(muted != self.muted());
         let Some(marker) = &self.marker else { return };
         if muted {
             let _ = fs::File::create(marker);
@@ -44,7 +49,7 @@ impl Mute {
     /// restart counts as the end of the recording.
     pub fn restored(marker: PathBuf) -> Self {
         Self(Arc::new(Mutex::new(State {
-            muted: marker.exists(),
+            changes: marker.exists().into(),
             closed: Some(Instant::now()),
             pressed: None,
             marker: Some(marker),
@@ -56,7 +61,12 @@ impl Mute {
     }
 
     pub fn get(&self) -> bool {
-        self.state().muted
+        self.state().muted()
+    }
+
+    /// How often the mute changed. Audio that arrived at another count stays silent.
+    pub fn changes(&self) -> u64 {
+        self.state().changes
     }
 
     pub fn set(&self, muted: bool) {
@@ -67,7 +77,7 @@ impl Mute {
         let mut state = self.state();
         if state.pressed.is_none_or(|at| at.elapsed() >= SAME_PRESS) {
             state.pressed = Some(Instant::now());
-            let muted = !state.muted;
+            let muted = !state.muted();
             state.change(muted);
         }
     }
@@ -84,6 +94,11 @@ impl Mute {
             state.change(false);
         }
     }
+}
+
+/// Whether audio that arrived at one count is silent at the current one.
+pub fn silences(current: u64, arrived: u64) -> bool {
+    current % 2 == 1 || arrived != current
 }
 
 #[cfg(test)]
