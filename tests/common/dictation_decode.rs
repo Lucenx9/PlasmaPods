@@ -105,12 +105,28 @@ async fn dictation_decode_error_after_a_gap_keeps_the_next_reader_eligible() -> 
     timeout(Duration::from_secs(5), exercise_reader(Recording::BadGap)).await?
 }
 
+#[tokio::test]
+async fn stale_dictation_audio_does_not_delay_hd_fallback() -> Result<()> {
+    timeout(
+        Duration::from_secs(5),
+        exercise_reader(Recording::Duplicate),
+    )
+    .await?
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Recording {
     Voice,
     BadGap,
+    Duplicate,
     Silent,
     Stop,
+}
+
+impl Recording {
+    fn has_voice(self) -> bool {
+        matches!(self, Self::Voice | Self::BadGap | Self::Duplicate)
+    }
 }
 
 fn recording_pipe() -> Result<(ChildStdin, tokio::task::JoinHandle<Vec<u8>>)> {
@@ -131,7 +147,7 @@ fn recording_pipe() -> Result<(ChildStdin, tokio::task::JoinHandle<Vec<u8>>)> {
 }
 
 async fn exercise_reader(behavior: Recording) -> Result<()> {
-    let voice = matches!(behavior, Recording::Voice | Recording::BadGap);
+    let voice = behavior.has_voice();
     let (service, peer) = Service::simulated()?;
     let (mut mic, _packets) = armed();
     let radio = Radio::default();
@@ -360,32 +376,38 @@ async fn burst(case: Burst) -> Result<()> {
     Ok(())
 }
 
+async fn send_voice(peer: &tokio::net::UnixDatagram, behavior: Recording) -> Result<()> {
+    for seq in 0..12 {
+        peer.send(&packet(seq, 1)).await?;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    if behavior == Recording::Duplicate {
+        // Three seconds without a new frame should end dictation.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        peer.send(&packet(11, 1)).await?;
+    } else if behavior == Recording::BadGap {
+        let mut data = vec![0x1b, 33, 1];
+        data.extend(audio(22, 1, &[0xff]));
+        peer.send(&data).await?;
+    }
+    Ok(())
+}
+
 async fn send_recording(peer: &tokio::net::UnixDatagram, behavior: Recording) -> Result<()> {
-    let mut packet = [0u8; 32];
+    let mut command = [0u8; 32];
     for _ in 0..if behavior == Recording::Silent { 2 } else { 1 } {
-        let n = peer.recv(&mut packet).await?;
-        assert_eq!(&packet[..n], &[82, 27, 1, 1, 0]);
+        let n = peer.recv(&mut command).await?;
+        assert_eq!(&command[..n], &[82, 27, 1, 1, 0]);
         if behavior == Recording::Stop {
             peer.send(&[0x1b, 30, 1, 1, 0, 0]).await?;
             break;
         }
-        if matches!(behavior, Recording::Voice | Recording::BadGap) {
-            for seq in 0..12 {
-                let mut data = vec![0x1b, 33, 1];
-                data.extend(audio(seq, 1, TONE));
-                peer.send(&data).await?;
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            if behavior == Recording::BadGap {
-                let mut data = vec![0x1b, 33, 1];
-                data.extend(audio(22, 1, &[0xff]));
-                peer.send(&data).await?;
-                let n = peer.recv(&mut packet).await?;
-                assert_eq!(&packet[..n], &[82, 30, 1, 1, 0, 0]);
-            }
-        } else {
-            let n = peer.recv(&mut packet).await?;
-            assert_eq!(&packet[..n], &[82, 30, 1, 1, 0, 0]);
+        if behavior.has_voice() {
+            send_voice(peer, behavior).await?;
+        }
+        if behavior != Recording::Voice {
+            let n = peer.recv(&mut command).await?;
+            assert_eq!(&command[..n], &[82, 30, 1, 1, 0, 0]);
         }
         peer.send(&[0x1b, 36, 1, 1, 0, 3, 0]).await?;
     }
@@ -463,5 +485,23 @@ fn dictation_keeps_a_delayed_second_of_opus_after_a_stall() -> Result<()> {
         voiced += usize::from(block.iter().any(|&v| v != 0));
     }
     assert_eq!(voiced, 133);
+    Ok(())
+}
+
+#[tokio::test]
+async fn duplicated_frame_keeps_the_opening_burst_buffered() -> Result<()> {
+    let (mic, _packets) = armed();
+    let (service, _peer) = Service::simulated()?;
+    let capture = Capture::new("Test".into(), None, &mic);
+    let mut speech = Speech::new(&capture);
+    speech.push(&packet(0, 2), &service, 0)?;
+    assert!(speech.playout.opening());
+    speech.push(&packet(1, 1), &service, 0)?;
+    assert!(
+        speech.playout.opening(),
+        "stale frame cut the opening short"
+    );
+    speech.push(&packet(2, 1), &service, 0)?;
+    assert!(!speech.playout.opening());
     Ok(())
 }
