@@ -162,6 +162,15 @@ ColumnLayout {
         symbol: "microphone-sensitivity-muted"
         text: mic.api.translate("Mute microphone")
     }
+    SettingToggle {
+        api: mic.api
+        setting: "hdMicKeepOn"
+        available: mic.phase !== "" && mic.api.state.hdMicKeepOn !== undefined
+        visible: available && !mic.choosing && (mic.enabledHD || mic.api.state.hdMicKeepOn === true)
+        symbol: "chronometer"
+        text: mic.api.translate("Keep the microphone on between recordings")
+        explanation: mic.api.translate("For these AirPods, HD keeps transmitting for 60 seconds and while playback continues. Audio is discarded while no app listens. Uses more battery.")
+    }
     ColumnLayout {
         visible: mic.choosing
         enabled: visible

@@ -50,6 +50,8 @@ pub struct DevicePrefs {
     #[serde(default)]
     pub remembered_hd: Option<crate::microphone::Mode>,
     #[serde(default)]
+    pub hd_keep_on: bool,
+    #[serde(default)]
     pub microphone_side: Option<u8>,
 }
 
@@ -172,6 +174,7 @@ impl Default for DevicePrefs {
             duck: 0,
             preset: None,
             remembered_hd: None,
+            hd_keep_on: false,
             microphone_side: None,
         }
     }
@@ -208,6 +211,8 @@ pub struct Preferences {
     load_failed: bool,
     #[serde(skip)]
     pending_hd_opt_outs: BTreeSet<String>,
+    #[serde(skip)]
+    pending_keep_off: BTreeSet<String>,
     #[serde(flatten)]
     pub defaults: DevicePrefs,
     #[serde(default)]
@@ -255,6 +260,7 @@ impl Preferences {
         prefs.defaults.export_battery = false;
         prefs.defaults.preset = None;
         prefs.defaults.remembered_hd = None;
+        prefs.defaults.hd_keep_on = false;
         prefs.defaults.microphone_side = None;
         for profiles in prefs.profiles.values_mut() {
             profiles.clear_orphaned_rules();
@@ -269,9 +275,12 @@ impl Preferences {
         // The startup fallback for unreadable settings contains no other pairs.
         let mut next = if demo { self.clone() } else { Self::read()? };
         // Forget reloads the file. An HD opt-out takes effect even if its save failed.
-        for id in &self.pending_hd_opt_outs {
-            if let Some(device) = next.devices.get_mut(id) {
+        for (id, device) in &mut next.devices {
+            if self.pending_hd_opt_outs.contains(id) {
                 device.remembered_hd = None;
+            }
+            if self.pending_keep_off.contains(id) {
+                device.hd_keep_on = false;
             }
         }
         if !demo && next.get(Some(key)).proximity {
@@ -376,6 +385,17 @@ impl Preferences {
         }
         Ok(())
     }
+    pub fn keep_microphone_on(&mut self, device: String, value: u8) -> Result<()> {
+        ensure!(value <= 1, "Invalid value");
+        if value == 0 {
+            self.pending_keep_off.insert(device.clone());
+        }
+        self.devices
+            .entry(device)
+            .or_insert(self.defaults)
+            .hd_keep_on = value == 1;
+        Ok(())
+    }
     pub fn set_microphone_side(&mut self, device: String, side: u8) {
         self.devices
             .entry(device)
@@ -413,6 +433,7 @@ impl Preferences {
         file.as_file().sync_all()?;
         file.persist(path)?;
         self.pending_hd_opt_outs.clear();
+        self.pending_keep_off.clear();
         Ok(())
     }
 }
@@ -481,6 +502,21 @@ impl DevicePrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeping_the_microphone_on_requires_this_pairs_permission() -> Result<()> {
+        let data = br#"{"pause":true,"popup":false,"hd_keep_on":true}"#;
+        let mut prefs = Preferences::parse(data)?;
+        assert!(prefs.keep_microphone_on("one".into(), 2).is_err());
+        for enabled in [true, false] {
+            prefs.keep_microphone_on("one".into(), u8::from(enabled))?;
+            prefs = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
+            let current = |pair| serde_json::to_value(prefs.get(Some(pair))).unwrap();
+            assert_eq!(current("one")["hd_keep_on"], enabled);
+            assert_eq!(current("two")["hd_keep_on"], false);
+        }
+        Ok(())
+    }
 
     #[test]
     fn new_pairs_never_inherit_proximity_sharing_or_automatic_writes() {

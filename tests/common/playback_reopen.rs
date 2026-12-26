@@ -114,12 +114,17 @@ fn a_postponed_restart_survives_a_failed_stop_before_audio() -> Result<()> {
 #[tokio::main(flavor = "current_thread")]
 async fn postponed_then_failed_stop() -> Result<()> {
     fs::write("volume", "32768\n")?;
-    for release in [false, true] {
+    for (idle, release) in [
+        (Phase::Ready, false),
+        (Phase::Ready, true),
+        (Phase::Standby, false),
+        (Phase::Standby, true),
+    ] {
         let mut link = Headset::default();
         let (mut mic, _packets) = armed();
         capture(&mut mic, &link).await;
-        mic.advance(Phase::Ready, &link).await;
-        // Call 2 postpones Call 1's restart and START succeeds, then the link fails before Active.
+        mic.advance(idle, &link).await;
+        // The link fails before the second recording sees audio, with or without a new START.
         mic.advance(Phase::Starting, &link).await;
         link.fail = true;
         if release {
@@ -128,7 +133,7 @@ async fn postponed_then_failed_stop() -> Result<()> {
             mic.advance(Phase::Ready, &link).await;
             mic.finish_reopening().await;
         }
-        assert_eq!(suspends(), REOPENED, "release={release}");
+        assert_eq!(suspends(), REOPENED, "{idle:?}, release={release}");
         fs::remove_file("suspends")?;
     }
     Ok(())

@@ -69,6 +69,7 @@ pub enum Phase {
     Unmanaged,
     Starting,
     Active,
+    Standby,
     Failed,
     NoAudio,
 }
@@ -103,6 +104,12 @@ pub enum Request {
     Session(Mode),
 }
 
+#[derive(Clone, Copy, Default)]
+struct Standby {
+    enabled: bool,
+    playing: bool,
+}
+
 #[derive(Default)]
 pub struct Microphone {
     phase: Option<Phase>,
@@ -114,8 +121,9 @@ pub struct Microphone {
     shutdown_link: Option<Link>,
     reopening: Vec<Reopening>,
     postponed_reopen: Option<bluer::Address>,
-    /// Keeps the stereo output awake from START to STOP.
+    /// Keep stereo awake only while an app is listening.
     silence: JoinSet<()>,
+    standby: watch::Sender<Standby>,
     pub mute: Mute,
     /// Neither AirPod is worn. False until the AirPods report it.
     pub unworn: watch::Sender<bool>,
@@ -127,7 +135,12 @@ impl Serialize for Microphone {
 
         // Keep the generic failure visible to widgets that predate hdMicError.
         let mut state = serializer.serialize_map(None)?;
-        if self.phase == Some(Phase::NoAudio) {
+        state.serialize_entry("hdMicKeepOn", &self.standby.borrow().enabled)?;
+        if self.phase == Some(Phase::Standby) {
+            // Older widgets must still show that the AirPods are transmitting.
+            state.serialize_entry("hdMic", &Phase::Active)?;
+            state.serialize_entry("hdMicStandby", &true)?;
+        } else if self.phase == Some(Phase::NoAudio) {
             state.serialize_entry("hdMic", &Phase::Failed)?;
             state.serialize_entry("hdMicError", "noAudio")?;
         } else {
@@ -164,8 +177,7 @@ impl Worker {
         // The previous idle transition must be received before another START.
         let (tx, events) = mpsc::channel(1);
         let (notify, demand) = reusable.then(|| watch::channel(None)).unzip();
-        let (unworn, mute) = (microphone.unworn.subscribe(), microphone.mute.clone());
-        let capture = pipewire::Capture::new(pair, notify, unworn, mute);
+        let capture = pipewire::Capture::new(pair, notify, microphone);
         let task = tokio::spawn(async move {
             let result = pipewire::run(packets, tx.clone(), protect, capture).await;
             let phase = match result {
@@ -193,6 +205,16 @@ impl Worker {
 }
 
 impl Microphone {
+    pub fn keep_on(&self, enabled: bool) {
+        self.standby
+            .send_if_modified(|s| std::mem::replace(&mut s.enabled, enabled) != enabled);
+    }
+
+    pub fn playing(&self, playing: bool) {
+        self.standby
+            .send_if_modified(|s| std::mem::replace(&mut s.playing, playing) != playing);
+    }
+
     pub fn demo(&mut self, offered: bool) {
         self.phase = offered.then_some(Phase::Off);
     }
@@ -263,6 +285,10 @@ impl Microphone {
         matches!(self.phase, Some(Phase::Starting | Phase::Active))
     }
 
+    fn transmitting(&self) -> bool {
+        self.requested() || self.phase == Some(Phase::Standby)
+    }
+
     /// The link of an armed or recording input.
     pub fn link(&self) -> Option<Link> {
         self.shutdown_link.clone()
@@ -327,7 +353,7 @@ impl Microphone {
             let _ = (&mut worker.task).await;
             self.mute.closed();
         }
-        if self.requested() {
+        if self.transmitting() {
             self.send_stop(link).await;
         }
         self.shutdown_link = None;
@@ -342,7 +368,7 @@ impl Microphone {
             Ok(Ok(()))
         );
         let postponed = self.postponed_reopen.take();
-        let active = self.phase == Some(Phase::Active);
+        let active = matches!(self.phase, Some(Phase::Active | Phase::Standby));
         // If capture never ran and STOP failed too, the control channel is gone
         // and playback is intact, unless this call postponed an earlier restart.
         let pair = if self.uncertain_stop && !active {
@@ -372,7 +398,7 @@ impl Microphone {
                 .as_ref()
                 .filter(|_| self.requested())
                 .map(|w| w.input.clone()),
-            recover: self.phase.is_some() && !self.requested() && !self.stop_sent,
+            recover: self.phase.is_some() && !self.transmitting() && !self.stop_sent,
         }
     }
 
@@ -416,12 +442,20 @@ impl Microphone {
             .as_ref()
             .and_then(|w| w.demand.as_ref())
             .and_then(|d| d.borrow().clone());
+        let resume = self.phase == Some(Phase::Standby);
+        if resume {
+            // The previous recording still needs its stereo restart, even
+            // if the link fails before the new reader receives a packet.
+            self.postponed_reopen = link.pair();
+        }
         self.phase = Some(Phase::Starting);
         self.startup = Some(Arc::default());
-        if !matches!(
-            timeout(Duration::from_secs(1), link.transmit(START)).await,
-            Ok(Ok(()))
-        ) {
+        if !resume
+            && !matches!(
+                timeout(Duration::from_secs(1), link.transmit(START)).await,
+                Ok(Ok(()))
+            )
+        {
             self.stop(link).await;
             self.phase = Some(Phase::Failed);
             return;
@@ -457,7 +491,8 @@ impl Microphone {
         match next {
             Phase::Starting => return self.start(link).await,
             phase if phase.terminal() => self.stop(link).await,
-            Phase::Ready | Phase::Unmanaged if self.requested() => self.send_stop(link).await,
+            Phase::Standby => self.silence = JoinSet::new(),
+            Phase::Ready | Phase::Unmanaged if self.transmitting() => self.send_stop(link).await,
             _ => {}
         }
         self.phase = Some(next);

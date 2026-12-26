@@ -38,6 +38,7 @@ QtObject {
     readonly property string micSymbol: micMuted ? "microphone-sensitivity-muted" : "audio-input-microphone"
     readonly property string captureStatus: {
         if (!capturing) return ""
+        if (state.hdMicStandby) return translate("Microphone still on between recordings")
         if (micMuted) return translate("Microphone muted")
         if (state.demo) return translate("Demo · Microphone simulated")
         return translate(state.hdMic === "starting" ? "Starting the microphone…" : "Microphone in use")

@@ -687,6 +687,45 @@ TestCase {
         compare(bridge.commands, [["second", "sessionHD", "2"]])
     }
 
+    function test_between_recordings() {
+        const keep = findChild(mic, "hdMicKeepOn")
+        verify(!!keep)
+        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
+        publish({hdMicKeepOn: false})
+        verify(!keep.visible) // The normal tab order stays unchanged with HD off.
+        publish({hdMicKeepOn: true})
+        verify(keep.visible) // A saved opt-in can be revoked before the next call.
+        publish({hdMicKeepOn: undefined})
+        publish({revision: 10, hdMic: "ready"})
+        verify(!keep.visible) // Older service
+        publish({hdMicKeepOn: false})
+        verify(keep.visible && !keep.Accessible.checked)
+        compare(keep.Accessible.role, Accessible.CheckBox)
+        compare(keep.Accessible.name || keep.text, bridge.translate("Keep the microphone on between recordings"))
+        verify(keep.Accessible.description.includes("60"))
+        keep.Accessible.toggleAction()
+        compare(bridge.commands, [["first", "hdMicKeepOn", "1"]])
+        bridge.replies[0]({value:"12"})
+        publish({revision: 11})
+        verify(keep.Accessible.checked)
+        publish({revision: 12, hdMicKeepOn: true, hdMic: "active", hdMicStandby: true})
+        verify(bridge.capturing && !bridge.micMuted)
+        compare(bridge.captureStatus, bridge.translate("Microphone still on between recordings"))
+        compare(findChild(mic, "micStatus").text, bridge.captureStatus)
+        verify(!findChild(mic, "hdMicMute").visible)
+        keep.Accessible.toggleAction()
+        compare(bridge.commands[1], ["first", "hdMicKeepOn", "0"])
+        publish({revision: 1, hdMic: "ready", hdMicStandby: undefined})
+        bridge.replies[1]({value:"13"})
+        verify(keep.Accessible.checked)
+        publish({revision: 2, current: "second", hdMicKeepOn: false})
+        verify(!keep.Accessible.checked)
+        publish({revision: 3, current: "first", hdMicKeepOn: true})
+        verify(keep.Accessible.checked)
+        publish({revision: 4, hdMic: null})
+        verify(!keep.visible)
+    }
+
     function test_mute_while_recording() {
         const mute = findChild(mic, "hdMicMute")
         const status = findChild(mic, "micStatus")
