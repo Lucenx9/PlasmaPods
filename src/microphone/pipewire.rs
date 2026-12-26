@@ -2,7 +2,10 @@
 //! disk buffers, or changes to the default input. All child pipes are private.
 mod losses;
 mod playout;
-use super::{Demand, Packet, Phase, framing};
+use super::{
+    Demand, Packet, Phase, framing,
+    mute::{self, Mute},
+};
 use anyhow::{Context, Result, bail, ensure};
 use losses::Losses;
 use playout::Playout;
@@ -162,12 +165,14 @@ async fn serve(
     wait_for_consumer(&mut lines, &events, ready)
         .await
         .context("PipeWire source unavailable")?;
+    capture.mute.opened();
     let mut retrying = false;
     loop {
         retrying = tokio::select! {
             biased;
             result = wait_for_transition(&mut lines, "streaming -> paused") => {
                 result?;
+                capture.mute.closed();
                 false
             }
             result = async {
@@ -205,6 +210,7 @@ async fn serve(
         events.send(ready).await?;
         if !retrying {
             wait_for_transition(&mut lines, "paused -> streaming").await?;
+            capture.mute.opened();
         }
     }
 }
@@ -277,6 +283,7 @@ pub struct Capture {
     pair: String,
     demand: Option<watch::Sender<Demand>>,
     unworn: watch::Receiver<bool>,
+    mute: Mute,
     can_retry: bool,
 }
 
@@ -286,11 +293,13 @@ impl Capture {
         pair: String,
         demand: Option<watch::Sender<Demand>>,
         unworn: watch::Receiver<bool>,
+        mute: Mute,
     ) -> Self {
         Self {
             pair,
             demand,
             unworn,
+            mute,
             can_retry: false,
         }
     }
@@ -341,7 +350,7 @@ async fn transfer(
     let request = capture.demand.as_ref().zip(start.clone());
     let unworn = capture.unworn.clone();
     // The decoder returns one block for each unit, in order.
-    let (repeated, mut repeats) = mpsc::unbounded_channel();
+    let (tagged, mut tags) = mpsc::unbounded_channel();
     let pump = async {
         let mut block = Zeroizing::new([0; BLOCK]);
         let mut playout = Playout::new(Instant::now());
@@ -362,15 +371,18 @@ async fn transfer(
                             read.context("Decoder stopped")?;
                             break;
                         }
-                        _ = tick.tick() => drain(output, &mut playout, &mut admitted).await?,
+                        _ = tick.tick() => {
+                            playout.set_mute(capture.mute.changes());
+                            drain(output, &mut playout, &mut admitted).await?;
+                        }
                     }
                 }
             }
-            let first = !decoded;
-            decoded = true;
+            let first = !std::mem::replace(&mut decoded, true);
             let (waiting, now) = (queued(output)?, Instant::now());
-            let repeat = repeats.try_recv() == Ok(true);
-            if !playout.push_decoded((&block, repeat), waiting, now) {
+            playout.set_mute(capture.mute.changes());
+            let tag = tags.try_recv().unwrap_or(Tag::UNKNOWN);
+            if !playout.push_decoded((&block, tag), waiting, now) {
                 // Do not add silence before the voice that follows.
                 continue;
             }
@@ -383,7 +395,7 @@ async fn transfer(
     };
     let feed = async {
         let input = prepare(input, packets, events, request).await?;
-        send_frames(input, packets, &repeated, units_sent.insert(0)).await
+        send_frames(input, packets, &tagged, units_sent.insert(0)).await
     };
     let result = tokio::select! {
         result = pump => result,
@@ -502,20 +514,41 @@ async fn prepare<W: tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin>(
     Ok(input)
 }
 
+// Goes around the decoder with each unit.
+struct Tag {
+    repeat: bool,
+    // The changes to the mute when its packet arrived.
+    mute: u64,
+}
+
+impl Tag {
+    // Without a tag nobody knows when it was said, so it stays silent.
+    const UNKNOWN: Self = Self {
+        repeat: false,
+        mute: u64::MAX,
+    };
+}
+
 // A unit's length is one byte. The FLV tag around it adds 17.
 const LONGEST_FRAME: usize = 255 + 17;
 
 async fn send_frames(
     mut input: impl tokio::io::AsyncWrite + Unpin,
     packets: &mut Packets,
-    repeated: &mpsc::UnboundedSender<bool>,
+    tagged: &mpsc::UnboundedSender<Tag>,
     units_sent: &mut u64,
 ) -> Result<()> {
     let mut data = Zeroizing::new(Vec::new());
     let mut index = 0;
     let mut losses = Losses::default();
+    let mut mute = 0;
     while let Some(packet) = packets.recv().await {
-        let units = framing::units(&packet).context("Malformed audio")?;
+        if packet.mute != mute {
+            // A repeat must not bring back what was said before the change.
+            mute = packet.mute;
+            losses.forget();
+        }
+        let units = framing::units(&packet.audio).context("Malformed audio")?;
         let (last, times) = losses.before(&units);
         // Growing the buffer later would leave voice behind in the old one.
         data.reserve((times + units.len()) * LONGEST_FRAME);
@@ -525,7 +558,10 @@ async fn send_frames(
             index += 1;
         }
         for unit in 0..times + units.len() {
-            let _ = repeated.send(unit < times);
+            let _ = tagged.send(Tag {
+                repeat: unit < times,
+                mute,
+            });
         }
         input
             .write_all(&data)
@@ -845,7 +881,7 @@ mod tests {
             for i in 0..frames {
                 tick.tick().await;
                 packet[22..26].copy_from_slice(&(i * 480).to_le_bytes());
-                if input.send(Zeroizing::new(packet.clone())).await.is_err() {
+                if input.send(Packet::new(packet.clone(), 0)).await.is_err() {
                     break;
                 }
             }
@@ -854,7 +890,12 @@ mod tests {
 
     // The AirPods never report that neither one is worn.
     fn worn(demand: Option<watch::Sender<Demand>>) -> Capture {
-        Capture::new(NAME.into(), demand, watch::channel(false).1)
+        Capture::new(
+            NAME.into(),
+            demand,
+            watch::channel(false).1,
+            Mute::default(),
+        )
     }
 
     async fn lab() -> Result<zbus::Connection> {
@@ -946,7 +987,7 @@ mod tests {
 
     const PACKETS: u32 = 55;
 
-    async fn send_tone(input: &mpsc::Sender<Packet>, jitter_ms: u64) -> Result<()> {
+    async fn send_tone(input: &mpsc::Sender<Packet>, jitter_ms: u64, mute: u64) -> Result<()> {
         let mut due = 0;
         let begin = tokio::time::Instant::now();
         for i in 0..PACKETS {
@@ -967,7 +1008,7 @@ mod tests {
             due = due.max(u64::from(i) * 30 + delay);
             tokio::time::sleep_until(begin + Duration::from_millis(due)).await;
             input
-                .try_send(Zeroizing::new(packet))
+                .try_send(Packet::new(packet, mute))
                 .map_err(|_| anyhow::anyhow!("packet queue full"))?;
         }
         Ok(())
@@ -1029,7 +1070,7 @@ mod tests {
             out.read_to_end(&mut pcm).await.map(|_| pcm)
         });
         requested.borrow().as_ref().unwrap().notify_one();
-        send_tone(&input, 42).await?;
+        send_tone(&input, 42, 0).await?;
         assert_eq!(rx.recv().await, Some(Phase::Active));
         sleep(Duration::from_millis(250)).await;
         reader.kill().await?;

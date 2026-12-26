@@ -1,4 +1,4 @@
-use super::{App, Duration, Instant, Link, Startup, timeout};
+use super::{App, Duration, Instant, Link, Startup};
 use anyhow::Result;
 use plasmapods::audio;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -55,17 +55,12 @@ impl App<'_> {
     }
 
     async fn report(&mut self, link: &Link, frame: &[u8]) {
-        let device = &self.state.session.device;
         let address = link.device.address();
-        let before = device.worn;
-        if let Some(press) = device.press(frame) {
-            let _ = timeout(
-                Duration::from_secs(2),
-                self.playback.skip(self.bus, address, press),
-            )
-            .await;
+        let before = self.state.session.device.worn;
+        if self.press(address, frame).await {
             return;
         }
+        let device = &self.state.session.device;
         let was_disabled = device.conversation_disabled();
         let Some(event) = self.state.session.report(frame) else {
             self.conversation_event(frame).await;

@@ -109,6 +109,66 @@ fn stem_controls_require_a_compatible_profile_and_explicit_opt_in() {
     assert_eq!(device.press(&[4, 0, 4, 0, 0x19, 0, 7, 0]), None);
 }
 
+// Synthetic reports. EarPort d77e0d3 uses bits 1, 2 and 4 for one, two and three presses.
+#[test]
+fn a_recording_requests_the_press_that_mutes() {
+    let mut device = Device {
+        model: Model::lookup("A3048"),
+        ..Default::default()
+    };
+    let mut masks = Vec::new();
+    let mut request = |device: &mut Device, recording: bool| {
+        let press = recording.then(|| device.mute_press(None));
+        let frame = device.report_mute_press(press);
+        masks.push(frame.map(|frame| (frame[6], frame[7])));
+    };
+    for recording in [false, true, true, false] {
+        request(&mut device, recording);
+    }
+    // Changing tracks with the stem keeps working, and its write replaces the mask.
+    for tracks in [1, 0] {
+        device.mark_sent("stem", tracks);
+        request(&mut device, true);
+    }
+    // A double press mutes if a single press ends the call.
+    device.receive(&[4, 0, 4, 0, 9, 0, 0x24, 0, 2, 0, 0]);
+    request(&mut device, true);
+    // A choice counts before the AirPods confirm it.
+    device.mark_sent("calls", 0);
+    request(&mut device, true);
+    let expected = [
+        None,
+        Some(1),
+        None,
+        Some(0),
+        Some(7),
+        Some(1),
+        Some(2),
+        Some(1),
+    ];
+    assert_eq!(masks, expected.map(|mask| mask.map(|mask| (0x39, mask))));
+}
+
+#[test]
+fn only_supported_stems_report_presses() {
+    for (model, kind, bud, expected) in [
+        ("A3048", 5, 1, Some(Press::Single)),
+        ("A3048", 6, 2, Some(Press::Double)),
+        ("A3048", 7, 1, Some(Press::Triple)),
+        ("A3048", 8, 1, None),
+        ("A3048", 5, 0, None),
+        ("A3053", 5, 1, None),
+        ("A3454", 5, 1, None),
+    ] {
+        let device = Device {
+            model: Model::lookup(model),
+            ..Default::default()
+        };
+        let press = device.reported_press(&[4, 0, 4, 0, 0x19, 0, kind, bud]);
+        assert_eq!(press, expected, "{model} {kind} {bud}");
+    }
+}
+
 #[test]
 fn headphones_never_accept_stem_controls() {
     let device = Device {

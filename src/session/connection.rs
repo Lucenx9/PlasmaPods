@@ -339,6 +339,8 @@ impl App<'_> {
             .attempt(self.run_link(&link, disconnected, catalog))
             .await;
         self.state.microphone.stop(&link).await;
+        // The AirPods can stay connected, for example if the adapter changes.
+        self.state.sync_mute_press(&link).await;
         self.finish_link(retry);
         result
     }
@@ -414,7 +416,7 @@ impl App<'_> {
     }
 
     pub(super) async fn bluez_changed(&mut self) -> Result<()> {
-        self.state.microphone.shutdown().await;
+        self.state.shutdown_hd().await;
         self.reset("radio");
         self.publish()
     }
@@ -939,6 +941,40 @@ mod tests {
             assert_eq!(retry.waiting(), wait, "ready={ready} reconnect={reconnect}");
         }
         assert_eq!(retry.failures, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn audio_left_unread_by_a_slow_request_stays_muted() -> Result<()> {
+        let Some((_bus, session)) = isolated_bluez().await? else {
+            return Ok(());
+        };
+        let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+        let (link, peer) = Link::local(device)?;
+        let microphone = crate::microphone::Microphone::default();
+        let mute = &microphone.mute;
+        let mut frame = [0; 1024];
+        let battery = [4, 0, 4, 0, 4, 0, 0];
+        peer.send(&battery)?;
+        let read = microphone.input().control(&link, &mut frame).await?;
+        assert_eq!(read, Some(battery.len()));
+
+        mute.set(true);
+        let wait = Duration::from_millis(20);
+        let idle = timeout(wait, microphone.input().control(&link, &mut frame)).await;
+        assert!(idle.is_err());
+        assert_eq!(mute.arriving(), 1);
+        // The words arrive while another request keeps the session busy, so tokio has
+        // not seen them yet.
+        peer.send(&[4, 0, 4, 0, 0x58, 0, 1, 0])?;
+        peer.send(&battery)?;
+        mute.set(false);
+        let read = microphone.input().control(&link, &mut frame).await?;
+        assert_eq!(read, Some(battery.len()), "control frames still arrive");
+        assert_eq!(mute.arriving(), 1);
+        let idle = timeout(wait, microphone.input().control(&link, &mut frame)).await;
+        assert!(idle.is_err());
+        assert_eq!(mute.arriving(), 2);
         Ok(())
     }
 

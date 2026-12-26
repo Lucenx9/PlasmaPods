@@ -45,6 +45,9 @@ pub struct Device {
     #[serde(skip)]
     pub early_swipe_interval: EarlySwipeInterval,
     pub stem: bool,
+    /// The press the AirPods were last asked to report for muting.
+    #[serde(skip)]
+    pub mute_requested: Option<Press>,
     pub worn: Option<u8>,
     /// AACP reports primary and secondary. Their physical sides can swap.
     pub positions: Option<[Position; 2]>,
@@ -115,8 +118,20 @@ impl Device {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Press {
+    Single,
     Double,
     Triple,
+}
+
+impl Press {
+    // The mask of control 0x39.
+    fn bit(self) -> u8 {
+        match self {
+            Self::Single => 1,
+            Self::Double => 2,
+            Self::Triple => 4,
+        }
+    }
 }
 
 enum Format {
@@ -166,20 +181,53 @@ impl Device {
         policy.speech(self, frame).map(|speech| speech.limit)
     }
 
-    pub fn press(&self, frame: &[u8]) -> Option<Press> {
-        if !self.stem || !self.supports("stem") {
-            return None;
-        }
+    /// A press the AirPods report instead of acting on it.
+    pub fn reported_press(&self, frame: &[u8]) -> Option<Press> {
         match frame {
-            [4, 0, 4, 0, 0x19, 0, 6, 1 | 2, ..] => Some(Press::Double),
-            [4, 0, 4, 0, 0x19, 0, 7, 1 | 2, ..] => Some(Press::Triple),
+            [4, 0, 4, 0, 0x19, 0, kind, 1 | 2, ..] if self.supports("stem") => match kind {
+                5 => Some(Press::Single),
+                6 => Some(Press::Double),
+                7 => Some(Press::Triple),
+                _ => None,
+            },
             _ => None,
         }
+    }
+
+    /// A press for the player. A single one arrives only if a request to stop
+    /// reporting it was lost.
+    pub fn press(&self, frame: &[u8]) -> Option<Press> {
+        self.reported_press(frame)
+            .filter(|press| self.stem || *press == Press::Single)
+    }
+
+    /// The press that mutes a call: double if a single press ends it. The widget
+    /// also shows the saved choice while there is no reading.
+    pub fn mute_press(&self, saved: Option<u8>) -> Press {
+        let calls = self.pending_edits.control("calls");
+        match calls.or(self.settings.get("calls").copied()).or(saved) {
+            Some(1) => Press::Double,
+            _ => Press::Single,
+        }
+    }
+
+    /// Have the AirPods report this press instead of acting on it, or none.
+    /// Returns nothing to send if they already do.
+    pub fn report_mute_press(&mut self, press: Option<Press>) -> Option<[u8; 11]> {
+        if !self.supports("stem") || press == self.mute_requested {
+            return None;
+        }
+        self.mute_requested = press;
+        let tracks = if self.stem { 6 } else { 0 };
+        let mask = tracks | press.map_or(0, Press::bit);
+        Some([4, 0, 4, 0, 9, 0, 0x39, mask, 0, 0, 0])
     }
 
     pub fn mark_sent(&mut self, key: &str, value: u8) {
         if key == "stem" {
             self.stem = value == 1;
+            // This write replaced the whole mask.
+            self.mute_requested = None;
             return;
         }
         if let Some((name, _, _)) = CONTROLS.iter().find(|c| c.0 == key && key != "mode") {

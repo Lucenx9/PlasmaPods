@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - With **Connect automatically when nearby** on, PlasmaPods also tries to connect your AirPods when you put them on, for example if the attempt when you opened the case failed. If they were disconnected while you wore them, take both out for 10 seconds or put them in the case first ([#440](https://github.com/Lucenx9/PlasmaPods/pull/440)).
+- Mute the HD microphone during a call by pressing the stem once, as on Apple devices, on AirPods that report the press. The widget has a switch too, and Plasma shows the change on screen ([#445](https://github.com/Lucenx9/PlasmaPods/pull/445)).
 
 ### Changed
 

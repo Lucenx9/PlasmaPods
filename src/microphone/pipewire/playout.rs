@@ -5,7 +5,7 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-use super::{BLOCK, CADENCE};
+use super::{BLOCK, CADENCE, Tag, mute};
 
 // At 48 kHz pw-cat 1.4.2 requested 1444 bytes for its first 512 frames.
 // Leave space for this silence alongside six packets after a delayed start.
@@ -38,6 +38,9 @@ pub(super) struct Playout {
     playing: bool,
     resume_left: Option<usize>,
     join_next: bool,
+    mute: u64,
+    // The last block was pushed as silence.
+    quiet: bool,
     // Blocks of silence played since the last voice.
     silent: usize,
     tail: Zeroizing<[i16; FADE]>,
@@ -53,21 +56,27 @@ impl Playout {
             playing: false,
             resume_left: None,
             join_next: false,
+            mute: 0,
+            quiet: false,
             silent: 0,
             tail: Zeroizing::new([0; FADE]),
             clock: Clock::default(),
         }
     }
 
-    /// Takes a block and whether it repeats the one before. Returns false for a repeat
-    /// that was left out.
+    /// Takes a block and what its unit was tagged with. Returns false for a repeat that
+    /// was left out.
     pub(super) fn push_decoded(
         &mut self,
-        (pcm, repeat): (&[u8; BLOCK], bool),
+        (pcm, tag): (&[u8; BLOCK], Tag),
         waiting: u64,
         now: Instant,
     ) -> bool {
-        if repeat {
+        // FFmpeg can still hold units from before the mute last changed.
+        let quiet = mute::silences(self.mute, tag.mute);
+        self.join_next |= quiet != std::mem::replace(&mut self.quiet, quiet);
+        let pcm = if quiet { &[0; BLOCK] } else { pcm };
+        if tag.repeat {
             return self.push_repeat(pcm, waiting, now);
         }
         self.push(pcm, waiting, now);
@@ -103,6 +112,17 @@ impl Playout {
             join: std::mem::take(&mut self.join_next),
             repeat: false,
         });
+    }
+
+    /// Voice still waiting when the mute changes plays as silence.
+    pub(super) fn set_mute(&mut self, mute: u64) {
+        if mute != self.mute {
+            self.mute = mute;
+            for frame in &mut self.pending {
+                frame.pcm.fill(0);
+                frame.join = true;
+            }
+        }
     }
 
     // Make room for voice. Repeats already played or in the pipe can stay: the buffer
@@ -495,6 +515,50 @@ mod tests {
         let late = start + Duration::from_millis(78);
         audio.push(&[2; BLOCK], 0, late);
         assert_eq!(audio.next(0, late).unwrap().last(), Some(&2));
+    }
+
+    #[test]
+    fn a_mute_silences_the_voice_still_waiting() {
+        let start = Instant::now();
+        let mut audio = Playout::new(start);
+        let push = |audio: &mut Playout, mute, repeat| {
+            let tag = Tag { repeat, mute };
+            assert!(audio.push_decoded((&[64; BLOCK], tag), 0, start));
+        };
+        let silent = |audio: &mut Playout| {
+            let first = audio.next(0, start).unwrap();
+            assert_eq!(first.last(), Some(&0), "only a short fade is left");
+            while let Some(pcm) = audio.next(0, start) {
+                assert!(pcm.iter().all(|byte| *byte == 0));
+            }
+        };
+        let voice = |audio: &mut Playout| {
+            let first = audio.next(0, start).unwrap();
+            assert_eq!(first[..2], [0; 2], "voice returns without a hard edge");
+            assert_eq!(first.last(), Some(&64));
+        };
+        for _ in 0..PRIME {
+            push(&mut audio, 0, false);
+        }
+        voice(&mut audio);
+        // It was waiting here, still in the decoder, or arrived later.
+        audio.set_mute(1);
+        for mute in [0, 1] {
+            push(&mut audio, mute, false);
+        }
+        silent(&mut audio);
+        // The decoder can lag behind the end of the mute, too.
+        audio.set_mute(2);
+        for (mute, repeat) in [(0, false), (1, false), (1, true)] {
+            push(&mut audio, mute, repeat);
+        }
+        silent(&mut audio);
+        push(&mut audio, 2, false);
+        push(&mut audio, 2, true);
+        voice(&mut audio);
+        // A mute that came and went before the next block still ends what waits.
+        audio.set_mute(4);
+        silent(&mut audio);
     }
 
     #[test]

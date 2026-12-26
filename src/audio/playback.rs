@@ -367,6 +367,7 @@ pub async fn skip_routed(
 async fn send_skip(bus: &Connection, target: Option<String>, press: crate::Press) -> Result<()> {
     if let Some(owner) = target {
         let method = match press {
+            crate::Press::Single => "Pause",
             crate::Press::Double => "Next",
             crate::Press::Triple => "Previous",
         };

@@ -8,6 +8,7 @@ QQC.AbstractButton {
     id: button
     required property bool vertical
     property bool capturing: false
+    property string micSymbol: "audio-input-microphone"
     property int level: -1
 
     implicitWidth: 32
@@ -67,6 +68,6 @@ QQC.AbstractButton {
         height: width
         isMask: true
         color: button.capturing ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
-        source: button.capturing ? "audio-input-microphone" : Qt.resolvedUrl("../images/coppia.svg")
+        source: button.capturing ? button.micSymbol : Qt.resolvedUrl("../images/coppia.svg")
     }
 }

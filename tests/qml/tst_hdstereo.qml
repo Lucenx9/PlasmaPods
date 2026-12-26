@@ -687,6 +687,59 @@ TestCase {
         compare(bridge.commands, [["second", "sessionHD", "2"]])
     }
 
+    function test_mute_while_recording() {
+        const mute = findChild(mic, "hdMicMute")
+        const status = findChild(mic, "micStatus")
+        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
+        // An older service cannot mute.
+        publish({revision: 10, hdMic: "active"})
+        verify(!mute.visible && !bridge.micMuted)
+        publish({hdMicMuted: false})
+        verify(mute.visible && !mute.enabledValue)
+        compare(mute.Accessible.name || mute.text, bridge.translate("Mute microphone"))
+        compare(mute.Accessible.role, Accessible.CheckBox)
+        verify(waitForPolish(mic))
+        mouseClick(mute)
+        compare(bridge.commands, [["first", "hdMicMute", "1"]])
+        // The choice stays on screen until Wait catches up.
+        bridge.replies[0]({value: "12"})
+        publish({revision: 11})
+        verify(mute.enabledValue && !bridge.micMuted)
+        publish({revision: 12, hdMicMuted: true})
+        compare(status.text, bridge.translate("Microphone muted"))
+        // A press on the stem changes it without a command.
+        publish({revision: 13, hdMicMuted: false})
+        verify(!mute.enabledValue)
+        compare(status.text, bridge.translate("Microphone in use"))
+        mute.Accessible.toggleAction()
+        compare(bridge.commands[1], ["first", "hdMicMute", "1"])
+        verify(mute.Accessible.checked)
+        bridge.replies[1](failure)
+        verify(!mute.Accessible.checked)
+        publish({revision: 14, hdMic: "ready", hdMicMuted: undefined})
+        verify(!mute.visible)
+    }
+
+    // A press on the stem can change the mute while this switch is held.
+    function test_held_mute_does_not_undo_the_stem_data() {
+        return [{tag: "mouse"}, {tag: "keyboard"}]
+    }
+    function test_held_mute_does_not_undo_the_stem(data) {
+        const mute = findChild(mic, "hdMicMute")
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 10, hdMic: "active", hdMicMuted: false}))
+        verify(waitForPolish(mic))
+        const keyboard = data.tag === "keyboard"
+        if (keyboard) mute.forceActiveFocus(Qt.TabFocusReason)
+        keyboard ? keyPress(Qt.Key_Space) : mousePress(mute)
+        verify(mute.pressed)
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 11, hdMicMuted: true}))
+        keyboard ? keyRelease(Qt.Key_Space) : mouseRelease(mute)
+        compare(bridge.commands, [])
+        verify(mute.enabledValue)
+        mouseClick(mute)
+        compare(bridge.commands, [["first", "hdMicMute", "0"]])
+    }
+
     function test_opt_out_lasts_for_the_connection_data() {
         return [{tag: "forget", saved: "plain"}, {tag: "session", saved: null}]
     }

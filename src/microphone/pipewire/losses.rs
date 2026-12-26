@@ -26,6 +26,11 @@ pub(super) struct Losses {
 }
 
 impl Losses {
+    /// The next packet starts a new timeline.
+    pub(super) fn forget(&mut self) {
+        self.last = None;
+    }
+
     /// The unit to send first and how many times, given the units of a packet.
     pub(super) fn before(&mut self, units: &[Unit]) -> (Zeroizing<Vec<u8>>, usize) {
         let (Some((first, _)), Some((stamp, unit)), Some(step)) =
@@ -84,7 +89,7 @@ impl Drop for Losses {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{BLOCK, CADENCE, playout::Playout};
+    use super::super::{BLOCK, CADENCE, Tag, playout::Playout};
     use super::*;
     use std::time::{Duration, Instant};
 
@@ -204,7 +209,8 @@ mod tests {
             let repeats = std::iter::repeat_n((200, true), repeats);
             for (sound, repeat) in repeats.chain((1..=4).map(|unit| (packet * 4 + unit, false))) {
                 let pcm = [sound as u8; BLOCK];
-                if self.playout.push_decoded((&pcm, repeat), self.waiting, now) {
+                let tag = Tag { repeat, mute: 0 };
+                if self.playout.push_decoded((&pcm, tag), self.waiting, now) {
                     self.drain(now);
                 }
             }

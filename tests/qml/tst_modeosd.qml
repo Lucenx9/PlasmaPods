@@ -88,6 +88,26 @@ TestCase {
         compare(messages.count, 3)
     }
 
+    // The notice is the only answer to a press, so the setting cannot hide it.
+    function test_microphone_mute() {
+        const mute = (hdMicMuted, updates = {}) =>
+            report(3, Object.assign({osd: false, hdMicMuted}, updates))
+        for (const muted of [undefined, false, false, true, true, undefined]) mute(muted)
+        tryCompare(messages, "count", 1)
+        compare(Array.from(messages.signalArguments[0]), ["Microphone muted", "microphone-sensitivity-muted"])
+        // An app that reopens its input can still be muted.
+        mute(true, {language: 2})
+        tryCompare(messages, "count", 2)
+        compare(messages.signalArguments[1][0], "Microfono silenziato")
+        mute(false)
+        tryCompare(messages, "count", 3)
+        compare(Array.from(messages.signalArguments[2]), ["Microphone unmuted", "audio-input-microphone"])
+        // Another pair or a widget that just started has nothing new to say.
+        mute(true, {current: "max"})
+        wait(10)
+        compare(messages.count, 3)
+    }
+
     function test_late_conversation_reading_data() {
         const sent = value => ({conversation: value})
         return [{tag: "current", edits: (value, state) => ({pendingEdits: {conversation: {value, state}}})},
