@@ -1,5 +1,5 @@
 //! Reblock 20 ms of mono wideband Opus into the same 7.5 ms blocks as AAC.
-use crate::microphone::doap::{Notification, Service};
+use crate::microphone::doap::{Notification, Preparation, Service};
 use anyhow::{Context, ensure};
 use opus_decoder::OpusDecoder;
 use zeroize::Zeroizing;
@@ -23,7 +23,7 @@ pub(super) async fn try_record(
         if !audio::dictation_recorder(instance).await {
             return Ok(None);
         }
-        let service = Service::connect(*pair).await?;
+        let service = Preparation::for_reader(*pair, capture.preparing.take()).await?;
         // A recorder may have been replaced during discovery.
         Ok::<_, anyhow::Error>(
             audio::dictation_recorder(instance)

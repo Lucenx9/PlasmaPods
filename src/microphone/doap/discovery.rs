@@ -19,8 +19,8 @@ struct Characteristic {
     end: u16,
 }
 
-struct Discovery<'a> {
-    socket: &'a Channel,
+struct Discovery {
+    socket: Channel,
     remaining: u8,
 }
 
@@ -44,16 +44,16 @@ fn declaration(
     Ok(slot)
 }
 
-impl Discovery<'_> {
+impl Discovery {
     async fn request(&mut self, packet: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
         self.remaining = self
             .remaining
             .checked_sub(1)
             .context("ATT discovery limit")?;
-        send(self.socket, packet).await?;
+        send(&self.socket, packet).await?;
         loop {
-            let reply = read(self.socket).await?;
-            if reply[0] != 0x1b {
+            let reply = read(&self.socket).await?;
+            if !matches!(reply[0], 0x1b | 0x1d) {
                 return Ok(reply);
             }
         }
@@ -145,9 +145,15 @@ fn offers_opus(bytes: &[u8]) -> Option<bool> {
     streams.is_empty().then_some(supported)
 }
 
-pub(super) async fn discover(socket: Channel) -> Result<Service> {
+pub(super) struct Prepared {
+    socket: Channel,
+    handles: [u16; 6],
+    subscriptions: [u16; 4],
+}
+
+pub(super) async fn discover(socket: Channel) -> Result<Prepared> {
     let mut search = Discovery {
-        socket: &socket,
+        socket,
         remaining: 128,
     };
     let table = search.characteristics().await?;
@@ -155,23 +161,48 @@ pub(super) async fn discover(socket: Channel) -> Result<Service> {
     for (out, entry) in subscriptions.iter_mut().zip(&table[2..]) {
         *out = search.notification(*entry).await?;
     }
-    let [supported, select, start, stop, audio, event] = table.map(|c| c.value);
-    let [lo, hi] = supported.to_le_bytes();
+    let handles = table.map(|c| c.value);
+    let [lo, hi] = handles[0].to_le_bytes();
     let codecs = search.request(&[10, lo, hi]).await?;
     ensure!(offers_opus(&codecs) == Some(true), "No dictation Opus");
-    for handle in subscriptions {
-        let [lo, hi] = handle.to_le_bytes();
-        let reply = search.request(&[18, lo, hi, 1, 0]).await?;
-        ensure!(reply.as_slice() == [19], "Notification refused");
-    }
-    let [lo, hi] = select.to_le_bytes();
-    send(&socket, &[82, lo, hi, 1, 1, 0, 7]).await?;
-    Ok(Service {
-        socket,
-        start,
-        stop,
-        audio,
-        event,
-        started: Default::default(),
+    Ok(Prepared {
+        socket: search.socket,
+        handles,
+        subscriptions,
     })
+}
+
+impl Prepared {
+    // Continue answering the peer while idle. Never carry unsolicited packets
+    // or a broken channel into a new recording.
+    pub(super) async fn wait(self, reader: tokio::sync::oneshot::Receiver<()>) -> Result<Self> {
+        tokio::select! {
+            biased;
+            _ = read(&self.socket) => bail!("Stale dictation channel"),
+            result = reader => result?,
+        }
+        Ok(self)
+    }
+
+    pub(super) async fn subscribe(self) -> Result<Service> {
+        for handle in self.subscriptions {
+            let [lo, hi] = handle.to_le_bytes();
+            // Once prepared, even an intervening notification is unexpected.
+            send(&self.socket, &[18, lo, hi, 1, 0]).await?;
+            let reply = read(&self.socket).await?;
+            ensure!(reply.as_slice() == [19], "Notification refused");
+        }
+        let socket = self.socket;
+        let [_, select, start, stop, audio, event] = self.handles;
+        let [lo, hi] = select.to_le_bytes();
+        send(&socket, &[82, lo, hi, 1, 1, 0, 7]).await?;
+        Ok(Service {
+            socket,
+            start,
+            stop,
+            audio,
+            event,
+            started: Default::default(),
+        })
+    }
 }

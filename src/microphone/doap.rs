@@ -1,16 +1,72 @@
 //! Experimental dictation on the connected pair's classic ATT bearer.
 //! Protocol evidence, assumptions and limits are in docs/microphone.md.
 mod discovery;
-use anyhow::{Result, ensure};
-use discovery::discover;
+use anyhow::{Context, Result, ensure};
+use discovery::{Prepared, discover};
 use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::time::Duration;
+use tokio::{
+    sync::oneshot,
+    task::JoinSet,
+    time::{Duration, timeout},
+};
 use zeroize::Zeroizing;
 
 #[cfg(test)]
 type Channel = tokio::net::UnixDatagram;
 #[cfg(not(test))]
 type Channel = bluer::l2cap::SeqPacket;
+
+const SETUP: Duration = Duration::from_secs(2);
+
+// Owned by one enabled input. Dropping the JoinSet cancels an outstanding
+// connection or discovery, including when a reader leaves during setup.
+pub(super) struct Preparation {
+    reader: oneshot::Sender<()>,
+    task: JoinSet<Result<Prepared>>,
+}
+
+impl Preparation {
+    pub fn new(pair: bluer::Address) -> Self {
+        let (reader, waiting) = oneshot::channel();
+        let mut task = JoinSet::new();
+        task.spawn(async move {
+            let prepared = timeout(SETUP, async {
+                #[cfg(not(test))]
+                let socket = crate::bluetooth::dictation_channel(pair).await?;
+                #[cfg(test)]
+                let socket = tests::channel(pair)?;
+                discover(socket).await
+            })
+            .await??;
+            prepared.wait(waiting).await
+        });
+        Self { reader, task }
+    }
+
+    pub async fn for_reader(pair: bluer::Address, pending: Option<Self>) -> Result<Service> {
+        // Discovery may have failed or the idle channel may have closed long
+        // before this reader arrived. One fresh attempt shares its deadline.
+        timeout(SETUP, async {
+            if let Some(channel) = pending
+                && let Ok(service) = channel.subscribe().await
+            {
+                return Ok(service);
+            }
+            Self::new(pair).subscribe().await
+        })
+        .await?
+    }
+
+    async fn subscribe(mut self) -> Result<Service> {
+        let _ = self.reader.send(());
+        let prepared = self
+            .task
+            .join_next()
+            .await
+            .context("Missing dictation channel")???;
+        prepared.subscribe().await
+    }
+}
 
 pub(super) struct Service {
     socket: Channel,
@@ -46,21 +102,14 @@ impl Service {
             peer,
         ))
     }
-    #[cfg(not(test))]
-    pub async fn connect(pair: bluer::Address) -> Result<Self> {
-        tokio::time::timeout(Duration::from_secs(2), async {
-            discover(crate::bluetooth::dictation_channel(pair).await?).await
-        })
-        .await?
-    }
-
-    #[cfg(test)]
-    pub async fn connect(_pair: bluer::Address) -> Result<Self> {
-        anyhow::bail!("A simulated dictation channel is required")
-    }
 
     pub async fn begin(&self) -> Result<()> {
-        tokio::time::sleep(Duration::from_millis(90)).await;
+        // The opening burst belongs to this reader only if it follows START.
+        tokio::select! {
+            biased;
+            _ = self.next() => anyhow::bail!("Unexpected dictation before START"),
+            () = tokio::time::sleep(Duration::from_millis(90)) => {}
+        }
         let [lo, hi] = self.start.to_le_bytes();
         self.started.store(true, Ordering::Release);
         send(&self.socket, &[0x52, lo, hi, 1, 0]).await
@@ -132,16 +181,17 @@ async fn read(socket: &Channel) -> Result<Zeroizing<Vec<u8>>> {
         match packet[0] {
             0x1d if n >= 3 => send(socket, &[0x1e]).await?,
             op @ (2 | 4 | 6 | 8 | 10 | 12 | 14 | 16 | 18 | 22 | 24 | 32) => {
-                send(socket, &[1, op, 0, 0, 6]).await?
+                send(socket, &[1, op, 0, 0, 6]).await?;
+                continue;
             }
-            _ => {
-                packet.truncate(n);
-                return Ok(packet);
-            }
+            _ => {}
         }
+        // An acknowledged indication can invalidate a prepared table.
+        packet.truncate(n);
+        return Ok(packet);
     }
 }
 
 #[cfg(test)]
 #[path = "../../tests/common/dictation_service.rs"]
-mod tests;
+pub(super) mod tests;

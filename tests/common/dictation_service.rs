@@ -1,6 +1,26 @@
 use super::*;
 use tokio::time::{Duration, timeout};
 
+// Each isolated BlueZ fixture runs in its own process.
+type Peer = (bluer::Address, Channel);
+static PEERS: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<Peer>> =
+    std::sync::OnceLock::new();
+
+pub(crate) fn peers() -> tokio::sync::mpsc::UnboundedReceiver<Peer> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    PEERS.set(tx).unwrap();
+    rx
+}
+
+pub(super) fn channel(pair: bluer::Address) -> Result<Channel> {
+    let (client, peer) = Channel::pair()?;
+    PEERS
+        .get()
+        .ok_or_else(|| anyhow::anyhow!("No simulated channel"))?
+        .send((pair, peer))?;
+    Ok(client)
+}
+
 // Synthetic table with a different value range from the one reported by Pods.
 const UUIDS: [u128; 6] = [
     0xf195b8fba9e24401858b2f87a06928a8,
@@ -20,7 +40,7 @@ async fn expect(peer: &Channel, bytes: &[u8]) {
     assert_eq!(&packet[..len], bytes);
 }
 
-async fn table(peer: &Channel, codec: u8) {
+pub(crate) async fn table(peer: &Channel, codec: u8) {
     expect(peer, &[8, 1, 0, 255, 255, 3, 40]).await;
     peer.send(&[0x1d, 1, 0, 0]).await.unwrap();
     expect(peer, &[0x1e]).await;
@@ -43,16 +63,21 @@ async fn table(peer: &Channel, codec: u8) {
     peer.send(&[11, 1, 1, 0, 2, codec, 0]).await.unwrap();
 }
 
+pub(crate) async fn subscriptions(peer: &Channel) -> Result<()> {
+    for handle in [28, 31, 34, 37] {
+        expect(peer, &[18, handle, 1, 1, 0]).await;
+        peer.send(&[19]).await?;
+    }
+    expect(peer, &[82, 24, 1, 1, 1, 0, 7]).await;
+    Ok(())
+}
+
 #[tokio::test]
 async fn dictation_discovers_the_current_handles_before_writing() -> Result<()> {
     let (client, peer) = Channel::pair()?;
-    let task = tokio::spawn(discover(client));
+    let task = tokio::spawn(async { discover(client).await?.subscribe().await });
     table(&peer, 7).await;
-    for handle in [28, 31, 34, 37] {
-        expect(&peer, &[18, handle, 1, 1, 0]).await;
-        peer.send(&[19]).await?;
-    }
-    expect(&peer, &[82, 24, 1, 1, 1, 0, 7]).await;
+    subscriptions(&peer).await?;
     let service = task.await??;
     assert_eq!(
         [service.start, service.stop, service.audio, service.event],
@@ -77,6 +102,92 @@ use crate::microphone::{
 };
 use std::sync::Arc;
 use tokio::sync::watch;
+
+#[tokio::test]
+async fn dictation_discovers_only_for_the_enabled_pair_before_any_reader() -> Result<()> {
+    use crate::{bluetooth::Link, microphone::pipewire::Capture};
+    let Some((_bus, session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    let pair = bluer::Address([1; 6]);
+    let (link, _control) = Link::local(session.adapter("hci0")?.device(pair)?)?;
+    let mut peers = peers();
+    let (mut mic, _packets) = armed();
+    let (demand, requests) = watch::channel(None);
+    let capture = |mic: &_, reusable: bool| {
+        Capture::new("Test".into(), reusable.then(|| demand.clone()), mic)
+    };
+    mic.shutdown_link = Some(link);
+    let _no_consent = capture(&mic, true);
+    mic.dictation = true;
+    let _single_call = capture(&mic, false);
+    let mut demo = mic.released();
+    demo.dictation = true;
+    let _demo = capture(&demo, true);
+    tokio::task::yield_now().await;
+    assert!(peers.try_recv().is_err());
+    let input = capture(&mic, true);
+    let (address, peer) = timeout(Duration::from_secs(1), peers.recv())
+        .await?
+        .unwrap();
+    assert_eq!(address, pair);
+    table(&peer, 7).await;
+    peer.send(&[0x0a, 1, 0]).await?;
+    expect(&peer, &[1, 10, 0, 0, 6]).await;
+    assert!(requests.borrow().is_none());
+    let state = serde_json::to_value(&mic)?;
+    assert_eq!(state["hdMic"], "ready");
+    assert!(state.get("hdMicDictating").is_none());
+    drop(input);
+    tokio::task::yield_now().await;
+    assert!(peer.send(&[0x1d, 1, 0, 0]).await.is_err());
+
+    // HD can also be disabled while the very first request is outstanding.
+    let input = capture(&mic, true);
+    let (_, pending) = timeout(Duration::from_secs(1), peers.recv())
+        .await?
+        .unwrap();
+    expect(&pending, &[8, 1, 0, 255, 255, 3, 40]).await;
+    drop(input);
+    tokio::task::yield_now().await;
+    assert!(pending.send(&[1, 8, 1, 0, 10]).await.is_err());
+    mic.dictation = false;
+    let _revoked = capture(&mic, true);
+    tokio::task::yield_now().await;
+    assert!(peers.try_recv().is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_does_not_restart_the_discovery_deadline_when_a_reader_arrives() -> Result<()> {
+    let Some((_bus, _session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    tokio::time::pause();
+    let mut peers = peers();
+    let before = tokio::time::Instant::now();
+    let pair = bluer::Address([1; 6]);
+    let pending = Preparation::new(pair);
+    let (_, peer) = timeout(Duration::from_secs(1), peers.recv())
+        .await?
+        .unwrap();
+    expect(&peer, &[8, 1, 0, 255, 255, 3, 40]).await;
+    tokio::time::advance(Duration::from_millis(1800)).await;
+    let request = tokio::spawn(Preparation::for_reader(pair, Some(pending)));
+    let (address, fresh) = timeout(Duration::from_secs(1), peers.recv())
+        .await?
+        .unwrap();
+    assert_eq!(address, pair);
+    assert!((2000..=2001).contains(&before.elapsed().as_millis()));
+    assert!(peer.send(&[1, 8, 1, 0, 10]).await.is_err());
+    expect(&fresh, &[8, 1, 0, 255, 255, 3, 40]).await;
+    assert!(request.await?.is_err());
+    // The retry only gets the time remaining in the reader's two seconds.
+    assert!((3800..=3801).contains(&before.elapsed().as_millis()));
+    assert!(fresh.send(&[1, 8, 1, 0, 10]).await.is_err());
+    assert!(peers.try_recv().is_err());
+    Ok(())
+}
 
 #[tokio::test]
 async fn dictation_stop_precedes_mode_reset_and_fallback() -> Result<()> {
@@ -246,5 +357,37 @@ async fn dictation_mode_write_failure_releases_the_waiter_immediately() -> Resul
     let radio = Radio::default();
     mic.advance(Phase::Ready, &radio).await;
     assert_eq!(*radio.sent.borrow(), [MODE_OFF]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_discards_a_prepared_table_after_a_change_indication() -> Result<()> {
+    let (client, peer) = Channel::pair()?;
+    let (reader, waiting) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async { discover(client).await?.wait(waiting).await });
+    table(&peer, 7).await;
+    peer.send(&[0x1d, 1, 0, 1, 0, 255, 255]).await?;
+    expect(&peer, &[0x1e]).await;
+    let _ = reader.send(());
+    assert!(task.await?.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_rejects_audio_during_subscription_before_selecting_opus() -> Result<()> {
+    let (client, peer) = Channel::pair()?;
+    let task = tokio::spawn(async { discover(client).await?.subscribe().await });
+    table(&peer, 7).await;
+    for handle in [28, 31, 34, 37] {
+        expect(&peer, &[18, handle, 1, 1, 0]).await;
+        if handle == 37 {
+            peer.send(&[0x1b, 33, 1, 1, 0, 9]).await?;
+            let _ = peer.send(&[19]).await;
+        } else {
+            peer.send(&[19]).await?;
+        }
+    }
+    assert!(task.await?.is_err());
+    assert!(peer.try_recv(&mut [0; 16]).is_err());
     Ok(())
 }
