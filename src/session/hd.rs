@@ -84,6 +84,14 @@ impl App<'_> {
         self.save_hd_choice(next, value == 1)
     }
 
+    pub(super) fn dictation(&mut self, value: u8) -> Result<()> {
+        ensure!(self.state.microphone.can_enable(), "Command unavailable");
+        let address = self.preference_key().context("Device unavailable")?;
+        let mut next = self.prefs.clone();
+        next.dictation(address, value)?;
+        self.save_hd_choice(next, value == 1)
+    }
+
     pub(super) fn default_input(&mut self, value: u8) -> Result<()> {
         ensure!(self.state.microphone.can_enable(), "Command unavailable");
         let address = self.preference_key().context("Device unavailable")?;

@@ -1,0 +1,408 @@
+//! Reblock 20 ms of mono wideband Opus into the same 7.5 ms blocks as AAC.
+use crate::microphone::doap::{Notification, Service};
+use anyhow::{Context, ensure};
+use opus_decoder::OpusDecoder;
+use zeroize::Zeroizing;
+
+use super::{
+    Arc, BLOCK, CADENCE, Capture, ChildStdin, Duration, Events, Instant, PCM_TIMEOUT, Phase,
+    Playout, Result, START_TIMEOUT, Tag, audio, drain, feed_silence, queued, request_stream,
+    timeout,
+};
+
+pub(super) async fn try_record(
+    output: &mut ChildStdin,
+    events: &Events,
+    capture: &mut Capture,
+    ready: Phase,
+) -> Result<()> {
+    let Some((pair, instance)) = &capture.dictation else {
+        return Ok(());
+    };
+    let prepare = async {
+        if !audio::dictation_recorder(instance).await {
+            return Ok(None);
+        }
+        let service = Service::connect(*pair).await?;
+        // A recorder may have been replaced during discovery.
+        Ok::<_, anyhow::Error>(
+            audio::dictation_recorder(instance)
+                .await
+                .then(|| Arc::new(service)),
+        )
+    };
+    let service = feed_silence(output, prepare).await?;
+    handle_service(output, (events, ready), capture, service).await
+}
+
+async fn handle_service(
+    output: &mut ChildStdin,
+    idle: (&Events, Phase),
+    capture: &mut Capture,
+    service: Result<Option<Arc<Service>>>,
+) -> Result<()> {
+    let heard = match service {
+        Ok(None) => return Ok(()),
+        Ok(Some(service)) => record(output, idle, capture, service).await?,
+        Err(_) => {
+            eprintln!("HD microphone: dictation service unavailable, using regular HD");
+            false
+        }
+    };
+    // Cache a failed discovery or start, never an interruption after audio.
+    // The current reader continues with AAC in either case.
+    if !heard && !capture.removed() {
+        capture.dictation = None;
+    }
+    Ok(())
+}
+
+// Each attempt ends through the session before another START. A departing
+// reader cancels this whole future in serve, which sends the same idle event.
+// Return whether this recording produced a valid frame.
+async fn record(
+    output: &mut ChildStdin,
+    idle: (&Events, Phase),
+    capture: &Capture,
+    service: Arc<Service>,
+) -> Result<bool> {
+    let (events, ready) = idle;
+    let demand = capture.demand.as_ref().context("Missing reusable input")?;
+    for _ in 0..2 {
+        if capture.removed() {
+            break;
+        }
+        let request = async {
+            let slot = events.reserve().await?;
+            request_stream(slot, demand, capture, Some(service.clone())).await
+        };
+        let accepted = feed_silence(output, timeout(START_TIMEOUT, request))
+            .await?
+            .unwrap_or(Ok(false))?;
+        let mut unworn = capture.unworn.clone();
+        let mut speech = Speech::new(capture);
+        let retry = accepted
+            && tokio::select! {
+                biased;
+                _=unworn.changed()=>false,
+                result=speech.stream(output,events,&service)=>result.unwrap_or(false),
+            };
+        demand.send_replace(None);
+        events.send(ready).await?;
+        if !retry {
+            return Ok(speech.heard);
+        }
+    }
+    Ok(false)
+}
+
+struct Speech {
+    mute: super::Mute,
+    voice: Voice,
+    playout: Playout,
+    generation: u64,
+    heard: bool,
+    recovery: Option<MuteRecovery>,
+}
+
+impl Speech {
+    // Return true only if a start was unanswered or refused before first audio.
+    async fn stream(
+        &mut self,
+        output: &mut ChildStdin,
+        events: &Events,
+        service: &Service,
+    ) -> Result<bool> {
+        feed_silence(output, timeout(Duration::from_secs(1), service.begin())).await???;
+        let mut admitted = Instant::now();
+        let mut tick = tokio::time::interval(CADENCE);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            let first = !self.heard;
+            let deadline = if first {
+                Duration::from_millis(500)
+            } else {
+                PCM_TIMEOUT
+            };
+            let packet = timeout(deadline, service.next());
+            tokio::pin!(packet);
+            let reply = loop {
+                tokio::select! {
+                    reply=&mut packet=>break reply,
+                    _=tick.tick()=>{
+                        self.play(output, &mut admitted).await?;
+                    }
+                }
+            };
+            let audio = match reply {
+                Ok(Ok(Notification::Audio(bytes))) => bytes,
+                Err(_) | Ok(Ok(Notification::Refused)) if first => return Ok(true),
+                _ => break,
+            };
+            if self.push(&audio, service, queued(output)?).is_err() {
+                break;
+            }
+            self.play(output, &mut admitted).await?;
+            if first {
+                events.send(Phase::Active).await?;
+            }
+        }
+        self.finish(output, &mut admitted).await?;
+        Ok(false)
+    }
+
+    // When the stream ends the app is still reading. Pad the last part of a
+    // block and hand off all pending voice before switching the input to AAC.
+    // A reader departure, removal or suspend can still cancel this drain.
+    async fn finish(&mut self, output: &mut ChildStdin, admitted: &mut Instant) -> Result<()> {
+        if !self.heard {
+            return Ok(());
+        }
+        let now = Instant::now();
+        if !self.voice.partial.is_empty() {
+            let mut last = Zeroizing::new([0; BLOCK]);
+            last[..self.voice.partial.len()].copy_from_slice(&self.voice.partial);
+            let tag = Tag {
+                repeat: false,
+                mute: self.voice.generation,
+            };
+            self.playout
+                .push_decoded((&last, tag), queued(output)?, now);
+        }
+        self.playout.steady(now);
+        let mut tick = tokio::time::interval(CADENCE);
+        while self.playout.pending() {
+            tick.tick().await;
+            self.play(output, admitted).await?;
+        }
+        Ok(())
+    }
+
+    async fn play(&mut self, output: &mut ChildStdin, admitted: &mut Instant) -> Result<()> {
+        self.playout.set_mute(self.mute.changes());
+        drain(output, &mut self.playout, admitted).await
+    }
+
+    fn new(capture: &Capture) -> Self {
+        let (opened, generation) = capture.reader;
+        Self {
+            voice: Voice::default(),
+            mute: capture.mute.clone(),
+            playout: Playout::for_dictation(Instant::now(), opened),
+            generation,
+            heard: false,
+            recovery: None,
+        }
+    }
+
+    fn push(&mut self, audio: &[u8], service: &Service, waiting: u64) -> Result<()> {
+        let current = self.mute.changes();
+        self.playout.set_mute(current);
+        let tag = Tag {
+            repeat: false,
+            mute: if current == self.generation {
+                current
+            } else {
+                current | 1
+            },
+        };
+        let now = Instant::now();
+        let frames = self.voice.accept(&audio[3..], tag.mute, |block| {
+            self.playout.push_decoded((block, tag), waiting, now);
+        })?;
+        if frames == 1 {
+            self.playout.steady(now);
+        }
+        self.heard = true;
+        if current != self.generation && current.is_multiple_of(2) {
+            self.recover(current, service)?;
+        }
+        Ok(())
+    }
+
+    fn recover(&mut self, current: u64, service: &Service) -> Result<()> {
+        let now = tokio::time::Instant::now();
+        let seq = self.voice.expected.context("Missing dictation sequence")?;
+        let mut recovery = self
+            .recovery
+            .take()
+            .filter(|r| r.generation == current)
+            .unwrap_or(MuteRecovery {
+                generation: current,
+                start: now,
+                anchor: (now, seq),
+            });
+        let live = recovery.steady(now, seq)? && !self.playout.opening();
+        if live && service.drained() {
+            self.generation = current;
+        } else {
+            self.recovery = Some(recovery);
+        }
+        Ok(())
+    }
+}
+
+// A long opening can leave the socket empty between packets. Check the
+// sequence clock over a window so two pauses cannot release buffered speech
+// and bunched deliveries at the live frame rate can still unmute.
+struct MuteRecovery {
+    generation: u64,
+    start: tokio::time::Instant,
+    anchor: (tokio::time::Instant, u16),
+}
+
+impl MuteRecovery {
+    fn steady(&mut self, now: tokio::time::Instant, seq: u16) -> Result<bool> {
+        ensure!(
+            now - self.start < Duration::from_secs(2),
+            "Unstable dictation clock"
+        );
+        let (at, first) = self.anchor;
+        let elapsed = now - at;
+        let audio = Duration::from_millis(20 * u64::from(seq.wrapping_sub(first)));
+        if elapsed.abs_diff(audio) > Duration::from_millis(25) {
+            self.anchor = (now, seq);
+            return Ok(false);
+        }
+        Ok(elapsed >= Duration::from_millis(200))
+    }
+}
+
+#[derive(Default)]
+struct Voice {
+    decoder: Option<Box<OpusDecoder>>,
+    expected: Option<u16>,
+    previous: i16,
+    partial: Zeroizing<Vec<u8>>,
+    generation: u64,
+}
+
+impl Voice {
+    fn accept(
+        &mut self,
+        bytes: &[u8],
+        mute: u64,
+        mut emit: impl FnMut(&[u8; BLOCK]),
+    ) -> Result<usize> {
+        let ([1, 0, _, lo, hi], mut data) = bytes
+            .split_first_chunk::<5>()
+            .context("Missing dictation header")?
+        else {
+            anyhow::bail!("Invalid dictation stream")
+        };
+        ensure!(
+            !data.is_empty() && data.len() == usize::from(u16::from_le_bytes([*lo, *hi])),
+            "Invalid dictation length"
+        );
+        let mut frames = 0;
+        while !data.is_empty() {
+            let (frame, tail) = next_frame(data)?;
+            self.frame(frame, mute, &mut emit)?;
+            frames += 1;
+            data = tail;
+        }
+        Ok(frames)
+    }
+
+    fn frame(
+        &mut self,
+        frame: Frame<'_>,
+        mute: u64,
+        emit: &mut impl FnMut(&[u8; BLOCK]),
+    ) -> Result<()> {
+        let Frame { seq, opus } = frame;
+        let gap = seq.wrapping_sub(self.expected.unwrap_or(seq));
+        if gap >= 32768 {
+            return Ok(());
+        }
+        let reset = self.generation != mute || gap > 4;
+        if reset {
+            // Neither decoder overlap nor interpolated samples may cross a mute.
+            *self = Self {
+                generation: mute,
+                ..Self::default()
+            };
+        }
+        let samples = self.samples(opus, gap)?;
+        if !reset {
+            for _ in 0..gap {
+                self.write(&[0; 320], emit);
+            }
+        }
+        self.expected = Some(seq.wrapping_add(1));
+        self.write(&samples, emit);
+        Ok(())
+    }
+
+    fn samples(&mut self, opus: &[u8], gap: u16) -> Result<Zeroizing<[i16; 320]>> {
+        let mut samples = Zeroizing::new([0i16; 320]);
+        if self.generation.is_multiple_of(2) {
+            let established = self.decoder.is_some() && gap == 0;
+            if let Err(error) = self.decode(opus, &mut samples) {
+                if !established {
+                    return Err(error);
+                }
+                // One damaged frame in an established run becomes silence.
+                // The next good frame starts with no decoder overlap.
+                self.decoder = None;
+                samples.fill(0);
+            }
+        }
+        Ok(samples)
+    }
+
+    fn decode(&mut self, opus: &[u8], samples: &mut [i16; 320]) -> Result<()> {
+        ensure!(
+            opus.first() == Some(&0xb8) && opus.len() <= 94,
+            "Unexpected Opus format"
+        );
+        if self.decoder.is_none() {
+            self.decoder = Some(Box::new(OpusDecoder::new(16000, 1)?));
+        }
+        let decoder = self.decoder.as_mut().context("Opus unavailable")?;
+        ensure!(
+            decoder.decode(opus, samples, false)? == 320,
+            "Unexpected Opus duration"
+        );
+        Ok(())
+    }
+
+    fn write(&mut self, samples: &[i16; 320], emit: &mut impl FnMut(&[u8; BLOCK])) {
+        for &sample in samples {
+            let prev = i32::from(self.previous);
+            for step in 1..=4 {
+                let value = prev + (i32::from(sample) - prev) * step / 4;
+                self.partial.extend((value as i16).to_le_bytes());
+            }
+            self.previous = sample;
+            if let Some(block) = self.partial.first_chunk::<BLOCK>() {
+                emit(block);
+                self.partial.fill(0);
+                self.partial.clear();
+            }
+        }
+    }
+}
+
+struct Frame<'a> {
+    seq: u16,
+    opus: &'a [u8],
+}
+
+fn next_frame(data: &[u8]) -> Result<(Frame<'_>, &[u8])> {
+    let ([_, _, lo, hi, len], rest) = data.split_first_chunk::<5>().context("Missing frame")?;
+    let (opus, tail) = rest
+        .split_at_checked(*len as usize)
+        .context("Short frame")?;
+    Ok((
+        Frame {
+            seq: u16::from_le_bytes([*lo, *hi]),
+            opus,
+        },
+        tail,
+    ))
+}
+
+#[cfg(test)]
+#[path = "../../../tests/common/dictation_decode.rs"]
+mod tests;

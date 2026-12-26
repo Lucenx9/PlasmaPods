@@ -18,6 +18,7 @@ impl App<'_> {
         self.state.remembered_hd = prefs.remembered_hd;
         self.state.microphone.keep_on(prefs.hd_keep_on);
         self.state.microphone.default_input = prefs.hd_default;
+        self.state.microphone.dictation = prefs.hd_dictation;
         self.apply_saved_controls(prefs.microphone_side);
         self.state.profiles = self
             .preference_key()

@@ -1,0 +1,250 @@
+use super::*;
+use tokio::time::{Duration, timeout};
+
+// Synthetic table with a different value range from the one reported by Pods.
+const UUIDS: [u128; 6] = [
+    0xf195b8fba9e24401858b2f87a06928a8,
+    0xe1f9b8357e47413daf94c68e574b8f7e,
+    0xa08ce5ef698a42a2b9807f3ac00b3845,
+    0x6288ea2d7b8947ad890b9fa6bf3cfc58,
+    0x3f1c161d6473474691f56d27610780c6,
+    0xc7c6947d31654bcb8eafb328896cb531,
+];
+
+async fn expect(peer: &Channel, bytes: &[u8]) {
+    let mut packet = [0; 128];
+    let len = timeout(Duration::from_secs(2), peer.recv(&mut packet))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&packet[..len], bytes);
+}
+
+async fn table(peer: &Channel, codec: u8) {
+    expect(peer, &[8, 1, 0, 255, 255, 3, 40]).await;
+    peer.send(&[0x1d, 1, 0, 0]).await.unwrap();
+    expect(peer, &[0x1e]).await;
+    peer.send(&[0x0a, 1, 0]).await.unwrap();
+    expect(peer, &[1, 10, 0, 0, 6]).await;
+    let mut declarations = vec![9, 21];
+    for (i, id) in UUIDS.iter().enumerate() {
+        let handle = 20 + 3 * i as u8;
+        declarations.extend([handle, 1, 0x16, handle + 1, 1]);
+        declarations.extend(id.to_le_bytes());
+    }
+    peer.send(&declarations).await.unwrap();
+    expect(peer, &[8, 36, 1, 255, 255, 3, 40]).await;
+    peer.send(&[1, 8, 36, 1, 10]).await.unwrap();
+    for (handle, end) in [(28, 28), (31, 31), (34, 34), (37, 255)] {
+        expect(peer, &[4, handle, 1, end, if end == 255 { 255 } else { 1 }]).await;
+        peer.send(&[5, 1, handle, 1, 2, 41]).await.unwrap();
+    }
+    expect(peer, &[10, 21, 1]).await;
+    peer.send(&[11, 1, 1, 0, 2, codec, 0]).await.unwrap();
+}
+
+#[tokio::test]
+async fn dictation_discovers_the_current_handles_before_writing() -> Result<()> {
+    let (client, peer) = Channel::pair()?;
+    let task = tokio::spawn(discover(client));
+    table(&peer, 7).await;
+    for handle in [28, 31, 34, 37] {
+        expect(&peer, &[18, handle, 1, 1, 0]).await;
+        peer.send(&[19]).await?;
+    }
+    expect(&peer, &[82, 24, 1, 1, 1, 0, 7]).await;
+    let service = task.await??;
+    assert_eq!(
+        [service.start, service.stop, service.audio, service.event],
+        [283, 286, 289, 292]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_declines_other_codecs_without_any_write() -> Result<()> {
+    let (client, peer) = Channel::pair()?;
+    let task = tokio::spawn(discover(client));
+    table(&peer, 9).await;
+    assert!(timeout(Duration::from_secs(1), task).await??.is_err());
+    assert!(peer.try_recv(&mut [0; 16]).is_err());
+    Ok(())
+}
+
+use crate::microphone::{
+    Phase, START, STOP, Start,
+    tests::{Radio, armed},
+};
+use std::sync::Arc;
+use tokio::sync::watch;
+
+#[tokio::test]
+async fn dictation_stop_precedes_mode_reset_and_fallback() -> Result<()> {
+    let (service, peer) = Service::simulated()?;
+    let (mut mic, _packets) = armed();
+    let radio = Radio::default();
+    let (demand, requested) = watch::channel(Some(Arc::new(Start {
+        dictation: Some(service.clone()),
+        ..Default::default()
+    })));
+    mic.worker.as_mut().unwrap().demand = Some(requested);
+    mic.advance(Phase::Starting, &radio).await;
+    assert_eq!(*radio.sent.borrow(), [MODE_ON]);
+    assert!(mic.input().sender.is_none());
+    service.begin().await?;
+    expect(&peer, &[0x52, 27, 1, 1, 0]).await;
+    mic.advance(Phase::Active, &radio).await;
+    assert_eq!(serde_json::to_value(&mic)?["hdMicDictating"], true);
+    let response = async {
+        expect(&peer, &[0x52, 30, 1, 1, 0, 0]).await;
+        assert_eq!(*radio.sent.borrow(), [MODE_ON]);
+        peer.send(&[0x1b, 36, 1, 1, 0, 3, 0]).await.unwrap();
+    };
+    tokio::join!(mic.advance(Phase::Ready, &radio), response);
+    assert_eq!(*radio.sent.borrow(), [MODE_ON, MODE_OFF]);
+    demand.send_replace(Some(Arc::default()));
+    mic.advance(Phase::Starting, &radio).await;
+    mic.stop(&radio).await;
+    assert_eq!(*radio.sent.borrow(), [MODE_ON, MODE_OFF, START, STOP]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_shutdown_during_settle_restores_the_stem() -> Result<()> {
+    let (service, peer) = Service::simulated()?;
+    let (mut mic, _packets) = armed();
+    let radio = Radio::default();
+    let (_demand, requested) = watch::channel(Some(Arc::new(Start {
+        dictation: Some(service),
+        ..Default::default()
+    })));
+    mic.worker.as_mut().unwrap().demand = Some(requested);
+    mic.advance(Phase::Starting, &radio).await;
+    mic.pause(&radio).await;
+    assert_eq!(*radio.sent.borrow(), [MODE_ON, MODE_OFF]);
+    assert!(peer.try_recv(&mut [0; 16]).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_ends_lingering_hd_before_turning_on() -> Result<()> {
+    let (service, _peer) = Service::simulated()?;
+    let (mut mic, _packets) = armed();
+    let radio = Radio::default();
+    mic.advance(Phase::Starting, &radio).await;
+    mic.advance(Phase::Active, &radio).await;
+    mic.advance(Phase::Standby, &radio).await;
+    let (_tx, request) = watch::channel(Some(Arc::new(Start {
+        dictation: Some(service),
+        ..Default::default()
+    })));
+    mic.worker.as_mut().unwrap().demand = Some(request);
+    mic.advance(Phase::Starting, &radio).await;
+    assert_eq!(*radio.sent.borrow(), [START, STOP, MODE_ON]);
+    mic.stop(&radio).await;
+    assert_eq!(*radio.sent.borrow(), [START, STOP, MODE_ON, MODE_OFF]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_never_starts_aac_when_mode_reset_fails() -> Result<()> {
+    struct FailsReset;
+    impl crate::microphone::Transport for FailsReset {
+        fn pair(&self) -> Option<bluer::Address> {
+            Some("00:11:22:33:44:55".parse().unwrap())
+        }
+        async fn transmit(&self, frame: &[u8]) -> Result<()> {
+            assert_eq!(frame, MODE_OFF);
+            anyhow::bail!("Mode reset unavailable")
+        }
+    }
+    let (service, _peer) = Service::simulated()?;
+    let (mut mic, _packets) = armed();
+    let radio = Radio::default();
+    let (_tx, request) = watch::channel(Some(Arc::new(Start {
+        dictation: Some(service),
+        ..Default::default()
+    })));
+    mic.worker.as_mut().unwrap().demand = Some(request);
+    mic.advance(Phase::Starting, &radio).await;
+    mic.advance(Phase::Ready, &FailsReset).await;
+    assert!(mic.worker.is_none());
+    assert_eq!(serde_json::to_value(&mic)?["hdMic"], "failed");
+    struct Reconnected<'a>(&'a Radio, bluer::Address);
+    impl crate::microphone::Transport for Reconnected<'_> {
+        fn pair(&self) -> Option<bluer::Address> {
+            Some(self.1)
+        }
+        async fn transmit(&self, frame: &[u8]) -> Result<()> {
+            crate::microphone::Transport::transmit(self.0, frame).await
+        }
+    }
+    let mut other = mic.released();
+    other
+        .available(&Reconnected(&radio, "00:11:22:33:44:66".parse()?), true)
+        .await?;
+    assert_eq!(*radio.sent.borrow(), [MODE_ON]);
+    let mut same = other.released();
+    let pair = Reconnected(&radio, "00:11:22:33:44:55".parse()?);
+    same.available(&pair, true).await?;
+    same.released().available(&pair, true).await?;
+    assert_eq!(*radio.sent.borrow(), [MODE_ON, MODE_OFF]);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn dictation_does_not_block_off_while_stereo_recovers() -> Result<()> {
+    use crate::microphone::Reopening;
+    let (service, _peer) = Service::simulated()?;
+    let (mut mic, _packets) = armed();
+    let radio = Radio::default();
+    let (_tx, request) = watch::channel(Some(Arc::new(Start {
+        dictation: Some(service),
+        ..Default::default()
+    })));
+    mic.worker.as_mut().unwrap().demand = Some(request);
+    mic.reopening.push(Reopening {
+        pair: "00:11:22:33:44:55".parse()?,
+        cancel: Arc::default(),
+        task: tokio::spawn(async {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            false
+        }),
+    });
+    timeout(
+        Duration::from_millis(100),
+        mic.advance(Phase::Starting, &radio),
+    )
+    .await?;
+    assert!(radio.sent.borrow().is_empty());
+    mic.stop(&radio).await;
+    mic.finish_reopening().await;
+    assert!(radio.sent.borrow().is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_mode_write_failure_releases_the_waiter_immediately() -> Result<()> {
+    use crate::microphone::pipewire::{Capture, request_stream};
+    struct Refused;
+    impl crate::microphone::Transport for Refused {
+        async fn transmit(&self, frame: &[u8]) -> Result<()> {
+            assert_eq!(frame, MODE_ON);
+            anyhow::bail!("Mode change unavailable")
+        }
+    }
+    let (service, _peer) = Service::simulated()?;
+    let (mut mic, _packets) = armed();
+    let (tx, request) = watch::channel(None);
+    mic.worker.as_mut().unwrap().demand = Some(request);
+    let capture = Capture::new("Test".into(), Some(tx.clone()), &mic);
+    let (events, mut phases) = tokio::sync::mpsc::channel(1);
+    let worker = request_stream(events.reserve().await?, &tx, &capture, Some(service));
+    let session = async { mic.advance(phases.recv().await.unwrap(), &Refused).await };
+    let (accepted, ()) = tokio::join!(timeout(Duration::from_millis(200), worker), session);
+    assert!(!accepted??);
+    let radio = Radio::default();
+    mic.advance(Phase::Ready, &radio).await;
+    assert_eq!(*radio.sent.borrow(), [MODE_OFF]);
+    Ok(())
+}

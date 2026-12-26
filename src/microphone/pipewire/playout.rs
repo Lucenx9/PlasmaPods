@@ -32,6 +32,8 @@ struct Frame {
 }
 
 pub(super) struct Playout {
+    capacity: u64,
+    opening: Option<Instant>,
     pending: VecDeque<Frame>,
     last: Instant,
     first: Option<Instant>,
@@ -48,8 +50,48 @@ pub(super) struct Playout {
 }
 
 impl Playout {
+    // Pods measured 63 frames in a quarter of a second. Hold the opening
+    // together, with space for two seconds of mono PCM including the pipe.
+    pub(super) fn for_dictation(now: Instant, opened: Instant) -> Self {
+        Self {
+            capacity: 2 * 64000 * 2,
+            opening: Some(opened),
+            ..Self::new(now)
+        }
+    }
+
+    // The device can buffer speech before a reader arrives. Keep the newest
+    // contiguous interval that could belong to this reader.
+    pub(super) fn steady(&mut self, now: Instant) {
+        if let Some(opened) = self.opening.take() {
+            let blocks = now.saturating_duration_since(opened).as_nanos() / CADENCE.as_nanos();
+            let drop = self.pending.len().saturating_sub(blocks as usize);
+            self.pending.drain(..drop);
+            // Even the quietest nonzero sample can start a word.
+            while self.pending.len() > PRIME
+                && self
+                    .pending
+                    .front()
+                    .is_some_and(|f| f.pcm.iter().all(|&b| b == 0))
+            {
+                self.pending.pop_front();
+            }
+            self.clock.catch_up = self.pending.len() > PRIME;
+        }
+    }
+
+    pub(super) fn opening(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    pub(super) fn pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     pub(super) fn new(now: Instant) -> Self {
         Self {
+            capacity: CAPACITY,
+            opening: None,
             pending: VecDeque::new(),
             last: now,
             first: None,
@@ -97,7 +139,7 @@ impl Playout {
         self.last = now;
         self.silent = 0;
         let depth = waiting + (self.pending.len() + 1) as u64 * BLOCK as u64;
-        let full = depth > CAPACITY && !self.drop_repeat();
+        let full = depth > self.capacity && !self.drop_repeat();
         if full || self.resume_left == Some(0) {
             self.join_next = true;
             return;
@@ -159,6 +201,15 @@ impl Playout {
     pub(super) fn next(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
         if waiting >= PIPE {
             return None;
+        }
+        if self.opening.is_some() {
+            if self
+                .first
+                .is_none_or(|t| now - t < Duration::from_millis(280))
+            {
+                return self.silence(waiting, now - self.last);
+            }
+            self.steady(now);
         }
         if self.ready(now)
             && let Some(frame) = self.pending.pop_front()
@@ -230,6 +281,7 @@ fn sample(pcm: &[u8]) -> i32 {
 
 #[derive(Default)]
 struct Clock {
+    catch_up: bool,
     cushion: f64,
     error: f64,
     fraction: f64,
@@ -244,11 +296,24 @@ impl Clock {
             .clamp(0.0, 2.0);
     }
 
-    fn adjust(&mut self, pcm: Pcm, depth: f64) -> Pcm {
+    fn correction(&mut self, depth: f64) -> f64 {
+        // Only a dictation opening can be over a second behind. Consume
+        // at up to 1.1x, easing back to normal above the jitter reserve.
+        if self.catch_up {
+            let excess = depth - PRIME as f64;
+            if excess > 0.0 {
+                return -(BLOCK as f64 / 2.0) / 11.0 * (excess / 4.0).min(1.0);
+            }
+            self.catch_up = false;
+        }
         // Smooth over ~1 second. One sample per block covers 2083 ppm.
         // Only a sustained backlog needs faster catch-up (at most 0.83%).
         self.error += (10.0 + self.cushion - depth - self.error) / 128.0;
-        self.fraction += (self.error * 0.5).clamp(-4.0, 1.0);
+        (self.error * 0.5).clamp(-4.0, 1.0)
+    }
+
+    fn adjust(&mut self, pcm: Pcm, depth: f64) -> Pcm {
+        self.fraction += self.correction(depth);
         let change = self.fraction.trunc() as i32;
         self.fraction -= f64::from(change);
         if change == 0 {
@@ -460,6 +525,74 @@ mod tests {
         }
         heard.retain(|byte| *byte > 0);
         assert_eq!(heard, (1..=12).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn dictation_burst_keeps_contiguous_voice_since_the_reader_opened() {
+        let opened = Instant::now();
+        for (elapsed, expected) in [(1500, 168), (300, 40)] {
+            let end = opened + Duration::from_millis(elapsed);
+            let mut queue = Playout::for_dictation(end - Duration::from_millis(260), opened);
+            for index in 1..=168 {
+                queue.push(
+                    &[index; BLOCK],
+                    PIPE,
+                    end - Duration::from_millis((168 - index) as u64 * 260 / 167),
+                );
+            }
+            queue.steady(end);
+            let retained = queue
+                .pending
+                .iter()
+                .map(|frame| frame.pcm[0])
+                .collect::<Vec<_>>();
+            assert_eq!(retained.len(), expected);
+            assert_eq!(retained, (169 - expected as u8..=168).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn dictation_reader_closing_after_twelve_seconds_leaves_only_the_reserve() {
+        let opened = Instant::now();
+        let mut now = opened + Duration::from_millis(1300);
+        let mut audio = Playout::for_dictation(now, opened);
+        for _ in 0..168 {
+            audio.push(&[1; BLOCK], 0, now);
+        }
+        audio.steady(now);
+        let mut waiting = 0;
+        // A live reader takes exactly one block per tick and closes
+        // immediately after the final voiced tick. No trailing quiet.
+        for tick in 0..1600 {
+            if tick > 0 {
+                audio.push(&[1; BLOCK], waiting, now);
+            }
+            while let Some(pcm) = audio.next(waiting, now) {
+                waiting += pcm.len() as u64;
+            }
+            assert!(waiting >= BLOCK as u64);
+            waiting -= BLOCK as u64;
+            now += CADENCE;
+        }
+        let left = waiting as usize / BLOCK + audio.pending.len();
+        assert!(left <= PRIME + 1, "{left} blocks left at close");
+    }
+
+    #[test]
+    fn dictation_opening_skips_only_digital_silence_above_the_reserve() {
+        let opened = Instant::now();
+        let now = opened + Duration::from_secs(1);
+        let mut audio = Playout::for_dictation(now, opened);
+        for _ in 0..60 {
+            audio.push(&[0; BLOCK], 0, now);
+        }
+        let mut word = [0; BLOCK];
+        word[0] = 1;
+        for _ in 0..20 {
+            audio.push(&word, 0, now);
+        }
+        audio.steady(now);
+        assert_eq!(audio.pending.len(), 20);
     }
 
     #[test]

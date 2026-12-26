@@ -1,6 +1,7 @@
 //! Experimental 0x58 uplink. The selected ear (command 0x01) is independent
 //! of the transport. Only an explicit per-pair choice survives a reconnect.
 mod autoswitch;
+mod doap;
 mod framing;
 mod mute;
 mod pipewire;
@@ -33,7 +34,20 @@ impl Packet {
     }
 }
 // Each reader gets its own START acknowledgement. None means it has left.
-type Demand = Option<Arc<Notify>>;
+type Demand = Option<Arc<Start>>;
+
+#[derive(Default)]
+struct Start {
+    accepted: Notify,
+    refused: Notify,
+    dictation: Option<Arc<doap::Service>>,
+}
+
+impl Start {
+    fn notify_one(&self) {
+        self.accepted.notify_one();
+    }
+}
 
 const START: &[u8] = &[
     4, 0, 4, 0, 0x58, 0, 0, 0, 9, 0, 0, 1, 0x82, 0, 0, 0, 4, 0x96, 0,
@@ -128,6 +142,11 @@ pub struct Microphone {
     silence: JoinSet<()>,
     standby: watch::Sender<Standby>,
     pub default_input: bool,
+    pub dictation: bool,
+    dictating: Option<Arc<doap::Service>>,
+    awaiting_stereo: bool,
+    // A failed mode reset belongs only to the pair that entered dictation.
+    pending_resets: std::collections::BTreeSet<bluer::Address>,
     default_failed: bool,
     pub mute: Mute,
     /// Neither AirPod is worn. False until the AirPods report it.
@@ -142,6 +161,10 @@ impl Serialize for Microphone {
         let mut state = serializer.serialize_map(None)?;
         state.serialize_entry("hdMicKeepOn", &self.standby.borrow().enabled)?;
         state.serialize_entry("hdMicDefault", &self.default_input)?;
+        state.serialize_entry("hdMicDictation", &self.dictation)?;
+        if self.dictating.is_some() && self.phase == Some(Phase::Active) {
+            state.serialize_entry("hdMicDictating", &true)?;
+        }
         if self.default_failed {
             state.serialize_entry("hdMicDefaultFailed", &true)?;
         }
@@ -230,6 +253,14 @@ impl Microphone {
 
     pub async fn available(&mut self, link: &impl Transport, available: bool) -> Result<()> {
         if available {
+            if self.phase.is_none()
+                && link
+                    .pair()
+                    .is_some_and(|pair| self.pending_resets.contains(&pair))
+            {
+                self.reset_dictation(link).await;
+                ensure!(!self.uncertain_stop, "Microphone stop not confirmed");
+            }
             self.phase.get_or_insert(Phase::Off);
         } else if self.phase.is_some() {
             self.stop(link).await;
@@ -310,6 +341,7 @@ impl Microphone {
         }
         Self {
             reopening: std::mem::take(&mut self.reopening),
+            pending_resets: std::mem::take(&mut self.pending_resets),
             mute: self.mute.clone(),
             ..Self::default()
         }
@@ -317,9 +349,7 @@ impl Microphone {
 
     /// Wait for every playback restart that a new call has not canceled.
     pub async fn finish_reopening(&mut self) {
-        for reopening in self.reopening.drain(..) {
-            let _ = reopening.task.await;
-        }
+        Reopening::finish(&mut self.reopening).await;
     }
 
     fn cancel_reopening(&self, pair: bluer::Address) {
@@ -356,6 +386,7 @@ impl Microphone {
     }
 
     pub async fn pause(&mut self, link: &impl Transport) {
+        self.awaiting_stereo = false;
         self.default_failed = false;
         self.startup = None;
         if let Some(mut worker) = self.worker.take() {
@@ -370,7 +401,29 @@ impl Microphone {
         self.phase = self.phase.map(|_| Phase::Off);
     }
 
+    async fn reset_dictation(&mut self, link: &impl Transport) {
+        self.uncertain_stop = !matches!(
+            timeout(Duration::from_millis(500), link.transmit(doap::MODE_OFF)).await,
+            Ok(Ok(()))
+        );
+        if let Some(pair) = link.pair() {
+            if self.uncertain_stop {
+                self.pending_resets.insert(pair);
+            } else {
+                self.pending_resets.remove(&pair);
+            }
+        }
+    }
+
     async fn send_stop(&mut self, link: &impl Transport) {
+        if let Some(service) = &self.dictating {
+            // Even a refused or unanswered ATT stop needs a mode reset.
+            let limit = Duration::from_millis(500);
+            let _ = timeout(limit, service.stop()).await;
+            self.reset_dictation(link).await;
+            self.dictating = None;
+            return;
+        }
         self.stop_sent = true;
         self.silence = JoinSet::new();
         self.uncertain_stop = !matches!(
@@ -406,7 +459,7 @@ impl Microphone {
             sender: self
                 .worker
                 .as_ref()
-                .filter(|_| self.requested())
+                .filter(|_| self.requested() && self.dictating.is_none())
                 .map(|w| w.input.clone()),
             recover: self.phase.is_some() && !self.transmitting() && !self.stop_sent,
         }
@@ -415,9 +468,15 @@ impl Microphone {
     // Only the receive runs in select!. A concurrent Bluetooth frame must
     // never cancel a START or STOP halfway through.
     pub async fn changed(&mut self) -> Phase {
-        match &mut self.worker {
-            Some(worker) => worker.events.recv().await.unwrap_or(Phase::Failed),
-            None => std::future::pending().await,
+        let Some(worker) = &mut self.worker else {
+            return std::future::pending().await;
+        };
+        // A2DP recovery can take seconds. Keep accepting Off, reader
+        // departures, ear reports and other session commands while it runs.
+        tokio::select! {
+            biased;
+            phase=worker.events.recv()=>phase.unwrap_or(Phase::Failed),
+            ()=Reopening::finish(&mut self.reopening), if self.awaiting_stereo=>Phase::Starting,
         }
     }
 
@@ -434,6 +493,16 @@ impl Microphone {
         if !self.wants_audio() {
             return;
         }
+        let demand = self
+            .worker
+            .as_ref()
+            .and_then(|w| w.demand.as_ref())
+            .and_then(|d| d.borrow().clone());
+        if let Some(request) = &demand
+            && let Some(service) = &request.dictation
+        {
+            return self.start_dictation(link, request, service).await;
+        }
         if let Some(pair) = link.pair()
             && self.postpone_reopening(pair).await
         {
@@ -444,6 +513,47 @@ impl Microphone {
         } else if let Some(pair) = self.postponed_reopen.take() {
             self.schedule_reopening(pair);
         }
+    }
+
+    async fn start_dictation(
+        &mut self,
+        link: &impl Transport,
+        request: &Start,
+        service: &Arc<doap::Service>,
+    ) {
+        if self.phase == Some(Phase::Standby) {
+            self.send_stop(link).await;
+            self.phase = Some(Phase::Ready);
+            if self.uncertain_stop {
+                return self.failed_handoff(link).await;
+            }
+        }
+        // Never cancel stereo recovery when changing transports.
+        if !self.reopening.is_empty() {
+            self.awaiting_stereo = true;
+            return;
+        }
+        if !self.wants_audio() {
+            return;
+        }
+        self.phase = Some(Phase::Starting);
+        self.dictating = Some(service.clone());
+        if matches!(
+            timeout(Duration::from_secs(1), link.transmit(doap::MODE_ON)).await,
+            Ok(Ok(()))
+        ) {
+            request.notify_one();
+        } else {
+            request.refused.notify_one();
+        }
+    }
+
+    // STOP was already sent. Withdraw the input without starting another
+    // transport if we cannot establish which mode the AirPods are in.
+    async fn failed_handoff(&mut self, link: &impl Transport) {
+        self.phase = Some(Phase::Ready);
+        self.stop(link).await;
+        self.phase = Some(Phase::Failed);
     }
 
     async fn request_audio(&mut self, link: &impl Transport) {
@@ -489,11 +599,7 @@ impl Microphone {
         });
     }
 
-    pub async fn advance(&mut self, next: Phase, link: &impl Transport) {
-        if matches!(next, Phase::DefaultFailed | Phase::DefaultRestored) {
-            self.default_failed = next == Phase::DefaultFailed;
-            return;
-        }
+    fn finish_startup(&mut self, next: Phase) {
         if let Some(packets) = self.startup.take()
             && matches!(
                 next,
@@ -502,11 +608,26 @@ impl Microphone {
         {
             eprintln!("HD microphone startup: {packets}");
         }
+    }
+
+    pub async fn advance(&mut self, next: Phase, link: &impl Transport) {
+        if matches!(next, Phase::DefaultFailed | Phase::DefaultRestored) {
+            self.default_failed = next == Phase::DefaultFailed;
+            return;
+        }
+        self.finish_startup(next);
+        self.awaiting_stereo = false;
         match next {
             Phase::Starting => return self.start(link).await,
             phase if phase.terminal() => self.stop(link).await,
             Phase::Standby => self.silence = JoinSet::new(),
-            Phase::Ready | Phase::Unmanaged if self.transmitting() => self.send_stop(link).await,
+            Phase::Ready | Phase::Unmanaged if self.transmitting() => {
+                let dictation = self.dictating.is_some();
+                self.send_stop(link).await;
+                if dictation && self.uncertain_stop {
+                    return self.failed_handoff(link).await;
+                }
+            }
             _ => {}
         }
         self.phase = Some(next);
@@ -522,6 +643,13 @@ struct Reopening {
 }
 
 impl Reopening {
+    async fn finish(queue: &mut Vec<Self>) {
+        while let Some(reopening) = queue.last_mut() {
+            let _ = (&mut reopening.task).await;
+            queue.pop();
+        }
+    }
+
     fn new(pair: bluer::Address) -> Self {
         let cancel = Arc::new(Notify::new());
         let canceled = cancel.clone();

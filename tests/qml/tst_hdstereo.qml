@@ -687,6 +687,39 @@ TestCase {
         compare(bridge.commands, [["second", "sessionHD", "2"]])
     }
 
+    function test_dictation_is_a_separate_choice() {
+        const option = findChild(mic, "hdMicDictation")
+        verify(!!option)
+        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
+        chooseHD()
+        verify(!option.visible) // Older service
+        publish({revision: 10, hdMicDictation: false})
+        verify(option.visible && !option.Accessible.checked)
+        compare(option.Accessible.name || option.text, bridge.translate("Try dictation for Superwhisper"))
+        compare(option.Accessible.role, Accessible.CheckBox)
+        option.Accessible.toggleAction()
+        compare(bridge.commands, [["first", "hdMicDictation", "1"]])
+        verify(!findChild(mic, "keepStereo").enabled && !findChild(mic, "plainHD").enabled)
+        bridge.replies[0]({value:"12"})
+        publish({revision: 11})
+        verify(option.Accessible.checked)
+        publish({revision: 12, hdMicDictation: true})
+        verify(findChild(mic, "keepStereo").enabled)
+        option.Accessible.toggleAction()
+        compare(bridge.commands[1], ["first", "hdMicDictation", "0"])
+        publish({revision: 1})
+        bridge.replies[1]({value:"13"})
+        verify(!mic.choosing)
+        chooseHD()
+        verify(option.Accessible.checked)
+        publish({revision: 2, current: "second", hdMicDictation: false})
+        chooseHD()
+        verify(!option.Accessible.checked)
+        publish({revision: 3, current: "first", hdMicDictation: true})
+        chooseHD()
+        verify(option.Accessible.checked)
+    }
+
     function test_make_default_when_hd_starts() {
         const option = findChild(mic, "hdMicDefault")
         verify(!!option)

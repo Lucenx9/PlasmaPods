@@ -402,7 +402,7 @@ async fn time_unworn_preserves_both_retries() -> Result<()> {
 async fn a_request_queued_before_a_removal_is_dropped() -> Result<()> {
     let radio = Radio::default();
     let (mut mic, _packets) = crate::microphone::tests::armed();
-    let (demand, requested) = watch::channel(Some(Arc::<Notify>::default()));
+    let (demand, requested) = watch::channel(Some(Arc::default()));
     mic.worker.as_mut().unwrap().demand = Some(requested);
     let capture = Capture::new("AirPods".into(), Some(demand), &mic);
     mic.report_worn(Some(0));

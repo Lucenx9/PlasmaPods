@@ -160,6 +160,7 @@ impl App<'_> {
             ("microphone", _) => self.choose_microphone_side(req.value, link).await,
             ("hdMicKeepOn", _) => self.keep_microphone_on(req.value),
             ("hdMicDefault", _) => self.default_input(req.value),
+            ("hdMicDictation", _) => self.dictation(req.value),
             ("hdMic" | "hdMicStereo" | "hdMicMute" | "sessionHD" | "rememberHD", _) => {
                 self.hd_request(req, link).await
             }

@@ -8,6 +8,74 @@ use tokio::{
 
 const AUDIO_UNAVAILABLE: &str = "Audio output unavailable";
 
+// A name is a routing hint from the client, never an access check. Require
+// positive evidence that every active reader of this source wants dictation.
+fn dictation_only(readers: &[Value], index: u64) -> bool {
+    let mut found = false;
+    for reader in readers {
+        if reader["source"] != index || reader["corked"] == true {
+            continue;
+        }
+        if reader["corked"] != false
+            || !matches!(
+                reader["properties"]["node.name"].as_str(),
+                Some("superwhisper-capture" | "superwhisper-history")
+            )
+        {
+            return false;
+        }
+        found = true;
+    }
+    found
+}
+
+pub async fn dictation_recorder(instance: &str) -> bool {
+    timeout(Duration::from_millis(100), async {
+        let data = pactl(&["--format=json", "list", "sources"]).await?;
+        let sources: Vec<Value> = serde_json::from_slice(&data)?;
+        let index = sources
+            .iter()
+            .find(|source| source["properties"]["plasmapods.dictation"] == instance)
+            .and_then(|source| source["index"].as_u64())
+            .context("No dictation source")?;
+        // The PipeWire running transition can precede Pulse's reader list.
+        // Wait only for an empty list. A known other app takes HD immediately.
+        loop {
+            let data = pactl(&["--format=json", "list", "source-outputs"]).await?;
+            let readers: Vec<Value> = serde_json::from_slice(&data)?;
+            if readers
+                .iter()
+                .any(|r| r["source"] == index && r["corked"] != true)
+            {
+                return Ok::<_, anyhow::Error>(dictation_only(&readers, index));
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .is_ok_and(|result| result.unwrap_or(false))
+}
+
+#[test]
+fn dictation_requires_only_recognized_running_readers_on_this_input() {
+    use serde_json::json;
+    let reader = |name: &str| json!({"source":43, "corked":false,"properties":{"node.name":name}});
+    let capture = reader("superwhisper-capture");
+    let history = reader("superwhisper-history");
+    let other = reader("ordinary-recorder");
+    let mut paused = other.clone();
+    paused["corked"] = true.into();
+    assert!(!dictation_only(&[], 43));
+    assert!(!dictation_only(std::slice::from_ref(&capture), 44));
+    assert!(!dictation_only(&[capture.clone(), other], 43));
+    assert!(!dictation_only(&[reader("other-superwhisper-capture")], 43));
+    assert!(!dictation_only(
+        &[capture.clone(), json!({"source":43})],
+        43
+    ));
+    assert!(dictation_only(&[capture, history, paused], 43));
+}
+
 // WirePlumber can remember the default by node name across connections.
 // Keep sources without routing permission out of this group.
 pub const HD_AUTO: &str = "PlasmaPods_HD_Auto";

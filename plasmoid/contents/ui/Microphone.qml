@@ -203,21 +203,31 @@ ColumnLayout {
             text: mic.api.translate("Make HD the default input when enabled")
             explanation: mic.api.translate("Saved immediately for these AirPods. Apps using the system default may record from HD.")
         }
+        SettingToggle {
+            id: dictation
+            api: mic.api
+            setting: "hdMicDictation"
+            available: mic.phase !== "" && !mic.enabledHD && mic.api.state.hdMicDictation !== undefined
+            visible: available
+            symbol: "audio-input-microphone"
+            text: mic.api.translate("Try dictation for Superwhisper")
+            explanation: mic.api.translate("Experimental. Saved immediately for these AirPods. Dictation may include audio from just before recording. Uses regular HD if unavailable.")
+        }
         SettingsButton {
             objectName: "keepStereo"
             api: mic.api
-            enabled: !defaultInput.sending
+            enabled: !defaultInput.sending && !dictation.sending
             title: mic.api.translate("Enable HD and keep stereo")
-            target: String(mic.remember) + String(defaultInput.enabledValue)
+            target: String(mic.remember) + String(defaultInput.enabledValue) + String(dictation.enabledValue)
             onClicked: mic.start(mic.stereoMode)
         }
         SettingsButton {
             objectName: "plainHD"
             api: mic.api
-            enabled: !defaultInput.sending
+            enabled: !defaultInput.sending && !dictation.sending
             title: defaultInput.enabledValue ? mic.api.translate("Enable HD with system headset switching")
                                              : mic.api.translate("Enable HD without changes")
-            target: String(mic.remember) + String(defaultInput.enabledValue)
+            target: String(mic.remember) + String(defaultInput.enabledValue) + String(dictation.enabledValue)
             onClicked: mic.start(mic.plainMode)
         }
         SettingsButton {
