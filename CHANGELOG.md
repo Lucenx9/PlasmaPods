@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- You can try the AirPods dictation stream for Superwhisper with a separate opt-in for each pair. The HD input switches back to regular HD if dictation is unavailable ([#451](https://github.com/Lucenx9/PlasmaPods/pull/451)).
 - You can ask PlasmaPods to make HD the system default input each time you enable it for these AirPods ([#450](https://github.com/Lucenx9/PlasmaPods/pull/450)).
 - You can keep the HD microphone on for 60 seconds between recordings and while playback continues on these AirPods. The indicator stays on and PlasmaPods discards audio until an app listens again ([#449](https://github.com/Lucenx9/PlasmaPods/pull/449)).
 - With **Connect automatically when nearby** on, PlasmaPods also tries to connect your AirPods when you put them on, for example if the attempt when you opened the case failed. If they were disconnected while you wore them, take both out for 10 seconds or put them in the case first ([#440](https://github.com/Lucenx9/PlasmaPods/pull/440)).

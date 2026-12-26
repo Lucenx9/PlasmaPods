@@ -263,6 +263,14 @@ fn control_socket() -> std::io::Result<Socket<SeqPacket>> {
     Ok(socket)
 }
 
+#[cfg(not(test))]
+pub(crate) async fn dictation_channel(pair: bluer::Address) -> Result<SeqPacket> {
+    let remote = SocketAddr::new(pair, AddressType::BrEdr, 0x001f);
+    let channel = control_socket()?.connect(remote).await?;
+    Link::wait_ready(&channel).await?;
+    Ok(channel)
+}
+
 #[derive(Clone)]
 pub struct Link {
     pub device: Device,
@@ -298,7 +306,7 @@ impl Link {
             device,
             socket: control_socket()?.connect(address).await?.into(),
         };
-        timeout(Duration::from_secs(10), link.wait_ready())
+        timeout(Duration::from_secs(10), Self::wait_ready(&link.socket))
             .await
             .context("L2CAP channel not ready")??;
         Ok(link)
@@ -314,9 +322,9 @@ impl Link {
     }
 
     #[cfg(not(test))]
-    async fn wait_ready(&self) -> Result<()> {
+    async fn wait_ready(socket: &SeqPacket) -> Result<()> {
         loop {
-            match self.socket.peer_addr() {
+            match socket.peer_addr() {
                 Ok(peer) if peer.cid != 0 => return Ok(()),
                 Err(e) if e.kind() != std::io::ErrorKind::NotConnected => return Err(e.into()),
                 _ => sleep(Duration::from_millis(100)).await,

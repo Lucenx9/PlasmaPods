@@ -1,0 +1,147 @@
+//! Experimental dictation on the connected pair's classic ATT bearer.
+//! Protocol evidence, assumptions and limits are in docs/microphone.md.
+mod discovery;
+use anyhow::{Result, ensure};
+use discovery::discover;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::time::Duration;
+use zeroize::Zeroizing;
+
+#[cfg(test)]
+type Channel = tokio::net::UnixDatagram;
+#[cfg(not(test))]
+type Channel = bluer::l2cap::SeqPacket;
+
+pub(super) struct Service {
+    socket: Channel,
+    start: u16,
+    stop: u16,
+    audio: u16,
+    event: u16,
+    started: AtomicBool,
+}
+
+pub(super) const MODE_ON: &[u8] = &[4, 0, 4, 0, 9, 0, 0x13, 1, 0, 0, 0];
+pub(super) const MODE_OFF: &[u8] = &[4, 0, 4, 0, 9, 0, 0x13, 2, 0, 0, 0];
+
+pub(super) enum Notification {
+    Audio(Zeroizing<Vec<u8>>),
+    Refused,
+    End,
+}
+
+impl Service {
+    #[cfg(test)]
+    pub fn simulated() -> Result<(std::sync::Arc<Service>, Channel)> {
+        let (socket, peer) = Channel::pair()?;
+        Ok((
+            std::sync::Arc::new(Service {
+                socket,
+                start: 283,
+                stop: 286,
+                audio: 289,
+                event: 292,
+                started: Default::default(),
+            }),
+            peer,
+        ))
+    }
+    #[cfg(not(test))]
+    pub async fn connect(pair: bluer::Address) -> Result<Self> {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            discover(crate::bluetooth::dictation_channel(pair).await?).await
+        })
+        .await?
+    }
+
+    #[cfg(test)]
+    pub async fn connect(_pair: bluer::Address) -> Result<Self> {
+        anyhow::bail!("A simulated dictation channel is required")
+    }
+
+    pub async fn begin(&self) -> Result<()> {
+        tokio::time::sleep(Duration::from_millis(90)).await;
+        let [lo, hi] = self.start.to_le_bytes();
+        self.started.store(true, Ordering::Release);
+        send(&self.socket, &[0x52, lo, hi, 1, 0]).await
+    }
+
+    // Audio carries a separate stream id. A stop or an end event also
+    // terminates a recording that has not produced any audio yet.
+    pub async fn next(&self) -> Result<Notification> {
+        loop {
+            let packet = read(&self.socket).await?;
+            if let Some(message) = self.notification(packet) {
+                return Ok(message);
+            }
+        }
+    }
+
+    fn notification(&self, packet: Zeroizing<Vec<u8>>) -> Option<Notification> {
+        let [0x1b, lo, hi, value @ ..] = packet.as_slice() else {
+            return None;
+        };
+        let handle = u16::from_le_bytes([*lo, *hi]);
+        if handle == self.audio {
+            return Some(Notification::Audio(packet));
+        }
+        let end = match value {
+            // Only reason 6 is reported as a transient refusal.
+            [1, 0, 6] if handle == self.stop => Notification::Refused,
+            [1, 0, _] if handle == self.stop => Notification::End,
+            [1, 0, 3, 0] if handle == self.event => Notification::End,
+            _ => return None,
+        };
+        self.started.store(false, Ordering::Release);
+        Some(end)
+    }
+
+    #[cfg(not(test))]
+    pub fn drained(&self) -> bool {
+        let socket: &bluer::l2cap::Socket<Channel> = self.socket.as_ref();
+        socket.input_buffer().is_ok_and(|bytes| bytes == 0)
+    }
+
+    #[cfg(test)]
+    pub fn drained(&self) -> bool {
+        rustix::io::ioctl_fionread(&self.socket).is_ok_and(|n| n == 0)
+    }
+
+    pub async fn stop(&self) -> Result<()> {
+        if self.started.load(Ordering::Acquire) {
+            let [lo, hi] = self.stop.to_le_bytes();
+            send(&self.socket, &[0x52, lo, hi, 1, 0, 0]).await?;
+            while matches!(self.next().await?, Notification::Audio(_)) {}
+        }
+        Ok(())
+    }
+}
+
+async fn send(socket: &Channel, bytes: &[u8]) -> Result<()> {
+    ensure!(socket.send(bytes).await? == bytes.len(), "Short ATT write");
+    Ok(())
+}
+
+// Handle the peer's own requests and indications throughout the exchange.
+// Do not expose a server on this connection.
+async fn read(socket: &Channel) -> Result<Zeroizing<Vec<u8>>> {
+    let mut packet = Zeroizing::new(vec![0; 2583]);
+    loop {
+        let n = socket.recv(&mut packet).await?;
+        ensure!(n > 0 && n < packet.len(), "Invalid ATT packet");
+        match packet[0] {
+            0x1d if n >= 3 => send(socket, &[0x1e]).await?,
+            op @ (2 | 4 | 6 | 8 | 10 | 12 | 14 | 16 | 18 | 22 | 24 | 32) => {
+                send(socket, &[1, op, 0, 0, 6]).await?
+            }
+            _ => {
+                packet.truncate(n);
+                return Ok(packet);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/common/dictation_service.rs"]
+mod tests;

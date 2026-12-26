@@ -54,6 +54,8 @@ pub struct DevicePrefs {
     #[serde(default)]
     pub hd_default: bool,
     #[serde(default)]
+    pub hd_dictation: bool,
+    #[serde(default)]
     pub microphone_side: Option<u8>,
 }
 
@@ -178,6 +180,7 @@ impl Default for DevicePrefs {
             remembered_hd: None,
             hd_keep_on: false,
             hd_default: false,
+            hd_dictation: false,
             microphone_side: None,
         }
     }
@@ -218,6 +221,8 @@ pub struct Preferences {
     pending_keep_off: BTreeSet<String>,
     #[serde(skip)]
     pending_default_off: BTreeSet<String>,
+    #[serde(skip)]
+    pending_dictation_off: BTreeSet<String>,
     #[serde(flatten)]
     pub defaults: DevicePrefs,
     #[serde(default)]
@@ -267,6 +272,7 @@ impl Preferences {
         prefs.defaults.remembered_hd = None;
         prefs.defaults.hd_keep_on = false;
         prefs.defaults.hd_default = false;
+        prefs.defaults.hd_dictation = false;
         prefs.defaults.microphone_side = None;
         for profiles in prefs.profiles.values_mut() {
             profiles.clear_orphaned_rules();
@@ -277,10 +283,8 @@ impl Preferences {
         Ok(prefs)
     }
 
-    pub fn without_pair(&self, key: &str, demo: bool) -> Result<Self> {
-        // The startup fallback for unreadable settings contains no other pairs.
-        let mut next = if demo { self.clone() } else { Self::read()? };
-        // Forget reloads the file. An HD opt-out takes effect even if its save failed.
+    // Forget reloads the file. An HD opt-out takes effect even if its save failed.
+    fn preserve_hd_opt_outs(&self, next: &mut Self) {
         for (id, device) in &mut next.devices {
             if self.pending_hd_opt_outs.contains(id) {
                 device.remembered_hd = None;
@@ -291,7 +295,16 @@ impl Preferences {
             if self.pending_default_off.contains(id) {
                 device.hd_default = false;
             }
+            if self.pending_dictation_off.contains(id) {
+                device.hd_dictation = false;
+            }
         }
+    }
+
+    pub fn without_pair(&self, key: &str, demo: bool) -> Result<Self> {
+        // The startup fallback for unreadable settings contains no other pairs.
+        let mut next = if demo { self.clone() } else { Self::read()? };
+        self.preserve_hd_opt_outs(&mut next);
         if !demo && next.get(Some(key)).proximity {
             next.pending_key_removals.insert(key.to_owned());
         }
@@ -394,6 +407,17 @@ impl Preferences {
         }
         Ok(())
     }
+    pub fn dictation(&mut self, device: String, value: u8) -> Result<()> {
+        ensure!(value <= 1, "Invalid value");
+        if value == 0 {
+            self.pending_dictation_off.insert(device.clone());
+        }
+        self.devices
+            .entry(device)
+            .or_insert(self.defaults)
+            .hd_dictation = value == 1;
+        Ok(())
+    }
     pub fn default_input(&mut self, device: String, value: u8) -> Result<()> {
         ensure!(value <= 1, "Invalid value");
         if value == 0 {
@@ -455,6 +479,7 @@ impl Preferences {
         self.pending_hd_opt_outs.clear();
         self.pending_keep_off.clear();
         self.pending_default_off.clear();
+        self.pending_dictation_off.clear();
         Ok(())
     }
 }
@@ -523,6 +548,23 @@ impl DevicePrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dictation_is_per_pair_and_requires_a_separate_opt_in() -> Result<()> {
+        let data = br#"{"pause":true,"popup":false,"hd_dictation":true}"#;
+        let mut prefs = Preferences::parse(data)?;
+        prefs.remember_hd("two".into(), Some(crate::microphone::Mode::Stereo));
+        assert!(prefs.dictation("one".into(), 2).is_err());
+        for enabled in [true, false] {
+            prefs.dictation("one".into(), u8::from(enabled))?;
+            prefs = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
+            let current = |pair| serde_json::to_value(prefs.get(Some(pair))).unwrap();
+            assert_eq!(current("one")["hd_dictation"], enabled);
+            assert_eq!(current("two")["hd_dictation"], false);
+            assert_eq!(current("unknown")["hd_dictation"], false);
+        }
+        Ok(())
+    }
 
     #[test]
     fn default_input_is_per_pair_and_requires_a_separate_opt_in() -> Result<()> {

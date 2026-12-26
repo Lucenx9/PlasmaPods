@@ -61,6 +61,7 @@ async fn forgetting_another_pair_preserves_an_unsaved_hd_opt_out() -> Result<()>
     app.state.microphone.demo(true);
     app.keep_microphone_on(1)?;
     app.default_input(1)?;
+    app.dictation(1)?;
 
     // Block the opt-out write, then restore the file with the old HD permission.
     let settings = store.join("preferences.json");
@@ -74,6 +75,9 @@ async fn forgetting_another_pair_preserves_an_unsaved_hd_opt_out() -> Result<()>
     assert!(app.default_input(0).is_err());
     assert!(app.default_input(1).is_err());
     assert!(!app.prefs.get(Some(&first)).hd_default);
+    assert!(app.dictation(0).is_err());
+    assert!(app.dictation(1).is_err());
+    assert!(!app.prefs.get(Some(&first)).hd_dictation);
     fs::remove_dir(&settings)?;
     fs::rename(backup, settings)?;
 
@@ -90,5 +94,6 @@ async fn forgetting_another_pair_preserves_an_unsaved_hd_opt_out() -> Result<()>
     assert_eq!(saved.get(Some(&first)).remembered_hd, None);
     assert!(!saved.get(Some(&first)).hd_keep_on);
     assert!(!saved.get(Some(&first)).hd_default);
+    assert!(!saved.get(Some(&first)).hd_dictation);
     Ok(())
 }

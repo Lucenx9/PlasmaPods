@@ -1,0 +1,429 @@
+use super::*;
+
+// 20 ms of synthetic 600 Hz at 16 kHz, encoded with libopus 1.5.2 (24 kbit/s).
+const TONE: &[u8] = &[
+    0xb8, 0xb5, 0x37, 0xd3, 0xd2, 0x5e, 0x66, 0xf0, 0xc0, 0xaf, 0x17, 0xd9, 0xf9, 0x5d, 0x19, 0x73,
+    0xec, 0x38, 0xad, 0x62, 0x72, 0xc4, 0xc8, 0xab, 0x4a, 0x3b, 0x75, 0xd4, 0x73, 0xbd, 0xaa, 0xf6,
+    0xde, 0x25, 0x13, 0x69, 0x22, 0xf1, 0x20, 0xc9, 0x41, 0x13, 0x3c, 0xf9, 0x8f, 0x9c, 0x77, 0x1d,
+    0x40, 0x19, 0x66, 0x40, 0x02, 0xc6, 0xc9, 0x41, 0x92, 0x69, 0xc1, 0x95,
+];
+
+fn audio(first: u16, count: u16, data: &[u8]) -> Vec<u8> {
+    let mut packet = vec![1, 0, 9];
+    packet.extend((count * (5 + data.len() as u16)).to_le_bytes());
+    for i in 0..count {
+        packet.extend([128, 0]);
+        packet.extend(first.wrapping_add(i).to_le_bytes());
+        packet.push(data.len() as u8);
+        packet.extend(data);
+    }
+    packet
+}
+
+#[test]
+fn dictation_conceals_one_damaged_frame_and_resumes() -> Result<()> {
+    let mut voice = Voice::default();
+    let mut blocks = 0;
+    for (seq, data) in [(0, TONE), (1, &[0xff][..]), (2, TONE)] {
+        voice.accept(&audio(seq, 1, data), 0, |_| blocks += 1)?;
+    }
+    assert_eq!(blocks, 8);
+    voice.accept(&audio(3, 1, &[0xff]), 0, |_| {})?;
+    assert!(voice.accept(&audio(4, 1, &[0xff]), 0, |_| {}).is_err());
+    Ok(())
+}
+
+#[test]
+fn dictation_decodes_three_frames_at_the_source_rate_and_ignores_repeats() -> Result<()> {
+    let mut voice = Voice::default();
+    let mut out = vec![];
+    let bytes = audio(65535, 3, TONE);
+    for _ in 0..2 {
+        voice.accept(&bytes, 0, |block| out.extend_from_slice(block))?;
+    }
+    assert_eq!(out.len(), 8 * BLOCK);
+    let wave = out
+        .chunks_exact(2)
+        .map(|p| i16::from_le_bytes([p[0], p[1]]))
+        .collect::<Vec<_>>();
+    assert!(wave.iter().filter(|v| v.unsigned_abs() > 300).count() > 2400);
+    Ok(())
+}
+
+#[test]
+fn dictation_removes_muted_samples_and_rejects_bad_audio() -> Result<()> {
+    let mut voice = Voice::default();
+    let mut muted = Vec::new();
+    voice.accept(&audio(5, 1, TONE), 0, |_| {})?;
+    voice.accept(&audio(6, 1, TONE), 1, |b| muted.extend_from_slice(b))?;
+    voice.accept(&audio(7, 3, &[0xb8, 0xff, 0xfe]), 2, |b| {
+        muted.extend_from_slice(b)
+    })?;
+    assert!(muted.len() >= 8 * BLOCK);
+    assert!(muted.iter().all(|v| *v == 0));
+    let bytes = audio(11, 1, TONE);
+    for end in 0..bytes.len() {
+        assert!(voice.accept(&bytes[..end], 2, |_| panic!()).is_err());
+    }
+    assert!(
+        voice
+            .accept(&audio(11, 1, &[0xff, 0xff]), 2, |_| panic!())
+            .is_err()
+    );
+    Ok(())
+}
+
+use crate::microphone::{
+    doap,
+    tests::{Radio, armed},
+};
+use std::process::Stdio;
+use tokio::{
+    io::AsyncReadExt,
+    process::Command,
+    sync::{mpsc, watch},
+    time::{Duration, timeout},
+};
+
+#[tokio::test]
+async fn dictation_sends_audio_and_hands_back_the_source_on_end() -> Result<()> {
+    timeout(Duration::from_secs(5), exercise_reader(Recording::Voice)).await?
+}
+
+#[tokio::test]
+async fn dictation_only_retries_a_silent_start_once() -> Result<()> {
+    timeout(Duration::from_secs(5), exercise_reader(Recording::Silent)).await?
+}
+
+#[tokio::test]
+async fn dictation_respects_a_stop_before_first_audio() -> Result<()> {
+    timeout(Duration::from_secs(5), exercise_reader(Recording::Stop)).await?
+}
+
+#[tokio::test]
+async fn dictation_decode_error_after_a_gap_keeps_the_next_reader_eligible() -> Result<()> {
+    timeout(Duration::from_secs(5), exercise_reader(Recording::BadGap)).await?
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Recording {
+    Voice,
+    BadGap,
+    Silent,
+    Stop,
+}
+
+fn recording_pipe() -> Result<(ChildStdin, tokio::task::JoinHandle<Vec<u8>>)> {
+    let mut pipe = Command::new("cat")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let input = pipe.stdin.take().unwrap();
+    let mut out = pipe.stdout.take().unwrap();
+    let reader = tokio::spawn(async move {
+        let mut bytes = Vec::new();
+        out.read_to_end(&mut bytes).await.unwrap();
+        pipe.wait().await.unwrap();
+        bytes
+    });
+    Ok((input, reader))
+}
+
+async fn exercise_reader(behavior: Recording) -> Result<()> {
+    let voice = matches!(behavior, Recording::Voice | Recording::BadGap);
+    let (service, peer) = Service::simulated()?;
+    let (mut mic, _packets) = armed();
+    let radio = Radio::default();
+    let (demand, requests) = watch::channel(None);
+    mic.worker.as_mut().unwrap().demand = Some(requests);
+    let mut capture = Capture::new("Test".into(), Some(demand), &mic);
+    capture.dictation = Some(("00:11:22:33:44:55".parse()?, "this".into()));
+    let (events, mut phases) = mpsc::channel(1);
+    let (mut input, reader) = recording_pipe()?;
+    let worker = async move {
+        handle_service(
+            &mut input,
+            (&events, Phase::Ready),
+            &mut capture,
+            Ok(Some(service)),
+        )
+        .await?;
+        Ok::<_, anyhow::Error>(capture.dictation.is_some())
+    };
+    let session = async {
+        while let Some(phase) = phases.recv().await {
+            mic.advance(phase, &radio).await;
+        }
+    };
+    let peer_task = send_recording(&peer, behavior);
+    let (capture, (), reply) = tokio::join!(worker, session, peer_task);
+    assert_eq!(
+        capture?, voice,
+        "only an unavailable start should disable the next recording"
+    );
+    reply?;
+    let samples = reader.await?;
+    let voiced = samples
+        .chunks_exact(2)
+        .filter(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 300)
+        .count();
+    if voice {
+        assert!(voiced > 1000);
+    } else {
+        assert_eq!(voiced, 0);
+    }
+    let mut expected = vec![doap::MODE_ON, doap::MODE_OFF];
+    if behavior == Recording::Silent {
+        expected.extend([doap::MODE_ON, doap::MODE_OFF]);
+    }
+    assert_eq!(*radio.sent.borrow(), expected);
+    assert_eq!(serde_json::to_value(&mic)?["hdMic"], "ready");
+    Ok(())
+}
+
+#[test]
+fn dictation_waits_for_the_recorder_to_appear_on_its_own_input() -> Result<()> {
+    crate::session::lifecycle::pulse::isolated(late_reader)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn late_reader() -> Result<()> {
+    std::fs::write(
+        "pactl",
+        r#"#!/bin/sh
+case "$*" in
+    '--format=json list sources')
+        echo '[{"index":3,"properties":{"plasmapods.dictation":"old"}},{"index":9,"properties":{"plasmapods.dictation":"this"}}]';;
+    '--format=json list source-outputs')
+        if [ ! -e queried ]; then : >queried; echo '[]'; exit 0; fi
+        echo '[{"source":3,"corked":false,"properties":{"node.name":"meeting"}},{"source":9,"corked":false,"properties":{"node.name":"superwhisper-history"}}]';;
+    *) exit 1;;
+esac
+"#,
+    )?;
+    assert!(audio::dictation_recorder("this").await);
+    assert!(!audio::dictation_recorder("old").await);
+    assert!(!audio::dictation_recorder("unknown").await);
+    let (mic, _packets) = armed();
+    let mut capture = Capture::new("Pods".into(), Some(watch::channel(None).0), &mic);
+    capture.dictation = Some(("00:11:22:33:44:55".parse()?, "this".into()));
+    let (events, _rx) = mpsc::channel(1);
+    let mut child = Command::new("/bin/cat")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let mut sink = child.stdin.take().unwrap();
+    // Test builds cannot open a radio channel. Do not retry on every reader.
+    capture
+        .prepare(&mut sink, (&events, Phase::Ready), false)
+        .await?;
+    assert!(capture.dictation.is_none());
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_does_not_drop_the_middle_of_the_opening_burst() -> Result<()> {
+    timeout(Duration::from_secs(8), burst(Burst::Voice)).await?
+}
+#[tokio::test]
+async fn dictation_end_immediately_after_the_burst_drains_the_last_word() -> Result<()> {
+    timeout(Duration::from_secs(8), burst(Burst::End)).await?
+}
+
+#[tokio::test]
+async fn dictation_stop_six_after_voice_drains_the_last_word() -> Result<()> {
+    timeout(Duration::from_secs(8), burst(Burst::Six)).await?
+}
+
+#[tokio::test]
+async fn dictation_late_unmute_during_a_slow_burst_discards_the_entire_burst() -> Result<()> {
+    timeout(Duration::from_secs(8), burst(Burst::Slow)).await?
+}
+
+#[tokio::test(start_paused = true)]
+async fn dictation_unmute_tolerates_batched_frames_and_bunched_notifications() -> Result<()> {
+    for (count, delays) in [(2, [40, 40]), (1, [39, 1]), (1, [14, 26])] {
+        let (mut speech, service) = muted_speech()?;
+        let mut seq = 2;
+        for delay in delays.into_iter().cycle().take(16) {
+            tokio::time::advance(Duration::from_millis(delay)).await;
+            speech.push(&packet(seq, count), &service, 0)?;
+            seq += count;
+        }
+        assert!(
+            speech.voice.decoder.is_some(),
+            "unmute failed for {delays:?}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn dictation_two_pauses_in_a_burst_do_not_release_muted_audio() -> Result<()> {
+    let (mut speech, service) = muted_speech()?;
+    for (index, ms) in [20, 60, 60, 20, 20, 20, 20, 20, 20].into_iter().enumerate() {
+        tokio::time::advance(Duration::from_millis(ms)).await;
+        speech.push(&packet(2 + 3 * index as u16, 3), &service, 0)?;
+        assert!(speech.voice.decoder.is_none(), "leaked audio at {index}");
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn dictation_unstable_unmute_returns_to_hd_instead_of_staying_silent() -> Result<()> {
+    let (mut speech, service) = muted_speech()?;
+    for seq in 2..40 {
+        tokio::time::advance(Duration::from_millis(70)).await;
+        if speech.push(&packet(seq, 1), &service, 0).is_err() {
+            return Ok(());
+        }
+        assert!(speech.voice.decoder.is_none());
+    }
+    anyhow::bail!("indefinite silence")
+}
+
+fn packet(seq: u16, count: u16) -> Vec<u8> {
+    [vec![0x1b, 33, 1], audio(seq, count, TONE)].concat()
+}
+
+fn muted_speech() -> Result<(Speech, Arc<Service>)> {
+    let (mic, _packets) = armed();
+    let (service, _peer) = Service::simulated()?;
+    let capture = Capture::new("Test".into(), None, &mic);
+    let mut speech = Speech::new(&capture);
+    speech.push(&packet(0, 1), &service, 0)?;
+    mic.mute.set(true);
+    speech.push(&packet(1, 1), &service, 0)?;
+    mic.mute.set(false);
+    Ok((speech, service))
+}
+#[tokio::test]
+async fn dictation_unmuting_before_the_first_packet_discards_the_burst() -> Result<()> {
+    timeout(Duration::from_secs(8), burst(Burst::Before)).await?
+}
+#[tokio::test]
+async fn dictation_unmuting_between_packets_discards_the_entire_burst() -> Result<()> {
+    timeout(Duration::from_secs(8), burst(Burst::During)).await?
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Burst {
+    Voice,
+    End,
+    Six,
+    Before,
+    During,
+    Slow,
+}
+async fn burst(case: Burst) -> Result<()> {
+    let (service, peer) = Service::simulated()?;
+    let (mut mic, _packets) = armed();
+    mic.mute
+        .set(matches!(case, Burst::Before | Burst::During | Burst::Slow));
+    let mute = mic.mute.clone();
+    let radio = Radio::default();
+    let (demand, requests) = watch::channel(None);
+    mic.worker.as_mut().unwrap().demand = Some(requests);
+    let capture = Capture::new("Test".into(), Some(demand), &mic);
+    let (events, mut phases) = mpsc::channel(1);
+    let (mut input, reader) = recording_pipe()?;
+    let worker = async move {
+        // Discovery took long enough that all 63 frames belong to this reader.
+        tokio::time::sleep(Duration::from_millis(1300)).await;
+        record(&mut input, (&events, Phase::Ready), &capture, service).await
+    };
+    let session = async {
+        while let Some(phase) = phases.recv().await {
+            if case == Burst::Before {
+                mic.mute.set(false);
+            }
+            mic.advance(phase, &radio).await;
+        }
+    };
+    let send = send_burst(&peer, case, &mute);
+    let (done, (), sent) = tokio::join!(worker, session, send);
+    done?;
+    sent?;
+    let pcm = reader.await?;
+    let count = pcm
+        .chunks_exact(2)
+        .filter(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 300)
+        .count();
+    if matches!(case, Burst::Voice | Burst::End | Burst::Six) {
+        assert!(count > 65000, "only {count} voiced samples");
+    } else {
+        assert_eq!(count, 0, "muted opening became audible");
+    }
+    Ok(())
+}
+
+async fn send_recording(peer: &tokio::net::UnixDatagram, behavior: Recording) -> Result<()> {
+    let mut packet = [0u8; 32];
+    for _ in 0..if behavior == Recording::Silent { 2 } else { 1 } {
+        let n = peer.recv(&mut packet).await?;
+        assert_eq!(&packet[..n], &[82, 27, 1, 1, 0]);
+        if behavior == Recording::Stop {
+            peer.send(&[0x1b, 30, 1, 1, 0, 0]).await?;
+            break;
+        }
+        if matches!(behavior, Recording::Voice | Recording::BadGap) {
+            for seq in 0..12 {
+                let mut data = vec![0x1b, 33, 1];
+                data.extend(audio(seq, 1, TONE));
+                peer.send(&data).await?;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            if behavior == Recording::BadGap {
+                let mut data = vec![0x1b, 33, 1];
+                data.extend(audio(22, 1, &[0xff]));
+                peer.send(&data).await?;
+                let n = peer.recv(&mut packet).await?;
+                assert_eq!(&packet[..n], &[82, 30, 1, 1, 0, 0]);
+            }
+        } else {
+            let n = peer.recv(&mut packet).await?;
+            assert_eq!(&packet[..n], &[82, 30, 1, 1, 0, 0]);
+        }
+        peer.send(&[0x1b, 36, 1, 1, 0, 3, 0]).await?;
+    }
+    Ok::<(), anyhow::Error>(())
+}
+
+async fn send_burst(
+    peer: &tokio::net::UnixDatagram,
+    case: Burst,
+    mute: &crate::microphone::Mute,
+) -> Result<()> {
+    let mut buf = [0; 32];
+    peer.recv(&mut buf).await?;
+    let (delay, unmute_at) = match case {
+        Burst::During => (10, Some(4)),
+        Burst::Slow => (20, Some(12)),
+        _ => (10, None),
+    };
+    for i in 0..21 {
+        if unmute_at == Some(i) {
+            mute.set(false);
+        }
+        let mut data = vec![0x1b, 33, 1];
+        data.extend(audio(i * 3, 3, TONE));
+        peer.send(&data).await?;
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+    }
+    if case == Burst::Six {
+        peer.send(&[0x1b, 30, 1, 1, 0, 6]).await?;
+        return Ok(());
+    }
+    let end = if case == Burst::End { 63 } else { 139 };
+    for i in 63..end {
+        let mut data = vec![0x1b, 33, 1];
+        data.extend(audio(i, 1, &[0xb8, 0xff, 0xfe]));
+        peer.send(&data).await?;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    peer.send(&[0x1b, 36, 1, 1, 0, 3, 0]).await?;
+    Ok::<(), anyhow::Error>(())
+}

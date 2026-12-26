@@ -1,5 +1,6 @@
 //! One virtual input per explicit request. No profile switches, output nodes,
 //! or disk buffers. Routing requires separate permission for this pair.
+mod dictation;
 mod losses;
 mod playout;
 use super::{
@@ -15,7 +16,7 @@ use std::{process::Stdio, sync::Arc, time::Instant};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, Command},
-    sync::{Notify, mpsc, watch},
+    sync::{mpsc, watch},
     time::{Duration, timeout},
 };
 use zeroize::Zeroizing;
@@ -40,10 +41,10 @@ fn properties(pair: &str, instance: Option<&str>) -> String {
     )
 }
 
-fn source(reusable: bool, pair: &str, instance: Option<&str>) -> Result<Child> {
+fn source(capture: &Capture) -> Result<Child> {
     // pw-cat uses fread on stdin. Disable read-ahead so queued PCM can be
     // discarded on pause without recreating the app's selected source.
-    let mut command = if reusable {
+    let mut command = if capture.demand.is_some() {
         let mut wrapper = Command::new("stdbuf");
         wrapper.args(["-i0", "pw-cat"]);
         wrapper
@@ -63,7 +64,7 @@ fn source(reusable: bool, pair: &str, instance: Option<&str>) -> Result<Child> {
             "--latency=20ms",
             "--target=0",
             "-P",
-            &properties(pair, instance),
+            &capture.properties(),
             "-",
         ])
         .env("LC_ALL", "C")
@@ -127,19 +128,14 @@ async fn serve(
     ready: Phase,
     mut capture: Capture,
 ) -> Result<Phase> {
-    let mut pw = source(
-        capture.demand.is_some(),
-        &capture.pair,
-        capture.instance.as_deref(),
-    )
-    .context("pw-cat unavailable")?;
+    let mut pw = source(&capture).context("pw-cat unavailable")?;
     let mut lines = BufReader::new(pw.stderr.take().context("Missing events")?).lines();
     let mut output = pw.stdin.take().context("Missing source")?;
     // Only the state of this child counts. Fail closed on unknown output formats.
     let _routing = wait_for_consumer(&mut lines, &events, ready, capture.instance.take())
         .await
         .context("PipeWire source unavailable")?;
-    capture.mute.opened();
+    capture.opened();
     let mut retrying = false;
     loop {
         capture.active = false;
@@ -152,16 +148,9 @@ async fn serve(
                 false
             }
             result = async {
-                let start = async {
-                    if retrying {
-                        // A busy session sends STOP only once it receives the last phase.
-                        let _ = events.reserve().await;
-                        tokio::time::sleep(super::STOP_SETTLE).await;
-                    }
-                    // The AirPods send no audio while neither one is worn.
-                    let _ = capture.unworn.wait_for(|unworn| !unworn).await;
-                };
-                feed_silence(&mut output, start).await?;
+                if !capture.prepare(&mut output, (&events,ready), retrying).await? {
+                    return Ok(Phase::NoAudio);
+                }
                 transfer(&mut output, &mut packets, &events, &mut capture).await
             } => {
                 match result? {
@@ -190,7 +179,7 @@ async fn serve(
             events.send(ready).await?;
             wait_for_transition(&mut lines, "paused -> streaming").await?;
         }
-        capture.mute.opened();
+        capture.opened();
     }
 }
 
@@ -288,6 +277,8 @@ async fn select_input(id: String, events: Events) {
 pub struct Capture {
     pair: String,
     instance: Option<String>,
+    dictation: Option<(bluer::Address, String)>,
+    reader: (Instant, u64),
     demand: Option<watch::Sender<Demand>>,
     unworn: watch::Receiver<bool>,
     mute: Mute,
@@ -306,16 +297,24 @@ impl Capture {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         // Single-call requests from older widgets never grant routing permission.
-        let instance = (demand.is_some() && microphone.default_input).then(|| {
+        let next_id = || {
             format!(
                 "{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             )
-        });
+        };
+        let instance = (demand.is_some() && microphone.default_input).then(next_id);
+        let dictation = microphone
+            .shutdown_link
+            .as_ref()
+            .filter(|_| demand.is_some() && microphone.dictation)
+            .map(|link| (link.device.address(), next_id()));
         Self {
             pair,
             instance,
+            dictation,
+            reader: (Instant::now(), microphone.mute.changes()),
             demand,
             unworn: microphone.unworn.subscribe(),
             mute: microphone.mute.clone(),
@@ -325,8 +324,48 @@ impl Capture {
         }
     }
 
+    fn properties(&self) -> String {
+        let mut props = properties(&self.pair, self.instance.as_deref());
+        if let Some((_, id)) = &self.dictation {
+            props.insert_str(
+                props.len() - 1,
+                &format!(r#"plasmapods.dictation = "{id}" "#),
+            );
+        }
+        props
+    }
+
+    fn opened(&mut self) {
+        self.mute.opened();
+        self.reader = (Instant::now(), self.mute.changes());
+    }
+
     fn can_hold(&self) -> bool {
         self.active && self.standby.borrow().enabled && !self.removed()
+    }
+
+    async fn prepare(
+        &mut self,
+        output: &mut ChildStdin,
+        idle: (&Events, Phase),
+        retrying: bool,
+    ) -> Result<bool> {
+        let (events, ready) = idle;
+        feed_silence(output, async {
+            if retrying {
+                // A busy session sends STOP only once it receives the last phase.
+                let _ = events.reserve().await;
+                tokio::time::sleep(super::STOP_SETTLE).await;
+            }
+            // The AirPods send no audio while neither one is worn.
+            let _ = self.unworn.wait_for(|unworn| !unworn).await;
+        })
+        .await?;
+        if !retrying && self.dictation.is_some() {
+            dictation::try_record(output, events, self, ready).await?;
+            return Ok(!self.removed());
+        }
+        Ok(true)
     }
 
     async fn try_reuse(
@@ -393,7 +432,7 @@ async fn standby_expired(state: &mut watch::Receiver<Standby>) {
 
 // pw-cat blocks until each read completes. Keep it supplied so that a
 // departing reader can still pause it and cancel the wait.
-async fn feed_silence(output: &mut ChildStdin, until: impl Future<Output = ()>) -> Result<()> {
+async fn feed_silence<F: Future>(output: &mut ChildStdin, until: F) -> Result<F::Output> {
     let mut playout = Playout::new(Instant::now());
     let mut admitted = Instant::now();
     let mut tick = tokio::time::interval(CADENCE);
@@ -401,7 +440,7 @@ async fn feed_silence(output: &mut ChildStdin, until: impl Future<Output = ()>) 
     loop {
         tokio::select! {
             biased;
-            () = &mut until => return Ok(()),
+            result = &mut until => return Ok(result),
             _ = tick.tick() => drain(output, &mut playout, &mut admitted).await?,
         }
     }
@@ -493,13 +532,26 @@ async fn start(packets: &mut Packets, events: &Events, capture: &Capture) -> Res
         slot.send(Phase::Starting);
         return Ok(true);
     };
-    let started = Arc::<Notify>::default();
+    request_stream(slot, demand, capture, None).await
+}
+
+pub(super) async fn request_stream(
+    slot: mpsc::Permit<'_, Phase>,
+    demand: &watch::Sender<Demand>,
+    capture: &Capture,
+    dictation: Option<Arc<super::doap::Service>>,
+) -> Result<bool> {
+    let started = Arc::new(super::Start {
+        dictation,
+        ..Default::default()
+    });
     demand.send_replace(Some(started.clone()));
     slot.send(Phase::Starting);
     let mut unworn = capture.unworn.clone();
     tokio::select! {
         biased;
-        () = started.notified() => Ok(true),
+        () = started.accepted.notified() => Ok(true),
+        () = started.refused.notified() => Ok(false),
         Ok(()) = unworn.changed() => Ok(false),
     }
 }
@@ -579,6 +631,7 @@ fn decode(decoder: &mut Decoder, unit: &[u8]) -> Result<Zeroizing<[u8; BLOCK]>> 
     Ok(pcm)
 }
 
+#[derive(Clone, Copy)]
 struct Tag {
     repeat: bool,
     mute: u64,
