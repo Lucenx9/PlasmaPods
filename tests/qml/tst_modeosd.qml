@@ -108,6 +108,55 @@ TestCase {
         compare(messages.count, 3)
     }
 
+    function test_microphone_notice_takes_priority_data() {
+        return [
+            {tag: "mode", muted: true, mode: 2, conversation: 0},
+            {tag: "conversation", muted: false, mode: 3, conversation: 1}
+        ]
+    }
+
+    // Wait can deliver a press and a settings change in one snapshot.
+    function test_microphone_notice_takes_priority(data) {
+        const change = (hdMicMuted, mode, conversation) =>
+            report(mode, {hdMicMuted, device: {settings: {mode, conversation}}})
+        change(!data.muted, 3, 0)
+        change(data.muted, data.mode, data.conversation)
+        change(data.muted, data.mode, data.conversation)
+        wait(10)
+        compare(messages.count, 1)
+        compare(messages.signalArguments[0][0], data.muted ? "Microphone muted" : "Microphone unmuted")
+        change(data.muted, 4, data.conversation)
+        tryCompare(messages, "count", 2)
+        compare(messages.signalArguments[1][0], "Adaptive")
+    }
+
+    function test_service_loss_cancels_queued_notice() {
+        report(3, {hdMicMuted: false})
+        report(3, {hdMicMuted: true})
+        bridge.state = {}
+        wait(10)
+        compare(messages.count, 0)
+    }
+
+    function test_microphone_notice_belongs_to_session_data() {
+        return [
+            {tag: "switch", next: {current: "max", revision: 12}},
+            {tag: "restart", next: {revision: 1}},
+            {tag: "reconnect", next: {revision: 15, sessionRevision: 14}}
+        ]
+    }
+
+    function test_microphone_notice_belongs_to_session(data) {
+        report(3, {hdMicMuted: false, revision: 10})
+        report(3, {hdMicMuted: true, revision: 11})
+        report(3, data.next)
+        wait(10)
+        compare(messages.count, 0)
+        report(3, Object.assign({}, data.next, {hdMicMuted: true, revision: data.next.revision + 1}))
+        tryCompare(messages, "count", 1)
+        compare(messages.signalArguments[0][0], "Microphone muted")
+    }
+
     function test_late_conversation_reading_data() {
         const sent = value => ({conversation: value})
         return [{tag: "current", edits: (value, state) => ({pendingEdits: {conversation: {value, state}}})},
