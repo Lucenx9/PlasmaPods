@@ -1,4 +1,4 @@
-use super::{Capture, Microphone, Phase, properties, wait_for_consumer};
+use super::{Capture, Microphone, Phase, State, States, properties, wait_for_consumer};
 use crate::{
     microphone::tests::{Radio, armed},
     session::lifecycle::pulse,
@@ -7,7 +7,6 @@ use anyhow::Result;
 use plasmapods::audio::prefer_hd_input;
 use std::fs;
 use tokio::{
-    io::AsyncBufReadExt,
     sync::{mpsc, watch},
     time::{Duration, sleep, timeout},
 };
@@ -97,18 +96,15 @@ esac
     Ok(())
 }
 
-const READER: &[u8] =
-    b"stream state changed connecting -> paused\nstream state changed paused -> streaming\n";
+fn reader() -> States {
+    let (tx, states) = mpsc::channel(1);
+    tx.try_send(State::Streaming).unwrap();
+    states
+}
 
 async fn failure_during_capture() -> Result<()> {
     let (events, mut rx) = mpsc::channel(1);
-    let _job = wait_for_consumer(
-        &mut READER.lines(),
-        &events,
-        Phase::Ready,
-        Some("new".into()),
-    )
-    .await?;
+    let _job = wait_for_consumer(&mut reader(), &events, Phase::Ready, Some("new".into())).await?;
     assert_eq!(rx.recv().await, Some(Phase::Ready));
     let link = Radio::default();
     let (mut mic, _packets) = armed();
@@ -139,13 +135,7 @@ async fn cancel_on_shutdown() -> Result<()> {
     fs::remove_file("queried")?;
     fs::remove_file("writes")?;
     let (events, _rx) = mpsc::channel(1);
-    let job = wait_for_consumer(
-        &mut READER.lines(),
-        &events,
-        Phase::Ready,
-        Some("new".into()),
-    )
-    .await?;
+    let job = wait_for_consumer(&mut reader(), &events, Phase::Ready, Some("new".into())).await?;
     timeout(Duration::from_secs(2), async {
         while !fs::exists("queried").unwrap() {
             sleep(Duration::from_millis(5)).await;

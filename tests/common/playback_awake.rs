@@ -5,54 +5,14 @@ use super::{
 };
 use crate::session::lifecycle::pulse;
 use anyhow::Result;
-use std::{fs, os::unix::fs::PermissionsExt};
-use tokio::time::{Duration, sleep, timeout};
-
-// Stays running like the real player, but only if it is fed zeros for longer than
-// a pipe holds.
-const PLAYER: &str = r#"#!/bin/sh
-test "$(/usr/bin/head -c 4 | /usr/bin/od -An -tx1)" = " 00 00 00 00" || exit 1
-test "$(/usr/bin/head -c 200000 | /usr/bin/wc -c)" = 200000 || exit 1
-echo "$*" >arguments
-echo $$ >pid
-/bin/mv pid player
-exec /bin/sleep 30
-"#;
-
-fn install() -> Result<()> {
-    fs::write("volume", "32768\n")?;
-    fs::write("pw-cat", PLAYER)?;
-    fs::set_permissions("pw-cat", fs::Permissions::from_mode(0o700))?;
-    Ok(())
-}
-
-async fn player() -> Result<String> {
-    timeout(Duration::from_secs(3), async {
-        loop {
-            if let Ok(pid) = fs::read_to_string("player") {
-                return pid.trim().to_owned();
-            }
-            sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .map_err(|_| anyhow::anyhow!("nothing keeps the stereo output awake"))
-}
-
-// A killed child is a zombie until it is reaped.
-fn running(pid: &str) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z "))
-}
-
-async fn stopped(pid: &str) -> Result<()> {
-    timeout(Duration::from_millis(500), async {
-        while running(pid) {
-            sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await?;
-    Ok(())
-}
+use plasmapods::audio;
+use serde_json::Value;
+use std::fs;
+use tokio::{
+    io::AsyncReadExt,
+    process::Command,
+    time::{Duration, sleep, timeout},
+};
 
 // With no A2DP packets for about two seconds, AirPods Pro 3 drop part of the uplink.
 #[test]
@@ -62,31 +22,39 @@ fn silence_keeps_the_stereo_output_awake_only_during_capture() -> Result<()> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn silent_calls() -> Result<()> {
-    install()?;
+    fs::write("volume", "32768\n")?;
+    let properties = audio::silence_properties("00:11:22:33:44:55".parse()?).await?;
+    for property in [
+        "target.object = 42\n",
+        "node.name = PlasmaPods_Silence",
+        "node.dont-reconnect = true",
+        "node.dont-fallback = true",
+        "node.dont-move = true",
+        "state.restore-props = false",
+        "state.restore-target = false",
+    ] {
+        assert!(properties.contains(property), "{property}: {properties}");
+    }
+
+    // Stop at the synthetic Pulse lookup. The private lab below follows the
+    // request all the way to a real stream.
+    fs::write("hold-read", "")?;
     let link = Headset::default();
     let (mut mic, _packets) = armed();
     for end in [Phase::Ready, Phase::Unmanaged, Phase::Standby, Phase::Off] {
-        assert!(!fs::exists("player")?, "silence without capture");
-        mic.advance(Phase::Starting, &link).await;
-        let pid = player().await?;
-        let arguments = fs::read_to_string("arguments")?;
-        // The output's own index, never its name or the default output.
-        assert!(arguments.contains("--target=42 "), "{arguments}");
-        for property in [
-            "node.name = PlasmaPods_Silence",
-            "node.dont-reconnect = true",
-            "node.dont-fallback = true",
-            "node.dont-move = true",
-        ] {
-            assert!(arguments.contains(property), "{property}: {arguments}");
-        }
-        mic.advance(Phase::Active, &link).await;
-        sleep(Duration::from_millis(100)).await;
-        assert!(running(&pid), "silence ended before capture");
+        assert!(mic.silence.is_empty());
+        capture(&mut mic, &link).await;
+        timeout(Duration::from_secs(2), async {
+            while !fs::exists("held-read").unwrap() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        assert!(!mic.silence.is_empty());
         mic.advance(end, &link).await;
-        stopped(&pid).await?;
-        assert_eq!(suspends(), "", "restarted under a playing stream");
-        fs::remove_file("player")?;
+        assert!(mic.silence.is_empty());
+        assert_eq!(suspends(), "");
+        fs::remove_file("held-read")?;
     }
     assert_eq!(*link.sent.borrow(), [START, STOP].repeat(3));
     Ok(())
@@ -99,22 +67,115 @@ fn silence_needs_a_stereo_output_and_a_sent_start() -> Result<()> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn no_silence() -> Result<()> {
-    install()?;
+    fs::write("volume", "32768\n")?;
     let refused = Headset {
         fail: true,
         ..Default::default()
     };
     let (mut mic, _packets) = armed();
     mic.advance(Phase::Starting, &refused).await;
-    sleep(Duration::from_millis(300)).await;
-    assert!(!fs::exists("player")?, "silence without a START");
+    assert!(mic.silence.is_empty(), "silence without a START");
     // Hands-free mode has no A2DP stream to keep awake. Capture must not depend on it.
     fs::write("headset", "32768\n")?;
     let link = Headset::default();
     let (mut mic, _packets) = armed();
     capture(&mut mic, &link).await;
-    sleep(Duration::from_millis(500)).await;
-    assert!(!fs::exists("player")?, "silence in the headset profile");
+    assert!(
+        audio::silence_properties("00:11:22:33:44:55".parse()?)
+            .await
+            .is_err()
+    );
     assert_eq!(mic.phase, Some(Phase::Active));
+    Ok(())
+}
+
+async fn node(name: &str, present: bool) -> Result<Value> {
+    timeout(Duration::from_secs(2), async {
+        loop {
+            let dump = Command::new("pw-dump").output().await?;
+            anyhow::ensure!(dump.status.success());
+            let nodes: Vec<Value> = serde_json::from_slice(&dump.stdout)?;
+            let found = nodes.into_iter().find(|node| {
+                node["type"] == "PipeWire:Interface:Node"
+                    && node["info"]["props"]["node.name"] == name
+            });
+            if found.is_some() == present {
+                return Ok(found.unwrap_or_default());
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await?
+}
+
+#[tokio::test]
+#[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+async fn private_silence() -> Result<()> {
+    let runtime = std::env::var("PLASMAPODS_MIC_LAB")?;
+    assert_eq!(runtime, std::env::var("PIPEWIRE_RUNTIME_DIR")?);
+    let tools = std::path::Path::new(&runtime).join("tools");
+    assert_eq!(tools, std::env::current_dir()?);
+    pulse::install(&tools)?;
+    fs::write("volume", "32768\n")?;
+    let link = Headset::default();
+    let (mut mic, _packets) = armed();
+    let mut sink = Command::new("pw-record")
+        .args(["--raw", "--rate=48000", "--format=s16", "--channels=2", "--target=0", "-P"])
+        .arg("{ node.name = QuietSink media.class = Audio/Sink node.virtual = true adapter.auto-port-config = { mode = dsp monitor = false position = preserve } }")
+        .arg("-")
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true).spawn()?;
+    let props = &node("QuietSink", true).await?["info"]["props"];
+    let serial = props["object.serial"].as_u64().unwrap();
+    fs::write("index", format!("{serial}\n"))?;
+
+    // No link on the first attempt. Only the player should time out.
+    capture(&mut mic, &link).await;
+    node("PlasmaPods_Silence", true).await?;
+    timeout(Duration::from_secs(5), mic.silence.join_next())
+        .await?
+        .unwrap()?;
+    node("PlasmaPods_Silence", false).await?;
+    assert_eq!(mic.phase, Some(Phase::Active));
+    assert_eq!(*link.sent.borrow(), [START]);
+    mic.advance(Phase::Ready, &link).await;
+
+    for end in [Phase::Ready, Phase::Unmanaged, Phase::Standby, Phase::Off] {
+        node("PlasmaPods_Silence", false).await?;
+        mic.advance(Phase::Starting, &link).await;
+        let props = &node("PlasmaPods_Silence", true).await?["info"]["props"];
+        assert_eq!(props["target.object"], serial);
+        for key in [
+            "node.dont-fallback",
+            "node.dont-move",
+            "node.dont-reconnect",
+        ] {
+            assert_eq!(props[key], true, "{key}");
+        }
+        for port in ["FL", "FR"] {
+            let status = Command::new("pw-link")
+                .args([
+                    "PlasmaPods_Silence:output_MONO",
+                    &format!("QuietSink:playback_{port}"),
+                ])
+                .status()
+                .await?;
+            assert!(status.success());
+        }
+        mic.advance(Phase::Active, &link).await;
+        let mut silence = vec![1; 32768];
+        timeout(
+            Duration::from_secs(2),
+            sink.stdout.as_mut().unwrap().read_exact(&mut silence),
+        )
+        .await??;
+        assert!(silence.iter().all(|&b| b == 0));
+        node("PlasmaPods_Silence", true).await?;
+        mic.advance(end, &link).await;
+        node("PlasmaPods_Silence", false).await?;
+        assert_eq!(suspends(), "");
+    }
+    assert_eq!(*link.sent.borrow(), [START, STOP].repeat(4));
+    sink.kill().await?;
     Ok(())
 }

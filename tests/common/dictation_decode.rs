@@ -1,4 +1,5 @@
 use super::*;
+use tokio::process::ChildStdin;
 
 // 20 ms of synthetic 600 Hz at 16 kHz, encoded with libopus 1.5.2 (24 kbit/s).
 const TONE: &[u8] = &[

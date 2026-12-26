@@ -5,13 +5,13 @@ use opus_decoder::OpusDecoder;
 use zeroize::Zeroizing;
 
 use super::{
-    Arc, BLOCK, CADENCE, Capture, ChildStdin, Duration, Events, Instant, PCM_TIMEOUT, Phase,
+    Arc, BLOCK, CADENCE, Capture, Duration, Events, Instant, PCM_TIMEOUT, PcmWriter, Phase,
     Playout, Result, START_TIMEOUT, Tag, audio, drain, feed_silence, queued, request_stream,
     timeout,
 };
 
 pub(super) async fn try_record(
-    output: &mut ChildStdin,
+    output: &mut impl PcmWriter,
     events: &Events,
     capture: &mut Capture,
     ready: Phase,
@@ -36,7 +36,7 @@ pub(super) async fn try_record(
 }
 
 async fn handle_service(
-    output: &mut ChildStdin,
+    output: &mut impl PcmWriter,
     idle: (&Events, Phase),
     capture: &mut Capture,
     service: Result<Option<Arc<Service>>>,
@@ -61,7 +61,7 @@ async fn handle_service(
 // reader cancels this whole future in serve, which sends the same idle event.
 // Return whether this recording produced a valid frame.
 async fn record(
-    output: &mut ChildStdin,
+    output: &mut impl PcmWriter,
     idle: (&Events, Phase),
     capture: &Capture,
     service: Arc<Service>,
@@ -109,7 +109,7 @@ impl Speech {
     // Return true only if a start was unanswered or refused before first audio.
     async fn stream(
         &mut self,
-        output: &mut ChildStdin,
+        output: &mut impl PcmWriter,
         events: &Events,
         service: &Service,
     ) -> Result<bool> {
@@ -152,7 +152,7 @@ impl Speech {
     // When the stream ends the app is still reading. Pad the last part of a
     // block and hand off all pending voice before switching the input to AAC.
     // A reader departure, removal or suspend can still cancel this drain.
-    async fn finish(&mut self, output: &mut ChildStdin, admitted: &mut Instant) -> Result<()> {
+    async fn finish(&mut self, output: &mut impl PcmWriter, admitted: &mut Instant) -> Result<()> {
         if !self.heard {
             return Ok(());
         }
@@ -176,7 +176,7 @@ impl Speech {
         Ok(())
     }
 
-    async fn play(&mut self, output: &mut ChildStdin, admitted: &mut Instant) -> Result<()> {
+    async fn play(&mut self, output: &mut impl PcmWriter, admitted: &mut Instant) -> Result<()> {
         self.playout.set_mute(self.mute.changes());
         drain(output, &mut self.playout, admitted).await
     }

@@ -1,4 +1,4 @@
-//! Decouple decoder bursts from the chunks pw-cat pulls from its pipe.
+//! Decouple decoder bursts from the chunks PipeWire requests.
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -233,7 +233,7 @@ impl Playout {
         self.silence(waiting, now - self.last)
     }
 
-    // pw-cat blocks until a complete read, including while reporting a pause.
+    // Keep a graph read ready while priming so a stalled reader is detected.
     fn silence(&mut self, waiting: u64, idle: Duration) -> Option<Pcm> {
         if !self.playing {
             // Top up partial reads without stacking silence in front of voice.
