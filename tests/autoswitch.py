@@ -171,9 +171,13 @@ echo "$3" >value
 
 def startup_timeout():
     with sp.Popen([os.environ["POLICY_TEST"], "--ignored", "--exact", "--nocapture",
-                   "microphone::pipewire::tests::microphone_gap::no_audio_at_startup"]) as client:
+                   "microphone::pipewire::tests::microphone_gap::no_audio_at_startup"],
+                  stderr=sp.PIPE) as client:
         expect("false")
-        assert client.wait(timeout=8) == 0
+        # Three first-block deadlines and two STOP settling intervals, plus setup.
+        _, log = client.communicate(timeout=15)
+        assert client.returncode == 0, log
+        assert log.count(b"HD microphone startup:") == 3, log
     expect("true")
     print("WirePlumber restored after HD startup timeout")
 
@@ -319,4 +323,4 @@ cat "$HOME/sources.json"
             env["PLASMAPODS_MIC_LAB"] = tmp
         sp.run(["dbus-run-session", "--config-file=session.conf", "--", sys.executable, "-B", "-c",
                 "from autoswitch import isolated; isolated()"], env=env,
-               cwd=Path(__file__).parent, check=True, timeout=25)
+               cwd=Path(__file__).parent, check=True, timeout=32)

@@ -53,15 +53,28 @@ async fn reusable_input_survives_a_silent_start() -> Result<()> {
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
     assert_eq!(*radio.sent.borrow(), [START, STOP, START, STOP]);
     assert_eq!(mic.session_mode(), Some(Mode::Plain));
+    // The previous reader left without receiving audio. The new reader
+    // still gets both retries, even before a single packet arrives.
+    let mut next = consumer(48000).await?;
+    let mut pcm = next.stdout.take().unwrap();
+    let drain =
+        tokio::spawn(async move { tokio::io::copy(&mut pcm, &mut tokio::io::sink()).await });
+    for _ in 0..2 {
+        expect_phase(&mut mic, &radio, Phase::Starting).await?;
+        expect_phase(&mut mic, &radio, Phase::Ready).await?;
+    }
+    next.kill().await?;
+    drain.await??;
+    expect_phase(&mut mic, &radio, Phase::Ready).await?;
     successful_call(&mut mic, &radio).await
 }
 
 #[tokio::test]
 #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
-async fn reusable_input_retries_once_while_the_reader_stays() -> Result<()> {
+async fn the_third_start_can_recover_on_the_same_input() -> Result<()> {
     let _bus = lab().await?;
     let radio = Radio::default();
-    let mut mic = after_call(&radio).await?;
+    let mut mic = armed(&radio).await?;
     for recover in [true, false] {
         let mut reader = consumer(48000).await?;
         let mut out = reader.stdout.take().unwrap();
@@ -69,15 +82,18 @@ async fn reusable_input_retries_once_while_the_reader_stays() -> Result<()> {
             let mut pcm = Vec::new();
             out.read_to_end(&mut pcm).await.map(|_| pcm)
         });
-        for retry in [false, true] {
+        for attempt in 1..=3 {
             assert_eq!(mic.changed().await, Phase::Starting);
-            if recover {
+            if recover && attempt != 2 {
                 // Both playback commands can take up to two seconds each.
                 sleep(Duration::from_millis(3200)).await;
             }
             mic.advance(Phase::Starting, &radio).await;
-            assert!(mic.requested(), "timed out before START (retry={retry})");
-            if !retry {
+            assert!(
+                mic.requested(),
+                "timed out before START (attempt={attempt})"
+            );
+            if attempt < 3 {
                 expect_phase(&mut mic, &radio, Phase::Ready).await?;
             }
         }
@@ -85,9 +101,12 @@ async fn reusable_input_retries_once_while_the_reader_stays() -> Result<()> {
             let input = mic.worker.as_ref().unwrap().input.clone();
             send_tone(&input, 0, 0).await?;
             expect_phase(&mut mic, &radio, Phase::Active).await?;
+            // After a third-try success this same reader can recover again.
+            expect_phase(&mut mic, &radio, Phase::Ready).await?;
+            expect_phase(&mut mic, &radio, Phase::Starting).await?;
             reader.kill().await?;
             expect_phase(&mut mic, &radio, Phase::Ready).await?;
-            // The first call used silence. Only the retry can supply this tone.
+            // Neither previous attempt supplied any voice.
             let pcm = recording.await??;
             let voiced = pcm
                 .chunks_exact(2)
@@ -102,7 +121,7 @@ async fn reusable_input_retries_once_while_the_reader_stays() -> Result<()> {
             assert_eq!(serde_json::to_value(&mic)?["hdMicError"], "noAudio");
         }
     }
-    assert_eq!(*radio.sent.borrow(), [START, STOP].repeat(5));
+    assert_eq!(*radio.sent.borrow(), [START, STOP].repeat(7));
     Ok(())
 }
 
@@ -137,11 +156,14 @@ async fn no_audio_at_startup() -> Result<()> {
     let mut pcm = reader.stdout.take().unwrap();
     let drain =
         tokio::spawn(async move { tokio::io::copy(&mut pcm, &mut tokio::io::sink()).await });
-    let phase = timeout(Duration::from_secs(4), mic.changed()).await?;
-    mic.advance(phase, &radio).await;
+    for _ in 0..2 {
+        expect_phase(&mut mic, &radio, Phase::Ready).await?;
+        expect_phase(&mut mic, &radio, Phase::Starting).await?;
+    }
+    expect_phase(&mut mic, &radio, Phase::NoAudio).await?;
     reader.kill().await?;
     drain.await??;
-    assert_eq!(*radio.sent.borrow(), [START, STOP]);
+    assert_eq!(*radio.sent.borrow(), [START, STOP].repeat(3));
     assert!(mic.worker.is_none() && mic.can_enable());
     let state = serde_json::to_value(&mic)?;
     assert_eq!(state["hdMic"], "failed");
@@ -182,13 +204,15 @@ async fn same_reader_gets_voice_after_a_radio_gap() -> Result<()> {
     assert!(requested.borrow().is_some());
     assert_eq!(phases.try_recv(), Err(mpsc::error::TryRecvError::Empty));
 
-    // A longer loss requests audio once more. A permanent one must still
+    // A longer loss requests audio twice more. A permanent one must still
     // close the source while the app is listening.
-    for phase in [Phase::Ready, Phase::Starting] {
-        let next = timeout(Duration::from_secs(4), phases.recv()).await?;
-        assert_eq!(next, Some(phase));
+    for _ in 0..2 {
+        for phase in [Phase::Ready, Phase::Starting] {
+            let next = timeout(Duration::from_secs(4), phases.recv()).await?;
+            assert_eq!(next, Some(phase));
+        }
+        requested.borrow().as_ref().unwrap().notify_one();
     }
-    requested.borrow().as_ref().unwrap().notify_one();
     let end = timeout(Duration::from_secs(4), worker).await???;
     assert_eq!(end, Phase::NoAudio);
     reader.kill().await?;
@@ -241,7 +265,7 @@ async fn a_mute_sends_silence_until_it_ends() -> Result<()> {
 }
 
 #[tokio::test]
-async fn time_unworn_keeps_the_only_retry() -> Result<()> {
+async fn time_unworn_preserves_both_retries() -> Result<()> {
     let (demand, _) = watch::channel(Some(Arc::default()));
     let mic = Microphone::default();
     let mut capture = Capture::new(
@@ -250,7 +274,6 @@ async fn time_unworn_keeps_the_only_retry() -> Result<()> {
         mic.unworn.subscribe(),
         mic.mute.clone(),
     );
-    assert!(!capture.take_retry(), "nothing explains the silence");
     // The second time, one is back in before the request times out.
     for reports in [&[Some(0)][..], &[Some(0), Some(1)]] {
         capture.unworn.wait_for(|unworn| !unworn).await?;
@@ -263,17 +286,14 @@ async fn time_unworn_keeps_the_only_retry() -> Result<()> {
         );
         mic.report_worn(Some(1));
     }
-    capture.can_retry = true;
-    assert!(capture.take_retry() && capture.can_retry);
+    assert!(capture.take_retry());
     capture.unworn.wait_for(|unworn| !unworn).await?;
     // The other AirPod changes nothing.
     mic.report_worn(Some(2));
     assert!(capture.take_retry());
+    assert!(capture.take_retry());
     assert!(!capture.take_retry());
-    // The decoder never got as far as a request. Only a removal explains that.
-    capture.can_retry = true;
-    capture.demand.as_ref().unwrap().send_replace(None);
-    assert!(!capture.take_retry());
+    // A removal still lets us wait for an AirPod after both retries.
     mic.report_worn(Some(0));
     assert!(capture.take_retry());
     // An older widget asked for one call only.
@@ -303,6 +323,14 @@ async fn a_request_queued_before_a_removal_is_dropped() -> Result<()> {
     let read = next_packet(&mut packets, &events, &capture, true);
     assert!(timeout(Duration::from_secs(1), read).await??.is_none());
     mic.report_worn(Some(1));
+    // A stale event cannot start capture. Only a fresh request may do so.
+    mic.advance(Phase::Starting, &radio).await;
+    assert!(radio.sent.borrow().is_empty());
+    capture
+        .demand
+        .as_ref()
+        .unwrap()
+        .send_replace(Some(Arc::default()));
     mic.advance(Phase::Starting, &radio).await;
     assert_eq!(*radio.sent.borrow(), [START]);
     Ok(())
@@ -388,7 +416,7 @@ async fn a_busy_session_still_lets_the_stop_settle() -> Result<()> {
     let drain =
         tokio::spawn(async move { tokio::io::copy(&mut pcm, &mut tokio::io::sink()).await });
     expect_phase(&mut mic, &radio, Phase::Starting).await?;
-    // The request times out after three seconds, but the session is busy for two more.
+    // The request times out while the session is busy.
     sleep(Duration::from_secs(5)).await;
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
     let stopped = Instant::now();
