@@ -202,7 +202,7 @@ impl Playout {
             2 * 64000 * 2
         } else {
             // Preserve the decoder burst allowance across larger graph reads.
-            CAPACITY + (self.pipe_target() - PIPE)
+            CAPACITY + (self.pipe_target() - PIPE) + (self.priming_silence() - PRIMING_SILENCE)
         };
         // steady() trims the opening backwards from the newest speech.
         // Dropping new blocks here would move that window into older audio.
@@ -278,11 +278,21 @@ impl Playout {
         pcm
     }
 
+    fn priming_silence(&self) -> u64 {
+        // The first large cycle can arrive just as the 90 ms hold ends.
+        // Spend at most five blocks (37.5 ms) of that reserve on it,
+        // leaving 52.5 ms for a packet delayed by 42 ms and decoding.
+        if self.dictation {
+            return PRIMING_SILENCE;
+        }
+        PRIMING_SILENCE.max(self.pipe_target().saturating_sub(5 * BLOCK as u64))
+    }
+
     // Keep a graph read ready while priming so a stalled reader is detected.
     fn silence(&mut self, waiting: u64, idle: Duration) -> Option<Pcm> {
         if !self.playing {
             // Top up partial reads without stacking silence in front of voice.
-            let missing = PRIMING_SILENCE.saturating_sub(waiting);
+            let missing = self.priming_silence().saturating_sub(waiting);
             return (missing > 0).then(|| Zeroizing::new(vec![0; missing as usize]));
         }
         // A large graph cycle can empty the pipe well before the next

@@ -423,6 +423,67 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn large_cycles_leave_a_reserve_for_delayed_packets() -> Result<()> {
+        // A 4096/48000 cycle can catch the first voice blocks at
+        // 90 ms or much later. Both need room for every decoded block.
+        for offset in 0..=85 {
+            delayed_packets(offset)?;
+        }
+        Ok(())
+    }
+
+    // Every tenth packet arrives 42 ms late with its successor.
+    fn burst(ms: u64) -> usize {
+        match ms % 300 {
+            0 | 30 if ms >= 300 => 0,
+            42 if ms >= 300 => 8,
+            _ if ms.is_multiple_of(30) => 4,
+            _ => 0,
+        }
+    }
+
+    fn delayed_packets(offset: u64) -> Result<()> {
+        use super::super::{Block, Tag};
+        let (_pipe, input) = Input::pipe()?;
+        let start = Instant::now();
+        let mut audio = Playout::new(start).with_input(Some(input.clone()));
+        let mut waiting = 0;
+        let mut cycle = 0;
+        for ms in 0..1650 {
+            let now = start + Duration::from_millis(ms);
+            for _ in 0..burst(ms) {
+                let tag = Tag {
+                    kind: Block::Decoded,
+                    mute: 0,
+                };
+                assert!(
+                    audio.push_decoded((&[1; BLOCK], tag), waiting, now),
+                    "voice dropped at {ms} ms"
+                );
+            }
+            while let Some(pcm) = audio.next(waiting, now) {
+                waiting += pcm.len() as u64;
+            }
+            if ms != offset + cycle * 256 / 3 {
+                continue;
+            }
+            // The first resampler request is larger than the steady ones.
+            let request = match cycle {
+                0 => 11002,
+                _ if cycle % 3 == 2 => 10924,
+                _ => 10922,
+            };
+            input.requested.store(request, Ordering::Relaxed);
+            if ms >= 90 {
+                assert!(waiting >= request, "{ms} ms: {waiting} of {request} bytes");
+            }
+            waiting = waiting.saturating_sub(request);
+            cycle += 1;
+        }
+        Ok(())
+    }
+
     fn primed(request: u64, start: Instant) -> Result<(Playout, u64)> {
         let (_pipe, input) = Input::pipe()?;
         input.requested.store(request, Ordering::Relaxed);
