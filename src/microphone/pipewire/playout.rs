@@ -24,6 +24,7 @@ const PIPE: u64 = 6 * BLOCK as u64;
 const MAX_PIPE: u64 = 12 * BLOCK as u64;
 // A 1024-frame read at 44.1 kHz takes about 2972 bytes. Round up to 24 ms.
 const READ_RESERVE: u64 = 3072;
+const REPRIME: Duration = Duration::from_millis(100);
 const FADE: usize = 128; // 2 ms at 64 kHz
 
 type Pcm = Zeroizing<Vec<u8>>;
@@ -257,26 +258,26 @@ impl Playout {
             let missing = PRIMING_SILENCE.saturating_sub(waiting);
             return (missing > 0).then(|| Zeroizing::new(vec![0; missing as usize]));
         }
-        // Supply a fade before the next read runs dry. A brief gap should
-        // still accept the very next block and update the clock estimate.
-        if waiting >= READ_RESERVE || idle < CADENCE * 4 {
+        // A large graph cycle can empty the pipe well before the next
+        // read. Allow late voice to arrive until we would prime again.
+        // The native callback already pads a short read with silence.
+        let large_read = self
+            .input
+            .as_ref()
+            .is_some_and(|input| input.requested() > READ_RESERVE);
+        let fade_after = if large_read { REPRIME } else { CADENCE * 4 };
+        if waiting >= READ_RESERVE || idle < fade_after {
             return None;
         }
         self.silent += 1;
         let mut silence = Zeroizing::new(vec![0; BLOCK]);
-        // If a large read already drained the pipe and padded the rest with
-        // silence, replaying the old fade would create a second sound.
-        if waiting == 0
-            && self
-                .input
-                .as_ref()
-                .is_some_and(|input| input.requested() > READ_RESERVE)
-        {
+        // Never replay the old fade after the callback supplied silence.
+        if large_read && waiting == 0 {
             self.tail.fill(0);
         }
         self.blend(&mut silence, true);
         self.join_next = true;
-        if idle >= Duration::from_millis(100) {
+        if idle >= REPRIME {
             self.first = None;
             self.playing = false;
             self.resume_left = (!self.dictation).then_some(RESUME_BLOCKS);

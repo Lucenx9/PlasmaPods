@@ -298,3 +298,45 @@ impl Drop for Stream {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::{BLOCK, Playout};
+    use super::*;
+    use std::time::Instant;
+
+    #[tokio::test]
+    async fn a_large_read_leaves_time_for_the_next_late_packet() -> Result<()> {
+        let (_pipe, input) = Input::pipe()?;
+        // At 4096/48000 the next read can be one sample longer.
+        input.requested.store(10922, Ordering::Relaxed);
+        let start = Instant::now();
+        let mut audio = Playout::new(start).with_input(Some(input));
+        for _ in 0..13 {
+            audio.push(&[1; BLOCK], 0, start);
+        }
+        let mut waiting = 0;
+        while let Some(pcm) = audio.next(waiting, start) {
+            waiting += pcm.len() as u64;
+        }
+        assert!(waiting >= 10924);
+        waiting -= 10924;
+        while let Some(pcm) = audio.next(waiting, start) {
+            waiting += pcm.len() as u64;
+        }
+        // The last packet was 42 ms ago. The next one arrives at 72 ms,
+        // before the next 85 ms read. Do not put silence ahead of it.
+        assert!(
+            audio
+                .next(waiting, start + Duration::from_millis(42))
+                .is_none()
+        );
+        let late = start + Duration::from_millis(72);
+        audio.push(&[2; BLOCK], waiting, late);
+        assert_eq!(audio.next(waiting, late).unwrap().last(), Some(&2));
+        // Once the callback has padded a short read, never replay the tail.
+        let silence = audio.next(0, late + Duration::from_millis(110)).unwrap();
+        assert!(silence.iter().all(|&b| b == 0));
+        Ok(())
+    }
+}
