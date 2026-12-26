@@ -193,18 +193,31 @@ ColumnLayout {
             symbol: "view-refresh"
             onChange: value => mic.rememberChoice = value
         }
+        SettingToggle {
+            id: defaultInput
+            api: mic.api
+            setting: "hdMicDefault"
+            available: mic.phase !== "" && !mic.enabledHD && mic.api.state.hdMicDefault !== undefined
+            visible: available
+            symbol: "audio-input-microphone"
+            text: mic.api.translate("Make HD the default input when enabled")
+            explanation: mic.api.translate("Saved immediately for these AirPods. Apps using the system default may record from HD.")
+        }
         SettingsButton {
             objectName: "keepStereo"
             api: mic.api
+            enabled: !defaultInput.sending
             title: mic.api.translate("Enable HD and keep stereo")
-            target: String(mic.remember)
+            target: String(mic.remember) + String(defaultInput.enabledValue)
             onClicked: mic.start(mic.stereoMode)
         }
         SettingsButton {
             objectName: "plainHD"
             api: mic.api
-            title: mic.api.translate("Enable HD without changes")
-            target: String(mic.remember)
+            enabled: !defaultInput.sending
+            title: defaultInput.enabledValue ? mic.api.translate("Enable HD with system headset switching")
+                                             : mic.api.translate("Enable HD without changes")
+            target: String(mic.remember) + String(defaultInput.enabledValue)
             onClicked: mic.start(mic.plainMode)
         }
         SettingsButton {
@@ -215,7 +228,7 @@ ColumnLayout {
         }
     }
     function start(mode) {
-        if (!visible || !choosing || !phase || enabledHD) return
+        if (!visible || !choosing || !phase || enabledHD || defaultInput.sending) return
         const persist = remember
         choosing = false
         if (persist) {
@@ -280,12 +293,22 @@ ColumnLayout {
             case "ready": return mic.api.translate("Select PlasmaPods HD as the input in your app.")
             case "starting":
             case "active": return mic.api.captureStatus
-            case "failed": return mic.noAudio
-                ? mic.api.translate("HD timed out waiting for audio. Retry HD or select the standard Bluetooth microphone in your app.")
-                : mic.api.translate("HD unavailable. Check PipeWire or try HD without changes.")
+            case "failed":
+                if (mic.noAudio)
+                    return mic.api.translate("HD timed out waiting for audio. Retry HD or select the standard Bluetooth microphone in your app.")
+                return mic.api.state.hdMicDefault === true
+                    ? mic.api.translate("HD unavailable. Check PipeWire or try HD with system headset switching.")
+                    : mic.api.translate("HD unavailable. Check PipeWire or try HD without changes.")
             default: return ""
             }
         }
+    }
+    QQC.Label {
+        objectName: "hdDefaultWarning"
+        Layout.fillWidth: true
+        visible: mic.enabledHD && mic.api.state.hdMicDefaultFailed === true
+        wrapMode: Text.Wrap
+        text: mic.api.translate("Could not confirm HD as the default input. If you want HD as the default, select it in Sound settings.")
     }
     SettingsButton {
         objectName: "retryHD"

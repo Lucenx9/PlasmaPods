@@ -8,6 +8,44 @@ use tokio::{
 
 const AUDIO_UNAVAILABLE: &str = "Audio output unavailable";
 
+// WirePlumber can remember the default by node name across connections.
+// Keep sources without routing permission out of this group.
+pub const HD_AUTO: &str = "PlasmaPods_HD_Auto";
+
+/// The source can reach PipeWire Pulse a little after pw-cat becomes ready.
+/// Only one write is allowed. A later manual choice must win.
+pub async fn prefer_hd_input(instance: &str) -> Result<()> {
+    let index = timeout(Duration::from_secs(2), async {
+        loop {
+            let data = pactl(&["--format=json", "list", "sources"]).await?;
+            let sources: Vec<Value> = serde_json::from_slice(&data)?;
+            if let Some(source) = sources.iter().find(|source| {
+                source["name"] == HD_AUTO && source["properties"]["plasmapods.instance"] == instance
+            }) {
+                return source["index"].as_u64().context("Missing source index");
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await??;
+    pactl(&["set-default-source", &index.to_string()]).await?;
+    // WirePlumber applies the configured default in a later rescan.
+    timeout(Duration::from_secs(2), async {
+        while !hd_input_selected().await {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .context("Default input not confirmed")?;
+    Ok(())
+}
+
+pub async fn hd_input_selected() -> bool {
+    pactl(&["get-default-source"])
+        .await
+        .is_ok_and(|name| name.trim_ascii() == HD_AUTO.as_bytes())
+}
+
 async fn pactl(args: &[&str]) -> Result<Vec<u8>> {
     let out = timeout(
         Duration::from_secs(2),

@@ -52,6 +52,8 @@ pub struct DevicePrefs {
     #[serde(default)]
     pub hd_keep_on: bool,
     #[serde(default)]
+    pub hd_default: bool,
+    #[serde(default)]
     pub microphone_side: Option<u8>,
 }
 
@@ -175,6 +177,7 @@ impl Default for DevicePrefs {
             preset: None,
             remembered_hd: None,
             hd_keep_on: false,
+            hd_default: false,
             microphone_side: None,
         }
     }
@@ -213,6 +216,8 @@ pub struct Preferences {
     pending_hd_opt_outs: BTreeSet<String>,
     #[serde(skip)]
     pending_keep_off: BTreeSet<String>,
+    #[serde(skip)]
+    pending_default_off: BTreeSet<String>,
     #[serde(flatten)]
     pub defaults: DevicePrefs,
     #[serde(default)]
@@ -261,6 +266,7 @@ impl Preferences {
         prefs.defaults.preset = None;
         prefs.defaults.remembered_hd = None;
         prefs.defaults.hd_keep_on = false;
+        prefs.defaults.hd_default = false;
         prefs.defaults.microphone_side = None;
         for profiles in prefs.profiles.values_mut() {
             profiles.clear_orphaned_rules();
@@ -281,6 +287,9 @@ impl Preferences {
             }
             if self.pending_keep_off.contains(id) {
                 device.hd_keep_on = false;
+            }
+            if self.pending_default_off.contains(id) {
+                device.hd_default = false;
             }
         }
         if !demo && next.get(Some(key)).proximity {
@@ -385,6 +394,17 @@ impl Preferences {
         }
         Ok(())
     }
+    pub fn default_input(&mut self, device: String, value: u8) -> Result<()> {
+        ensure!(value <= 1, "Invalid value");
+        if value == 0 {
+            self.pending_default_off.insert(device.clone());
+        }
+        self.devices
+            .entry(device)
+            .or_insert(self.defaults)
+            .hd_default = value == 1;
+        Ok(())
+    }
     pub fn keep_microphone_on(&mut self, device: String, value: u8) -> Result<()> {
         ensure!(value <= 1, "Invalid value");
         if value == 0 {
@@ -434,6 +454,7 @@ impl Preferences {
         file.persist(path)?;
         self.pending_hd_opt_outs.clear();
         self.pending_keep_off.clear();
+        self.pending_default_off.clear();
         Ok(())
     }
 }
@@ -502,6 +523,23 @@ impl DevicePrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_input_is_per_pair_and_requires_a_separate_opt_in() -> Result<()> {
+        let data = br#"{"pause":true,"popup":false,"hd_default":true}"#;
+        let mut prefs = Preferences::parse(data)?;
+        prefs.remember_hd("two".into(), Some(crate::microphone::Mode::Stereo));
+        assert!(prefs.default_input("one".into(), 2).is_err());
+        for enabled in [true, false] {
+            prefs.default_input("one".into(), u8::from(enabled))?;
+            prefs = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
+            let current = |pair| serde_json::to_value(prefs.get(Some(pair))).unwrap();
+            assert_eq!(current("one")["hd_default"], enabled);
+            assert_eq!(current("two")["hd_default"], false);
+            assert_eq!(current("unknown")["hd_default"], false);
+        }
+        Ok(())
+    }
 
     #[test]
     fn keeping_the_microphone_on_requires_this_pairs_permission() -> Result<()> {

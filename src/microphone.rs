@@ -70,6 +70,9 @@ pub enum Phase {
     Starting,
     Active,
     Standby,
+    /// A routing notification. Capture continues in its current phase.
+    DefaultFailed,
+    DefaultRestored,
     Failed,
     NoAudio,
 }
@@ -124,6 +127,8 @@ pub struct Microphone {
     /// Keep stereo awake only while an app is listening.
     silence: JoinSet<()>,
     standby: watch::Sender<Standby>,
+    pub default_input: bool,
+    default_failed: bool,
     pub mute: Mute,
     /// Neither AirPod is worn. False until the AirPods report it.
     pub unworn: watch::Sender<bool>,
@@ -136,6 +141,10 @@ impl Serialize for Microphone {
         // Keep the generic failure visible to widgets that predate hdMicError.
         let mut state = serializer.serialize_map(None)?;
         state.serialize_entry("hdMicKeepOn", &self.standby.borrow().enabled)?;
+        state.serialize_entry("hdMicDefault", &self.default_input)?;
+        if self.default_failed {
+            state.serialize_entry("hdMicDefaultFailed", &true)?;
+        }
         if self.phase == Some(Phase::Standby) {
             // Older widgets must still show that the AirPods are transmitting.
             state.serialize_entry("hdMic", &Phase::Active)?;
@@ -347,6 +356,7 @@ impl Microphone {
     }
 
     pub async fn pause(&mut self, link: &impl Transport) {
+        self.default_failed = false;
         self.startup = None;
         if let Some(mut worker) = self.worker.take() {
             worker.task.abort();
@@ -480,6 +490,10 @@ impl Microphone {
     }
 
     pub async fn advance(&mut self, next: Phase, link: &impl Transport) {
+        if matches!(next, Phase::DefaultFailed | Phase::DefaultRestored) {
+            self.default_failed = next == Phase::DefaultFailed;
+            return;
+        }
         if let Some(packets) = self.startup.take()
             && matches!(
                 next,

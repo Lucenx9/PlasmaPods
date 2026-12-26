@@ -1,5 +1,5 @@
 //! One virtual input per explicit request. No profile switches, output nodes,
-//! disk buffers, or changes to the default input. All child pipes are private.
+//! or disk buffers. Routing requires separate permission for this pair.
 mod losses;
 mod playout;
 use super::{
@@ -8,6 +8,7 @@ use super::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use losses::Losses;
+use plasmapods::audio;
 use playout::Playout;
 use rusty_aac::decode::Decoder;
 use std::{process::Stdio, sync::Arc, time::Instant};
@@ -25,17 +26,21 @@ type Packets = mpsc::Receiver<Packet>;
 // The stable node name lets WirePlumber find the input again if the user made it
 // the default. The label starts with the pair's name, which can be any text. SPA-JSON
 // reads a quoted JSON string, but some versions reject control characters in it.
-fn properties(pair: &str) -> String {
+fn properties(pair: &str, instance: Option<&str>) -> String {
     let pair: String = pair.chars().filter(|c| !c.is_control()).take(64).collect();
     let label = serde_json::Value::from(format!("{} (PlasmaPods HD)", pair.trim()).trim_start());
+    let node = match instance {
+        Some(id) => format!(r#"{} plasmapods.instance = "{id}""#, audio::HD_AUTO),
+        None => "PlasmaPods_HD".to_owned(),
+    };
     format!(
-        "{{ media.class = Audio/Source node.virtual = true node.name = PlasmaPods_HD
+        "{{ media.class = Audio/Source node.virtual = true node.name = {node}
           node.description = {label} node.link-group = PlasmaPods_HD priority.session = 1
           adapter.auto-port-config = {{ mode = dsp monitor = false position = preserve }} }}"
     )
 }
 
-fn source(reusable: bool, pair: &str) -> Result<Child> {
+fn source(reusable: bool, pair: &str, instance: Option<&str>) -> Result<Child> {
     // pw-cat uses fread on stdin. Disable read-ahead so queued PCM can be
     // discarded on pause without recreating the app's selected source.
     let mut command = if reusable {
@@ -58,7 +63,7 @@ fn source(reusable: bool, pair: &str) -> Result<Child> {
             "--latency=20ms",
             "--target=0",
             "-P",
-            &properties(pair),
+            &properties(pair, instance),
             "-",
         ])
         .env("LC_ALL", "C")
@@ -122,11 +127,16 @@ async fn serve(
     ready: Phase,
     mut capture: Capture,
 ) -> Result<Phase> {
-    let mut pw = source(capture.demand.is_some(), &capture.pair).context("pw-cat unavailable")?;
+    let mut pw = source(
+        capture.demand.is_some(),
+        &capture.pair,
+        capture.instance.as_deref(),
+    )
+    .context("pw-cat unavailable")?;
     let mut lines = BufReader::new(pw.stderr.take().context("Missing events")?).lines();
     let mut output = pw.stdin.take().context("Missing source")?;
     // Only the state of this child counts. Fail closed on unknown output formats.
-    wait_for_consumer(&mut lines, &events, ready)
+    let _routing = wait_for_consumer(&mut lines, &events, ready, capture.instance.take())
         .await
         .context("PipeWire source unavailable")?;
     capture.mute.opened();
@@ -234,7 +244,8 @@ async fn wait_for_consumer(
     lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
     events: &Events,
     phase: Phase,
-) -> Result<()> {
+    instance: Option<String>,
+) -> Result<tokio::task::JoinSet<()>> {
     timeout(Duration::from_secs(3), async {
         while let Some(line) = lines.next_line().await? {
             if line == "stream state changed connecting -> paused" {
@@ -245,11 +256,38 @@ async fn wait_for_consumer(
     })
     .await??;
     events.send(phase).await?;
-    wait_for_transition(lines, "paused -> streaming").await
+    // Keep serving readers during selection. Dropping this source cancels
+    // any lookup or request still pending for this instance.
+    let mut routing = tokio::task::JoinSet::new();
+    if let Some(id) = instance {
+        let notify = events.clone();
+        routing.spawn(select_input(id, notify));
+    }
+    wait_for_transition(lines, "paused -> streaming").await?;
+    Ok(routing)
+}
+
+async fn select_input(id: String, events: Events) {
+    if audio::prefer_hd_input(&id).await.is_ok() || events.send(Phase::DefaultFailed).await.is_err()
+    {
+        return;
+    }
+    // Allow a manual correction to clear the warning without reopening HD.
+    // Never repeat the write, even if the request itself timed out.
+    let mut delay = Duration::from_secs(1);
+    loop {
+        tokio::time::sleep(delay).await;
+        if audio::hd_input_selected().await {
+            let _ = events.send(Phase::DefaultRestored).await;
+            return;
+        }
+        delay = (delay * 2).min(Duration::from_secs(30));
+    }
 }
 
 pub struct Capture {
     pair: String,
+    instance: Option<String>,
     demand: Option<watch::Sender<Demand>>,
     unworn: watch::Receiver<bool>,
     mute: Mute,
@@ -265,8 +303,19 @@ impl Capture {
         demand: Option<watch::Sender<Demand>>,
         microphone: &Microphone,
     ) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        // Single-call requests from older widgets never grant routing permission.
+        let instance = (demand.is_some() && microphone.default_input).then(|| {
+            format!(
+                "{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            )
+        });
         Self {
             pair,
+            instance,
             demand,
             unworn: microphone.unworn.subscribe(),
             mute: microphone.mute.clone(),
@@ -613,6 +662,7 @@ mod tests {
     use tokio::{io::AsyncReadExt, time::sleep};
 
     mod microphone_decode;
+    mod microphone_default;
     mod microphone_gap;
 
     const NAME: &str = r#"Ada's "Pods" { a = \ }"#;
@@ -621,7 +671,7 @@ mod tests {
 
     #[test]
     fn the_input_is_labelled_with_the_quoted_pair_name() {
-        let properties = properties(&format!("{NAME}\u{7f}\n\0"));
+        let properties = properties(&format!("{NAME}\u{7f}\n\0"), None);
         let label = properties.split_once("node.description = ").unwrap().1;
         let mut values = serde_json::Deserializer::from_str(label).into_iter::<String>();
         assert_eq!(values.next().unwrap().unwrap(), LABEL);
@@ -630,13 +680,13 @@ mod tests {
             (" \n", "(PlasmaPods HD)"),
             (" Buds ", "Buds (PlasmaPods HD)"),
         ] {
-            let properties = super::properties(name);
+            let properties = super::properties(name, None);
             assert!(
                 properties.contains(&format!("description = \"{label}\"")),
                 "{properties}"
             );
         }
-        assert!(super::properties(&"é".repeat(200_000)).len() < 1000);
+        assert!(super::properties(&"é".repeat(200_000), None).len() < 1000);
         assert!(properties.contains("node.name = PlasmaPods_HD\n"));
     }
 
@@ -645,9 +695,14 @@ mod tests {
         let transitions = b"stream state changed connecting -> paused\nstream state changed paused -> error\nstream state changed paused -> streaming\n";
         let (events, mut rx) = mpsc::channel(4);
         assert!(
-            wait_for_consumer(&mut transitions.as_slice().lines(), &events, Phase::Ready)
-                .await
-                .is_err()
+            wait_for_consumer(
+                &mut transitions.as_slice().lines(),
+                &events,
+                Phase::Ready,
+                None
+            )
+            .await
+            .is_err()
         );
         assert_eq!(rx.recv().await, Some(Phase::Ready));
         let consumer_left = |line: &str| transition(line, "streaming -> paused");
