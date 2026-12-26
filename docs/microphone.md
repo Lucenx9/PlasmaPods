@@ -194,6 +194,10 @@ Each time decoding stops after audio has arrived, the journal shows how many uni
 
 ## Native PipeWire streams
 
+The HD source sets `node.slow-resume`. With [WirePlumber 0.5.19](https://github.com/PipeWire/wireplumber/blob/0.5.19/src/scripts/node/suspend-node.lua#L10-L47), a client can set `session.fast-capture-start=true` to keep an idle input from suspending until it disconnects. Older versions can ignore the hint. The hint alone never requests AirPods audio or extends the standby permission.
+
+While waiting for a bud or preparing dictation, the PipeWire callback supplies silence on short reads. The worker checks consumption every 250 ms and wakes immediately on readiness. Decoded speech keeps its 7.5 ms cadence. This reduces timer activity during setup. Battery life on real AirPods has not been measured.
+
 The service loads `libpipewire-0.3.so.0` on demand using [libloading 0.8.9](https://github.com/nagisa/rust_libloading/blob/f4ec9e702de2d0778bccff8525dc44e4cacac2d1/src/safe.rs). Building needs neither PipeWire development headers nor the shared library. HD requires the library and a running server. Without either, the request fails before asking the AirPods for audio. No external player or buffering command is required. PipeWire Pulse and `pactl` still handle routing and recorder identification.
 
 The [PipeWire stream API](https://docs.pipewire.org/page_streams.html) uses an output stream with media class `Audio/Source` to implement a virtual microphone. PlasmaPods advertises mono signed 16-bit little-endian PCM at 64 kHz with a 20 ms latency request and no automatic link. A separate [thread loop](https://docs.pipewire.org/page_thread_loop.html) for each stream delivers state changes and buffer requests. The [1.4.2 stream header](https://github.com/PipeWire/pipewire/blob/1.4.2/src/pipewire/stream.h) defines the buffer layout and frame request. The format matches [SPA raw audio](https://github.com/PipeWire/pipewire/blob/1.4.2/spa/include/spa/param/audio/raw-utils.h). The loader checks the version with [pw_check_library_version](https://github.com/PipeWire/pipewire/blob/1.4.2/src/pipewire/version.h.in), available since 0.3.75.

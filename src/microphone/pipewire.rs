@@ -43,7 +43,7 @@ fn properties(pair: &str, instance: Option<&str>) -> String {
     // source even when it shares a running driver on PipeWire 1.6.
     format!(
         "{{ media.class = Audio/Source node.virtual = true node.name = {node}
-          node.autoconnect = false node.rate = 1/64000 node.latency = 1280/64000
+          node.autoconnect = false node.slow-resume = true node.rate = 1/64000 node.latency = 1280/64000
           node.description = {label} node.link-group = PlasmaPods_HD priority.session = 1
           adapter.auto-port-config = {{ mode = dsp monitor = false position = preserve }} }}"
     )
@@ -398,7 +398,10 @@ async fn standby_expired(state: &mut watch::Receiver<Standby>) {
 async fn feed_silence<F: Future>(output: &mut impl PcmWriter, until: F) -> Result<F::Output> {
     let mut playout = Playout::new(Instant::now());
     let mut admitted = Instant::now();
-    let mut tick = tokio::time::interval(CADENCE);
+    // The native callback fills short reads with silence. During setup we
+    // only need to probe for a stalled reader. Readiness wakes us directly.
+    let mut tick = tokio::time::interval(STALL / 4);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tokio::pin!(until);
     loop {
         tokio::select! {
@@ -965,6 +968,28 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn waiting_for_a_bud_checks_the_reader_without_running_the_voice_clock() -> Result<()> {
+        let (mut output, input) = Input::pipe()?;
+        let mut writes = 0;
+        let started = tokio::time::Instant::now();
+        feed_silence(&mut output, async {
+            // Consume every 10 ms until the wearer returns between two probes.
+            for _ in 0..103 {
+                sleep(Duration::from_millis(10)).await;
+                if queued(&input.reader)? > 0 {
+                    discard_available(&input.reader)?;
+                    writes += 1;
+                }
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        assert!((4..=5).contains(&writes), "{writes} refills while waiting");
+        assert!(started.elapsed() < Duration::from_millis(1200));
+        Ok(())
+    }
+
     struct Login;
     #[zbus::interface(name = "org.freedesktop.login1.Manager")]
     impl Login {
@@ -1098,6 +1123,7 @@ mod tests {
         let mut nodes = nodes.iter().map(|node| &node["info"]["props"]);
         let source = nodes.find(|props| props["node.name"] == "PlasmaPods_HD");
         assert_eq!(source.unwrap()["node.description"], LABEL);
+        assert_eq!(source.unwrap()["node.slow-resume"], true);
         assert!(
             timeout(Duration::from_millis(100), rx.recv())
                 .await
