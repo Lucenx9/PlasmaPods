@@ -209,7 +209,7 @@ ColumnLayout {
                 if (!done || session !== api.pickerSession || older) return
                 // A newer Forget still counts, but not the ones before this save.
                 if (previous === forgetId) optedOut = forgetting = false
-                clearedThrough = previous
+                clearedThrough = Math.max(clearedThrough, previous)
                 forgetRevision = 0
             })
         } else {

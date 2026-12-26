@@ -613,6 +613,21 @@ TestCase {
         verify(!remember.enabledValue)
     }
 
+    // Replies can arrive in any order. The last choice saved the mode again.
+    function test_legacy_save_outlives_older_replies() {
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: undefined, rememberedHD: "plain"}))
+        const remember = findChild(mic, "rememberHD")
+        mic.choosing = true
+        mic.start(mic.plainMode)
+        mic.forget("hdMic", 0)
+        mic.choosing = true
+        remember.change(true)
+        mic.start(mic.stereoMode)
+        compare(bridge.commands.map(command => command[1]), ["rememberHD", "hdMic", "rememberHD"])
+        for (const index of [2, 0, 1]) bridge.replies[index]({value: "ok"})
+        verify(remember.enabledValue)
+    }
+
     // Beta 5 has no revision and can crash WirePlumber 0.5.21 or earlier when HD
     // keeps stereo. Remembering that would repeat the crash at each reconnect.
     function test_legacy_service_asks_before_remembering() {
