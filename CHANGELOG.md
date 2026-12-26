@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - If HD starts while you are pressing its menu item, releasing it no longer turns HD off and forgets the saved choice ([#455](https://github.com/Lucenx9/PlasmaPods/pull/455)).
 - The HD microphone stays connected when a single AAC audio block is damaged during a call ([#453](https://github.com/Lucenx9/PlasmaPods/pull/453)).
+- If PlasmaPods cannot save your choice to forget automatic HD, the widget keeps Remember off for the current connection even when a status update arrives late ([#458](https://github.com/Lucenx9/PlasmaPods/pull/458)).
 - Reopening the HD microphone no longer plays audio left in the Bluetooth socket by the previous recording ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
 - Dictation keeps delayed speech after a brief Bluetooth interruption and catches up while you speak ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
 - **Enable HD** works again for a single call with the Beta 4 service or earlier ([#456](https://github.com/Lucenx9/PlasmaPods/pull/456)).
