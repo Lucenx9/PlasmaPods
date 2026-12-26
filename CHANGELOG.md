@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The HD microphone no longer inserts brief gaps in speech when PipeWire requests 4,096 frames at 44.1 kHz and enough audio is ready ([#463](https://github.com/Lucenx9/PlasmaPods/pull/463)).
 - If HD starts while you are pressing its menu item, releasing it no longer turns HD off and forgets the saved choice ([#455](https://github.com/Lucenx9/PlasmaPods/pull/455)).
 - During an HD call, PlasmaPods starts recovery after one second without an audio packet ([#460](https://github.com/Lucenx9/PlasmaPods/pull/460)).
 - The HD microphone stays connected through up to eight consecutive damaged AAC blocks (60 ms) during a call ([#453](https://github.com/Lucenx9/PlasmaPods/pull/453), [#460](https://github.com/Lucenx9/PlasmaPods/pull/460)).

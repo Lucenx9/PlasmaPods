@@ -305,12 +305,9 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
-    #[tokio::test]
-    async fn a_large_read_leaves_time_for_the_next_late_packet() -> Result<()> {
+    fn primed(request: u64, start: Instant) -> Result<(Playout, u64)> {
         let (_pipe, input) = Input::pipe()?;
-        // At 4096/48000 the next read can be one sample longer.
-        input.requested.store(10922, Ordering::Relaxed);
-        let start = Instant::now();
+        input.requested.store(request, Ordering::Relaxed);
         let mut audio = Playout::new(start).with_input(Some(input));
         for _ in 0..13 {
             audio.push(&[1; BLOCK], 0, start);
@@ -319,6 +316,22 @@ mod tests {
         while let Some(pcm) = audio.next(waiting, start) {
             waiting += pcm.len() as u64;
         }
+        Ok((audio, waiting))
+    }
+
+    #[tokio::test]
+    async fn a_primed_source_covers_4096_frames_at_44_1_khz() -> Result<()> {
+        // The resampler needs 5944 or 5945 mono samples per cycle.
+        let (_, waiting) = primed(5944 * 2, Instant::now())?;
+        assert!(waiting >= 5945 * 2, "only {} samples queued", waiting / 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_large_read_leaves_time_for_the_next_late_packet() -> Result<()> {
+        // At 4096/48000 the next read can be one sample longer.
+        let start = Instant::now();
+        let (mut audio, mut waiting) = primed(10922, start)?;
         assert!(waiting >= 10924);
         waiting -= 10924;
         while let Some(pcm) = audio.next(waiting, start) {
