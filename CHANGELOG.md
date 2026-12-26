@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The HD microphone stays connected when a single AAC audio block is damaged during a call ([#453](https://github.com/Lucenx9/PlasmaPods/pull/453)).
 - Reopening the HD microphone no longer plays audio left in the Bluetooth socket by the previous recording ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
 - Dictation keeps delayed speech after a brief Bluetooth interruption and catches up while you speak ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
 - The widget mentions FFmpeg again when HD fails with an older service that may need it ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
