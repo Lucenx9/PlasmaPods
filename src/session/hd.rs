@@ -50,7 +50,7 @@ impl App<'_> {
         if let Some(mode) = self.state.due_hd(pending) {
             self.state
                 .microphone
-                .set(HdRequest::Session(mode), Some(link))
+                .set(HdRequest::Session(mode), Some((link, &self.state.name)))
                 .await?;
         }
         Ok(())
@@ -101,7 +101,8 @@ impl App<'_> {
             }
             _ => anyhow::bail!("Command unavailable"),
         };
-        self.state.microphone.set(request, link).await
+        let pair = link.map(|link| (link, self.state.name.as_str()));
+        self.state.microphone.set(request, pair).await
     }
 }
 
