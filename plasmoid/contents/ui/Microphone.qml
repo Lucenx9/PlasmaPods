@@ -25,6 +25,8 @@ ColumnLayout {
         title: mic.api.translate("Microphone")
     }
     property bool choosing: false
+    // Beta 4 and earlier only accept hdMic. Beta 5 publishes rememberedHD even when null.
+    readonly property bool singleCall: api.revision === 0 && rememberedHD === undefined
     // Keep an existing opt-out. Services without revisions lack the
     // WirePlumber version check, so leave switching to the system there.
     readonly property bool keepStereo: api.revision > 0 && rememberedHD !== "plain"
@@ -187,11 +189,15 @@ ColumnLayout {
             id: availability
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: mic.api.translate("HD stays available between calls. Apps can start capture whenever they use this input. Turn off HD to remove it and forget your choice.")
+            text: mic.singleCall
+                ? mic.api.translate("Apps can record from HD for one call. Enable it again for the next call.")
+                : mic.api.translate("HD stays available between calls. Apps can start capture whenever they use this input. Turn off HD to remove it and forget your choice.")
         }
         Toggle {
             objectName: "rememberHD"
             api: mic.api
+            visible: !mic.singleCall
+            enabled: visible
             enabledValue: mic.remember
             text: mic.api.translate("Remember this choice when these AirPods reconnect")
             symbol: "view-refresh"
@@ -225,7 +231,7 @@ ColumnLayout {
             Accessible.role: Accessible.Button
             Accessible.description: switching.text + " " + availability.text
             Accessible.onPressAction: if (visible && enabled) clicked()
-            target: String(mic.keepStereo) + String(mic.remember) + String(defaultInput.enabledValue) + String(dictation.enabledValue)
+            target: String(mic.singleCall) + String(mic.keepStereo) + String(mic.remember) + String(defaultInput.enabledValue) + String(dictation.enabledValue)
             onClicked: mic.start()
         }
         SettingsButton {
@@ -240,7 +246,9 @@ ColumnLayout {
         const mode = keepStereo ? 2 : 1
         const persist = remember
         choosing = false
-        if (persist) {
+        if (singleCall) {
+            api.send("hdMic", 1)
+        } else if (persist) {
             const previous = forgetId
             const session = api.pickerSession
             api.send("rememberHD", mode, (done, published) => {

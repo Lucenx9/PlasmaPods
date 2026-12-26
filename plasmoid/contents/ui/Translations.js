@@ -220,6 +220,7 @@ const italian = {
     "HD needs stereo (A2DP). Close apps using the Bluetooth microphone, then try again.": "Per l’HD serve l’audio stereo (A2DP). Chiudi le app che usano il microfono Bluetooth e riprova.",
     "To keep stereo while HD is on, PlasmaPods may pause automatic hands-free switching for all Bluetooth headsets. Your default input may change.": "Per mantenere lo stereo con l’HD attivo, PlasmaPods può sospendere il passaggio automatico al vivavoce per tutte le cuffie Bluetooth. L’ingresso predefinito può cambiare.",
     "The system manages automatic switching to hands-free mode.": "Il sistema gestisce il passaggio automatico al vivavoce.",
+    "Apps can record from HD for one call. Enable it again for the next call.": "Le app possono registrare in HD per una sola chiamata. Riattiva l’HD per la chiamata successiva.",
     "HD stays available between calls. Apps can start capture whenever they use this input. Turn off HD to remove it and forget your choice.": "L’HD resta disponibile tra le chiamate. Le app possono attivare il microfono quando usano questo ingresso. Disattiva l’HD per rimuoverlo e cancellare la preferenza.",
     "Remember this choice when these AirPods reconnect": "Ricorda questa scelta alla riconnessione di queste AirPods",
     "Forget automatic HD for these AirPods": "Disattiva l’HD automatico per queste AirPods",
