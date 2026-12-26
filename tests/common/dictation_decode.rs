@@ -35,6 +35,25 @@ fn dictation_conceals_one_damaged_frame_and_resumes() -> Result<()> {
 }
 
 #[test]
+fn hd_diagnostics_keep_opus_errors_across_mute_and_ignore_duplicates() -> Result<()> {
+    let mut voice = Voice::default();
+    let stats = voice.stats.clone();
+    for (seq, data, mute) in [
+        (0, TONE, 0),
+        (1, &[0xff][..], 0),
+        (1, TONE, 0),
+        (3, TONE, 1),
+        (4, TONE, 2),
+    ] {
+        voice.accept(&audio(seq, 1, data), mute, |_| {})?;
+    }
+    assert_eq!(stats.opus_frames.load(Relaxed), 4);
+    assert_eq!(stats.opus_missing.load(Relaxed), 1);
+    assert_eq!(stats.opus_errors.load(Relaxed), 1);
+    Ok(())
+}
+
+#[test]
 fn dictation_decodes_three_frames_at_the_source_rate_and_ignores_repeats() -> Result<()> {
     let mut voice = Voice::default();
     let mut out = vec![];
@@ -657,5 +676,31 @@ async fn duplicated_frame_keeps_the_opening_burst_buffered() -> Result<()> {
     );
     speech.push(&packet(2, 1), &service, 0)?;
     assert!(!speech.playout.opening());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn hd_diagnostics_count_only_expired_dictation_starts() -> Result<()> {
+    for removed in [false, true] {
+        let (mut mic, _packets) = armed();
+        let capture = reusable_input(&mut mic);
+        let (service, _peer) = Service::simulated()?;
+        let (events, mut rx) = mpsc::channel(2);
+        let (mut input, _reader) = super::super::Input::pipe()?;
+        let request = record(&mut input, (&events, Phase::Ready), &capture, service);
+        let session = async {
+            assert_eq!(rx.recv().await, Some(Phase::Starting));
+            if removed {
+                mic.report_worn(Some(0));
+            }
+            assert_eq!(rx.recv().await, Some(Phase::Ready));
+        };
+        let (heard, ()) = tokio::join!(request, session);
+        assert!(!heard?);
+        assert_eq!(
+            mic.stats.startup_timeouts.load(Relaxed),
+            u64::from(!removed)
+        );
+    }
     Ok(())
 }

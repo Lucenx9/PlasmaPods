@@ -5,11 +5,13 @@ mod doap;
 mod framing;
 mod mute;
 mod pipewire;
+mod stats;
 use crate::bluetooth::Link;
 use anyhow::{Result, ensure};
 pub use mute::Mute;
 use plasmapods::audio;
 use serde::Serialize;
+use stats::Stats;
 use std::sync::{
     Arc, OnceLock,
     atomic::{AtomicU64, Ordering::Relaxed},
@@ -130,6 +132,8 @@ struct Standby {
 #[derive(Default)]
 pub struct Microphone {
     phase: Option<Phase>,
+    stats: Arc<Stats>,
+    snapshot: Option<serde_json::Value>,
     session_mode: Option<Mode>,
     worker: Option<Worker>,
     startup: Option<Arc<StartupPackets>>,
@@ -161,6 +165,9 @@ impl Serialize for Microphone {
 
         // Keep the generic failure visible to widgets that predate hdMicError.
         let mut state = serializer.serialize_map(None)?;
+        if let Some(stats) = &self.snapshot {
+            state.serialize_entry("hdMicStats", stats)?;
+        }
         state.serialize_entry("hdMicKeepOn", &self.standby.borrow().enabled)?;
         state.serialize_entry("hdMicDefault", &self.default_input)?;
         state.serialize_entry("hdMicDictation", &self.dictation)?;
@@ -307,6 +314,8 @@ impl Microphone {
         if matches!(request, Request::Off) {
             self.stop(link).await;
         } else if self.worker.is_none() {
+            self.stats = Arc::default();
+            self.snapshot = None;
             self.phase = Some(Phase::Opening);
             self.shutdown_link = Some(link.clone());
             self.worker = Some(Worker::new(
@@ -399,6 +408,7 @@ impl Microphone {
         if let Some(mut worker) = self.worker.take() {
             worker.task.abort();
             let _ = (&mut worker.task).await;
+            self.snapshot = serde_json::to_value(self.stats.as_ref()).ok();
             self.mute.closed();
         }
         if self.transmitting() {
@@ -468,7 +478,7 @@ impl Microphone {
                 .worker
                 .as_ref()
                 .filter(|_| self.requested() && self.dictating.is_none())
-                .map(|w| w.input.clone()),
+                .map(|w| (w.input.clone(), self.stats.clone())),
             recover: self.phase.is_some() && !self.transmitting() && !self.stop_sent,
         }
     }
@@ -634,6 +644,7 @@ impl Microphone {
             self.default_failed = next == Phase::DefaultFailed;
             return;
         }
+        self.snapshot = serde_json::to_value(self.stats.as_ref()).ok();
         self.finish_startup(next);
         self.awaiting_stereo = false;
         self.awaiting_input = None;
@@ -768,7 +779,7 @@ impl std::fmt::Display for StartupPackets {
 // cancels the pending read before this sender can be used again.
 pub struct Input {
     awaiting_input: Option<Arc<Notify>>,
-    sender: Option<mpsc::Sender<Packet>>,
+    sender: Option<(mpsc::Sender<Packet>, Arc<Stats>)>,
     mute: Mute,
     startup: Option<Arc<StartupPackets>>,
     recover: bool,
@@ -811,11 +822,14 @@ impl Input {
             }
             return false;
         }
-        let Some(input) = &self.sender else {
+        let Some((input, totals)) = &self.sender else {
             return true;
         };
         // Never delay control messages for a stalled decoder.
         let sent = input.try_send(Packet::new(packet.to_vec(), self.mute.arriving()));
+        if matches!(sent, Err(mpsc::error::TrySendError::Full(_))) {
+            totals.aac_drops.fetch_add(1, Relaxed);
+        }
         if let Some(stats) = &self.startup {
             stats.audio.fetch_add(1, Relaxed);
             stats.dropped.fetch_add(u64::from(sent.is_err()), Relaxed);
@@ -977,6 +991,28 @@ mod tests {
         );
         mic.advance(Phase::Active, &radio).await;
         assert!(mic.input().startup.is_none());
+    }
+
+    #[tokio::test]
+    async fn hd_diagnostics_count_queue_drops_without_publishing_each_packet() -> Result<()> {
+        let radio = Radio::default();
+        let (mut mic, _packets) = armed();
+        mic.advance(Phase::Starting, &radio).await;
+        mic.input().audio(&framing::AUDIO);
+        mic.input().audio(&framing::AUDIO);
+        mic.advance(Phase::Active, &radio).await;
+        let state = serde_json::to_value(&mic)?;
+        assert_eq!(state["hdMicStats"]["aacDrops"], 1);
+        mic.input().audio(&framing::AUDIO);
+        assert_eq!(serde_json::to_value(&mic)?, state);
+        mic.stop(&radio).await;
+        assert_eq!(serde_json::to_value(&mic)?["hdMicStats"]["aacDrops"], 2);
+        assert!(
+            serde_json::to_value(mic.released())?
+                .get("hdMicStats")
+                .is_none()
+        );
+        Ok(())
     }
 
     #[tokio::test]

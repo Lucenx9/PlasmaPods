@@ -87,6 +87,16 @@ Apple documents [one press to mute and two to end the call](https://support.appl
 
 If the request to report the press is lost, the press keeps its usual action and nothing is muted, so check the icon. If the request to stop is lost, the next press after the recording repeats it. That press can pause playback, but it cannot start it.
 
+## HD diagnostics
+
+After a recording, run `plasmapods-cli diagnostics` or `./scripts/diagnostics`. The optional `hd_mic` object shows a snapshot at a microphone state change, including when you turn HD off. Counts accumulate while the same input exists. Enabling a new input or changing pairs clears them. Older services omit this object. The service publishes only numbers in `hdMicStats`. No samples, packet contents, app names or Bluetooth identifiers are included.
+
+- `firstPcmMs` measures time from opening the input to the first decoded block queued for the most recent reader that reached playback, rounded down with a minimum of 1 ms. It includes setup and any wait for an earbud. A muted block can be silent. This is not end-to-end app latency. It stays absent until the first block and retains the previous successful reading during the next startup.
+- `aacUnits` counts decoded units. `aacRepeats` counts replacement units decoded for gaps, even if a full playback buffer later skips them. `aacDamaged` counts units replaced with silence. `aacErrors` counts packet or decoder failures ending a stream. `aacDrops` counts full decoder queue drops.
+- `opusFrames` counts new frames, including muted and damaged frames. `opusMissing` counts forward sequence gaps. `opusErrors` counts decoder failures, including concealed ones.
+- `startupTimeouts` counts unanswered starts and waits for first audio that expired. `stalls` counts later packet timeouts. `paddedSamples` counts silence inserted by the worker during playback and short reads observed as decoding resumes, in mono samples at 64 kHz. It excludes initial buffering. A normal end of speech can also add silence, so this number alone cannot establish audible loss.
+- `rebufferings` counts restarts of PCM playback for the same reader, including recovery after the buffer empties for 100 ms and switching streams after audio has started. It does not count the normal end of a recording.
+
 ## Microphone side
 
 ![The Italian demo shows Automatic as the saved side and HD turned off](images/microphone-menu-it.png)

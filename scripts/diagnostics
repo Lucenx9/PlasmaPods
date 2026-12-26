@@ -23,6 +23,15 @@ try:
         "audio_output_seen": state["volume"] is not None,
         "settings_seen": sorted(device["settings"]),
     }
+    stats = state.get("hdMicStats")
+    if isinstance(stats, dict):
+        counters = ("aacUnits", "aacRepeats", "aacDamaged", "aacErrors", "aacDrops",
+                    "opusFrames", "opusMissing", "opusErrors", "startupTimeouts",
+                    "stalls", "paddedSamples", "rebufferings", "firstPcmMs")
+        metrics = {k: stats[k] for k in counters
+                   if type(stats.get(k)) is int and 0 <= stats[k] < 2**64}
+        if metrics:
+            report["hd_mic"] = metrics
 except (subprocess.SubprocessError, OSError, ValueError, TypeError, KeyError, IndexError):
     sys.exit("PlasmaPods status unavailable")
 print(json.dumps(report, indent=2))

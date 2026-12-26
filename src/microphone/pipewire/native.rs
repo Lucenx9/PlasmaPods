@@ -364,6 +364,111 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
+    #[tokio::test]
+    async fn hd_diagnostics_count_a_rebuffer_once_when_speech_resumes() -> Result<()> {
+        for request in [2732, 10924] {
+            let (_pipe, input) = Input::pipe()?;
+            input.requested.store(request, Ordering::Relaxed);
+            let mic = crate::microphone::Microphone::default();
+            let mut capture = super::super::Capture::new("Test".into(), None, &mic);
+            capture.input = Some(input);
+            capture.opened();
+            let start = capture.reader.0;
+            let mut audio = Playout::new(start).with_capture(&capture);
+            let count =
+                || serde_json::to_value(mic.stats.as_ref()).unwrap()["rebufferings"].clone();
+            for ms in [0, 150] {
+                let now = start + Duration::from_millis(ms);
+                audio.push(&[1; BLOCK], 0, now);
+                audio.next(0, now + Duration::from_millis(90)).unwrap();
+                audio.next(0, now + Duration::from_millis(145)).unwrap();
+                assert_eq!(count(), u64::from(ms > 0));
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn hd_diagnostics_include_short_producer_gaps_before_a_rebuffer() -> Result<()> {
+        use super::super::{Block, Tag};
+        let (_pipe, input) = Input::pipe()?;
+        input.requested.store(2732, Ordering::Relaxed);
+        let mic = crate::microphone::Microphone::default();
+        let mut capture = super::super::Capture::new("Test".into(), None, &mic);
+        capture.input = Some(input);
+        capture.opened();
+        let start = capture.reader.0;
+        let mut audio = Playout::new(start).with_capture(&capture);
+        for _ in 0..13 {
+            audio.push(&[1; BLOCK], 0, start);
+        }
+        let mut waiting = 0;
+        let mut padded = 0;
+        for ms in 0..95 {
+            while let Some(pcm) = audio.next(waiting, start + Duration::from_millis(ms)) {
+                waiting += pcm.len() as u64;
+                if pcm.last() == Some(&0) {
+                    padded += pcm.len() as u64 / 2;
+                }
+            }
+            waiting -= 128;
+        }
+        let tag = Tag {
+            kind: Block::Decoded,
+            mute: 0,
+        };
+        audio.push_decoded(
+            (&[1; BLOCK], tag),
+            waiting,
+            start + Duration::from_millis(95),
+        );
+        assert!(padded > 0);
+        assert_eq!(mic.stats.padded_samples.load(Ordering::Relaxed), padded);
+        assert_eq!(mic.stats.rebufferings.load(Ordering::Relaxed), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn hd_diagnostics_combine_worker_and_native_padding_across_rebuffering() -> Result<()> {
+        use super::super::{Block, Tag};
+        use tokio::io::AsyncWriteExt;
+        let (mut output, input) = Input::pipe()?;
+        input.requested.store(2732, Ordering::Relaxed);
+        let mic = crate::microphone::Microphone::default();
+        let mut capture = super::super::Capture::new("Test".into(), None, &mic);
+        capture.input = Some(input.clone());
+        capture.opened();
+        let start = capture.reader.0;
+        let mut audio = Playout::new(start).with_capture(&capture);
+        let padded = Cell::new(false);
+        // Initial padding is not a gap in speech.
+        let initial = audio.next(0, start).unwrap();
+        output.write_all(&initial).await?;
+        assert!(input.read(&mut [0; 2732], &padded));
+        audio.push(&[1; BLOCK], 0, start);
+        audio.next(0, start + Duration::from_millis(90)).unwrap();
+        assert_eq!(mic.stats.padded_samples.load(Ordering::Relaxed), 0);
+        // The worker supplies one block. The callback pads only the rest.
+        let silence = audio.next(0, start + Duration::from_millis(110)).unwrap();
+        assert_eq!(silence.len(), BLOCK);
+        output.write_all(&silence).await?;
+        assert!(input.read(&mut [0; 2732], &padded));
+        // While priming again the worker tops up only the missing bytes.
+        let refill = audio.next(0, start + Duration::from_millis(120)).unwrap();
+        assert_eq!(refill.len(), 1536);
+        output.write_all(&refill).await?;
+        assert!(input.read(&mut [0; 1536], &padded));
+        let tag = Tag {
+            kind: Block::Decoded,
+            mute: 0,
+        };
+        audio.push_decoded((&[1; BLOCK], tag), 0, start + Duration::from_millis(150));
+        audio.next(0, start + Duration::from_millis(240)).unwrap();
+        assert_eq!(mic.stats.padded_samples.load(Ordering::Relaxed), 1366 + 768);
+        assert_eq!(mic.stats.rebufferings.load(Ordering::Relaxed), 1);
+        Ok(())
+    }
+
     async fn gap_samples(padding: usize) -> Result<usize> {
         use super::super::{Block, Tag};
         use tokio::io::AsyncWriteExt;
@@ -371,7 +476,10 @@ mod tests {
         let (mut output, input) = Input::pipe()?;
         input.requested.store(10922, Ordering::Relaxed);
         let start = Instant::now();
-        let mut audio = Playout::new(start).with_input(Some(input.clone()));
+        let mic = crate::microphone::Microphone::default();
+        let mut capture = super::super::Capture::new("Test".into(), None, &mic);
+        capture.input = Some(input.clone());
+        let mut audio = Playout::new(start).with_capture(&capture);
         for _ in 0..13 {
             audio.push(&[1; BLOCK], 0, start);
         }
@@ -397,6 +505,10 @@ mod tests {
             }
             repeated += pcm.len() as u64;
         }
+        assert_eq!(
+            mic.stats.padded_samples.load(Ordering::Relaxed),
+            (padding / 2) as u64
+        );
         Ok((padding + repeated as usize) / 2)
     }
 

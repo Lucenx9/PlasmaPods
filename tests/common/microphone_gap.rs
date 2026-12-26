@@ -18,7 +18,10 @@ async fn successful_call(mic: &mut Microphone, radio: &Radio) -> Result<()> {
     capture(&mut reader).await?;
     reader.kill().await?;
     voice.abort();
-    expect_phase(mic, radio, Phase::Ready).await
+    expect_phase(mic, radio, Phase::Ready).await?;
+    let stats = &serde_json::to_value(&*mic)?["hdMicStats"];
+    assert!(stats["aacUnits"].as_u64().unwrap() > 0);
+    Ok(())
 }
 
 async fn after_call(radio: &Radio) -> Result<Microphone> {
@@ -133,6 +136,11 @@ async fn two_recordings_can_share_one_start() -> Result<()> {
         let state = serde_json::to_value(&mic)?;
         assert_eq!(state["hdMic"], "active");
         assert_eq!(state["hdMicStandby"], true);
+        assert!(
+            state["hdMicStats"]["firstPcmMs"]
+                .as_u64()
+                .is_some_and(|ms| ms > 0)
+        );
         assert!(state.get("hdMicMuted").is_none());
         assert!(!mic.requested() && mic.input().sender.is_none() && !mic.input().recover);
     }
@@ -154,6 +162,9 @@ async fn reusable_input_survives_a_silent_start() -> Result<()> {
     let drain =
         tokio::spawn(async move { tokio::io::copy(&mut pcm, &mut tokio::io::sink()).await });
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
+    let stats = &serde_json::to_value(&mic)?["hdMicStats"];
+    assert_eq!(stats["startupTimeouts"], 1);
+    assert_eq!(stats["stalls"], 0);
     reader.kill().await?;
     drain.await??;
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
