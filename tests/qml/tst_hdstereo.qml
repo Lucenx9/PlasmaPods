@@ -509,6 +509,62 @@ TestCase {
         compare(bridge.commands[2], ["first", "sessionHD", "1"])
     }
 
+    function test_latest_forget_survives_an_earlier_clear_data() {
+        return [
+            {tag: "reply first", before: [0, 1, 2], after: []},
+            {tag: "state first", before: [], after: [0, 1, 2]},
+            {tag: "two saves", before: [0], after: [1, 2, 3]},
+            {tag: "reversed", before: [2, 0], after: [1, 3]}
+        ]
+    }
+
+    function test_latest_forget_survives_an_earlier_clear(data) {
+        const publish = (revision, rememberedHD, hdMic = "off") =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD, hdMic}))
+        const save = () => {
+            mic.choosing = true
+            findChild(mic, "rememberHD").change(true)
+            mic.start()
+        }
+        const offset = data.before.length + data.after.length - 3
+        publish(10, "plain")
+        if (offset) save()
+        mic.forget("hdMic", 0)
+        save()
+        mic.forget("hdMic", 0)
+        const reply = i => bridge.replies[i]({value: String(11 + i)})
+        if (offset) publish(11, "plain", "opening")
+        data.before.forEach(reply)
+        publish(11 + offset, null)
+        publish(12 + offset, "plain", "opening")
+        publish(13 + offset, null)
+        data.after.forEach(reply)
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[3 + offset], ["first", "sessionHD", "2"])
+    }
+
+    // The failed opt-out was published while the earlier save still awaited its reply.
+    function test_late_save_releases_a_newer_opt_out_for_the_next_choice() {
+        const publish = (revision, rememberedHD) =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
+        publish(10, "plain")
+        mic.choosing = true
+        mic.start()
+        mic.forget("hdMic", 0)
+        publish(11, "plain")
+        bridge.replies[1]({isError: true, error: {message: "Could not save settings"}})
+        publish(12, null)
+        bridge.replies[0]({value: "11"})
+        const remember = findChild(mic, "rememberHD")
+        verify(!remember.enabledValue)
+        // Another widget saves HD and then stops it.
+        publish(13, "stereo")
+        verify(remember.enabledValue)
+        publish(14, null)
+        verify(remember.enabledValue)
+    }
+
     function test_newer_saved_mode_after_skipped_opt_out() {
         bridge.publish(test, Object.assign({}, bridge.state, {revision: 10, rememberedHD: "plain"}))
         mouseClick(findChild(mic, "forgetHD"))

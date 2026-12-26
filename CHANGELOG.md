@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dictation keeps delayed speech after a brief Bluetooth interruption and catches up while you speak ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
 - The widget mentions FFmpeg again when HD fails with an older service that may need it ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
 - If the AirPods send no audio, the HD microphone now tries up to three times on the same input, even on the first call ([#448](https://github.com/Lucenx9/PlasmaPods/pull/448)).
+- When you change your mind about remembering HD several times before the widget updates, your last choice to forget it now sticks ([#459](https://github.com/Lucenx9/PlasmaPods/pull/459)).
 - The HD microphone now decodes audio inside PlasmaPods so that sound from a muted block cannot carry over into the next block when you unmute. Live capture no longer needs FFmpeg ([#447](https://github.com/Lucenx9/PlasmaPods/pull/447)).
 - The HD microphone should no longer lose parts of your voice when nothing is playing. PlasmaPods keeps the AirPods' stereo output awake with silence while an app records ([#441](https://github.com/Lucenx9/PlasmaPods/pull/441)).
 - When Bluetooth drops up to 60 ms of HD microphone audio, PlasmaPods usually fills the gap with the last sound, so the voice no longer speeds up around it ([#444](https://github.com/Lucenx9/PlasmaPods/pull/444)).
