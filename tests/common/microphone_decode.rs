@@ -4,12 +4,8 @@ use super::*;
 fn decoder_history_stops_at_each_mute_boundary() -> Result<()> {
     let mut voice = Voice::new()?;
     let mut peak = |unit: &[u8], mute| {
-        let mut bytes = framing::AUDIO.to_vec();
-        bytes.resize(26, 0);
-        bytes.extend(unit);
         let mut level = 0;
-        voice.visit(&Packet::new(bytes, mute), |decoder, data, _| {
-            let pcm = decode(decoder, data)?;
+        voice.visit(&aac(0, mute, &[unit]), |pcm, _| {
             level = pcm
                 .as_chunks::<2>()
                 .0
@@ -17,38 +13,72 @@ fn decoder_history_stops_at_each_mute_boundary() -> Result<()> {
                 .map(|p| i16::from_le_bytes(*p).unsigned_abs())
                 .max()
                 .unwrap();
-            Ok(())
         })?;
         Ok::<_, anyhow::Error>(level)
     };
-    let silence = &[6, 0, 0, 0, 0, 0, 0];
     assert!(peak(TONE, 0)? > 7000);
     // Same generation retains the filterbank overlap.
-    assert!(peak(silence, 0)? > 7000);
+    assert!(peak(SILENT, 0)? > 7000);
     for (before, after) in [(0, 1), (1, 2), (2, 4)] {
         assert!(peak(TONE, before)? > 7000);
-        assert_eq!(peak(silence, after)?, 0);
+        assert_eq!(peak(SILENT, after)?, 0);
     }
     Ok(())
 }
 
-#[test]
-fn rejects_a_damaged_packet_and_counts_only_decoded_units() -> Result<()> {
+const DAMAGED: &[u8] = &[1, 1]; // Correct length, truncated AAC payload.
+const SILENT: &[u8] = &[6, 0, 0, 0, 0, 0, 0];
+
+fn aac(start: u32, mute: u64, units: &[&[u8]]) -> Packet {
     let mut packet = framing::AUDIO.to_vec();
     packet.resize(22, 0);
-    packet.extend([0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    for (stamp, unit) in (start..).zip(units) {
+        packet.extend((stamp * 180).to_le_bytes());
+        packet.extend(*unit);
+    }
+    Packet::new(packet, mute)
+}
+
+#[test]
+fn one_damaged_unit_keeps_timing_and_restarts_the_decoder() -> Result<()> {
     let mut voice = Voice::new()?;
-    let mut read = |packet: &Packet| {
-        voice.visit(packet, |decoder, unit, _| {
-            let pcm = decode(decoder, unit)?;
-            assert!(pcm.iter().all(|&b| b == 0));
-            Ok(())
-        })
-    };
-    assert!(read(&Packet::new(packet.clone(), 0)).is_err());
-    packet.pop();
-    assert!(read(&Packet::new(packet, 0)).is_err());
-    assert_eq!(voice.losses.units, 1);
+    let mut sound = Vec::new();
+    for packet in [
+        aac(0, 2, &[TONE, TONE]),
+        aac(2, 2, &[TONE, DAMAGED]),
+        // A gap here must not cause the damaged unit to be repeated.
+        aac(6, 2, &[SILENT, TONE, DAMAGED, TONE]),
+    ] {
+        voice.visit(&packet, |pcm, tag| {
+            assert_eq!((tag.mute, tag.repeat), (2, false));
+            sound.push(pcm.iter().any(|&b| b != 0));
+        })?;
+    }
+    assert_eq!(sound, [true, true, true, false, false, true, false, true]);
+    assert_eq!((voice.losses.units, voice.losses.repeats), (6, 0));
+    Ok(())
+}
+
+#[test]
+fn malformed_packets_and_first_or_consecutive_decode_errors_stop_capture() -> Result<()> {
+    for (before, next) in [
+        (None, aac(0, 0, &[DAMAGED])),
+        (Some(aac(0, 0, &[TONE])), aac(1, 2, &[DAMAGED])),
+        (Some(aac(0, 0, &[TONE, DAMAGED])), aac(2, 0, &[DAMAGED])),
+        (Some(aac(0, 0, &[TONE])), aac(1, 0, &[TONE, &[2, 1]])),
+    ] {
+        let mut voice = Voice::new()?;
+        if let Some(packet) = before {
+            voice.visit(&packet, |_, _| {})?;
+        }
+        let count = voice.losses.units;
+        assert!(
+            voice
+                .visit(&next, |_, _| panic!("unexpected audio"))
+                .is_err()
+        );
+        assert_eq!(voice.losses.units, count);
+    }
     Ok(())
 }
 
@@ -77,10 +107,7 @@ async fn unmuting_silence_cannot_replay_the_decoders_overlap() -> Result<()> {
     mute.set(false);
     // Every unit after unmute is silent. Any sound must be from the mute.
     for _ in 0..48 {
-        let mut packet = framing::AUDIO.to_vec();
-        packet.resize(22, 0);
-        packet.extend([0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0]);
-        input.send(Packet::new(packet, mute.changes())).await?;
+        input.send(aac(0, mute.changes(), &[SILENT])).await?;
         sleep(CADENCE).await;
     }
     sleep(Duration::from_millis(250)).await;
@@ -97,34 +124,25 @@ async fn unmuting_silence_cannot_replay_the_decoders_overlap() -> Result<()> {
     Ok(())
 }
 
-fn numbered(start: u8, mute: u64) -> Packet {
-    let mut packet = framing::AUDIO.to_vec();
-    packet.resize(22, 0);
-    for unit in start..start + 4 {
-        packet.extend((u32::from(unit) * 180).to_le_bytes());
-        packet.extend([1, unit]);
-    }
-    Packet::new(packet, mute)
-}
-
 // A lost packet must not shorten the voice around it.
 #[test]
 fn a_lost_packet_is_filled_with_the_last_unit() -> Result<()> {
     let mut voice = Voice::new()?;
-    let mut sent = Vec::new();
-    for start in [0, 4, 12] {
-        voice.visit(&numbered(start, 0), |_, unit, tag| {
-            sent.push((unit[0], tag.repeat));
-            Ok(())
+    let mut sent = 0;
+    for packet in [
+        aac(0, 0, &[SILENT; 4]),
+        aac(4, 0, &[SILENT, SILENT, SILENT, TONE]),
+        aac(12, 0, &[SILENT; 4]),
+    ] {
+        voice.visit(&packet, |pcm, tag| {
+            if tag.repeat {
+                assert!(pcm.iter().any(|&b| b != 0));
+            }
+            assert_eq!(tag.repeat, (8..12).contains(&sent));
+            sent += 1;
         })?;
     }
-    let expected: Vec<_> = (0..8)
-        .chain([7; 4])
-        .chain(12..16)
-        .enumerate()
-        .map(|(i, n)| (n, (8..12).contains(&i)))
-        .collect();
-    assert_eq!(sent, expected);
+    assert_eq!(sent, 16);
     assert_eq!((voice.losses.units, voice.losses.repeats), (12, 4));
     Ok(())
 }
@@ -134,9 +152,8 @@ fn a_repeat_never_crosses_a_mute() -> Result<()> {
     for (before, after) in [(0, 1), (1, 2), (0, 2)] {
         let mut voice = Voice::new()?;
         for (start, mute) in [(0, before), (4, before), (12, after)] {
-            voice.visit(&numbered(start, mute), |_, _, tag| {
+            voice.visit(&aac(start, mute, &[TONE; 4]), |_, tag| {
                 assert_eq!((tag.repeat, tag.mute), (false, mute));
-                Ok(())
             })?;
         }
         assert_eq!((voice.losses.units, voice.losses.repeats), (12, 0));
@@ -148,10 +165,8 @@ fn voiced_samples(packet: &Packet, current: u64) -> Result<usize> {
     let now = Instant::now();
     let mut playout = Playout::new(now);
     playout.set_mute(current);
-    Voice::new()?.visit(packet, |decoder, unit, tag| {
-        let pcm = decode(decoder, unit)?;
-        playout.push_decoded((&pcm, tag), 0, now);
-        Ok(())
+    Voice::new()?.visit(packet, |pcm, tag| {
+        playout.push_decoded((pcm, tag), 0, now);
     })?;
     let pcm = playout.next(0, now + Duration::from_millis(100)).unwrap();
     Ok(pcm
@@ -177,14 +192,12 @@ async fn unread_socket_audio_stays_with_the_previous_reader() -> Result<()> {
     mic.worker.as_mut().unwrap().demand = Some(request);
     let mut capture = Capture::new("Lab".into(), Some(demand.clone()), &mic);
     let mut frame = [0; 1024];
-    let mut tone = framing::AUDIO.to_vec();
-    tone.resize(26, 0);
-    tone.extend(TONE);
+    let tone = aac(0, 0, &[TONE]);
     let marker = [4, 0, 4, 0, 4, 0, 0];
     for (report, previous) in [(false, false), (true, false), (true, true)] {
         // The session was busy when the previous app closed.
         if previous {
-            peer.send(&tone)?;
+            peer.send(&tone.audio)?;
         }
         if report {
             peer.send(&marker)?;
@@ -221,7 +234,7 @@ async fn unread_socket_audio_stays_with_the_previous_reader() -> Result<()> {
         assert!(packets.is_empty(), "old voice reached the next reader");
         assert_eq!(reports, usize::from(report), "START overtook the report");
         // The first fresh packet arrives immediately after START.
-        peer.send(&tone)?;
+        peer.send(&tone.audio)?;
         peer.send(&marker)?;
         mic.input().control(&link, &mut frame).await?;
         let fresh = voiced_samples(&packets.try_recv().unwrap(), mic.mute.changes())?;

@@ -475,10 +475,8 @@ async fn transfer(
         };
         let waiting = queued(output)?;
         playout.set_mute(capture.mute.changes());
-        voice.visit(&packet, |decoder, unit, tag| {
-            let pcm = decode(decoder, unit)?;
-            playout.push_decoded((&pcm, tag), waiting, Instant::now());
-            Ok(())
+        voice.visit(&packet, |pcm, tag| {
+            playout.push_decoded((pcm, tag), waiting, Instant::now());
         })?;
         playout.set_mute(capture.mute.changes());
         drain(output, &mut playout, &mut admitted).await?;
@@ -612,8 +610,7 @@ fn decoder_for_voice() -> Result<Decoder> {
     Decoder::with_stream_config(config).context("AAC-ELD unavailable")
 }
 
-fn decode(decoder: &mut Decoder, unit: &[u8]) -> Result<Zeroizing<[u8; BLOCK]>> {
-    let frame = decoder.decode(unit, None).context("Malformed audio")?;
+fn pcm(frame: rusty_aac::DecodedAudio) -> Result<Zeroizing<[u8; BLOCK]>> {
     let samples = Zeroizing::new(frame.samples);
     ensure!(
         frame.channels == 1 && frame.sample_rate == 48000 && samples.len() == BLOCK / 2,
@@ -637,6 +634,7 @@ struct Voice {
     decoder: Decoder,
     losses: Losses,
     mute: u64,
+    can_conceal: bool,
 }
 
 impl Voice {
@@ -645,6 +643,7 @@ impl Voice {
             decoder: decoder_for_voice()?,
             losses: Losses::default(),
             mute: 0,
+            can_conceal: false,
         })
     }
 
@@ -656,41 +655,49 @@ impl Voice {
         }
     }
 
-    fn visit(
-        &mut self,
-        packet: &Packet,
-        mut send: impl FnMut(&mut Decoder, &[u8], Tag) -> Result<()>,
-    ) -> Result<()> {
-        if packet.mute != self.mute {
+    fn reset_decoder(&mut self) -> Result<()> {
+        self.decoder = decoder_for_voice()?;
+        self.losses.forget();
+        self.can_conceal = false;
+        Ok(())
+    }
+
+    fn decode(&mut self, unit: &[u8], repeat: bool) -> Result<Zeroizing<[u8; BLOCK]>> {
+        let frame = match self.decoder.decode(unit, None) {
+            Ok(frame) => frame,
+            Err(rusty_aac::Error::InvalidData(_)) if self.can_conceal && !repeat => {
+                // Keep one block of timing. The damaged unit may already be
+                // saved as the replacement for the next gap.
+                self.reset_decoder()?;
+                return Ok(Zeroizing::new([0; BLOCK]));
+            }
+            Err(error) => return Err(error).context("Malformed audio"),
+        };
+        let pcm = pcm(frame)?;
+        if repeat {
+            self.losses.repeats += 1;
+        } else {
+            self.losses.units += 1;
+            self.can_conceal = true;
+        }
+        Ok(pcm)
+    }
+
+    fn visit(&mut self, packet: &Packet, mut send: impl FnMut(&[u8; BLOCK], Tag)) -> Result<()> {
+        let mute = packet.mute;
+        if mute != self.mute {
             // AAC-ELD combines three previous blocks with the current one.
             // Neither that history nor a loss replacement may cross a mute.
-            self.decoder = decoder_for_voice()?;
-            self.losses.forget();
-            self.mute = packet.mute;
+            self.reset_decoder()?;
+            self.mute = mute;
         }
         let units = framing::units(&packet.audio).context("Malformed audio")?;
         let (last, times) = self.losses.before(&units);
-        for _ in 0..times {
-            send(
-                &mut self.decoder,
-                &last,
-                Tag {
-                    repeat: true,
-                    mute: packet.mute,
-                },
-            )?;
-            self.losses.repeats += 1;
-        }
-        for (_, unit) in units {
-            send(
-                &mut self.decoder,
-                unit,
-                Tag {
-                    repeat: false,
-                    mute: packet.mute,
-                },
-            )?;
-            self.losses.units += 1;
+        let repeats = std::iter::repeat_n((last.as_slice(), true), times);
+        let received = units.into_iter().map(|(_, unit)| (unit, false));
+        for (unit, repeat) in repeats.chain(received) {
+            let pcm = self.decode(unit, repeat)?;
+            send(&pcm, Tag { repeat, mute });
         }
         Ok(())
     }
