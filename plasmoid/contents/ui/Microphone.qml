@@ -43,8 +43,14 @@ ColumnLayout {
     property int clearedThrough: 0
     property int acceptedForget: 0
     property double forgetRevision: 0
+    property int pendingSaves: 0
+    property double saveRevision: 0
     readonly property var rememberedHD: api.state.rememberedHD
-    onRememberedHDChanged: {
+    onRememberedHDChanged: settleRemembered()
+    function settleRemembered() {
+        // An earlier Forget and the save that followed it can both arrive
+        // after another Forget. Neither snapshot settles the latest choice.
+        if (optedOut && api.state.revision && (pendingSaves || api.state.revision <= saveRevision)) return
         if (!rememberedHD) clearForget()
         // A mode saved after the opt-out, here or in another widget, ends it.
         else if (!forgetting && (api.state.revision ?? 0) >= forgetRevision) optedOut = false
@@ -57,7 +63,12 @@ ColumnLayout {
 
     Connections {
         target: mic.api
-        function onPickerSessionChanged() { mic.clearForget(); mic.optedOut = false; mic.choosing = false; options.close() }
+        function onPickerSessionChanged() {
+            mic.clearForget()
+            mic.pendingSaves = mic.saveRevision = 0
+            mic.optedOut = mic.choosing = false
+            options.close()
+        }
     }
     onVisibleChanged: if (!visible) { choosing = false; options.close() }
     RowLayout {
@@ -243,7 +254,13 @@ ColumnLayout {
         if (persist) {
             const previous = forgetId
             const session = api.pickerSession
+            pendingSaves++
             api.send("rememberHD", mode, (done, published) => {
+                if (session === api.pickerSession) {
+                    pendingSaves--
+                    saveRevision = Math.max(saveRevision, published || 0)
+                    if (optedOut && api.revision) settleRemembered()
+                }
                 // Without revisions, a Forget accepted meanwhile is the newer request.
                 const older = published ? published < forgetRevision : previous < acceptedForget
                 if (!done || session !== api.pickerSession || older) return
