@@ -306,6 +306,8 @@ ColumnLayout {
             case "failed":
                 if (mic.noAudio)
                     return mic.api.translate("HD timed out waiting for audio. Retry HD or select the standard Bluetooth microphone in your app.")
+                if (mic.api.state.hdMicKeepOn === undefined && mic.api.state.hdMicDefault === undefined)
+                    return mic.api.translate("HD unavailable. Check PipeWire or try HD without changes. Older services may also need FFmpeg.")
                 return mic.api.state.hdMicDefault === true
                     ? mic.api.translate("HD unavailable. Check PipeWire or try HD with system headset switching.")
                     : mic.api.translate("HD unavailable. Check PipeWire or try HD without changes.")

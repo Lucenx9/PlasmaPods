@@ -145,6 +145,7 @@ pub struct Microphone {
     pub dictation: bool,
     dictating: Option<Arc<doap::Service>>,
     awaiting_stereo: bool,
+    awaiting_input: Option<Arc<Notify>>,
     // A failed mode reset belongs only to the pair that entered dictation.
     pending_resets: std::collections::BTreeSet<bluer::Address>,
     default_failed: bool,
@@ -336,9 +337,7 @@ impl Microphone {
 
     /// Forget the link, but keep the playback restarts still due.
     pub fn released(&mut self) -> Self {
-        if let Some(pair) = self.postponed_reopen.take() {
-            self.schedule_reopening(pair);
-        }
+        self.resume_postponed_reopening();
         Self {
             reopening: std::mem::take(&mut self.reopening),
             pending_resets: std::mem::take(&mut self.pending_resets),
@@ -370,6 +369,12 @@ impl Microphone {
         canceled
     }
 
+    fn resume_postponed_reopening(&mut self) {
+        if let Some(pair) = self.postponed_reopen.take() {
+            self.schedule_reopening(pair);
+        }
+    }
+
     fn schedule_reopening(&mut self, pair: bluer::Address) {
         self.cancel_reopening(pair);
         self.reopening.retain(|r| !r.task.is_finished());
@@ -387,6 +392,7 @@ impl Microphone {
 
     pub async fn pause(&mut self, link: &impl Transport) {
         self.awaiting_stereo = false;
+        self.awaiting_input = None;
         self.default_failed = false;
         self.startup = None;
         if let Some(mut worker) = self.worker.take() {
@@ -454,6 +460,7 @@ impl Microphone {
 
     pub fn input(&self) -> Input {
         Input {
+            awaiting_input: self.awaiting_input.clone(),
             startup: self.startup.clone(),
             mute: self.mute.clone(),
             sender: self
@@ -477,6 +484,8 @@ impl Microphone {
             biased;
             phase=worker.events.recv()=>phase.unwrap_or(Phase::Failed),
             ()=Reopening::finish(&mut self.reopening), if self.awaiting_stereo=>Phase::Starting,
+            ()=async { self.awaiting_input.as_ref().unwrap().notified().await },
+                if self.awaiting_input.is_some()=>Phase::Starting,
         }
     }
 
@@ -510,8 +519,8 @@ impl Microphone {
         }
         if self.wants_audio() {
             self.request_audio(link).await;
-        } else if let Some(pair) = self.postponed_reopen.take() {
-            self.schedule_reopening(pair);
+        } else {
+            self.resume_postponed_reopening();
         }
     }
 
@@ -567,6 +576,15 @@ impl Microphone {
             // The previous recording still needs its stereo restart, even
             // if the link fails before the new reader receives a packet.
             self.postponed_reopen = link.pair();
+        } else if let Some(input) = &self.shutdown_link {
+            // Process queued reports and discard old voice before START.
+            // Fresh voice may arrive before the next socket read.
+            if !input.drained() {
+                self.resume_postponed_reopening();
+                self.awaiting_input = Some(Arc::default());
+                return;
+            }
+            self.mute.caught_up();
         }
         self.phase = Some(Phase::Starting);
         self.startup = Some(Arc::default());
@@ -617,6 +635,7 @@ impl Microphone {
         }
         self.finish_startup(next);
         self.awaiting_stereo = false;
+        self.awaiting_input = None;
         match next {
             Phase::Starting => return self.start(link).await,
             phase if phase.terminal() => self.stop(link).await,
@@ -747,6 +766,7 @@ impl std::fmt::Display for StartupPackets {
 // A snapshot for one select! iteration. A phase change or a user action
 // cancels the pending read before this sender can be used again.
 pub struct Input {
+    awaiting_input: Option<Arc<Notify>>,
     sender: Option<mpsc::Sender<Packet>>,
     mute: Mute,
     startup: Option<Arc<StartupPackets>>,
@@ -759,6 +779,9 @@ impl Input {
             // A slow request can leave audio from before an unmute unread.
             if link.drained() {
                 self.mute.caught_up();
+                if let Some(start) = &self.awaiting_input {
+                    start.notify_one();
+                }
             }
             let n = link.receive(frame).await?;
             if !self.audio(&frame[..n]) {

@@ -32,7 +32,7 @@ struct Frame {
 }
 
 pub(super) struct Playout {
-    capacity: u64,
+    dictation: bool,
     opening: Option<Instant>,
     pending: VecDeque<Frame>,
     last: Instant,
@@ -54,7 +54,7 @@ impl Playout {
     // together, with space for two seconds of mono PCM including the pipe.
     pub(super) fn for_dictation(now: Instant, opened: Instant) -> Self {
         Self {
-            capacity: 2 * 64000 * 2,
+            dictation: true,
             opening: Some(opened),
             ..Self::new(now)
         }
@@ -90,7 +90,7 @@ impl Playout {
 
     pub(super) fn new(now: Instant) -> Self {
         Self {
-            capacity: CAPACITY,
+            dictation: false,
             opening: None,
             pending: VecDeque::new(),
             last: now,
@@ -139,8 +139,7 @@ impl Playout {
         self.last = now;
         self.silent = 0;
         let depth = waiting + (self.pending.len() + 1) as u64 * BLOCK as u64;
-        let full = depth > self.capacity && !self.drop_repeat();
-        if full || self.resume_left == Some(0) {
+        if !self.make_room(depth) || self.resume_left == Some(0) {
             self.join_next = true;
             return;
         }
@@ -167,7 +166,18 @@ impl Playout {
         }
     }
 
-    // Make room for voice. Repeats already played or in the pipe can stay: the buffer
+    fn make_room(&mut self, depth: u64) -> bool {
+        let capacity = if self.dictation {
+            // A delayed batch can arrive in the middle of dictation, too.
+            self.clock.catch_up |= depth > CAPACITY;
+            2 * 64000 * 2
+        } else {
+            CAPACITY
+        };
+        depth <= capacity || self.drop_repeat()
+    }
+
+    // Repeats already played or in the pipe can stay: the buffer
     // is no fuller than if the lost units had arrived.
     fn drop_repeat(&mut self) -> bool {
         let Some(at) = self.pending.iter().rposition(|frame| frame.repeat) else {
@@ -242,7 +252,7 @@ impl Playout {
         if idle >= Duration::from_millis(100) {
             self.first = None;
             self.playing = false;
-            self.resume_left = Some(RESUME_BLOCKS);
+            self.resume_left = (!self.dictation).then_some(RESUME_BLOCKS);
         }
         Some(silence)
     }
@@ -297,7 +307,7 @@ impl Clock {
     }
 
     fn correction(&mut self, depth: f64) -> f64 {
-        // Only a dictation opening can be over a second behind. Consume
+        // Dictation can be over a second behind after a stall. Consume
         // at up to 1.1x, easing back to normal above the jitter reserve.
         if self.catch_up {
             let excess = depth - PRIME as f64;
@@ -708,5 +718,61 @@ mod tests {
         let resumed = audio.next(0, now + Duration::from_millis(100)).unwrap();
         assert_eq!(resumed[..2], [0, 0]);
         assert_eq!(resumed[resumed.len() - 2..], [192, 192]);
+    }
+
+    fn dictation_after_gap() -> (Playout, Instant) {
+        let start = Instant::now();
+        let mut p = Playout::for_dictation(start, start - Duration::from_secs(2));
+        p.steady(start);
+        for _ in 0..PRIME {
+            p.push(&[1; BLOCK], 0, start);
+        }
+        for _ in 0..PRIME {
+            p.next(0, start).unwrap();
+        }
+        let now = start + Duration::from_secs(1);
+        p.next(0, now).unwrap();
+        (p, now)
+    }
+
+    #[test]
+    fn dictation_keeps_a_compact_batch_after_a_gap() {
+        let (mut p, now) = dictation_after_gap();
+        for _ in 0..133 {
+            p.push(&[1; BLOCK], 0, now);
+        }
+        assert_eq!(p.pending.len(), 133, "1 second of audio after a gap");
+    }
+
+    #[test]
+    fn dictation_catches_up_after_a_gap() {
+        let (mut p, mut now) = dictation_after_gap();
+        let mut waiting = 0;
+        // Reblock 50 20ms Opus frames into 133 blocks in 250ms.
+        // Consume one block every 7.5ms for 12 more seconds.
+        let mut admitted = 0;
+        for tick in 0..1634 {
+            let count = if tick < 34 {
+                (tick + 1) * 133 / 34 - tick * 133 / 34
+            } else {
+                1
+            };
+            for _ in 0..count {
+                let before = p.pending.len();
+                p.push(&[1; BLOCK], waiting, now);
+                admitted += p.pending.len() - before;
+            }
+            while let Some(pcm) = p.next(waiting, now) {
+                waiting += pcm.len() as u64;
+            }
+            waiting = waiting.saturating_sub(BLOCK as u64);
+            now += CADENCE;
+        }
+        let left = waiting as usize / BLOCK + p.pending.len();
+        assert_eq!(admitted, 1733);
+        assert!(
+            left <= PRIME + 1,
+            "{left} blocks left after 12s, received {admitted}/1733 blocks"
+        );
     }
 }

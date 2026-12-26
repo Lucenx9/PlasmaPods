@@ -434,6 +434,9 @@ impl App<'_> {
 }
 
 #[cfg(test)]
+pub(crate) use tests::isolated_bluez;
+
+#[cfg(test)]
 mod tests {
     use super::super::lifecycle::{
         app, claim, private_bus, private_bus_address, ready_pair, request, shown_error,
@@ -515,7 +518,7 @@ mod tests {
     }
 
     // bluer reads the system bus address from the environment, so isolate these tests.
-    pub(super) async fn isolated_bluez() -> Result<Option<(Connection, bluer::Session)>> {
+    pub(crate) async fn isolated_bluez() -> Result<Option<(Connection, bluer::Session)>> {
         if let Ok(address) = std::env::var("PLASMAPODS_TEST_BLUEZ_BUS") {
             assert_eq!(std::env::var("DBUS_SYSTEM_BUS_ADDRESS")?, address);
             let bus = zbus::connection::Builder::address(address.as_str())

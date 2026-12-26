@@ -143,3 +143,90 @@ fn a_repeat_never_crosses_a_mute() -> Result<()> {
     }
     Ok(())
 }
+
+fn voiced_samples(packet: &Packet, current: u64) -> Result<usize> {
+    let now = Instant::now();
+    let mut playout = Playout::new(now);
+    playout.set_mute(current);
+    Voice::new()?.visit(packet, |decoder, unit, tag| {
+        let pcm = decode(decoder, unit)?;
+        playout.push_decoded((&pcm, tag), 0, now);
+        Ok(())
+    })?;
+    let pcm = playout.next(0, now + Duration::from_millis(100)).unwrap();
+    Ok(pcm
+        .chunks_exact(2)
+        .filter(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 300)
+        .count())
+}
+
+#[tokio::test]
+async fn unread_socket_audio_stays_with_the_previous_reader() -> Result<()> {
+    use crate::bluetooth::Link;
+    use crate::microphone::tests::armed;
+    let Some((_bus, session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+    let (link, peer) = Link::local(device)?;
+    let (mut mic, mut packets) = armed();
+    mic.shutdown_link = Some(link.clone());
+    let (events, phases) = mpsc::channel(1);
+    mic.worker.as_mut().unwrap().events = phases;
+    let (demand, request) = watch::channel(None);
+    mic.worker.as_mut().unwrap().demand = Some(request);
+    let mut capture = Capture::new("Lab".into(), Some(demand.clone()), &mic);
+    let mut frame = [0; 1024];
+    let mut tone = framing::AUDIO.to_vec();
+    tone.resize(26, 0);
+    tone.extend(TONE);
+    let marker = [4, 0, 4, 0, 4, 0, 0];
+    for (report, previous) in [(false, false), (true, false), (true, true)] {
+        // The session was busy when the previous app closed.
+        if previous {
+            peer.send(&tone)?;
+        }
+        if report {
+            peer.send(&marker)?;
+        }
+        capture.mute.closed();
+        demand.send_replace(None);
+        mic.advance(Phase::Ready, &link).await;
+        capture.opened();
+        let mut reports = 0;
+        let session = async {
+            while !mic.requested() {
+                let input = mic.input();
+                tokio::select! {
+                    biased;
+                    phase = mic.changed() => {
+                        assert_eq!(phase, Phase::Starting);
+                        mic.advance(phase, &link).await;
+                    }
+                    n = input.control(&link, &mut frame) => {
+                        assert_eq!(n?, Some(marker.len()));
+                        reports += 1;
+                    }
+                }
+            }
+            Ok::<_, anyhow::Error>(())
+        };
+        let open = start(&mut packets, &events, &capture);
+        let (started, done) = timeout(Duration::from_secs(2), async {
+            tokio::join!(open, session)
+        })
+        .await?;
+        done?;
+        assert!(started?);
+        assert!(packets.is_empty(), "old voice reached the next reader");
+        assert_eq!(reports, usize::from(report), "START overtook the report");
+        // The first fresh packet arrives immediately after START.
+        peer.send(&tone)?;
+        peer.send(&marker)?;
+        mic.input().control(&link, &mut frame).await?;
+        let fresh = voiced_samples(&packets.try_recv().unwrap(), mic.mute.changes())?;
+        assert!(fresh > 300, "voiced={fresh}");
+        mic.advance(Phase::Active, &link).await;
+    }
+    Ok(())
+}

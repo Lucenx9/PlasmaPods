@@ -255,6 +255,7 @@ const italian = {
     "Mute microphone": "Silenzia microfono",
     "Microphone muted": "Microfono silenziato",
     "Microphone unmuted": "Microfono riattivato",
+    "HD unavailable. Check PipeWire or try HD without changes. Older services may also need FFmpeg.": "HD non disponibile. Controlla PipeWire o prova l’HD senza modifiche. I servizi meno recenti possono richiedere FFmpeg.",
     "HD unavailable. Check PipeWire or try HD without changes.": "HD non disponibile. Controlla PipeWire o prova l’HD senza modifiche.",
     "HD timed out waiting for audio. Retry HD or select the standard Bluetooth microphone in your app.": "Tempo scaduto in attesa dell’audio. Riprova in HD o seleziona il microfono Bluetooth standard nell’app.",
     "Retry HD": "Riprova in HD",
