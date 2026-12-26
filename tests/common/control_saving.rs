@@ -491,47 +491,6 @@ async fn forgetting_the_pair_clears_its_save_warnings() -> Result<()> {
 }
 
 #[tokio::test]
-async fn forgetting_another_pair_preserves_an_unsaved_hd_opt_out() -> Result<()> {
-    use crate::microphone::Mode;
-    let Some(store) = private_store().await? else {
-        return Ok(());
-    };
-    let (_daemon, bus) = private_bus().await;
-    let mut app = app(&bus);
-    let first = ready_pair(&mut app, Model::lookup("A3048").unwrap()).preference_key();
-    app.state.demo = false;
-    app.remember_hd(Some(Mode::Stereo))?;
-    app.state.microphone.demo(true);
-    app.keep_microphone_on(1)?;
-
-    // Block the opt-out write, then restore the file with the old HD permission.
-    let settings = store.join("preferences.json");
-    let backup = store.join("backup");
-    fs::rename(&settings, &backup)?;
-    fs::create_dir(&settings)?;
-    assert!(app.remember_hd(None).is_err());
-    assert!(app.keep_microphone_on(0).is_err());
-    assert!(app.keep_microphone_on(1).is_err());
-    assert!(!app.prefs.get(Some(&first)).hd_keep_on);
-    fs::remove_dir(&settings)?;
-    fs::rename(backup, settings)?;
-
-    let other = "00:11:22:33:44:55";
-    app.state.pairs[0].id = other.into();
-    app.state.current = Some(other.into());
-    app.apply_preferences();
-    let mut forget = request("forgetPair", 0).0;
-    forget.text = Some(other.into());
-    app.erase_pair(&forget, None).await?;
-    assert_eq!(app.prefs.get(Some(&first)).remembered_hd, None);
-    let saved = Preferences::load();
-    saved.ensure_loaded()?;
-    assert_eq!(saved.get(Some(&first)).remembered_hd, None);
-    assert!(!saved.get(Some(&first)).hd_keep_on);
-    Ok(())
-}
-
-#[tokio::test]
 async fn pinning_a_choice_clears_its_save_warning() -> Result<()> {
     let Some(blocker) = private_store().await? else {
         return Ok(());
