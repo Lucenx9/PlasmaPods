@@ -2,7 +2,7 @@
 //! Protocol evidence, assumptions and limits are in docs/microphone.md.
 mod discovery;
 use anyhow::{Context, Result, ensure};
-use discovery::{Prepared, discover};
+use discovery::discover;
 use std::sync::atomic::{AtomicU8, Ordering};
 use tokio::{
     sync::oneshot,
@@ -22,7 +22,7 @@ const SETUP: Duration = Duration::from_secs(2);
 // connection or discovery, including when a reader leaves during setup.
 pub(super) struct Preparation {
     reader: oneshot::Sender<()>,
-    task: JoinSet<Result<Prepared>>,
+    task: JoinSet<Result<Service>>,
 }
 
 impl Preparation {
@@ -48,23 +48,21 @@ impl Preparation {
         // before this reader arrived. One fresh attempt shares its deadline.
         timeout(SETUP, async {
             if let Some(channel) = pending
-                && let Ok(service) = channel.subscribe().await
+                && let Ok(service) = channel.take().await
             {
                 return Ok(service);
             }
-            Self::new(pair).subscribe().await
+            Self::new(pair).take().await
         })
         .await?
     }
 
-    async fn subscribe(mut self) -> Result<Service> {
+    async fn take(mut self) -> Result<Service> {
         let _ = self.reader.send(());
-        let prepared = self
-            .task
+        self.task
             .join_next()
             .await
-            .context("Missing dictation channel")???;
-        prepared.subscribe().await
+            .context("Missing dictation channel")??
     }
 }
 
@@ -105,6 +103,17 @@ impl Service {
             }),
             peer,
         ))
+    }
+
+    // Respond to peer requests while idle. A queued notification, indication
+    // or broken channel invalidates the prepared service before the handoff.
+    async fn wait(self, reader: oneshot::Receiver<()>) -> Result<Self> {
+        tokio::select! {
+            biased;
+            _ = read(&self.socket) => anyhow::bail!("Stale dictation channel"),
+            result = reader => result?,
+        }
+        Ok(self)
     }
 
     pub async fn begin(&self) -> Result<()> {

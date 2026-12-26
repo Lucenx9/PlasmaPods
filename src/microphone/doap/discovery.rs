@@ -149,13 +149,7 @@ fn offers_opus(bytes: &[u8]) -> Option<bool> {
     streams.is_empty().then_some(supported)
 }
 
-pub(super) struct Prepared {
-    socket: Channel,
-    handles: [u16; 6],
-    subscriptions: [u16; 4],
-}
-
-pub(super) async fn discover(socket: Channel) -> Result<Prepared> {
+pub(super) async fn discover(socket: Channel) -> Result<Service> {
     let mut search = Discovery {
         socket,
         remaining: 128,
@@ -169,44 +163,26 @@ pub(super) async fn discover(socket: Channel) -> Result<Prepared> {
     let [lo, hi] = handles[0].to_le_bytes();
     let codecs = search.request(&[10, lo, hi]).await?;
     ensure!(offers_opus(&codecs) == Some(true), "No dictation Opus");
-    Ok(Prepared {
-        socket: search.socket,
-        handles,
-        subscriptions,
-    })
+    subscribe(search.socket, subscriptions, handles).await
 }
 
-impl Prepared {
-    // Continue answering the peer while idle. Never carry unsolicited packets
-    // or a broken channel into a new recording.
-    pub(super) async fn wait(self, reader: tokio::sync::oneshot::Receiver<()>) -> Result<Self> {
-        tokio::select! {
-            biased;
-            _ = read(&self.socket) => bail!("Stale dictation channel"),
-            result = reader => result?,
-        }
-        Ok(self)
+async fn subscribe(socket: Channel, subscriptions: [u16; 4], handles: [u16; 6]) -> Result<Service> {
+    for handle in subscriptions {
+        let [lo, hi] = handle.to_le_bytes();
+        // Once prepared, even an intervening notification is unexpected.
+        send(&socket, &[18, lo, hi, 1, 0]).await?;
+        let reply = read(&socket).await?;
+        ensure!(reply.as_slice() == [19], "Notification refused");
     }
-
-    pub(super) async fn subscribe(self) -> Result<Service> {
-        for handle in self.subscriptions {
-            let [lo, hi] = handle.to_le_bytes();
-            // Once prepared, even an intervening notification is unexpected.
-            send(&self.socket, &[18, lo, hi, 1, 0]).await?;
-            let reply = read(&self.socket).await?;
-            ensure!(reply.as_slice() == [19], "Notification refused");
-        }
-        let socket = self.socket;
-        let [_, select, start, stop, audio, event] = self.handles;
-        let [lo, hi] = select.to_le_bytes();
-        send(&socket, &[82, lo, hi, 1, 1, 0, 7]).await?;
-        Ok(Service {
-            socket,
-            start,
-            stop,
-            audio,
-            event,
-            state: Service::IDLE.into(),
-        })
-    }
+    let [_, select, start, stop, audio, event] = handles;
+    let [lo, hi] = select.to_le_bytes();
+    send(&socket, &[82, lo, hi, 1, 1, 0, 7]).await?;
+    Ok(Service {
+        socket,
+        start,
+        stop,
+        audio,
+        event,
+        state: Service::IDLE.into(),
+    })
 }
