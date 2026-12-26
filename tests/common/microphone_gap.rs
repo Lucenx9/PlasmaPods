@@ -262,10 +262,8 @@ async fn a_mute_sends_silence_until_it_ends() -> Result<()> {
         send_tone(&input, 0).await?;
         // Let the buffer drain before judging this part of the recording.
         sleep(Duration::from_millis(400)).await;
-        let mut loudest = 0;
-        while let Ok(peak) = peaks.try_recv() {
-            loudest = loudest.max(peak);
-        }
+        let heard: Vec<_> = std::iter::from_fn(|| peaks.try_recv().ok()).collect();
+        let loudest = *heard.iter().max().expect("the app got no samples");
         assert_eq!(loudest < 100, muted, "peak {loudest}");
     }
     worker.abort();

@@ -28,7 +28,8 @@ QQC.AbstractButton {
         function onPickerSessionChanged() { options.close() }
     }
     onVisibleChanged: if (!visible) options.close()
-    PairPressGuard { api: root.api; button: root }
+    // A press started on the old value would send the opposite of the choice.
+    PairPressGuard { api: root.api; button: root; target: String(root.enabledValue) }
     onClicked: {
         if (known && !api.isDefault(objectName)) return change(!enabledValue)
         options.returnReason = focusReason

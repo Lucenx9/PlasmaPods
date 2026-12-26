@@ -416,7 +416,7 @@ impl App<'_> {
     }
 
     pub(super) async fn bluez_changed(&mut self) -> Result<()> {
-        self.state.microphone.shutdown().await;
+        self.state.shutdown_hd().await;
         self.reset("radio");
         self.publish()
     }

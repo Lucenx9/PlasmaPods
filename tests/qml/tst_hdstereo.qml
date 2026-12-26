@@ -557,6 +557,7 @@ TestCase {
         publish({hdMicMuted: false})
         verify(mute.visible && !mute.enabledValue)
         compare(mute.Accessible.name || mute.text, bridge.translate("Mute microphone"))
+        compare(mute.Accessible.role, Accessible.CheckBox)
         verify(waitForPolish(mic))
         mouseClick(mute)
         compare(bridge.commands, [["first", "hdMicMute", "1"]])
@@ -570,11 +571,33 @@ TestCase {
         publish({revision: 13, hdMicMuted: false})
         verify(!mute.enabledValue)
         compare(status.text, bridge.translate("Microphone in use"))
-        mute.clicked()
+        mute.Accessible.toggleAction()
+        compare(bridge.commands[1], ["first", "hdMicMute", "1"])
+        verify(mute.Accessible.checked)
         bridge.replies[1](failure)
-        verify(!mute.enabledValue)
+        verify(!mute.Accessible.checked)
         publish({revision: 14, hdMic: "ready", hdMicMuted: undefined})
         verify(!mute.visible)
+    }
+
+    // A press on the stem can change the mute while this switch is held.
+    function test_held_mute_does_not_undo_the_stem_data() {
+        return [{tag: "mouse"}, {tag: "keyboard"}]
+    }
+    function test_held_mute_does_not_undo_the_stem(data) {
+        const mute = findChild(mic, "hdMicMute")
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 10, hdMic: "active", hdMicMuted: false}))
+        verify(waitForPolish(mic))
+        const keyboard = data.tag === "keyboard"
+        if (keyboard) mute.forceActiveFocus(Qt.TabFocusReason)
+        keyboard ? keyPress(Qt.Key_Space) : mousePress(mute)
+        verify(mute.pressed)
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 11, hdMicMuted: true}))
+        keyboard ? keyRelease(Qt.Key_Space) : mouseRelease(mute)
+        compare(bridge.commands, [])
+        verify(mute.enabledValue)
+        mouseClick(mute)
+        compare(bridge.commands, [["first", "hdMicMute", "0"]])
     }
 
     function test_forget_when_stereo_unavailable() {

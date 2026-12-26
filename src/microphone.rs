@@ -6,6 +6,7 @@ mod mute;
 mod pipewire;
 use crate::bluetooth::Link;
 use anyhow::{Result, ensure};
+pub use mute::Mute;
 use plasmapods::audio;
 use serde::Serialize;
 use std::sync::{
@@ -102,7 +103,7 @@ pub struct Microphone {
     shutdown_link: Option<Link>,
     reopening: Vec<Reopening>,
     postponed_reopen: Option<bluer::Address>,
-    pub mute: mute::Mute,
+    pub mute: Mute,
     /// Neither AirPod is worn. False until the AirPods report it.
     pub unworn: watch::Sender<bool>,
 }
@@ -144,7 +145,7 @@ impl Worker {
         protect: Option<bluer::Address>,
         reusable: bool,
         unworn: watch::Receiver<bool>,
-        mute: mute::Mute,
+        mute: Mute,
     ) -> Self {
         let (input, packets) = mpsc::channel(8);
         // The previous idle transition must be received before another START.
@@ -250,12 +251,6 @@ impl Microphone {
     /// The link of an armed or recording input.
     pub fn link(&self) -> Option<Link> {
         self.shutdown_link.clone()
-    }
-
-    pub async fn shutdown(&mut self) {
-        if let Some(link) = self.shutdown_link.take() {
-            self.stop(&link).await;
-        }
     }
 
     /// Forget the link, but keep the playback restarts still due.

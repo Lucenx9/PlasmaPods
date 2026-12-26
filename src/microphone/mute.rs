@@ -1,5 +1,9 @@
 //! Mute the HD microphone. The worker sends silence, so nothing else can fail.
-use std::sync::{Arc, Mutex, PoisonError};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
+};
 use tokio::time::{Duration, Instant};
 
 // An app can close and reopen its input during a call, and stereo can drop for a
@@ -13,6 +17,22 @@ struct State {
     muted: bool,
     closed: Option<Instant>,
     pressed: Option<Instant>,
+    /// Exists while muted, so that a restart does not unmute a call.
+    marker: Option<PathBuf>,
+}
+
+impl State {
+    // The mute itself works without the marker, so a failure only matters if the
+    // service then restarts during this call.
+    fn change(&mut self, muted: bool) {
+        self.muted = muted;
+        let Some(marker) = &self.marker else { return };
+        if muted {
+            let _ = fs::File::create(marker);
+        } else {
+            let _ = fs::remove_file(marker);
+        }
+    }
 }
 
 /// Shared by the session, which sets it, and the worker, which applies it.
@@ -20,6 +40,17 @@ struct State {
 pub struct Mute(Arc<Mutex<State>>);
 
 impl Mute {
+    /// The marker tells when the mute began, not when the app stopped reading, so a
+    /// restart counts as the end of the recording.
+    pub fn restored(marker: PathBuf) -> Self {
+        Self(Arc::new(Mutex::new(State {
+            muted: marker.exists(),
+            closed: Some(Instant::now()),
+            pressed: None,
+            marker: Some(marker),
+        })))
+    }
+
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -29,14 +60,15 @@ impl Mute {
     }
 
     pub fn set(&self, muted: bool) {
-        self.state().muted = muted;
+        self.state().change(muted);
     }
 
     pub fn press(&self) {
         let mut state = self.state();
         if state.pressed.is_none_or(|at| at.elapsed() >= SAME_PRESS) {
             state.pressed = Some(Instant::now());
-            state.muted = !state.muted;
+            let muted = !state.muted;
+            state.change(muted);
         }
     }
 
@@ -49,7 +81,7 @@ impl Mute {
     pub fn opened(&self) {
         let mut state = self.state();
         if state.closed.take().is_some_and(|at| at.elapsed() >= KEEP) {
-            state.muted = false;
+            state.change(false);
         }
     }
 }
@@ -71,6 +103,28 @@ mod tests {
             tokio::time::advance(Duration::from_secs(1)).await;
             mute.opened();
             assert_eq!(mute.get(), muted, "{pause} s");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_mute_outlives_a_restart_but_not_the_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = || Mute::restored(dir.path().join("muted"));
+        let mute = start();
+        assert!(!mute.get());
+        mute.opened();
+        mute.press();
+        // The service can restart again before the app comes back.
+        for (pause, muted) in [(9, true), (9, true), (10, false)] {
+            let mute = start();
+            tokio::time::advance(Duration::from_secs(pause)).await;
+            mute.opened();
+            assert_eq!(mute.get(), muted, "{pause} s");
+        }
+        assert!(!start().get(), "the end of the call ends it for good");
+        for muted in [true, false] {
+            start().set(muted);
+            assert_eq!(start().get(), muted);
         }
     }
 }

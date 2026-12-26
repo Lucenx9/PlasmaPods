@@ -244,6 +244,13 @@ impl super::State {
         self.sync_mute_press(link).await;
     }
 
+    /// Stop an armed or recording input wherever its link is.
+    pub(super) async fn shutdown_hd(&mut self) {
+        if let Some(link) = self.microphone.link() {
+            self.pause_hd(&link, &mut false).await;
+        }
+    }
+
     // Losing stereo removes the source without forgetting a saved choice.
     // Try it again whenever stereo returns on the same connection.
     pub(super) fn due_hd(&mut self, pending: &mut bool) -> Option<Mode> {

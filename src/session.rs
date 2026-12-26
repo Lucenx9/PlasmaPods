@@ -130,6 +130,10 @@ pub async fn run(
     }
     app.prefs = Preferences::load();
     app.apply_preferences();
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let marker = std::path::Path::new(&dir).join("plasmapods-muted");
+        app.state.microphone.mute = crate::microphone::Mute::restored(marker);
+    }
     use tokio::signal::unix::{SignalKind, signal};
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -146,9 +150,7 @@ pub async fn run(
         }
     };
     let microphone = async {
-        if let Some(link) = app.state.microphone.link() {
-            app.state.pause_hd(&link, &mut false).await;
-        }
+        app.state.shutdown_hd().await;
         app.state.microphone.finish_reopening().await;
     };
     tokio::join!(restore, microphone);
