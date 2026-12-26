@@ -146,7 +146,9 @@ pub async fn run(
         }
     };
     let microphone = async {
-        app.state.microphone.shutdown().await;
+        if let Some(link) = app.state.microphone.link() {
+            app.state.pause_hd(&link, &mut false).await;
+        }
         app.state.microphone.finish_reopening().await;
     };
     tokio::join!(restore, microphone);
@@ -301,6 +303,7 @@ impl App<'_> {
                 .refresh_hd_output(link, &sink, &mut stereo_losses, &mut startup.restore_hd)
                 .await?;
             self.restore_hd(link, &mut startup.restore_hd).await?;
+            self.state.sync_mute_press(link).await;
             battery.update(self.state.export_battery, &self.state.session.device);
             self.publish()?;
         }
@@ -384,6 +387,80 @@ mod tests {
             assert_eq!(state.due_hd(&mut pending), stereo.then_some(Mode::Stereo));
             assert_eq!(state.due_hd(&mut pending), None);
         }
+    }
+
+    struct Written(std::cell::RefCell<Vec<u8>>);
+    impl crate::microphone::Transport for Written {
+        async fn transmit(&self, packet: &[u8]) -> Result<()> {
+            self.0.borrow_mut().push(packet[7]);
+            anyhow::bail!("Lost")
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_stem_mutes_only_while_an_app_records() {
+        use crate::microphone::Request;
+        let press = |kind| [4, 0, 4, 0, 0x19, 0, kind, 1];
+        let shown = |state: &State| {
+            serde_json::to_value(&state.microphone).unwrap()["hdMicMuted"].as_bool()
+        };
+        let link = Written(Default::default());
+        let mut state = State::default();
+        state.session.device.model = Model::lookup("A3048");
+        state.microphone.demo(true);
+        state.sync_mute_press(&link).await;
+        assert_eq!(shown(&state), None);
+
+        state.microphone.set(Request::Enable, None).await.unwrap();
+        for _ in 0..2 {
+            state.sync_mute_press(&link).await;
+        }
+        assert_eq!(shown(&state), Some(false));
+        for muted in [true, false, true] {
+            // The AirPods can report one press twice.
+            for _ in 0..2 {
+                assert!(state.mute_by_press(&press(5)));
+                assert_eq!(shown(&state), Some(muted));
+            }
+            tokio::time::advance(Duration::from_millis(350)).await;
+        }
+        // Track changes and other packets stay with the player.
+        assert!(!state.mute_by_press(&press(6)));
+        assert!(!state.mute_by_press(&[4, 0, 4, 0, 6, 0, 0, 0]));
+        assert_eq!(shown(&state), Some(true));
+
+        state.microphone.set(Request::Off, None).await.unwrap();
+        state.sync_mute_press(&link).await;
+        assert_eq!(shown(&state), None);
+        assert_eq!(*link.0.borrow(), [1, 0], "a failed write is not repeated");
+        // The AirPods never got the last one. Their next report repeats it.
+        assert!(!state.mute_by_press(&press(5)), "the player gets it");
+        for _ in 0..2 {
+            state.sync_mute_press(&link).await;
+        }
+        assert_eq!(*link.0.borrow(), [1, 0, 0]);
+        // A double press with track changes on is not stray.
+        state.session.device.mark_sent("stem", 1);
+        assert!(!state.mute_by_press(&press(6)));
+        state.sync_mute_press(&link).await;
+        assert_eq!(*link.0.borrow(), [1, 0, 0]);
+
+        // Another pair can take over before the next round of the loop.
+        state.microphone.set(Request::Enable, None).await.unwrap();
+        state.sync_mute_press(&link).await;
+        assert_eq!(link.0.borrow().last(), Some(&7));
+        state.pause_hd(&link, &mut false).await;
+        assert_eq!(link.0.borrow().last(), Some(&6));
+
+        // Without a reading, the widget shows the saved choice for calls.
+        state.saved_controls.insert("calls".into(), 1);
+        state.session.device.mark_sent("stem", 0);
+        state.microphone.set(Request::Enable, None).await.unwrap();
+        state.sync_mute_press(&link).await;
+        assert_eq!(link.0.borrow().last(), Some(&2));
+        assert!(!state.mute_by_press(&press(5)));
+        assert!(state.mute_by_press(&press(6)));
+        assert_eq!(shown(&state), Some(true));
     }
 
     #[tokio::test]

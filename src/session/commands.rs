@@ -158,7 +158,7 @@ impl App<'_> {
         );
         match (req.key.as_str(), link) {
             ("microphone", _) => self.choose_microphone_side(req.value, link).await,
-            ("hdMic" | "hdMicStereo" | "sessionHD" | "rememberHD", _) => {
+            ("hdMic" | "hdMicStereo" | "hdMicMute" | "sessionHD" | "rememberHD", _) => {
                 self.hd_request(req, link).await
             }
             ("profileApply", _) => {

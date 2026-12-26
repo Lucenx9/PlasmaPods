@@ -339,6 +339,8 @@ impl App<'_> {
             .attempt(self.run_link(&link, disconnected, catalog))
             .await;
         self.state.microphone.stop(&link).await;
+        // The AirPods can stay connected, for example if the adapter changes.
+        self.state.sync_mute_press(&link).await;
         self.finish_link(retry);
         result
     }

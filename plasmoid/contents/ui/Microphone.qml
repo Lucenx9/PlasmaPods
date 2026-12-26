@@ -141,6 +141,15 @@ ColumnLayout {
             }
         }
     }
+    SettingToggle {
+        api: mic.api
+        setting: "hdMicMute"
+        available: mic.api.capturing && mic.api.state.hdMicMuted !== undefined
+        visible: available
+        reported: mic.api.micMuted ? 1 : 0
+        symbol: "microphone-sensitivity-muted"
+        text: mic.api.translate("Mute microphone")
+    }
     ColumnLayout {
         visible: mic.choosing
         enabled: visible

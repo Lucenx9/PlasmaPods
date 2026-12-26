@@ -146,7 +146,7 @@ Flickable {
                 onVisualFocusChanged: if (visualFocus) panel.contentY = 0
                 Layout.minimumWidth: 32
                 Layout.minimumHeight: 32
-                icon.name: "audio-input-microphone"
+                icon.name: panel.api.micSymbol
                 icon.color: panel.api.capturing ? K.Theme.negativeTextColor : K.Theme.textColor
                 Accessible.name: panel.api.translate("Stop microphone")
                 QQC.ToolTip.text: Accessible.name

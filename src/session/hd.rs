@@ -1,6 +1,7 @@
 use super::{App, Duration, Instant, Link, Request, audio::Output, watch};
 use crate::microphone::{Mode, Phase, Request as HdRequest};
 use anyhow::{Context, Result, ensure};
+use plasmapods::Press;
 
 impl App<'_> {
     pub(super) async fn choose_microphone_side(
@@ -99,9 +100,27 @@ impl App<'_> {
                 self.remember_hd((req.key == "rememberHD").then_some(mode))?;
                 HdRequest::Session(mode)
             }
+            ("hdMicMute", value @ 0..=1) => {
+                ensure!(self.state.microphone.requested(), "Command unavailable");
+                self.state.microphone.mute.set(value == 1);
+                return Ok(());
+            }
             _ => anyhow::bail!("Command unavailable"),
         };
         self.state.microphone.set(request, link).await
+    }
+
+    /// Whether the frame was a press on the stem.
+    pub(super) async fn press(&mut self, address: bluer::Address, frame: &[u8]) -> bool {
+        if self.state.mute_by_press(frame) {
+            return true;
+        }
+        let Some(press) = self.state.session.device.press(frame) else {
+            return false;
+        };
+        let skip = self.playback.skip(self.bus, address, press);
+        let _ = tokio::time::timeout(Duration::from_secs(2), skip).await;
+        true
     }
 }
 
@@ -179,6 +198,40 @@ impl super::State {
         self.microphone.advance(phase, link).await;
     }
 
+    fn mute_press(&self) -> Press {
+        let saved = self.saved_controls.get("calls").copied();
+        self.session.device.mute_press(saved)
+    }
+
+    /// Whether a press on the stem changed the mute.
+    pub(super) fn mute_by_press(&mut self, frame: &[u8]) -> bool {
+        let Some(press) = self.session.device.reported_press(frame) else {
+            return false;
+        };
+        if self.microphone.requested() {
+            let mutes = press == self.mute_press();
+            if mutes {
+                self.microphone.mute.press();
+            }
+            return mutes;
+        }
+        // The request to stop reporting it was lost, so repeat it.
+        let device = &mut self.session.device;
+        if device.press(frame).is_none() || press == Press::Single {
+            device.mute_requested = Some(press);
+        }
+        false
+    }
+
+    // A failed write is not repeated: the press then keeps its usual action, and one
+    // reported after the recording repeats the request.
+    pub(super) async fn sync_mute_press(&mut self, link: &impl crate::microphone::Transport) {
+        let press = self.microphone.requested().then(|| self.mute_press());
+        if let Some(frame) = self.session.device.report_mute_press(press) {
+            let _ = tokio::time::timeout(Duration::from_millis(500), link.transmit(&frame)).await;
+        }
+    }
+
     // The link stays up if switching or disconnecting fails. Keep the mode for this link only.
     pub(super) async fn pause_hd(
         &mut self,
@@ -187,6 +240,8 @@ impl super::State {
     ) {
         *pending |= !self.microphone.can_enable();
         self.microphone.pause(link).await;
+        // This link may not come around again to give the press back.
+        self.sync_mute_press(link).await;
     }
 
     // Losing stereo removes the source without forgetting a saved choice.

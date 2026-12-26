@@ -29,6 +29,7 @@ PlasmoidItem {
     compactRepresentation: PanelButton {
         level: bridge.panelLevel
         capturing: bridge.capturing
+        micSymbol: bridge.micSymbol
         vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
         opacity: bridge.ready ? 1 : 0.6
         Accessible.name: root.toolTipMainText + (!capturing && level >= 0 ? " " + level + "%" : "")

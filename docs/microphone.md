@@ -17,6 +17,16 @@ The AirPods send microphone audio only while at least one is worn, according to 
 
 The service never selects a default input. After a capture it can briefly [restart playback](#playback-after-capture) on the AirPods. WirePlumber can still choose the source automatically, especially if it is the only input or was previously selected. The stop button is available as soon as the source is armed. If audio is missing or playback changes, turn off the microphone. Keep the system's normal audio configuration. Report the model and firmware without addresses, serials, recordings or packet dumps.
 
+## Muting
+
+While an app records from PlasmaPods HD, one press on the stem mutes the microphone and the next one turns it back on. If you set a single press to end calls, a double press mutes instead. It then does not skip to the next track during a recording. Plasma shows each change on screen, even with **Show listening mode changes on screen** off, and the microphone icon in the panel changes. **Mute microphone** in **Settings → Audio and playback** does the same. Without a recording, the press keeps its usual action.
+
+While muted, the app receives silence, starting within about a tenth of a second. The AirPods keep sending audio to PlasmaPods, which discards it. If the computer is too busy to decode in time, the app can hear words from just before you unmute. Other inputs, including the standard Bluetooth microphone, are not affected. A new call starts unmuted. If an app closes its input and reopens it within ten seconds, or stereo drops for less than that, the microphone stays muted. The same applies if another pair takes over within that time, and time spent asleep does not count. The icon and the switch show it as soon as the app records again.
+
+Apple documents [one press to mute and two to end the call](https://support.apple.com/guide/airpods/dev57e5b7e58/web) as the default. PlasmaPods asks the AirPods to report the press instead of acting on it, only while an app records, with the control that already changes tracks. The bits for each press and the ten seconds follow [EarPort at d77e0d3](https://github.com/Anoryth/earport/blob/d77e0d30c9deeca5a3b8b6236416e5b4d680994e/daemon/src/main.c#L380-L395). PlasmaPods has not tried this on hardware. Models without track changes on the stem, such as AirPods 4 without noise cancellation and AirPods Max, only have the switch. Ending a call with the stem is not supported.
+
+If the request to report the press is lost, the press keeps its usual action and nothing is muted, so check the icon. If the request to stop is lost, the next press after the recording repeats it. That press can pause playback, but it cannot start it.
+
 ## Microphone side
 
 ![The Italian demo shows Automatic as the saved side and HD turned off](images/microphone-menu-it.png)

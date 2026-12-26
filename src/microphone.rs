@@ -2,6 +2,7 @@
 //! of the transport. Only an explicit per-pair choice survives a reconnect.
 mod autoswitch;
 mod framing;
+mod mute;
 mod pipewire;
 use crate::bluetooth::Link;
 use anyhow::{Result, ensure};
@@ -101,6 +102,7 @@ pub struct Microphone {
     shutdown_link: Option<Link>,
     reopening: Vec<Reopening>,
     postponed_reopen: Option<bluer::Address>,
+    pub mute: mute::Mute,
     /// Neither AirPod is worn. False until the AirPods report it.
     pub unworn: watch::Sender<bool>,
 }
@@ -116,6 +118,9 @@ impl Serialize for Microphone {
             state.serialize_entry("hdMicError", "noAudio")?;
         } else {
             state.serialize_entry("hdMic", &self.phase)?;
+        }
+        if self.requested() {
+            state.serialize_entry("hdMicMuted", &self.mute.get())?;
         }
         state.end()
     }
@@ -135,12 +140,17 @@ impl Drop for Worker {
 }
 
 impl Worker {
-    fn new(protect: Option<bluer::Address>, reusable: bool, unworn: watch::Receiver<bool>) -> Self {
+    fn new(
+        protect: Option<bluer::Address>,
+        reusable: bool,
+        unworn: watch::Receiver<bool>,
+        mute: mute::Mute,
+    ) -> Self {
         let (input, packets) = mpsc::channel(8);
         // The previous idle transition must be received before another START.
         let (tx, events) = mpsc::channel(1);
         let (notify, demand) = reusable.then(|| watch::channel(None)).unzip();
-        let capture = pipewire::Capture::new(notify, unworn);
+        let capture = pipewire::Capture::new(notify, unworn, mute);
         let task = tokio::spawn(async move {
             let result = pipewire::run(packets, tx.clone(), protect, capture).await;
             let phase = match result {
@@ -207,6 +217,7 @@ impl Microphone {
             };
         }
         let Some(link) = link else {
+            self.mute = Default::default();
             self.phase = Some(match request {
                 Request::Enable | Request::Session(_) => Phase::Active,
                 _ => Phase::Off,
@@ -226,6 +237,7 @@ impl Microphone {
                 .then(|| link.device.address()),
                 self.session_mode.is_some(),
                 self.unworn.subscribe(),
+                self.mute.clone(),
             ));
         }
         Ok(())
@@ -233,6 +245,11 @@ impl Microphone {
 
     pub fn requested(&self) -> bool {
         matches!(self.phase, Some(Phase::Starting | Phase::Active))
+    }
+
+    /// The link of an armed or recording input.
+    pub fn link(&self) -> Option<Link> {
+        self.shutdown_link.clone()
     }
 
     pub async fn shutdown(&mut self) {
@@ -248,6 +265,7 @@ impl Microphone {
         }
         Self {
             reopening: std::mem::take(&mut self.reopening),
+            mute: self.mute.clone(),
             ..Self::default()
         }
     }
@@ -297,6 +315,7 @@ impl Microphone {
         if let Some(mut worker) = self.worker.take() {
             worker.task.abort();
             let _ = (&mut worker.task).await;
+            self.mute.closed();
         }
         if self.requested() {
             self.send_stop(link).await;
@@ -604,6 +623,22 @@ mod tests {
             },
             packets,
         )
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_mute_outlives_a_lost_link_but_not_the_call() {
+        let radio = Radio::default();
+        for (pause, muted) in [(9, true), (10, false)] {
+            let (mut mic, _packets) = armed();
+            mic.advance(Phase::Starting, &radio).await;
+            mic.mute.set(true);
+            mic.advance(Phase::Failed, &radio).await;
+            let mic = mic.released();
+            assert!(mic.mute.get());
+            tokio::time::advance(Duration::from_secs(pause)).await;
+            mic.mute.opened();
+            assert_eq!(mic.mute.get(), muted, "{pause} s");
+        }
     }
 
     #[tokio::test]

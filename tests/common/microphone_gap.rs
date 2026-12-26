@@ -31,7 +31,12 @@ async fn armed(radio: &Radio) -> Result<Microphone> {
         session_mode: Some(Mode::Plain),
         ..Default::default()
     };
-    mic.worker = Some(Worker::new(None, true, mic.unworn.subscribe()));
+    mic.worker = Some(Worker::new(
+        None,
+        true,
+        mic.unworn.subscribe(),
+        mic.mute.clone(),
+    ));
     expect_phase(&mut mic, radio, Phase::Ready).await?;
     Ok(mic)
 }
@@ -151,7 +156,12 @@ async fn no_audio_at_startup() -> Result<()> {
     };
     let mut mic = Microphone {
         phase: Some(Phase::Opening),
-        worker: Some(Worker::new(protect, true, watch::channel(false).1)),
+        worker: Some(Worker::new(
+            protect,
+            true,
+            watch::channel(false).1,
+            Mute::default(),
+        )),
         ..Default::default()
     };
     let ready = mic.changed().await;
@@ -223,10 +233,52 @@ async fn same_reader_gets_voice_after_a_radio_gap() -> Result<()> {
 }
 
 #[tokio::test]
+#[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+async fn a_mute_sends_silence_until_it_ends() -> Result<()> {
+    let _bus = lab().await?;
+    let (input, packets) = mpsc::channel(8);
+    let (events, mut phases) = mpsc::channel(1);
+    let (demand, requested) = watch::channel(None);
+    let mute = Mute::default();
+    let capture = Capture::new(Some(demand), watch::channel(false).1, mute.clone());
+    let worker = tokio::spawn(run(packets, events, None, capture));
+    assert_eq!(phases.recv().await, Some(Phase::Ready));
+    let mut reader = consumer(48000).await?;
+    assert_eq!(phases.recv().await, Some(Phase::Starting));
+    requested.borrow().as_ref().unwrap().notify_one();
+    let mut out = reader.stdout.take().unwrap();
+    let (heard, mut peaks) = mpsc::unbounded_channel();
+    let recording = tokio::spawn(async move {
+        let mut pcm = [0; 1024];
+        while out.read_exact(&mut pcm).await.is_ok() {
+            let samples = pcm
+                .chunks_exact(2)
+                .map(|s| i16::from_le_bytes([s[0], s[1]]));
+            let _ = heard.send(samples.map(i16::unsigned_abs).max().unwrap());
+        }
+    });
+    for muted in [true, false, true] {
+        mute.set(muted);
+        send_tone(&input, 0).await?;
+        // Let the buffer drain before judging this part of the recording.
+        sleep(Duration::from_millis(400)).await;
+        let mut loudest = 0;
+        while let Ok(peak) = peaks.try_recv() {
+            loudest = loudest.max(peak);
+        }
+        assert_eq!(loudest < 100, muted, "peak {loudest}");
+    }
+    worker.abort();
+    reader.kill().await?;
+    recording.await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn time_unworn_keeps_the_only_retry() -> Result<()> {
     let (demand, _) = watch::channel(Some(Arc::default()));
     let mic = Microphone::default();
-    let mut capture = Capture::new(Some(demand), mic.unworn.subscribe());
+    let mut capture = Capture::new(Some(demand), mic.unworn.subscribe(), mic.mute.clone());
     assert!(!capture.take_retry(), "nothing explains the silence");
     // The second time, one is back in before the request times out.
     for reports in [&[Some(0)][..], &[Some(0), Some(1)]] {

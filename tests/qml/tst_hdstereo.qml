@@ -547,6 +547,36 @@ TestCase {
         compare(bridge.commands, [["second", "sessionHD", "2"]])
     }
 
+    function test_mute_while_recording() {
+        const mute = findChild(mic, "hdMicMute")
+        const status = findChild(mic, "micStatus")
+        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
+        // An older service cannot mute.
+        publish({revision: 10, hdMic: "active"})
+        verify(!mute.visible && !bridge.micMuted)
+        publish({hdMicMuted: false})
+        verify(mute.visible && !mute.enabledValue)
+        compare(mute.Accessible.name || mute.text, bridge.translate("Mute microphone"))
+        verify(waitForPolish(mic))
+        mouseClick(mute)
+        compare(bridge.commands, [["first", "hdMicMute", "1"]])
+        // The choice stays on screen until Wait catches up.
+        bridge.replies[0]({value: "12"})
+        publish({revision: 11})
+        verify(mute.enabledValue && !bridge.micMuted)
+        publish({revision: 12, hdMicMuted: true})
+        compare(status.text, bridge.translate("Microphone muted"))
+        // A press on the stem changes it without a command.
+        publish({revision: 13, hdMicMuted: false})
+        verify(!mute.enabledValue)
+        compare(status.text, bridge.translate("Microphone in use"))
+        mute.clicked()
+        bridge.replies[1](failure)
+        verify(!mute.enabledValue)
+        publish({revision: 14, hdMic: "ready", hdMicMuted: undefined})
+        verify(!mute.visible)
+    }
+
     function test_forget_when_stereo_unavailable() {
         bridge.publish(test, Object.assign({}, bridge.state, {hdMic: null, rememberedHD: "stereo"}))
         const forget = findChild(mic, "forgetHD")

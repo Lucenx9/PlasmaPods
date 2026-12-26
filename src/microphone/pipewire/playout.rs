@@ -37,6 +37,7 @@ pub(super) struct Playout {
     playing: bool,
     resume_left: Option<usize>,
     join_next: bool,
+    muted: bool,
     tail: Zeroizing<[i16; FADE]>,
     clock: Clock,
 }
@@ -50,6 +51,7 @@ impl Playout {
             playing: false,
             resume_left: None,
             join_next: false,
+            muted: false,
             tail: Zeroizing::new([0; FADE]),
             clock: Clock::default(),
         }
@@ -78,9 +80,28 @@ impl Playout {
             *left -= 1;
         }
         self.pending.push_back(Frame {
-            pcm: Zeroizing::new(pcm.to_vec()),
+            pcm: Zeroizing::new(if self.muted {
+                vec![0; BLOCK]
+            } else {
+                pcm.to_vec()
+            }),
             join: std::mem::take(&mut self.join_next),
         });
+    }
+
+    /// Voice still waiting or pushed while muted plays as silence.
+    pub(super) fn set_muted(&mut self, muted: bool) {
+        if muted == self.muted {
+            return;
+        }
+        self.muted = muted;
+        self.join_next = true;
+        if muted {
+            for frame in &mut self.pending {
+                frame.pcm.fill(0);
+                frame.join = true;
+            }
+        }
     }
 
     pub(super) fn next(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
@@ -356,6 +377,27 @@ mod tests {
         let late = start + Duration::from_millis(78);
         audio.push(&[2; BLOCK], 0, late);
         assert_eq!(audio.next(0, late).unwrap().last(), Some(&2));
+    }
+
+    #[test]
+    fn a_mute_silences_the_voice_still_waiting() {
+        let start = Instant::now();
+        let mut audio = Playout::new(start);
+        for muted in [false, true, false] {
+            audio.set_muted(muted);
+            for _ in 0..PRIME {
+                audio.push(&[64; BLOCK], 0, start);
+            }
+            if !muted {
+                assert_eq!(audio.next(0, start).unwrap().last(), Some(&64));
+                audio.set_muted(true);
+            }
+            let first = audio.next(0, start).unwrap();
+            assert_eq!(first.last(), Some(&0), "only a short fade is left");
+            while let Some(pcm) = audio.next(0, start) {
+                assert!(pcm.iter().all(|byte| *byte == 0));
+            }
+        }
     }
 
     #[test]

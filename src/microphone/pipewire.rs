@@ -1,7 +1,7 @@
 //! One virtual input per explicit request. No profile switches, output nodes,
 //! disk buffers, or changes to the default input. All child pipes are private.
 mod playout;
-use super::{Demand, Packet, Phase, framing};
+use super::{Demand, Packet, Phase, framing, mute::Mute};
 use anyhow::{Context, Result, bail, ensure};
 use playout::Playout;
 use std::{process::Stdio, sync::Arc, time::Instant};
@@ -149,12 +149,14 @@ async fn serve(
     wait_for_consumer(&mut lines, &events, ready)
         .await
         .context("PipeWire source unavailable")?;
+    capture.mute.opened();
     let mut retrying = false;
     loop {
         retrying = tokio::select! {
             biased;
             result = wait_for_transition(&mut lines, "streaming -> paused") => {
                 result?;
+                capture.mute.closed();
                 false
             }
             result = async {
@@ -192,6 +194,7 @@ async fn serve(
         events.send(ready).await?;
         if !retrying {
             wait_for_transition(&mut lines, "paused -> streaming").await?;
+            capture.mute.opened();
         }
     }
 }
@@ -263,15 +266,21 @@ async fn wait_for_consumer(
 pub struct Capture {
     demand: Option<watch::Sender<Demand>>,
     unworn: watch::Receiver<bool>,
+    mute: Mute,
     can_retry: bool,
 }
 
 impl Capture {
     /// Without a demand channel the source serves a single call.
-    pub fn new(demand: Option<watch::Sender<Demand>>, unworn: watch::Receiver<bool>) -> Self {
+    pub fn new(
+        demand: Option<watch::Sender<Demand>>,
+        unworn: watch::Receiver<bool>,
+        mute: Mute,
+    ) -> Self {
         Self {
             demand,
             unworn,
+            mute,
             can_retry: false,
         }
     }
@@ -341,12 +350,16 @@ async fn transfer(
                             read.context("Decoder stopped")?;
                             break;
                         }
-                        _ = tick.tick() => drain(output, &mut playout, &mut admitted).await?,
+                        _ = tick.tick() => {
+                            playout.set_muted(capture.mute.get());
+                            drain(output, &mut playout, &mut admitted).await?;
+                        }
                     }
                 }
             }
             let first = !decoded;
             decoded = true;
+            playout.set_muted(capture.mute.get());
             playout.push(&block, queued(output)?, Instant::now());
             drain(output, &mut playout, &mut admitted).await?;
             if first {
@@ -789,7 +802,7 @@ mod tests {
 
     // The AirPods never report that neither one is worn.
     fn worn(demand: Option<watch::Sender<Demand>>) -> Capture {
-        Capture::new(demand, watch::channel(false).1)
+        Capture::new(demand, watch::channel(false).1, Mute::default())
     }
 
     async fn lab() -> Result<zbus::Connection> {
