@@ -11,8 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - With **Connect automatically when nearby** on, PlasmaPods also tries to connect your AirPods when you put them on, for example if the attempt when you opened the case failed. If they were disconnected while you wore them, take both out for 10 seconds or put them in the case first ([#440](https://github.com/Lucenx9/PlasmaPods/pull/440)).
 
+### Changed
+
+- The HD microphone input carries the name of your AirPods, for example “AirPods Pro (PlasmaPods HD)”. If you make it the default input in Plasma’s sound settings, WirePlumber can make it the default again each time it returns ([#442](https://github.com/Lucenx9/PlasmaPods/pull/442)).
+- Enabling the HD microphone now remembers your choice for later connections. Turn off **Remember this choice when these AirPods reconnect** first to use it for the current connection only ([#443](https://github.com/Lucenx9/PlasmaPods/pull/443)).
+
 ### Fixed
 
+- The HD microphone should no longer lose parts of your voice when nothing is playing. PlasmaPods keeps the AirPods' stereo output awake with silence while an app records ([#441](https://github.com/Lucenx9/PlasmaPods/pull/441)).
 - When Bluetooth drops up to 60 ms of HD microphone audio, PlasmaPods usually fills the gap with the last sound, so the voice no longer speeds up around it ([#444](https://github.com/Lucenx9/PlasmaPods/pull/444)).
 
 ## [0.1.0-beta.8] - 2026-12-25

@@ -31,7 +31,12 @@ async fn armed(radio: &Radio) -> Result<Microphone> {
         session_mode: Some(Mode::Plain),
         ..Default::default()
     };
-    mic.worker = Some(Worker::new(None, true, mic.unworn.subscribe()));
+    mic.worker = Some(Worker::new(
+        "AirPods".into(),
+        None,
+        true,
+        mic.unworn.subscribe(),
+    ));
     expect_phase(&mut mic, radio, Phase::Ready).await?;
     Ok(mic)
 }
@@ -152,7 +157,12 @@ async fn no_audio_at_startup() -> Result<()> {
     };
     let mut mic = Microphone {
         phase: Some(Phase::Opening),
-        worker: Some(Worker::new(protect, true, watch::channel(false).1)),
+        worker: Some(Worker::new(
+            "AirPods".into(),
+            protect,
+            true,
+            watch::channel(false).1,
+        )),
         ..Default::default()
     };
     let ready = mic.changed().await;
@@ -227,7 +237,7 @@ async fn same_reader_gets_voice_after_a_radio_gap() -> Result<()> {
 async fn time_unworn_keeps_the_only_retry() -> Result<()> {
     let (demand, _) = watch::channel(Some(Arc::default()));
     let mic = Microphone::default();
-    let mut capture = Capture::new(Some(demand), mic.unworn.subscribe());
+    let mut capture = Capture::new("AirPods".into(), Some(demand), mic.unworn.subscribe());
     assert!(!capture.take_retry(), "nothing explains the silence");
     // The second time, one is back in before the request times out.
     for reports in [&[Some(0)][..], &[Some(0), Some(1)]] {
