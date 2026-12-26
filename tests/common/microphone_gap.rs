@@ -31,12 +31,7 @@ async fn armed(radio: &Radio) -> Result<Microphone> {
         session_mode: Some(Mode::Plain),
         ..Default::default()
     };
-    mic.worker = Some(Worker::new(
-        None,
-        true,
-        mic.unworn.subscribe(),
-        mic.mute.clone(),
-    ));
+    mic.worker = Some(Worker::new("AirPods".into(), None, true, &mic));
     expect_phase(&mut mic, radio, Phase::Ready).await?;
     Ok(mic)
 }
@@ -158,10 +153,10 @@ async fn no_audio_at_startup() -> Result<()> {
     let mut mic = Microphone {
         phase: Some(Phase::Opening),
         worker: Some(Worker::new(
+            "AirPods".into(),
             protect,
             true,
-            watch::channel(false).1,
-            Mute::default(),
+            &Microphone::default(),
         )),
         ..Default::default()
     };
@@ -241,7 +236,12 @@ async fn a_mute_sends_silence_until_it_ends() -> Result<()> {
     let (events, mut phases) = mpsc::channel(1);
     let (demand, requested) = watch::channel(None);
     let mute = Mute::default();
-    let capture = Capture::new(Some(demand), watch::channel(false).1, mute.clone());
+    let capture = Capture::new(
+        "AirPods".into(),
+        Some(demand),
+        watch::channel(false).1,
+        mute.clone(),
+    );
     let worker = tokio::spawn(run(packets, events, None, capture));
     assert_eq!(phases.recv().await, Some(Phase::Ready));
     let mut reader = consumer(48000).await?;
@@ -277,7 +277,12 @@ async fn a_mute_sends_silence_until_it_ends() -> Result<()> {
 async fn time_unworn_keeps_the_only_retry() -> Result<()> {
     let (demand, _) = watch::channel(Some(Arc::default()));
     let mic = Microphone::default();
-    let mut capture = Capture::new(Some(demand), mic.unworn.subscribe(), mic.mute.clone());
+    let mut capture = Capture::new(
+        "AirPods".into(),
+        Some(demand),
+        mic.unworn.subscribe(),
+        mic.mute.clone(),
+    );
     assert!(!capture.take_retry(), "nothing explains the silence");
     // The second time, one is back in before the request times out.
     for reports in [&[Some(0)][..], &[Some(0), Some(1)]] {

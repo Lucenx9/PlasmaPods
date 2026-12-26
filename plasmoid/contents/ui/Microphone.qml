@@ -29,14 +29,26 @@ ColumnLayout {
     readonly property int stereoMode: 2
     // A reply to Forget can arrive after the user edits the open chooser.
     property var rememberChoice: null
-    readonly property bool remember: rememberChoice ?? (!!rememberedHD && !forgetting && api.revision >= forgetRevision)
+    // Like picking an input on a Mac, enabling HD holds for later connections.
+    // Forgetting the choice, or enabling HD without it, turns the default off until
+    // a choice is saved again or the control session changes. Turning HD off does not.
+    // Services without a revision can crash WirePlumber when HD keeps stereo, so
+    // remembering stays off until chosen. Each reconnect would repeat the crash.
+    property bool optedOut: false
+    readonly property bool remember: rememberChoice
+        ?? (rememberedHD ? !forgetting && api.revision >= forgetRevision : api.revision > 0 && !optedOut)
     onChoosingChanged: rememberChoice = null
     property bool forgetting: false
     property int forgetId: 0
     property int clearedThrough: 0
+    property int acceptedForget: 0
     property double forgetRevision: 0
     readonly property var rememberedHD: api.state.rememberedHD
-    onRememberedHDChanged: if (!rememberedHD) clearForget()
+    onRememberedHDChanged: {
+        if (!rememberedHD) clearForget()
+        // A mode saved after the opt-out, here or in another widget, ends it.
+        else if (!forgetting && (api.state.revision ?? 0) >= forgetRevision) optedOut = false
+    }
     visible: sides || phase !== "" || !!rememberedHD
         || (recording && api.ready && api.state.hdMic === null)
     onPhaseChanged: choosing = false
@@ -45,7 +57,7 @@ ColumnLayout {
 
     Connections {
         target: mic.api
-        function onPickerSessionChanged() { mic.clearForget(); mic.choosing = false; options.close() }
+        function onPickerSessionChanged() { mic.clearForget(); mic.optedOut = false; mic.choosing = false; options.close() }
     }
     onVisibleChanged: if (!visible) { choosing = false; options.close() }
     RowLayout {
@@ -176,12 +188,14 @@ ColumnLayout {
             objectName: "keepStereo"
             api: mic.api
             title: mic.api.translate("Enable HD and keep stereo")
+            target: String(mic.remember)
             onClicked: mic.start(mic.stereoMode)
         }
         SettingsButton {
             objectName: "plainHD"
             api: mic.api
             title: mic.api.translate("Enable HD without changes")
+            target: String(mic.remember)
             onClicked: mic.start(mic.plainMode)
         }
         SettingsButton {
@@ -197,9 +211,15 @@ ColumnLayout {
         choosing = false
         if (persist) {
             const previous = forgetId
-            forgetting = false
-            api.send("rememberHD", mode, done => {
-                if (done && previous === forgetId) clearForget()
+            const session = api.pickerSession
+            api.send("rememberHD", mode, (done, published) => {
+                // Without revisions, a Forget accepted meanwhile is the newer request.
+                const older = published ? published < forgetRevision : previous < acceptedForget
+                if (!done || session !== api.pickerSession || older) return
+                // A newer Forget still counts, but not the ones before this save.
+                if (previous === forgetId) optedOut = forgetting = false
+                clearedThrough = Math.max(clearedThrough, previous)
+                forgetRevision = 0
             })
         } else {
             forget("sessionHD", mode)
@@ -215,13 +235,18 @@ ColumnLayout {
     function forget(command, value) {
         const id = ++forgetId
         rememberChoice = null
-        forgetting = !!rememberedHD
+        optedOut = true
+        forgetting = true
         api.send(command, value, (done, published) => {
+            if (done) acceptedForget = Math.max(acceptedForget, id)
             if (id <= clearedThrough) return
             // A rejected retry cannot undo an accepted opt-out. Older services
             // reply without a revision, so wait for rememberedHD to clear.
-            if (done && rememberedHD) forgetRevision = Math.max(forgetRevision, published || Infinity)
-            if (id === forgetId) forgetting = false
+            if (done && (published || rememberedHD)) forgetRevision = Math.max(forgetRevision, published || Infinity)
+            if (id !== forgetId) return
+            forgetting = false
+            // Another widget may have saved a mode while this reply was on its way.
+            if (done && published && rememberedHD && api.revision > published) optedOut = false
         })
     }
     SettingsButton {

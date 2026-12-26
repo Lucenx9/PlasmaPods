@@ -15,7 +15,7 @@ use std::sync::{
 };
 use tokio::{
     sync::{Notify, mpsc, watch},
-    task::JoinHandle,
+    task::{JoinHandle, JoinSet},
     time::{Duration, timeout},
 };
 use zeroize::Zeroizing;
@@ -114,6 +114,8 @@ pub struct Microphone {
     shutdown_link: Option<Link>,
     reopening: Vec<Reopening>,
     postponed_reopen: Option<bluer::Address>,
+    /// Keeps the stereo output awake from START to STOP.
+    silence: JoinSet<()>,
     pub mute: Mute,
     /// Neither AirPod is worn. False until the AirPods report it.
     pub unworn: watch::Sender<bool>,
@@ -153,16 +155,17 @@ impl Drop for Worker {
 
 impl Worker {
     fn new(
+        pair: String,
         protect: Option<bluer::Address>,
         reusable: bool,
-        unworn: watch::Receiver<bool>,
-        mute: Mute,
+        microphone: &Microphone,
     ) -> Self {
         let (input, packets) = mpsc::channel(8);
         // The previous idle transition must be received before another START.
         let (tx, events) = mpsc::channel(1);
         let (notify, demand) = reusable.then(|| watch::channel(None)).unzip();
-        let capture = pipewire::Capture::new(notify, unworn, mute);
+        let (unworn, mute) = (microphone.unworn.subscribe(), microphone.mute.clone());
+        let capture = pipewire::Capture::new(pair, notify, unworn, mute);
         let task = tokio::spawn(async move {
             let result = pipewire::run(packets, tx.clone(), protect, capture).await;
             let phase = match result {
@@ -220,7 +223,8 @@ impl Microphone {
         self.phase.is_some_and(Phase::terminal)
     }
 
-    pub async fn set(&mut self, request: Request, link: Option<&Link>) -> Result<()> {
+    /// `pair` is the link and the name shown for its input. None if simulated.
+    pub async fn set(&mut self, request: Request, pair: Option<(&Link, &str)>) -> Result<()> {
         ensure!(self.phase.is_some(), "Command unavailable");
         if self.worker.is_none() {
             self.session_mode = match request {
@@ -228,7 +232,7 @@ impl Microphone {
                 _ => None,
             };
         }
-        let Some(link) = link else {
+        let Some((link, name)) = pair else {
             self.mute = Default::default();
             self.phase = Some(match request {
                 Request::Enable | Request::Session(_) => Phase::Active,
@@ -242,14 +246,14 @@ impl Microphone {
             self.phase = Some(Phase::Opening);
             self.shutdown_link = Some(link.clone());
             self.worker = Some(Worker::new(
+                name.to_owned(),
                 matches!(
                     request,
                     Request::KeepStereo | Request::Session(Mode::Stereo)
                 )
                 .then(|| link.device.address()),
                 self.session_mode.is_some(),
-                self.unworn.subscribe(),
-                self.mute.clone(),
+                self,
             ));
         }
         Ok(())
@@ -332,6 +336,7 @@ impl Microphone {
 
     async fn send_stop(&mut self, link: &impl Transport) {
         self.stop_sent = true;
+        self.silence = JoinSet::new();
         self.uncertain_stop = !matches!(
             timeout(Duration::from_millis(500), link.transmit(STOP)).await,
             Ok(Ok(()))
@@ -419,9 +424,25 @@ impl Microphone {
         ) {
             self.stop(link).await;
             self.phase = Some(Phase::Failed);
-        } else if let Some(started) = started {
+            return;
+        }
+        if let Some(started) = started {
             started.notify_one();
         }
+        if let Some(pair) = link.pair() {
+            self.play_silence(pair);
+        }
+    }
+
+    // Without A2DP packets for about two seconds the AirPods drop part of the
+    // microphone audio. docs/microphone.md has the evidence. A failure leaves
+    // capture running, and the next START tries again.
+    fn play_silence(&mut self, pair: bluer::Address) {
+        self.silence.spawn(async move {
+            if let Err(error) = audio::keep_stereo_awake(pair).await {
+                eprintln!("Could not keep playback awake for HD microphone: {error}");
+            }
+        });
     }
 
     pub async fn advance(&mut self, next: Phase, link: &impl Transport) {
@@ -847,3 +868,7 @@ mod tests {
 #[cfg(test)]
 #[path = "../tests/common/playback_reopen.rs"]
 mod playback_reopen;
+
+#[cfg(test)]
+#[path = "../tests/common/playback_awake.rs"]
+mod playback_awake;

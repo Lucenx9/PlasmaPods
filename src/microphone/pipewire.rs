@@ -21,7 +21,20 @@ use zeroize::{Zeroize, Zeroizing};
 type Events = mpsc::Sender<Phase>;
 type Packets = mpsc::Receiver<Packet>;
 
-fn source(reusable: bool) -> Result<Child> {
+// The stable node name lets WirePlumber find the input again if the user made it
+// the default. The label starts with the pair's name, which can be any text. SPA-JSON
+// reads a quoted JSON string, but some versions reject control characters in it.
+fn properties(pair: &str) -> String {
+    let pair: String = pair.chars().filter(|c| !c.is_control()).take(64).collect();
+    let label = serde_json::Value::from(format!("{} (PlasmaPods HD)", pair.trim()).trim_start());
+    format!(
+        "{{ media.class = Audio/Source node.virtual = true node.name = PlasmaPods_HD
+          node.description = {label} node.link-group = PlasmaPods_HD priority.session = 1
+          adapter.auto-port-config = {{ mode = dsp monitor = false position = preserve }} }}"
+    )
+}
+
+fn source(reusable: bool, pair: &str) -> Result<Child> {
     // pw-cat uses fread on stdin. Disable read-ahead so queued PCM can be
     // discarded on pause without recreating the app's selected source.
     let mut command = if reusable {
@@ -44,9 +57,7 @@ fn source(reusable: bool) -> Result<Child> {
             "--latency=20ms",
             "--target=0",
             "-P",
-            r#"{ media.class = Audio/Source node.virtual = true node.name = PlasmaPods_HD
-              node.description = "PlasmaPods HD" node.link-group = PlasmaPods_HD priority.session = 1
-              adapter.auto-port-config = { mode = dsp monitor = false position = preserve } }"#,
+            &properties(pair),
             "-",
         ])
         .env("LC_ALL", "C")
@@ -147,7 +158,7 @@ async fn serve(
     ready: Phase,
     mut capture: Capture,
 ) -> Result<Phase> {
-    let mut pw = source(capture.demand.is_some()).context("pw-cat unavailable")?;
+    let mut pw = source(capture.demand.is_some(), &capture.pair).context("pw-cat unavailable")?;
     let mut lines = BufReader::new(pw.stderr.take().context("Missing events")?).lines();
     let mut output = pw.stdin.take().context("Missing source")?;
     // Only the state of this child counts. Fail closed on unknown output formats.
@@ -269,6 +280,7 @@ async fn wait_for_consumer(
 }
 
 pub struct Capture {
+    pair: String,
     demand: Option<watch::Sender<Demand>>,
     unworn: watch::Receiver<bool>,
     mute: Mute,
@@ -278,11 +290,13 @@ pub struct Capture {
 impl Capture {
     /// Without a demand channel the source serves a single call.
     pub fn new(
+        pair: String,
         demand: Option<watch::Sender<Demand>>,
         unworn: watch::Receiver<bool>,
         mute: Mute,
     ) -> Self {
         Self {
+            pair,
             demand,
             unworn,
             mute,
@@ -574,6 +588,31 @@ mod tests {
 
     mod microphone_gap;
 
+    const NAME: &str = r#"Ada's "Pods" { a = \ }"#;
+    // The label drops control characters, which PipeWire can reject, and extra length.
+    const LABEL: &str = r#"Ada's "Pods" { a = \ } (PlasmaPods HD)"#;
+
+    #[test]
+    fn the_input_is_labelled_with_the_quoted_pair_name() {
+        let properties = properties(&format!("{NAME}\u{7f}\n\0"));
+        let label = properties.split_once("node.description = ").unwrap().1;
+        let mut values = serde_json::Deserializer::from_str(label).into_iter::<String>();
+        assert_eq!(values.next().unwrap().unwrap(), LABEL);
+        // BlueZ accepts a name made only of spaces.
+        for (name, label) in [
+            (" \n", "(PlasmaPods HD)"),
+            (" Buds ", "Buds (PlasmaPods HD)"),
+        ] {
+            let properties = super::properties(name);
+            assert!(
+                properties.contains(&format!("description = \"{label}\"")),
+                "{properties}"
+            );
+        }
+        assert!(super::properties(&"é".repeat(200_000)).len() < 1000);
+        assert!(properties.contains("node.name = PlasmaPods_HD\n"));
+    }
+
     #[tokio::test]
     async fn pipewire_faults_are_not_normal_client_exits() {
         let transitions = b"stream state changed connecting -> paused\nstream state changed paused -> error\nstream state changed paused -> streaming\n";
@@ -848,7 +887,12 @@ mod tests {
 
     // The AirPods never report that neither one is worn.
     fn worn(demand: Option<watch::Sender<Demand>>) -> Capture {
-        Capture::new(demand, watch::channel(false).1, Mute::default())
+        Capture::new(
+            NAME.into(),
+            demand,
+            watch::channel(false).1,
+            Mute::default(),
+        )
     }
 
     async fn lab() -> Result<zbus::Connection> {
@@ -873,6 +917,11 @@ mod tests {
         let (events, mut rx) = mpsc::channel(4);
         let worker = tokio::spawn(run(packets, events, None, worn(None)));
         assert_eq!(rx.recv().await, Some(Phase::Ready));
+        let nodes = Command::new("pw-dump").output().await?;
+        let nodes: Vec<serde_json::Value> = serde_json::from_slice(&nodes.stdout)?;
+        let mut nodes = nodes.iter().map(|node| &node["info"]["props"]);
+        let source = nodes.find(|props| props["node.name"] == "PlasmaPods_HD");
+        assert_eq!(source.unwrap()["node.description"], LABEL);
         assert!(
             timeout(Duration::from_millis(100), rx.recv())
                 .await
