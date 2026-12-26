@@ -56,10 +56,37 @@ impl Input {
         self.requested.load(Ordering::Relaxed)
     }
 
+    fn read(&self, pcm: &mut [u8], padded: &Cell<bool>) -> bool {
+        let n = match rustix::io::read(&self.reader, &mut *pcm) {
+            Ok(n) => n,
+            Err(rustix::io::Errno::AGAIN | rustix::io::Errno::INTR) => 0,
+            Err(_) => return false,
+        };
+        // Only this loop knows where the callback inserted silence.
+        // Fade in place without keeping any samples across recordings.
+        let short = n < pcm.len();
+        let samples = pcm[..n].as_chunks_mut::<2>().0;
+        if padded.replace(short) {
+            fade(samples.iter_mut());
+        }
+        if short {
+            fade(samples.iter_mut().rev());
+        }
+        true
+    }
+
     // One acknowledgement per recording, after the previous pipe data
     // has been discarded. A rapid pause and reopen can outrun the worker.
     pub fn opened(&self) {
         self.opened.fetch_add(1, Ordering::Release);
+    }
+}
+
+fn fade<'a>(samples: impl ExactSizeIterator<Item = &'a mut [u8; 2]>) {
+    let length = samples.len().clamp(2, super::playout::FADE);
+    for (i, bytes) in samples.take(length).enumerate() {
+        let sample = i32::from(i16::from_le_bytes(*bytes));
+        *bytes = ((sample * i as i32 / (length as i32 - 1)) as i16).to_le_bytes();
     }
 }
 
@@ -68,6 +95,7 @@ struct Callbacks {
     stream: Cell<Handle>,
     states: Cell<Option<mpsc::Sender<State>>>,
     recording: Cell<u64>,
+    padded: Cell<bool>,
     input: Option<Arc<Input>>,
 }
 
@@ -90,10 +118,7 @@ impl Callbacks {
         if input.opened.load(Ordering::Acquire) != self.recording.get() {
             return true;
         }
-        match rustix::io::read(&input.reader, pcm) {
-            Ok(_) | Err(rustix::io::Errno::AGAIN | rustix::io::Errno::INTR) => true,
-            Err(_) => false,
-        }
+        input.read(pcm, &self.padded)
     }
 }
 
@@ -248,6 +273,7 @@ impl Stream {
                 stream: Cell::new(ptr::null_mut()),
                 states: Cell::new(Some(tx)),
                 recording: Cell::new(0),
+                padded: Cell::new(false),
                 input,
             }));
             let owner = Self {
@@ -337,6 +363,56 @@ mod tests {
         // Once the callback has padded a short read, never replay the tail.
         let silence = audio.next(0, late + Duration::from_millis(110)).unwrap();
         assert!(silence.iter().all(|&b| b == 0));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_short_read_fades_into_padding_and_back_into_voice() -> Result<()> {
+        use tokio::io::AsyncWriteExt;
+        let (mut output, input) = Input::pipe()?;
+        let padded = Cell::new(false);
+        let voice = [20; BLOCK];
+        output.write_all(&voice).await?;
+        let mut cycle = [0; 10922];
+        assert!(input.read(&mut cycle, &padded));
+        assert_eq!(&cycle[..2], &voice[..2]);
+        assert!(cycle[BLOCK..].iter().all(|&b| b == 0));
+        assert_eq!(&cycle[BLOCK - 2..BLOCK], &[0, 0], "edge into padding");
+
+        output.write_all(&voice).await?;
+        let mut resumed = [0; BLOCK];
+        assert!(input.read(&mut resumed, &padded));
+        assert_eq!(resumed[..2], [0, 0], "edge after padding");
+        assert_eq!(resumed[BLOCK / 2..], voice[BLOCK / 2..]);
+        // 5140 amplitude units over the 127 steps in a 2 ms fade.
+        for pcm in [&cycle[..], &resumed[..]] {
+            for pair in pcm.as_chunks::<2>().0.windows(2) {
+                let [a, b] = [pair[0], pair[1]].map(i16::from_le_bytes);
+                assert!(a.abs_diff(b) <= 41, "jump from {a} to {b}");
+            }
+        }
+        output.write_all(&voice).await?;
+        assert!(input.read(&mut resumed, &padded));
+        assert_eq!(resumed, voice);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_empty_read_fades_the_next_short_buffer() -> Result<()> {
+        use tokio::io::AsyncWriteExt;
+        let (mut output, input) = Input::pipe()?;
+        let padded = Cell::new(false);
+        let mut cycle = [0; 64];
+        assert!(input.read(&mut cycle, &padded));
+        output.write_all(&[20; 64]).await?;
+        assert!(input.read(&mut cycle, &padded));
+        assert_eq!(cycle[..2], [0, 0]);
+        assert_eq!(cycle[62..], [20, 20]);
+
+        cycle.fill(0);
+        output.write_all(&[20; 2]).await?;
+        assert!(input.read(&mut cycle, &padded));
+        assert_eq!(cycle, [0; 64]);
         Ok(())
     }
 }
