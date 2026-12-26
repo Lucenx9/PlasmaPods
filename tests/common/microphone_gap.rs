@@ -1,3 +1,5 @@
+mod recording;
+
 use super::*;
 use crate::microphone::{Microphone, Mode, START, STOP, Worker, tests::Radio};
 
@@ -275,93 +277,6 @@ async fn no_audio_at_startup() -> Result<()> {
     assert_eq!(state["hdMicError"], "noAudio");
     mic.available(&radio, false).await?;
     assert!(serde_json::to_value(&mic)?.get("hdMicError").is_none());
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires scripts/mic-lab's isolated PipeWire"]
-async fn same_reader_gets_voice_after_a_radio_gap() -> Result<()> {
-    let _bus = lab().await?;
-    let (input, packets) = mpsc::channel(8);
-    let (events, mut phases) = mpsc::channel(1);
-    let (demand, requested) = watch::channel(None);
-    let worker = tokio::spawn(run(packets, events, None, worn(Some(demand))));
-    assert_eq!(phases.recv().await, Some(Phase::Ready));
-    let mut reader = consumer(48000).await?;
-    assert_eq!(phases.recv().await, Some(Phase::Starting));
-    requested.borrow().as_ref().unwrap().notify_one();
-    let mut out = reader.stdout.take().unwrap();
-    let recording = tokio::spawn(async move {
-        let mut pcm = Vec::new();
-        out.read_to_end(&mut pcm).await.map(|_| pcm)
-    });
-
-    // Prime the decoder with silence so only the resumed stream can supply the tone.
-    stream(input.clone(), 40).await?;
-    assert_eq!(phases.recv().await, Some(Phase::Active));
-    sleep(Duration::from_millis(1200)).await;
-    if worker.is_finished() {
-        worker.await??;
-        anyhow::bail!("Source closed during the gap");
-    }
-    // The continuous audio tests exercise packet jitter separately.
-    send_tone(&input, 0, 0).await?;
-    assert!(requested.borrow().is_some());
-    assert_eq!(phases.try_recv(), Err(mpsc::error::TryRecvError::Empty));
-
-    // A longer loss requests audio twice more. A permanent one must still
-    // close the source while the app is listening.
-    for _ in 0..2 {
-        for phase in [Phase::Ready, Phase::Starting] {
-            let next = timeout(Duration::from_secs(4), phases.recv()).await?;
-            assert_eq!(next, Some(phase));
-        }
-        requested.borrow().as_ref().unwrap().notify_one();
-    }
-    let end = timeout(Duration::from_secs(4), worker).await???;
-    assert_eq!(end, Phase::NoAudio);
-    reader.kill().await?;
-    check_tone(&recording.await??, 48000)
-}
-
-#[tokio::test]
-#[ignore = "requires scripts/mic-lab's isolated PipeWire"]
-async fn a_mute_sends_silence_until_it_ends() -> Result<()> {
-    let _bus = lab().await?;
-    let (input, packets) = mpsc::channel(8);
-    let (events, mut phases) = mpsc::channel(1);
-    let (demand, requested) = watch::channel(None);
-    let mic = Microphone::default();
-    let mute = mic.mute.clone();
-    let capture = Capture::new("AirPods".into(), Some(demand), &mic);
-    let worker = tokio::spawn(run(packets, events, None, capture));
-    assert_eq!(phases.recv().await, Some(Phase::Ready));
-    let mut reader = consumer(48000).await?;
-    assert_eq!(phases.recv().await, Some(Phase::Starting));
-    requested.borrow().as_ref().unwrap().notify_one();
-    let mut out = reader.stdout.take().unwrap();
-    let (heard, mut peaks) = mpsc::unbounded_channel();
-    let recording = tokio::spawn(async move {
-        let mut pcm = [0; 1024];
-        while out.read_exact(&mut pcm).await.is_ok() {
-            let samples = pcm
-                .chunks_exact(2)
-                .map(|s| i16::from_le_bytes([s[0], s[1]]));
-            let _ = heard.send(samples.map(i16::unsigned_abs).max().unwrap());
-        }
-    });
-    for muted in [true, false, true] {
-        mute.set(muted);
-        send_tone(&input, 0, mute.changes()).await?;
-        // Let the buffer drain before judging this part of the recording.
-        sleep(Duration::from_millis(400)).await;
-        let heard: Vec<_> = std::iter::from_fn(|| peaks.try_recv().ok()).collect();
-        let loudest = *heard.iter().max().expect("the app got no samples");
-        assert_eq!(loudest < 100, muted, "peak {loudest}");
-    }
-    worker.abort();
-    reader.kill().await?;
-    recording.await?;
     Ok(())
 }
 

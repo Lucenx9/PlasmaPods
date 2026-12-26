@@ -5,7 +5,7 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-use super::{BLOCK, CADENCE, Tag, mute};
+use super::{BLOCK, Block, CADENCE, Tag, mute};
 
 // At 48 kHz pw-cat 1.4.2 requested 1444 bytes for its first 512 frames.
 // Leave space for this silence alongside six packets after a delayed start.
@@ -28,7 +28,7 @@ type Pcm = Zeroizing<Vec<u8>>;
 struct Frame {
     pcm: Pcm,
     join: bool,
-    repeat: bool,
+    replacement: bool,
 }
 
 pub(super) struct Playout {
@@ -106,8 +106,7 @@ impl Playout {
         }
     }
 
-    /// Takes a block and what its unit was tagged with. Returns false for a repeat that
-    /// was left out.
+    /// Returns false for a block left out to protect the next voice samples.
     pub(super) fn push_decoded(
         &mut self,
         (pcm, tag): (&[u8; BLOCK], Tag),
@@ -118,14 +117,21 @@ impl Playout {
         let quiet = mute::silences(self.mute, tag.mute);
         self.join_next |= quiet != std::mem::replace(&mut self.quiet, quiet);
         let pcm = if quiet { &[0; BLOCK] } else { pcm };
-        if tag.repeat {
-            return self.push_repeat(pcm, waiting, now);
+        match tag.kind {
+            Block::Repeat => self.push_repeat(pcm, waiting, now),
+            // Preserve a damaged block's timing unless the app already heard
+            // silence for the gap. A full buffer can evict it for real voice.
+            Block::Damaged if self.resume_left.is_some() => false,
+            kind => self.enqueue((pcm, kind), waiting, now),
         }
-        self.push(pcm, waiting, now);
-        true
     }
 
+    #[cfg(test)]
     pub(super) fn push(&mut self, pcm: &[u8; BLOCK], waiting: u64, now: Instant) {
+        self.enqueue((pcm, Block::Decoded), waiting, now);
+    }
+
+    fn enqueue(&mut self, (pcm, kind): (&[u8; BLOCK], Block), waiting: u64, now: Instant) -> bool {
         if self.playing {
             let interval = now - self.last;
             self.clock
@@ -139,9 +145,9 @@ impl Playout {
         self.last = now;
         self.silent = 0;
         let depth = waiting + (self.pending.len() + 1) as u64 * BLOCK as u64;
-        if !self.make_room(depth) || self.resume_left == Some(0) {
+        if self.resume_left == Some(0) || !self.make_room(depth) {
             self.join_next = true;
-            return;
+            return false;
         }
         self.first.get_or_insert(now);
         // Only decoded voice uses the three-packet allowance after a gap.
@@ -151,8 +157,9 @@ impl Playout {
         self.pending.push_back(Frame {
             pcm: Zeroizing::new(pcm.to_vec()),
             join: std::mem::take(&mut self.join_next),
-            repeat: false,
+            replacement: kind != Block::Decoded,
         });
+        true
     }
 
     /// Voice still waiting when the mute changes plays as silence.
@@ -174,13 +181,13 @@ impl Playout {
         } else {
             CAPACITY
         };
-        depth <= capacity || self.drop_repeat()
+        depth <= capacity || self.drop_replacement()
     }
 
     // Repeats already played or in the pipe can stay: the buffer
     // is no fuller than if the lost units had arrived.
-    fn drop_repeat(&mut self) -> bool {
-        let Some(at) = self.pending.iter().rposition(|frame| frame.repeat) else {
+    fn drop_replacement(&mut self) -> bool {
+        let Some(at) = self.pending.iter().rposition(|frame| frame.replacement) else {
             return false;
         };
         self.pending.remove(at);
@@ -196,16 +203,12 @@ impl Playout {
         let queued = waiting as usize / BLOCK + self.pending.len();
         let steady = self.playing && self.resume_left.is_none() && queued < PRIME;
         let accepted = steady && self.silent == 0;
-        if accepted {
-            self.push(pcm, waiting, now);
-            if let Some(frame) = self.pending.back_mut() {
-                frame.repeat = true;
-            }
-        } else {
+        if !accepted {
             self.silent = self.silent.saturating_sub(1);
             self.join_next = true;
+            return false;
         }
-        accepted
+        self.enqueue((pcm, Block::Repeat), waiting, now)
     }
 
     pub(super) fn next(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
@@ -665,7 +668,14 @@ mod tests {
         let start = Instant::now();
         let mut audio = Playout::new(start);
         let push = |audio: &mut Playout, mute, repeat| {
-            let tag = Tag { repeat, mute };
+            let tag = Tag {
+                kind: if repeat {
+                    Block::Repeat
+                } else {
+                    Block::Decoded
+                },
+                mute,
+            };
             assert!(audio.push_decoded((&[64; BLOCK], tag), 0, start));
         };
         let silent = |audio: &mut Playout| {

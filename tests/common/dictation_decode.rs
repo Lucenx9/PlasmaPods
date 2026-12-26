@@ -457,7 +457,7 @@ fn dictation_keeps_a_delayed_second_of_opus_after_a_stall() -> Result<()> {
     let mut playout = Playout::for_dictation(now, now - Duration::from_secs(2));
     playout.steady(now);
     let tag = Tag {
-        repeat: false,
+        kind: super::super::Block::Decoded,
         mute: 0,
     };
     voice.accept(&audio(0, 6, TONE), 0, |pcm| {

@@ -276,6 +276,7 @@ async fn select_input(id: String, events: Events) {
 
 pub struct Capture {
     pair: String,
+    link: Option<crate::bluetooth::Link>,
     instance: Option<String>,
     dictation: Option<(bluer::Address, String)>,
     reader: (Instant, u64),
@@ -312,6 +313,7 @@ impl Capture {
             .map(|link| (link.device.address(), next_id()));
         Self {
             pair,
+            link: microphone.link(),
             instance,
             dictation,
             reader: (Instant::now(), microphone.mute.changes()),
@@ -496,7 +498,7 @@ async fn next_packet(
     capture: &Capture,
     first: bool,
 ) -> Result<Option<Packet>> {
-    let mut deadline = tokio::time::Instant::now() + PCM_TIMEOUT;
+    let deadline = tokio::time::Instant::now() + PCM_TIMEOUT;
     let reusable = capture.demand.is_some();
     let limit = if reusable { START_TIMEOUT } else { PCM_TIMEOUT };
     if first
@@ -509,9 +511,31 @@ async fn next_packet(
         }
         return Ok(None);
     }
-    if first && reusable {
-        deadline = tokio::time::Instant::now() + FIRST_AUDIO;
+    match (reusable, first) {
+        (false, _) => receive_until(packets, deadline).await,
+        (true, true) => receive_until(packets, tokio::time::Instant::now() + FIRST_AUDIO).await,
+        (true, false) => running_packet(packets, capture, deadline).await,
     }
+}
+
+// A media action can occupy the session for two seconds while packets
+// accumulate in the socket. Allow the original deadline for that backlog.
+async fn running_packet(
+    packets: &mut Packets,
+    capture: &Capture,
+    deadline: tokio::time::Instant,
+) -> Result<Option<Packet>> {
+    let packet = receive_until(packets, tokio::time::Instant::now() + UPLINK_STALL).await?;
+    if packet.is_some() || capture.link.as_ref().is_none_or(|link| link.drained()) {
+        return Ok(packet);
+    }
+    receive_until(packets, deadline).await
+}
+
+async fn receive_until(
+    packets: &mut Packets,
+    deadline: tokio::time::Instant,
+) -> Result<Option<Packet>> {
     match tokio::time::timeout_at(deadline, packets.recv()).await {
         Ok(packet) => packet.context("Microphone closed").map(Some),
         Err(_) => Ok(None),
@@ -552,12 +576,12 @@ pub(super) async fn request_stream(
 
 const BLOCK: usize = 960; // 480 mono samples at 64 kHz
 const CADENCE: Duration = Duration::from_micros(7500);
-// A reusable input gets three attempts. Only the first packet after
-// sending START has this short wait. Legacy single calls keep three seconds.
+// A reusable input gets three attempts, including a stalled stream.
 const RETRIES: u8 = 2;
 // The session can spend two seconds waiting for the player before reading audio.
 const FIRST_AUDIO: Duration = Duration::from_millis(2500);
-// A radio gap can outlast a second while PipeWire is still consuming silence.
+const UPLINK_STALL: Duration = Duration::from_secs(1);
+// Legacy single calls and dictation keep their original timeout.
 const PCM_TIMEOUT: Duration = Duration::from_secs(3);
 // Allow for both two-second pactl calls and START.
 const START_TIMEOUT: Duration = Duration::from_secs(6);
@@ -624,17 +648,27 @@ fn pcm(frame: rusty_aac::DecodedAudio) -> Result<Zeroizing<[u8; BLOCK]>> {
     Ok(pcm)
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Block {
+    Decoded,
+    Repeat,
+    Damaged,
+}
+
 #[derive(Clone, Copy)]
 struct Tag {
-    repeat: bool,
+    kind: Block,
     mute: u64,
 }
+
+// Cover two four-unit packets (60 ms), as for gaps in the timeline.
+const MAX_DAMAGED: u8 = 8;
 
 struct Voice {
     decoder: Decoder,
     losses: Losses,
     mute: u64,
-    can_conceal: bool,
+    conceal_left: u8,
 }
 
 impl Voice {
@@ -643,7 +677,7 @@ impl Voice {
             decoder: decoder_for_voice()?,
             losses: Losses::default(),
             mute: 0,
-            can_conceal: false,
+            conceal_left: 0,
         })
     }
 
@@ -658,29 +692,29 @@ impl Voice {
     fn reset_decoder(&mut self) -> Result<()> {
         self.decoder = decoder_for_voice()?;
         self.losses.forget();
-        self.can_conceal = false;
         Ok(())
     }
 
-    fn decode(&mut self, unit: &[u8], repeat: bool) -> Result<Zeroizing<[u8; BLOCK]>> {
+    fn decode(&mut self, unit: &[u8], repeat: bool) -> Result<(Zeroizing<[u8; BLOCK]>, Block)> {
         let frame = match self.decoder.decode(unit, None) {
             Ok(frame) => frame,
-            Err(rusty_aac::Error::InvalidData(_)) if self.can_conceal && !repeat => {
+            Err(rusty_aac::Error::InvalidData(_)) if self.conceal_left > 0 && !repeat => {
                 // Keep one block of timing. The damaged unit may already be
                 // saved as the replacement for the next gap.
                 self.reset_decoder()?;
-                return Ok(Zeroizing::new([0; BLOCK]));
+                self.conceal_left -= 1;
+                return Ok((Zeroizing::new([0; BLOCK]), Block::Damaged));
             }
             Err(error) => return Err(error).context("Malformed audio"),
         };
         let pcm = pcm(frame)?;
         if repeat {
             self.losses.repeats += 1;
-        } else {
-            self.losses.units += 1;
-            self.can_conceal = true;
+            return Ok((pcm, Block::Repeat));
         }
-        Ok(pcm)
+        self.losses.units += 1;
+        self.conceal_left = MAX_DAMAGED;
+        Ok((pcm, Block::Decoded))
     }
 
     fn visit(&mut self, packet: &Packet, mut send: impl FnMut(&[u8; BLOCK], Tag)) -> Result<()> {
@@ -689,6 +723,7 @@ impl Voice {
             // AAC-ELD combines three previous blocks with the current one.
             // Neither that history nor a loss replacement may cross a mute.
             self.reset_decoder()?;
+            self.conceal_left = 0;
             self.mute = mute;
         }
         let units = framing::units(&packet.audio).context("Malformed audio")?;
@@ -696,8 +731,8 @@ impl Voice {
         let repeats = std::iter::repeat_n((last.as_slice(), true), times);
         let received = units.into_iter().map(|(_, unit)| (unit, false));
         for (unit, repeat) in repeats.chain(received) {
-            let pcm = self.decode(unit, repeat)?;
-            send(&pcm, Tag { repeat, mute });
+            let (pcm, kind) = self.decode(unit, repeat)?;
+            send(&pcm, Tag { kind, mute });
         }
         Ok(())
     }
@@ -786,11 +821,15 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn only_reusable_starts_get_a_shorter_radio_deadline() -> Result<()> {
+    async fn only_running_reusable_streams_time_out_after_one_second() -> Result<()> {
         let (_input, mut packets) = mpsc::channel(1);
         let (events, mut phases) = mpsc::channel(1);
-        for (reusable, first, ms) in [(true, true, 2500), (true, false, 3000), (false, true, 3000)]
-        {
+        for (reusable, first, ms) in [
+            (true, true, 2500),
+            (false, true, 3000),
+            (false, false, 3000),
+            (true, false, 1000),
+        ] {
             let (demand, request) = watch::channel(None);
             let capture = worn(reusable.then_some(demand));
             let before = tokio::time::Instant::now();
@@ -1121,7 +1160,7 @@ mod tests {
         reader.kill().await?;
         assert_eq!(rx.recv().await, Some(Phase::Ready));
         assert!(requested.borrow().is_none());
-        // The second app leaves during a gap longer than the old PCM timeout.
+        // The second app leaves while STOP settles after a running stream stalls.
         for frames in [400, 40] {
             let mut reader = consumer(64000).await?;
             assert_eq!(rx.recv().await, Some(Phase::Starting));
@@ -1131,8 +1170,9 @@ mod tests {
             capture(&mut reader).await?;
             if frames == 40 {
                 (&mut feed).await?;
-                sleep(Duration::from_millis(1200)).await;
-                assert!(requested.borrow().is_some());
+                let idle = timeout(Duration::from_millis(1800), rx.recv()).await?;
+                assert_eq!(idle, Some(Phase::Ready));
+                assert!(requested.borrow().is_none());
             }
             reader.kill().await?;
             let idle = timeout(Duration::from_secs(1), rx.recv()).await?;
@@ -1140,6 +1180,11 @@ mod tests {
             assert!(requested.borrow().is_none());
             feed.abort();
         }
+        assert!(
+            timeout(Duration::from_millis(1200), rx.recv())
+                .await
+                .is_err()
+        );
         suspend(&bus).await?;
         timeout(Duration::from_secs(2), worker).await???;
         Ok(())
