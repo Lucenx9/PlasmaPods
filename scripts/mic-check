@@ -29,8 +29,8 @@ if [[ -S /run/pipewire/pipewire-0 ]]; then
 fi
 
 base=(cargo timeout pipewire dbus-run-session dbus-daemon)
-audio=(ffmpeg stdbuf pw-cat)
-if installed "capture and stereo playback" "${base[@]}" "${audio[@]}" pw-link pw-dump jq; then
+audio=(stdbuf pw-cat)
+if installed "capture and stereo playback" "${base[@]}" "${audio[@]}" ffmpeg pw-link pw-dump jq; then
     lab "capture and stereo playback" ./scripts/mic-lab
 fi
 if installed "autoswitch policy" "${base[@]}" python3 flock wireplumber wpctl; then

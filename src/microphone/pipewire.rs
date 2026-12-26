@@ -9,14 +9,15 @@ use super::{
 use anyhow::{Context, Result, bail, ensure};
 use losses::Losses;
 use playout::Playout;
+use rusty_aac::decode::Decoder;
 use std::{process::Stdio, sync::Arc, time::Instant};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, Command},
     sync::{Notify, mpsc, watch},
     time::{Duration, timeout},
 };
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 type Events = mpsc::Sender<Phase>;
 type Packets = mpsc::Receiver<Packet>;
@@ -64,43 +65,6 @@ fn source(reusable: bool, pair: &str) -> Result<Child> {
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .stdout(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()?)
-}
-
-fn decoder() -> Result<Child> {
-    Ok(Command::new("ffmpeg")
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-xerror",
-            "-protocol_whitelist",
-            "pipe",
-            "-f",
-            "flv",
-            "-probesize",
-            "32",
-            "-analyzeduration",
-            "1",
-            "-i",
-            "pipe:0",
-            "-map",
-            "0:a:0",
-            "-af",
-            "asetrate=64000",
-            "-ac",
-            "1",
-            "-f",
-            "s16le",
-            "-flush_packets",
-            "1",
-            "pipe:1",
-        ])
-        .env_remove("FFREPORT")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()?)
 }
@@ -341,114 +305,91 @@ async fn transfer(
     events: &Events,
     capture: &mut Capture,
 ) -> Result<Phase> {
-    let mut ff = decoder().context("FFmpeg unavailable")?;
-    let input = ff.stdin.take().context("No decoder input")?;
-    let mut pcm = ff.stdout.take().context("No decoder output")?;
-    let mut units_sent = None;
-    let mut decoded = false;
-    let mut start = capture.demand.as_ref().map(|_| Arc::<Notify>::default());
-    let request = capture.demand.as_ref().zip(start.clone());
-    let unworn = capture.unworn.clone();
-    // The decoder returns one block for each unit, in order.
-    let (tagged, mut tags) = mpsc::unbounded_channel();
-    let pump = async {
-        let mut block = Zeroizing::new([0; BLOCK]);
-        let mut playout = Playout::new(Instant::now());
-        let mut admitted = Instant::now();
-        let mut tick = tokio::time::interval(CADENCE);
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            {
-                let next = read_block(&mut pcm, &mut block[..], start.take(), &unworn);
-                tokio::pin!(next);
-                loop {
-                    tokio::select! {
-                        biased;
-                        result = &mut next => {
-                            let Some(read) = result else {
-                                return Ok(Phase::NoAudio);
-                            };
-                            read.context("Decoder stopped")?;
-                            break;
-                        }
-                        _ = tick.tick() => {
-                            playout.set_mute(capture.mute.changes());
-                            drain(output, &mut playout, &mut admitted).await?;
-                        }
+    let mut voice = Voice::new()?;
+    let mut playout = Playout::new(Instant::now());
+    let mut admitted = Instant::now();
+    let mut tick = tokio::time::interval(CADENCE);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        let first = voice.losses.units == 0;
+        let packet = {
+            let next = next_packet(packets, events, capture, first);
+            tokio::pin!(next);
+            loop {
+                tokio::select! {
+                    biased;
+                    result = &mut next => break result?,
+                    _ = tick.tick() => {
+                        playout.set_mute(capture.mute.changes());
+                        drain(output, &mut playout, &mut admitted).await?;
                     }
                 }
             }
-            let first = !std::mem::replace(&mut decoded, true);
-            let (waiting, now) = (queued(output)?, Instant::now());
-            playout.set_mute(capture.mute.changes());
-            let tag = tags.try_recv().unwrap_or(Tag::UNKNOWN);
-            if !playout.push_decoded((&block, tag), waiting, now) {
-                // Do not add silence before the voice that follows.
-                continue;
-            }
-            drain(output, &mut playout, &mut admitted).await?;
-            if first {
-                capture.can_retry = true;
-                events.send(Phase::Active).await?;
-            }
-        }
-    };
-    let feed = async {
-        let input = prepare(input, packets, events, request).await?;
-        send_frames(input, packets, &tagged, units_sent.insert(0)).await
-    };
-    let result = tokio::select! {
-        result = pump => result,
-        result = feed => result.map(|()| Phase::Off),
-    };
-    // Silence after a removal is not a failure to diagnose.
-    if !matches!(result, Ok(Phase::NoAudio)) || !capture.removed() {
-        report_startup(&result, units_sent, decoded);
-    }
-    result
-}
-
-// None without audio in time, or if both AirPods come out before START.
-async fn read_block(
-    pcm: &mut (impl tokio::io::AsyncRead + Unpin),
-    block: &mut [u8],
-    start: Option<Arc<Notify>>,
-    unworn: &watch::Receiver<bool>,
-) -> Option<std::io::Result<usize>> {
-    let read = pcm.read_exact(block);
-    tokio::pin!(read);
-    if let Some(started) = start {
-        let mut unworn = unworn.clone();
-        let wait = async {
-            tokio::select! {
-                biased;
-                result = &mut read => Some(Some(result)),
-                () = started.notified() => None,
-                Ok(()) = unworn.changed() => Some(None),
-            }
         };
-        match timeout(START_TIMEOUT, wait).await {
-            Ok(Some(result)) => return result,
-            Ok(None) => {}
-            Err(_) => return None,
+        let Some(packet) = packet else {
+            voice.report_timeout(capture.removed());
+            return Ok(Phase::NoAudio);
+        };
+        let waiting = queued(output)?;
+        playout.set_mute(capture.mute.changes());
+        voice.visit(&packet, |decoder, unit, tag| {
+            let pcm = decode(decoder, unit)?;
+            playout.push_decoded((&pcm, tag), waiting, Instant::now());
+            Ok(())
+        })?;
+        playout.set_mute(capture.mute.changes());
+        drain(output, &mut playout, &mut admitted).await?;
+        if first {
+            capture.can_retry = true;
+            events.send(Phase::Active).await?;
         }
     }
-    timeout(PCM_TIMEOUT, read).await.ok()
 }
 
-fn report_startup(result: &Result<Phase>, units_sent: Option<u64>, decoded: bool) {
-    let first = if decoded { "yes" } else { "no" };
-    match (result, units_sent) {
-        (Ok(Phase::NoAudio), None) => {
-            eprintln!("HD microphone: Decoder startup timeout (first PCM=no)")
+// The first packet waits for START. Keep the setup deadline separate from
+// the radio deadline on reusable inputs. A removal cancels a queued request.
+async fn next_packet(
+    packets: &mut Packets,
+    events: &Events,
+    capture: &Capture,
+    first: bool,
+) -> Result<Option<Packet>> {
+    let mut deadline = tokio::time::Instant::now() + PCM_TIMEOUT;
+    if first {
+        let reusable = capture.demand.is_some();
+        let limit = if reusable { START_TIMEOUT } else { PCM_TIMEOUT };
+        if !timeout(limit, start(packets, events, capture))
+            .await
+            .unwrap_or(Ok(false))?
+        {
+            return Ok(None);
         }
-        (Ok(Phase::NoAudio), Some(n)) => {
-            eprintln!("HD microphone: PCM timeout (AAC units sent={n}, first PCM={first})")
+        if reusable {
+            deadline = tokio::time::Instant::now() + PCM_TIMEOUT;
         }
-        (Err(_), Some(n)) if !decoded => {
-            eprintln!("HD microphone startup: AAC units sent={n}, first PCM=no")
-        }
-        _ => {}
+    }
+    match tokio::time::timeout_at(deadline, packets.recv()).await {
+        Ok(packet) => packet.context("Microphone closed").map(Some),
+        Err(_) => Ok(None),
+    }
+}
+
+async fn start(packets: &mut Packets, events: &Events, capture: &Capture) -> Result<bool> {
+    let slot = events.reserve().await?;
+    // Only packets received for this START may reach the next reader.
+    while packets.try_recv().is_ok() {}
+    let Some(demand) = &capture.demand else {
+        slot.send(Phase::Starting);
+        return Ok(true);
+    };
+    let started = Arc::<Notify>::default();
+    demand.send_replace(Some(started.clone()));
+    slot.send(Phase::Starting);
+    let mut unworn = capture.unworn.clone();
+    tokio::select! {
+        biased;
+        () = started.notified() => Ok(true),
+        Ok(()) = unworn.changed() => Ok(false),
     }
 }
 
@@ -456,7 +397,7 @@ const BLOCK: usize = 960; // 480 mono samples at 64 kHz
 const CADENCE: Duration = Duration::from_micros(7500);
 // A radio gap can outlast a second while PipeWire is still consuming silence.
 const PCM_TIMEOUT: Duration = Duration::from_secs(3);
-// Allow for decoder startup, both two-second pactl calls and START.
+// Allow for both two-second pactl calls and START.
 const START_TIMEOUT: Duration = Duration::from_secs(6);
 const STALL: Duration = Duration::from_secs(1);
 
@@ -500,95 +441,94 @@ fn raise_voice(pcm: &mut [u8]) {
     }
 }
 
-async fn prepare<W: tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin>(
-    mut input: W,
-    packets: &mut Packets,
-    events: &Events,
-    request: Option<(&watch::Sender<Demand>, Arc<Notify>)>,
-) -> Result<W> {
-    // A cold FFmpeg can take longer to start than the playout queue can hold.
-    // Send only the FLV header until FFmpeg reads it. The PCM pump keeps
-    // pw-cat supplied with silence and bounds this wait with its first timeout.
-    let mut header = Vec::new();
-    framing::header(&mut header)?;
-    input
-        .write_all(&header)
-        .await
-        .context("Decoder input closed")?;
-    while queued(&input)? > 0 {
-        tokio::time::sleep(CADENCE).await;
-    }
-
-    let start = events.reserve().await?;
-    // Discard encoded frames queued before the previous STOP.
-    while packets.try_recv().is_ok() {}
-    if let Some((demand, started)) = request {
-        demand.send_replace(Some(started));
-    }
-    start.send(Phase::Starting);
-
-    Ok(input)
+fn decoder_for_voice() -> Result<Decoder> {
+    // Same AudioSpecificConfig as the offline FLV experiment. These are
+    // raw units, so never guess the format from the first two bytes.
+    let config = rusty_aac::config::parse(&framing::AAC_ELD)?;
+    Decoder::with_stream_config(config).context("AAC-ELD unavailable")
 }
 
-// Goes around the decoder with each unit.
+fn decode(decoder: &mut Decoder, unit: &[u8]) -> Result<Zeroizing<[u8; BLOCK]>> {
+    let frame = decoder.decode(unit, None).context("Malformed audio")?;
+    let samples = Zeroizing::new(frame.samples);
+    ensure!(
+        frame.channels == 1 && frame.sample_rate == 48000 && samples.len() == BLOCK / 2,
+        "Unexpected AAC format"
+    );
+    let mut pcm = Zeroizing::new([0; BLOCK]);
+    for (out, sample) in pcm.as_chunks_mut::<2>().0.iter_mut().zip(samples.iter()) {
+        ensure!(sample.is_finite(), "Invalid AAC sample");
+        *out = ((sample * 32768.0).round() as i16).to_le_bytes();
+    }
+    Ok(pcm)
+}
+
 struct Tag {
     repeat: bool,
-    // The changes to the mute when its packet arrived.
     mute: u64,
 }
 
-impl Tag {
-    // Without a tag nobody knows when it was said, so it stays silent.
-    const UNKNOWN: Self = Self {
-        repeat: false,
-        mute: u64::MAX,
-    };
+struct Voice {
+    decoder: Decoder,
+    losses: Losses,
+    mute: u64,
 }
 
-// A unit's length is one byte. The FLV tag around it adds 17.
-const LONGEST_FRAME: usize = 255 + 17;
+impl Voice {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            decoder: decoder_for_voice()?,
+            losses: Losses::default(),
+            mute: 0,
+        })
+    }
 
-async fn send_frames(
-    mut input: impl tokio::io::AsyncWrite + Unpin,
-    packets: &mut Packets,
-    tagged: &mpsc::UnboundedSender<Tag>,
-    units_sent: &mut u64,
-) -> Result<()> {
-    let mut data = Zeroizing::new(Vec::new());
-    let mut index = 0;
-    let mut losses = Losses::default();
-    let mut mute = 0;
-    while let Some(packet) = packets.recv().await {
-        if packet.mute != mute {
-            // A repeat must not bring back what was said before the change.
-            mute = packet.mute;
-            losses.forget();
+    fn report_timeout(&self, removed: bool) {
+        if !removed {
+            let sent = self.losses.units + self.losses.repeats;
+            let pcm = if sent == 0 { "no" } else { "yes" };
+            eprintln!("HD microphone: PCM timeout (AAC units sent={sent}, first PCM={pcm})");
+        }
+    }
+
+    fn visit(
+        &mut self,
+        packet: &Packet,
+        mut send: impl FnMut(&mut Decoder, &[u8], Tag) -> Result<()>,
+    ) -> Result<()> {
+        if packet.mute != self.mute {
+            // AAC-ELD combines three previous blocks with the current one.
+            // Neither that history nor a loss replacement may cross a mute.
+            self.decoder = decoder_for_voice()?;
+            self.losses.forget();
+            self.mute = packet.mute;
         }
         let units = framing::units(&packet.audio).context("Malformed audio")?;
-        let (last, times) = losses.before(&units);
-        // Growing the buffer later would leave voice behind in the old one.
-        data.reserve((times + units.len()) * LONGEST_FRAME);
-        let repeats = std::iter::repeat_n(&last[..], times);
-        for unit in repeats.chain(units.iter().map(|(_, unit)| *unit)) {
-            framing::frame(&mut *data, index, unit)?;
-            index += 1;
+        let (last, times) = self.losses.before(&units);
+        for _ in 0..times {
+            send(
+                &mut self.decoder,
+                &last,
+                Tag {
+                    repeat: true,
+                    mute: packet.mute,
+                },
+            )?;
+            self.losses.repeats += 1;
         }
-        for unit in 0..times + units.len() {
-            let _ = tagged.send(Tag {
-                repeat: unit < times,
-                mute,
-            });
+        for (_, unit) in units {
+            send(
+                &mut self.decoder,
+                unit,
+                Tag {
+                    repeat: false,
+                    mute: packet.mute,
+                },
+            )?;
+            self.losses.units += 1;
         }
-        input
-            .write_all(&data)
-            .await
-            .context("Decoder input closed")?;
-        losses.units += units.len();
-        losses.repeats += times;
-        *units_sent += (times + units.len()) as u64;
-        data.zeroize();
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -603,8 +543,9 @@ mod microphone_sleep;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::time::sleep;
+    use tokio::{io::AsyncReadExt, time::sleep};
 
+    mod microphone_decode;
     mod microphone_gap;
 
     const NAME: &str = r#"Ada's "Pods" { a = \ }"#;
@@ -653,47 +594,61 @@ mod tests {
     const READS_48_KHZ: [usize; 4] = [1444, 1366, 1366, 1364];
 
     #[tokio::test]
-    async fn capture_waits_for_the_decoder_to_read_the_header() -> Result<()> {
-        let (input, mut decoder) = tokio::net::unix::pipe::pipe()?;
+    async fn a_sent_start_wins_over_a_brief_removal() -> Result<()> {
+        let (_input, mut packets) = mpsc::channel(1);
+        let (events, mut phases) = mpsc::channel(1);
+        let (demand, request) = watch::channel(None);
+        let mut capture = worn(Some(demand));
+        let (unworn, status) = watch::channel(false);
+        capture.unworn = status;
+        for _ in 0..64 {
+            capture.unworn.borrow_and_update();
+            let setup = start(&mut packets, &events, &capture);
+            tokio::pin!(setup);
+            assert!(futures_util::poll!(&mut setup).is_pending());
+            assert_eq!(phases.try_recv()?, Phase::Starting);
+            request.borrow().as_ref().unwrap().notify_one();
+            unworn.send_replace(true);
+            unworn.send_replace(false);
+            assert!(setup.await?, "START was already sent");
+        }
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_legacy_call_has_three_seconds_including_setup() -> Result<()> {
+        let (_input, mut packets) = mpsc::channel(1);
+        let (events, mut phases) = mpsc::channel(1);
+        let capture = worn(None);
+        events.send(Phase::Ready).await?;
+        let before = tokio::time::Instant::now();
+        let busy = async {
+            sleep(Duration::from_secs(2)).await;
+            assert_eq!(phases.recv().await, Some(Phase::Ready));
+            assert_eq!(phases.recv().await, Some(Phase::Starting));
+        };
+        let next = next_packet(&mut packets, &events, &capture, true);
+        let (packet, ()) = tokio::join!(next, busy);
+        assert!(packet?.is_none());
+        assert_eq!(before.elapsed(), Duration::from_secs(3));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn queued_packets_are_dropped_before_start() -> Result<()> {
         let (events, mut phases) = mpsc::channel(1);
         let (demand, requested) = watch::channel(None);
-        let (sender, mut packets) = mpsc::channel(1);
-        let mut header = Vec::new();
-        framing::header(&mut header)?;
-        let reader = async {
-            let mut bytes = vec![0; header.len()];
-            let last = bytes.len() - 1;
-            tokio::select! {
-                phase = phases.recv() => panic!("early capture request: {phase:?}"),
-                result = decoder.read_exact(&mut bytes[..last]) => result?,
-            };
-            // Leave one byte in the pipe across multiple readiness checks.
-            assert!(timeout(CADENCE * 3, phases.recv()).await.is_err());
-            assert!(requested.borrow().is_none());
-            stream(sender.clone(), 1).await?; // Left over from the previous call.
-            decoder.read_exact(&mut bytes[last..]).await?;
-            assert_eq!(bytes, header);
+        let capture = worn(Some(demand));
+        let (sender, mut packets) = mpsc::channel(2);
+        sender.send(Packet::new(vec![1], 0)).await?;
+        let radio = async {
             assert_eq!(phases.recv().await, Some(Phase::Starting));
-            assert!(requested.borrow().is_some());
-            stream(sender, 1).await?;
-
-            // Only the new call's first tag should follow the header.
-            let mut expected = Vec::new();
-            framing::frame(&mut expected, 0, &[0; 6])?;
-            let mut received = Vec::new();
-            decoder.read_to_end(&mut received).await?;
-            assert_eq!(received, expected);
-            Ok::<_, anyhow::Error>(())
+            requested.borrow().as_ref().unwrap().notify_one();
+            sender.send(Packet::new(vec![2], 0)).await.unwrap();
         };
-        let feed = async {
-            let request = Some((&demand, Arc::default()));
-            let input = prepare(input, &mut packets, &events, request).await?;
-            send_frames(input, &mut packets, &mpsc::unbounded_channel().0, &mut 0).await
-        };
-        timeout(Duration::from_secs(1), async {
-            tokio::try_join!(feed, reader)
-        })
-        .await??;
+        let next = next_packet(&mut packets, &events, &capture, true);
+        let (packet, ()) = tokio::join!(next, radio);
+        assert_eq!(&packet?.unwrap().audio[..], &[2]);
         Ok(())
     }
 
@@ -774,60 +729,6 @@ mod tests {
         admitted -= STALL;
         let stalled = drain(&mut tx, &mut audio, &mut admitted).await;
         assert!(stalled.unwrap_err().to_string().contains("stalled"));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn decoder_exit_before_start_fails_immediately() -> Result<()> {
-        let (_unworn_tx, unworn) = watch::channel(false);
-        let (tx, mut pcm) = tokio::net::unix::pipe::pipe()?;
-        drop(tx);
-        let mut block = [0; BLOCK];
-        let started = Arc::new(Notify::new());
-        let result = timeout(
-            Duration::from_millis(200),
-            read_block(&mut pcm, &mut block, Some(started), &unworn),
-        )
-        .await
-        .context("waited for START_TIMEOUT after decoder exit")?;
-        let error = result
-            .expect("misclassified decoder exit as NoAudio")
-            .unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
-
-        // Control: a live decoder still waits for START and reads PCM once started.
-        let (mut tx, mut pcm) = tokio::net::unix::pipe::pipe()?;
-        let started = Arc::new(Notify::new());
-        let notify = started.clone();
-        let producer = async move {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            notify.notify_one();
-            tx.write_all(&[7; BLOCK]).await?;
-            Ok::<_, std::io::Error>(())
-        };
-        let (read, _) = tokio::join!(
-            read_block(&mut pcm, &mut block, Some(started), &unworn),
-            producer
-        );
-        assert_eq!(read.unwrap()?, BLOCK);
-        assert!(block.iter().all(|&b| b == 7));
-
-        // Control: removing both AirPods before START still returns None.
-        let (unworn_tx, unworn) = watch::channel(false);
-        let (_tx, mut pcm) = tokio::net::unix::pipe::pipe()?;
-        let started = Arc::new(Notify::new());
-        let remove = async move {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            unworn_tx.send_replace(true);
-        };
-        let (read, ()) = tokio::join!(
-            timeout(
-                Duration::from_millis(200),
-                read_block(&mut pcm, &mut block, Some(started), &unworn)
-            ),
-            remove
-        );
-        assert!(read?.is_none());
         Ok(())
     }
 
@@ -1029,6 +930,13 @@ mod tests {
         Ok(())
     }
 
+    // A steady 800 Hz unit (fdk-aac 2.0.3,
+    // ELD, mono, SBR off, 24 kb/s, 480 samples). No device data.
+    const TONE: &[u8] = &[
+        36, 133, 46, 214, 251, 127, 197, 127, 191, 227, 141, 85, 96, 44, 20, 60, 56, 207, 40, 231,
+        50, 243, 146, 92, 115, 25, 69, 169, 154, 102, 202, 135, 58, 86, 83, 12, 0,
+    ];
+
     const PACKETS: u32 = 55;
 
     async fn send_tone(input: &mpsc::Sender<Packet>, jitter_ms: u64, mute: u64) -> Result<()> {
@@ -1037,15 +945,9 @@ mod tests {
         for i in 0..PACKETS {
             let mut packet = framing::AUDIO.to_vec();
             packet.resize(22, 0);
-            // Four copies of a steady 800 Hz unit (fdk-aac 2.0.3,
-            // ELD, mono, SBR off, 24 kb/s, 480 samples). No device data.
             for j in 0..4 {
                 packet.extend(((4 * i + j) * 180).to_le_bytes());
-                packet.extend([
-                    36, 133, 46, 214, 251, 127, 197, 127, 191, 227, 141, 85, 96, 44, 20, 60, 56,
-                    207, 40, 231, 50, 243, 146, 92, 115, 25, 69, 169, 154, 102, 202, 135, 58, 86,
-                    83, 12, 0,
-                ]);
+                packet.extend(TONE);
             }
             // Delay every tenth packet, then catch up without losing one.
             let delay = if i > 0 && i % 10 == 0 { jitter_ms } else { 0 };
