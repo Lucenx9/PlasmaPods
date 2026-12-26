@@ -30,19 +30,25 @@ QtObject {
         const mode = pendingMode ? (same ? previousMode : 0) : state.device?.settings?.mode
         const edits = state.device?.pendingEdits ?? state.device?.sent
         const conversation = edits?.conversation === undefined ? state.device?.settings?.conversation : settled
-        // Muting with the stem has no other feedback, so this ignores the setting.
+        // Plasma shows one message at a time. Give the stem press priority
+        // even when a listening mode change arrives in the same snapshot.
         const muted = state.hdMicMuted
+        let label = ""
+        let symbol = "audio-headphones"
         if (same && muted !== undefined && !!muted !== !!previousMuted) {
-            const label = muted ? "Microphone muted" : "Microphone unmuted"
-            Qt.callLater(() => show(api.translate(label), muted ? "microphone-sensitivity-muted" : "audio-input-microphone"))
-        }
-        if (same && state.osd === true) {
-            let label = ""
+            label = muted ? "Microphone muted" : "Microphone unmuted"
+            symbol = muted ? "microphone-sensitivity-muted" : "audio-input-microphone"
+        } else if (same && state.osd === true) {
             if (previousMode && mode !== previousMode && labels[mode]) label = labels[mode]
             else if (settled !== undefined && conversation !== undefined && conversation !== settled)
                 label = conversation ? "Conversation Awareness on" : "Conversation Awareness off"
+        }
+        if (label) {
             // Let Bridge update its language binding before translating.
-            if (label) Qt.callLater(() => show(api.translate(label), "audio-headphones"))
+            const pickerSession = api.pickerSession
+            Qt.callLater(() => {
+                if (api.pickerSession === pickerSession) show(api.translate(label), symbol)
+            })
         }
         previousMuted = muted
         previousSession = session
