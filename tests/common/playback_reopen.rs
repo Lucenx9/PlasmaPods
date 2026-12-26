@@ -7,10 +7,10 @@ use tokio::time::{Duration, sleep, timeout};
 const REOPENED: &str = "42 1\n42 0\n";
 
 #[derive(Default)]
-struct Headset {
-    sent: RefCell<Vec<Vec<u8>>>,
-    fail: bool,
-    other_pair: bool,
+pub(super) struct Headset {
+    pub(super) sent: RefCell<Vec<Vec<u8>>>,
+    pub(super) fail: bool,
+    pub(super) other_pair: bool,
 }
 
 impl Transport for Headset {
@@ -29,11 +29,11 @@ impl Transport for Headset {
     }
 }
 
-fn suspends() -> String {
+pub(super) fn suspends() -> String {
     fs::read_to_string("suspends").unwrap_or_default()
 }
 
-async fn capture(mic: &mut Microphone, link: &Headset) {
+pub(super) async fn capture(mic: &mut Microphone, link: &Headset) {
     mic.advance(Phase::Starting, link).await;
     mic.advance(Phase::Active, link).await;
 }

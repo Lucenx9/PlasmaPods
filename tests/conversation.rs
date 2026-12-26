@@ -265,6 +265,13 @@ async fn check_stalled_player(pair: bluer::Address) -> Result<()> {
     Ok(())
 }
 
+// Keeps playback awake for the HD microphone. It is not an app.
+fn silence() -> serde_json::Value {
+    serde_json::json!({"index":9,"sink":42,"corked":false,"properties":{
+        "node.name":"PlasmaPods_Silence","application.name":"PlasmaPods"
+    }})
+}
+
 async fn check_active_app(pair: bluer::Address) -> Result<()> {
     use plasmapods::audio::active_app;
     use serde_json::json;
@@ -290,6 +297,7 @@ async fn check_active_app(pair: bluer::Address) -> Result<()> {
             Some("org.example.Music"),
         ),
         (json!([game]), Some("game")),
+        (json!([silence(), game]), Some("game")),
         (native_streams(), Some("com.example.Music")),
         (conflict, None),
         (unverified, None),
