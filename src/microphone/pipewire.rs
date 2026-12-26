@@ -378,16 +378,10 @@ async fn transfer(
                     }
                 }
             }
-            let first = !decoded;
-            decoded = true;
+            let first = !std::mem::replace(&mut decoded, true);
             let (waiting, now) = (queued(output)?, Instant::now());
-            let mute = capture.mute.changes();
-            playout.set_mute(mute);
-            // Without a tag nobody knows when it was said.
-            let tag = tags.try_recv().unwrap_or(Tag {
-                repeat: false,
-                mute: u64::MAX,
-            });
+            playout.set_mute(capture.mute.changes());
+            let tag = tags.try_recv().unwrap_or(Tag::UNKNOWN);
             if !playout.push_decoded((&block, tag), waiting, now) {
                 // Do not add silence before the voice that follows.
                 continue;
@@ -525,6 +519,14 @@ struct Tag {
     repeat: bool,
     // The changes to the mute when its packet arrived.
     mute: u64,
+}
+
+impl Tag {
+    // Without a tag nobody knows when it was said, so it stays silent.
+    const UNKNOWN: Self = Self {
+        repeat: false,
+        mute: u64::MAX,
+    };
 }
 
 // A unit's length is one byte. The FLV tag around it adds 17.

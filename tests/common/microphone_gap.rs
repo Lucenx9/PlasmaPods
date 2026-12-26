@@ -505,26 +505,31 @@ async fn a_lost_packet_is_filled_with_the_last_unit() -> Result<()> {
     Ok(())
 }
 
+// The packet before the last is lost, and the mute changes before the last.
+async fn check_change(before: u64, after: u64) -> Result<()> {
+    let (input, mut packets) = mpsc::channel(3);
+    for (start, mute) in [(0, before), (4, before), (12, after)] {
+        input.send(numbered(start, mute)).await?;
+    }
+    drop(input);
+    let (mut frames, mut expected) = (Vec::new(), Vec::new());
+    let (tagged, mut tags) = mpsc::unbounded_channel();
+    send_frames(&mut frames, &mut packets, &tagged, &mut 0).await?;
+    for (index, unit) in (0..8).chain(12..16).enumerate() {
+        framing::frame(&mut expected, index as u64, &[unit])?;
+        let tag = tags.recv().await.context("missing tag")?;
+        let mute = if unit < 8 { before } else { after };
+        assert_eq!((tag.repeat, tag.mute), (false, mute));
+    }
+    assert_eq!(frames, expected, "{before} {after}");
+    Ok(())
+}
+
 // The unit before a gap can hold words from before or during a mute.
 #[tokio::test]
 async fn a_repeat_never_crosses_a_mute() -> Result<()> {
-    // The packet before the last is lost. The mute can also come and go within the gap.
-    for (before, after) in [(0, 1), (1, 2), (0, 2)] {
-        let (input, mut packets) = mpsc::channel(3);
-        for (start, mute) in [(0, before), (4, before), (12, after)] {
-            input.send(numbered(start, mute)).await?;
-        }
-        drop(input);
-        let (mut frames, mut expected) = (Vec::new(), Vec::new());
-        let (tagged, mut tags) = mpsc::unbounded_channel();
-        send_frames(&mut frames, &mut packets, &tagged, &mut 0).await?;
-        for (index, unit) in (0..8).chain(12..16).enumerate() {
-            framing::frame(&mut expected, index as u64, &[unit])?;
-            let tag = tags.recv().await.context("missing tag")?;
-            assert!(!tag.repeat);
-            assert_eq!(tag.mute, if unit < 8 { before } else { after });
-        }
-        assert_eq!(frames, expected, "{before} {after}");
-    }
-    Ok(())
+    check_change(0, 1).await?;
+    check_change(1, 2).await?;
+    // The mute can also come and go within the gap.
+    check_change(0, 2).await
 }
