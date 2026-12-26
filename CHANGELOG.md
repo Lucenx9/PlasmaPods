@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The HD microphone stays connected through up to eight consecutive damaged AAC blocks (60 ms) during a call ([#453](https://github.com/Lucenx9/PlasmaPods/pull/453), [#460](https://github.com/Lucenx9/PlasmaPods/pull/460)).
 - If PlasmaPods cannot save your choice to forget automatic HD, the widget keeps Remember off for the current connection even when a status update arrives late ([#458](https://github.com/Lucenx9/PlasmaPods/pull/458)).
 - Reopening the HD microphone no longer plays audio left in the Bluetooth socket by the previous recording ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
+- If the dictation buffer fills at startup, the app now receives the newest speech instead of older audio from before it opened the input ([#465](https://github.com/Lucenx9/PlasmaPods/pull/465)).
 - Dictation keeps delayed speech after a brief Bluetooth interruption and catches up while you speak ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
 - **Enable HD** works again for a single call with the Beta 4 service or earlier ([#456](https://github.com/Lucenx9/PlasmaPods/pull/456)).
 - The widget mentions FFmpeg again when HD fails with an older service that may need it ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).

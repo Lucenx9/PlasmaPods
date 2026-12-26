@@ -190,7 +190,7 @@ impl Playout {
         }
     }
 
-    fn make_room(&mut self, depth: u64) -> bool {
+    fn make_room(&mut self, mut depth: u64) -> bool {
         let capacity = if self.dictation {
             // A delayed batch can arrive in the middle of dictation, too.
             self.clock.catch_up |= depth > CAPACITY;
@@ -199,6 +199,14 @@ impl Playout {
             // Preserve the decoder burst allowance across larger graph reads.
             CAPACITY + (self.pipe_target() - PIPE)
         };
+        // steady() trims the opening backwards from the newest speech.
+        // Dropping new blocks here would move that window into older audio.
+        while depth > capacity && self.opening.is_some() {
+            if self.pending.pop_front().is_none() {
+                return false;
+            }
+            depth -= BLOCK as u64;
+        }
         depth <= capacity || self.drop_replacement()
     }
 
@@ -590,6 +598,22 @@ mod tests {
             assert_eq!(retained.len(), expected);
             assert_eq!(retained, (169 - expected as u8..=168).collect::<Vec<_>>());
         }
+    }
+
+    #[test]
+    fn a_full_dictation_opening_keeps_the_newest_speech() {
+        let opened = Instant::now();
+        let end = opened + Duration::from_millis(300);
+        let mut audio = Playout::for_dictation(end, opened);
+        // Of 2.4 seconds delivered in one burst, only the last 40 blocks
+        // fit this reader's 300 ms. The older audio is marked 200.
+        for byte in std::iter::repeat_n(200, 280).chain(1..=40) {
+            audio.push(&[byte; BLOCK], PRIMING_SILENCE, end);
+        }
+        assert!(audio.pending.len() * BLOCK <= 2 * 64000 * 2);
+        audio.steady(end);
+        let heard: Vec<_> = audio.pending.iter().map(|f| f.pcm[0]).collect();
+        assert_eq!(heard, (1..=40).collect::<Vec<_>>());
     }
 
     #[test]
