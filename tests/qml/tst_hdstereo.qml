@@ -66,6 +66,9 @@ TestCase {
         const status = findChild(mic, "micStatus")
         const generic = status.text
         verify(generic.includes("PipeWire"))
+        verify(generic.includes(data.language === 1 ? "need FFmpeg" : "richiedere FFmpeg"), generic)
+        bridge.publish(test, Object.assign({}, state, {hdMicKeepOn: false}))
+        verify(!status.text.includes("FFmpeg"), status.text)
         bridge.publish(test, Object.assign({}, state, {hdMicError: "noAudio"}))
         verify(status.visible && !bridge.micEnabled && !bridge.capturing)
         verify(status.text.includes(data.message) && status.text.includes("Bluetooth"), status.text)

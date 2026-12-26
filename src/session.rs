@@ -609,3 +609,6 @@ mod tests {
 #[cfg(test)]
 #[path = "../tests/common/session_lifecycle.rs"]
 pub(crate) mod lifecycle;
+
+#[cfg(test)]
+pub(crate) use connection::isolated_bluez;

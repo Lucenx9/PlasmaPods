@@ -71,6 +71,7 @@ TestCase {
             tryVerify(() => bridge.state.hdMic === "active")
             tryVerify(() => !menu.visible)
             verify(findChild(panel, "stopMic").visible)
+            waitForRendering(panel, 250)
             compare(bridge.settings.microphone, 2)
             mouseClick(picker)
             tryVerify(() => menu.opened)

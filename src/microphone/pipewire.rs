@@ -378,11 +378,7 @@ impl Capture {
             return Ok(false);
         }
         events.send(Phase::Standby).await?;
-        let resume = self.wait_for_reader(lines, packets).await?;
-        if resume {
-            self.mute.separate_readers();
-        }
-        Ok(resume)
+        self.wait_for_reader(lines, packets).await
     }
 
     async fn wait_for_reader(

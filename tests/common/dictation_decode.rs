@@ -427,3 +427,41 @@ async fn send_burst(
     peer.send(&[0x1b, 36, 1, 1, 0, 3, 0]).await?;
     Ok::<(), anyhow::Error>(())
 }
+
+#[test]
+fn dictation_keeps_a_delayed_second_of_opus_after_a_stall() -> Result<()> {
+    let now = Instant::now();
+    let mut voice = Voice::default();
+    let mut playout = Playout::for_dictation(now, now - Duration::from_secs(2));
+    playout.steady(now);
+    let tag = Tag {
+        repeat: false,
+        mute: 0,
+    };
+    voice.accept(&audio(0, 6, TONE), 0, |pcm| {
+        playout.push_decoded((pcm, tag), 0, now);
+    })?;
+    for _ in 0..16 {
+        playout.next(0, now).unwrap();
+    }
+    let now = now + Duration::from_secs(1);
+    playout.next(0, now).unwrap();
+    let mut waiting = 0;
+    let mut voiced = 0;
+    // Ten batches of five 20 ms frames, draining after each notification.
+    for seq in (6..56).step_by(5) {
+        voice.accept(&audio(seq, 5, TONE), 0, |pcm| {
+            playout.push_decoded((pcm, tag), waiting, now);
+        })?;
+        while let Some(pcm) = playout.next(waiting, now) {
+            waiting += pcm.len() as u64;
+            voiced += usize::from(pcm.iter().any(|&v| v != 0));
+        }
+    }
+    while playout.pending() {
+        let block = playout.next(0, now + Duration::from_millis(100)).unwrap();
+        voiced += usize::from(block.iter().any(|&v| v != 0));
+    }
+    assert_eq!(voiced, 133);
+    Ok(())
+}

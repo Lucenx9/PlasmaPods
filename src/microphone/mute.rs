@@ -89,11 +89,6 @@ impl Mute {
         self.state().arriving
     }
 
-    /// Keep the mute choice, but silence any backlog from before this reader.
-    pub fn separate_readers(&self) {
-        self.state().changes += 2;
-    }
-
     /// Nothing is left to read, so what comes next was said after the last change.
     pub fn caught_up(&self) {
         let mut state = self.state();
@@ -108,8 +103,13 @@ impl Mute {
     /// An app started reading. A new call starts unmuted.
     pub fn opened(&self) {
         let mut state = self.state();
-        if state.closed.take().is_some_and(|at| at.elapsed() >= KEEP) {
-            state.change(false);
+        if let Some(closed) = state.closed.take() {
+            // The socket may still contain audio from the previous reader,
+            // even after a STOP. Preserve the mute bit until the link drains.
+            state.changes += 2;
+            if closed.elapsed() >= KEEP {
+                state.change(false);
+            }
         }
     }
 }
