@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The HD microphone stays connected when a single AAC audio block is damaged during a call ([#453](https://github.com/Lucenx9/PlasmaPods/pull/453)).
 - Reopening the HD microphone no longer plays audio left in the Bluetooth socket by the previous recording ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
 - Dictation keeps delayed speech after a brief Bluetooth interruption and catches up while you speak ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
+- **Enable HD** works again for a single call with the Beta 4 service or earlier ([#456](https://github.com/Lucenx9/PlasmaPods/pull/456)).
 - The widget mentions FFmpeg again when HD fails with an older service that may need it ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
 - If the AirPods send no audio, the HD microphone now tries up to three times on the same input, even on the first call ([#448](https://github.com/Lucenx9/PlasmaPods/pull/448)).
 - The HD microphone now decodes audio inside PlasmaPods so that sound from a muted block cannot carry over into the next block when you unmute. Live capture no longer needs FFmpeg ([#447](https://github.com/Lucenx9/PlasmaPods/pull/447)).

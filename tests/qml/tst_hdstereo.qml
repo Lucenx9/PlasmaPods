@@ -641,12 +641,30 @@ TestCase {
         verify(remember.enabledValue)
     }
 
+    // Beta 4 has hdMic but no rememberedHD field or reusable input.
+    function test_one_call_service() {
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: undefined}))
+        chooseHD()
+        const enable = findChild(mic, "enableHD")
+        verify(enable.visible && enable.enabled)
+        verify(!findChild(mic, "rememberHD").visible)
+        verify(enable.Accessible.description.includes(bridge.translate(
+            "Apps can record from HD for one call. Enable it again for the next call.")))
+        compare(bridge.commands, [])
+        enable.Accessible.pressAction()
+        compare(bridge.commands, [["first", "hdMic", "1"]])
+        bridge.replies[0]({value: "ok"})
+        bridge.publish(test, Object.assign({}, bridge.state, {hdMic: "active"}))
+        chooseHD()
+        compare(bridge.commands[1], ["first", "hdMic", "0"])
+    }
+
     // Beta 5 has no revision and lacks the WirePlumber version check.
     function test_legacy_service_asks_before_remembering() {
-        bridge.publish(test, Object.assign({}, bridge.state, {revision: undefined}))
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: undefined, rememberedHD: null}))
         const remember = findChild(mic, "rememberHD")
         mic.choosing = true
-        verify(!remember.enabledValue)
+        verify(remember.visible && !remember.enabledValue)
         const enable = findChild(mic, "enableHD")
         verify(!!enable && enable.visible && !enable.Accessible.description.includes("Bluetooth"))
         enable.Accessible.pressAction()
