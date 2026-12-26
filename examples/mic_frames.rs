@@ -21,7 +21,7 @@ fn main() -> io::Result<()> {
     framing::header(&mut out)?;
     let packet = synthetic();
     let frames = units(&packet).expect("valid synthetic packet");
-    for (i, unit) in frames.iter().cycle().take(400).enumerate() {
+    for (i, (_, unit)) in frames.iter().cycle().take(400).enumerate() {
         framing::frame(&mut out, i as u64, unit)?;
     }
     Ok(())
@@ -32,7 +32,7 @@ fn emits_only_whole_packets() {
     let mut packet = synthetic();
     packet[27] = 5;
     let frames = units(&packet).unwrap();
-    assert_eq!(frames, [&[5, 0, 0, 0, 0, 0], &[0; 6]]);
+    assert_eq!(frames, [(0, &[5, 0, 0, 0, 0, 0][..]), (480, &[0; 6])]);
     for end in 0..packet.len() {
         // A complete first record alone is a valid packet too.
         assert_eq!(units(&packet[..end]).is_some(), end == 33);
