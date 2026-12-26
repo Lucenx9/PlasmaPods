@@ -8,9 +8,11 @@ use anyhow::Result;
 use std::{fs, os::unix::fs::PermissionsExt};
 use tokio::time::{Duration, sleep, timeout};
 
-// Stays running like the real player, but only if it is fed zeros.
+// Stays running like the real player, but only if it is fed zeros for longer than
+// a pipe holds.
 const PLAYER: &str = r#"#!/bin/sh
 test "$(/usr/bin/head -c 4 | /usr/bin/od -An -tx1)" = " 00 00 00 00" || exit 1
+test "$(/usr/bin/head -c 200000 | /usr/bin/wc -c)" = 200000 || exit 1
 echo "$*" >arguments
 echo $$ >pid
 /bin/mv pid player
