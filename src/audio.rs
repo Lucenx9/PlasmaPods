@@ -46,6 +46,46 @@ pub async fn reopen_output(index: u64) -> Result<()> {
     suspended.map(drop)
 }
 
+// PlasmaPods' own stream never counts as an app that plays or picks a profile.
+const SILENCE: &str = "PlasmaPods_Silence";
+
+/// Play silence to a pair's stereo output, so that it does not suspend, until
+/// dropped. Returns only on failure, including the loss of that output.
+pub async fn keep_stereo_awake(address: bluer::Address) -> Result<()> {
+    let (sink, _) = read_output(|| Sink::lookup(address), |_| true).await?;
+    let sink = sink
+        .filter(|s| s.stereo_a2dp)
+        .context("AirPods output unavailable")?;
+    // The name could already belong to the headset profile. The index is
+    // PipeWire's serial for this one output. Never follow the default output,
+    // and keep this stream out of the settings saved for music players.
+    let mut player = Command::new("pw-cat")
+        .args(["-p", "--raw", "--format=s16", "--channels=1"])
+        .arg(format!("--target={}", sink.index))
+        .arg("-P")
+        .arg(format!(
+            "{{ node.name = {SILENCE} application.name = PlasmaPods media.name = \"HD microphone\"
+              node.dont-reconnect = true node.dont-fallback = true node.dont-move = true
+              state.restore-props = false state.restore-target = false }}"
+        ))
+        .arg("-")
+        // These override the target and properties given above.
+        .env_remove("PIPEWIRE_NODE")
+        .env_remove("PIPEWIRE_PROPS")
+        .env_remove("PIPEWIRE_AUTOCONNECT")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .context("pw-cat unavailable")?;
+    let mut input = player.stdin.take().context("No input for pw-cat")?;
+    tokio::io::copy(&mut tokio::io::repeat(0), &mut input)
+        .await
+        .context("Silent playback ended")?;
+    Ok(())
+}
+
 fn has_loopback(sources: &[Value], address: &str) -> bool {
     sources.iter().any(|source| {
         let props = &source["properties"];

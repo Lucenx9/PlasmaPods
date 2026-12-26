@@ -13,7 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The HD microphone input carries the name of your AirPods, for example “AirPods Pro (PlasmaPods HD)”. If you make it the default input in Plasma’s sound settings, WirePlumber can make it the default again each time it returns ([#442](https://github.com/Lucenx9/PlasmaPods/pull/442)).
 - Enabling the HD microphone now remembers your choice for later connections. Turn off **Remember this choice when these AirPods reconnect** first to use it for the current connection only ([#443](https://github.com/Lucenx9/PlasmaPods/pull/443)).
+
+### Fixed
+
+- The HD microphone should no longer lose parts of your voice when nothing is playing. PlasmaPods keeps the AirPods' stereo output awake with silence while an app records ([#441](https://github.com/Lucenx9/PlasmaPods/pull/441)).
 
 ## [0.1.0-beta.8] - 2026-12-25
 
