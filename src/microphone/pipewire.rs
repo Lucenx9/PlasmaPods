@@ -1,8 +1,10 @@
 //! One virtual input per explicit request. No profile switches, output nodes,
 //! disk buffers, or changes to the default input. All child pipes are private.
+mod losses;
 mod playout;
 use super::{Demand, Packet, Phase, framing};
 use anyhow::{Context, Result, bail, ensure};
+use losses::Losses;
 use playout::Playout;
 use std::{process::Stdio, sync::Arc, time::Instant};
 use tokio::{
@@ -338,6 +340,8 @@ async fn transfer(
     let mut start = capture.demand.as_ref().map(|_| Arc::<Notify>::default());
     let request = capture.demand.as_ref().zip(start.clone());
     let unworn = capture.unworn.clone();
+    // The decoder returns one block for each unit, in order.
+    let (repeated, mut repeats) = mpsc::unbounded_channel();
     let pump = async {
         let mut block = Zeroizing::new([0; BLOCK]);
         let mut playout = Playout::new(Instant::now());
@@ -364,7 +368,12 @@ async fn transfer(
             }
             let first = !decoded;
             decoded = true;
-            playout.push(&block, queued(output)?, Instant::now());
+            let (waiting, now) = (queued(output)?, Instant::now());
+            let repeat = repeats.try_recv() == Ok(true);
+            if !playout.push_decoded((&block, repeat), waiting, now) {
+                // Do not add silence before the voice that follows.
+                continue;
+            }
             drain(output, &mut playout, &mut admitted).await?;
             if first {
                 capture.can_retry = true;
@@ -374,7 +383,7 @@ async fn transfer(
     };
     let feed = async {
         let input = prepare(input, packets, events, request).await?;
-        send_frames(input, packets, units_sent.insert(0)).await
+        send_frames(input, packets, &repeated, units_sent.insert(0)).await
     };
     let result = tokio::select! {
         result = pump => result,
@@ -493,24 +502,38 @@ async fn prepare<W: tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin>(
     Ok(input)
 }
 
+// A unit's length is one byte. The FLV tag around it adds 17.
+const LONGEST_FRAME: usize = 255 + 17;
+
 async fn send_frames(
     mut input: impl tokio::io::AsyncWrite + Unpin,
     packets: &mut Packets,
+    repeated: &mpsc::UnboundedSender<bool>,
     units_sent: &mut u64,
 ) -> Result<()> {
     let mut data = Zeroizing::new(Vec::new());
     let mut index = 0;
+    let mut losses = Losses::default();
     while let Some(packet) = packets.recv().await {
         let units = framing::units(&packet).context("Malformed audio")?;
-        for unit in units {
+        let (last, times) = losses.before(&units);
+        // Growing the buffer later would leave voice behind in the old one.
+        data.reserve((times + units.len()) * LONGEST_FRAME);
+        let repeats = std::iter::repeat_n(&last[..], times);
+        for unit in repeats.chain(units.iter().map(|(_, unit)| *unit)) {
             framing::frame(&mut *data, index, unit)?;
             index += 1;
+        }
+        for unit in 0..times + units.len() {
+            let _ = repeated.send(unit < times);
         }
         input
             .write_all(&data)
             .await
             .context("Decoder input closed")?;
-        *units_sent = index;
+        losses.units += units.len();
+        losses.repeats += times;
+        *units_sent += (times + units.len()) as u64;
         data.zeroize();
     }
     Ok(())
@@ -613,7 +636,7 @@ mod tests {
         let feed = async {
             let request = Some((&demand, Arc::default()));
             let input = prepare(input, &mut packets, &events, request).await?;
-            send_frames(input, &mut packets, &mut 0).await
+            send_frames(input, &mut packets, &mpsc::unbounded_channel().0, &mut 0).await
         };
         timeout(Duration::from_secs(1), async {
             tokio::try_join!(feed, reader)

@@ -28,6 +28,7 @@ type Pcm = Zeroizing<Vec<u8>>;
 struct Frame {
     pcm: Pcm,
     join: bool,
+    repeat: bool,
 }
 
 pub(super) struct Playout {
@@ -37,6 +38,8 @@ pub(super) struct Playout {
     playing: bool,
     resume_left: Option<usize>,
     join_next: bool,
+    // Blocks of silence played since the last voice.
+    silent: usize,
     tail: Zeroizing<[i16; FADE]>,
     clock: Clock,
 }
@@ -50,9 +53,25 @@ impl Playout {
             playing: false,
             resume_left: None,
             join_next: false,
+            silent: 0,
             tail: Zeroizing::new([0; FADE]),
             clock: Clock::default(),
         }
+    }
+
+    /// Takes a block and whether it repeats the one before. Returns false for a repeat
+    /// that was left out.
+    pub(super) fn push_decoded(
+        &mut self,
+        (pcm, repeat): (&[u8; BLOCK], bool),
+        waiting: u64,
+        now: Instant,
+    ) -> bool {
+        if repeat {
+            return self.push_repeat(pcm, waiting, now);
+        }
+        self.push(pcm, waiting, now);
+        true
     }
 
     pub(super) fn push(&mut self, pcm: &[u8; BLOCK], waiting: u64, now: Instant) {
@@ -67,8 +86,10 @@ impl Playout {
             }
         }
         self.last = now;
+        self.silent = 0;
         let depth = waiting + (self.pending.len() + 1) as u64 * BLOCK as u64;
-        if depth > CAPACITY || self.resume_left == Some(0) {
+        let full = depth > CAPACITY && !self.drop_repeat();
+        if full || self.resume_left == Some(0) {
             self.join_next = true;
             return;
         }
@@ -80,7 +101,39 @@ impl Playout {
         self.pending.push_back(Frame {
             pcm: Zeroizing::new(pcm.to_vec()),
             join: std::mem::take(&mut self.join_next),
+            repeat: false,
         });
+    }
+
+    // Make room for voice. Repeats already played or in the pipe can stay: the buffer
+    // is no fuller than if the lost units had arrived.
+    fn drop_repeat(&mut self) -> bool {
+        let Some(at) = self.pending.iter().rposition(|frame| frame.repeat) else {
+            return false;
+        };
+        self.pending.remove(at);
+        let next = self.pending.get_mut(at).map(|frame| &mut frame.join);
+        *next.unwrap_or(&mut self.join_next) = true;
+        true
+    }
+
+    /// A block that stands in for a lost unit. It must not take the place of voice.
+    /// After a stall the app has already heard silence for the gap, and with a full
+    /// reserve the block would only add delay.
+    fn push_repeat(&mut self, pcm: &[u8; BLOCK], waiting: u64, now: Instant) -> bool {
+        let queued = waiting as usize / BLOCK + self.pending.len();
+        let steady = self.playing && self.resume_left.is_none() && queued < PRIME;
+        let accepted = steady && self.silent == 0;
+        if accepted {
+            self.push(pcm, waiting, now);
+            if let Some(frame) = self.pending.back_mut() {
+                frame.repeat = true;
+            }
+        } else {
+            self.silent = self.silent.saturating_sub(1);
+            self.join_next = true;
+        }
+        accepted
     }
 
     pub(super) fn next(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
@@ -111,6 +164,7 @@ impl Playout {
         if waiting >= READ_RESERVE || idle < CADENCE * 4 {
             return None;
         }
+        self.silent += 1;
         let mut silence = Zeroizing::new(vec![0; BLOCK]);
         self.blend(&mut silence, true);
         self.join_next = true;
@@ -301,6 +355,91 @@ mod tests {
             blocks += 1;
         }
         assert_eq!(blocks, 12);
+    }
+
+    // What follows a full reserve when these blocks arrive 90 ms later. 200 is a repeat.
+    fn after_a_gap(blocks: &[u8]) -> Vec<u8> {
+        let start = Instant::now();
+        let mut audio = Playout::new(start);
+        for _ in 0..PRIME {
+            audio.push(&[1; BLOCK], 0, start);
+        }
+        let (mut waiting, mut heard) = (0, Vec::new());
+        let mut drain = |audio: &mut Playout, now| {
+            while let Some(pcm) = audio.next(waiting, now) {
+                waiting += pcm.len() as u64;
+                heard.push(*pcm.last().unwrap());
+            }
+            waiting = waiting.saturating_sub(BLOCK as u64);
+        };
+        for tick in 1..=12 {
+            drain(&mut audio, start + CADENCE * tick);
+        }
+        let now = start + CADENCE * 12;
+        for block in blocks {
+            match block {
+                200 => _ = audio.push_repeat(&[200; BLOCK], 0, now),
+                voice => audio.push(&[*voice; BLOCK], 0, now),
+            }
+        }
+        for _ in blocks {
+            drain(&mut audio, now);
+        }
+        heard.split_off(PRIME)
+    }
+
+    #[test]
+    fn silence_and_repeats_fill_a_gap_only_once() {
+        // Two lost packets leave a gap of eight blocks.
+        let heard = after_a_gap(&[200, 200, 200, 200, 200, 200, 200, 200, 2]);
+        assert_eq!(heard, [0, 0, 200, 200, 200, 200, 200, 200, 2]);
+        // Silence before voice that was only late does not count for a later gap.
+        assert_eq!(after_a_gap(&[2, 200, 3]), [0, 0, 2, 200, 3]);
+    }
+
+    #[test]
+    fn voice_takes_the_place_of_repeats_still_waiting() {
+        let start = Instant::now();
+        let mut audio = Playout::new(start);
+        for _ in 0..PRIME {
+            audio.push(&[1; BLOCK], 0, start);
+        }
+        while audio.next(0, start).is_some() {}
+        // With a full pipe, repeats fill the reserve. More would only add delay.
+        for accepted in [true, true, true, true, true, true, true, false] {
+            assert_eq!(audio.push_repeat(&[200; BLOCK], PIPE, start), accepted);
+        }
+        // Then 18 blocks arrive before the next read. The pipe leaves room for 19.
+        for byte in 1..=18 {
+            audio.push(&[byte; BLOCK], PIPE, start);
+        }
+        let heard: Vec<_> = std::iter::from_fn(|| audio.next(0, start)).collect();
+        let sounds: Vec<_> = heard.iter().map(|pcm| pcm[BLOCK - 40]).collect();
+        assert_eq!(sounds, [&[200][..], &(1..=18).collect::<Vec<_>>()].concat());
+        assert_eq!(heard[1][..2], [200; 2], "no hard edge where repeats were");
+    }
+
+    #[test]
+    fn repeats_do_not_use_the_allowance_after_a_stall() {
+        let start = Instant::now();
+        let mut audio = Playout::new(start);
+        audio.push(&[1; BLOCK], 0, start);
+        let now = start + Duration::from_millis(300);
+        audio.next(0, now).unwrap(); // last voice
+        audio.next(0, now).unwrap(); // gap
+        let mut heard = Vec::new();
+        for byte in 1..=12 {
+            if byte == 11 {
+                audio.push_repeat(&[200; BLOCK], 0, now);
+            }
+            audio.push(&[byte; BLOCK], 0, now);
+            heard.extend(audio.next(0, now).and_then(|pcm| pcm.last().copied()));
+        }
+        while let Some(pcm) = audio.next(0, now) {
+            heard.push(*pcm.last().unwrap());
+        }
+        heard.retain(|byte| *byte > 0);
+        assert_eq!(heard, (1..=12).collect::<Vec<_>>());
     }
 
     #[test]
