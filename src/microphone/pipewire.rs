@@ -21,7 +21,7 @@ type Packets = mpsc::Receiver<Packet>;
 // reads a quoted JSON string, but some versions reject control characters in it.
 fn properties(pair: &str) -> String {
     let pair: String = pair.chars().filter(|c| !c.is_control()).take(64).collect();
-    let label = serde_json::Value::from(format!("{pair} (PlasmaPods HD)"));
+    let label = serde_json::Value::from(format!("{} (PlasmaPods HD)", pair.trim()).trim_start());
     format!(
         "{{ media.class = Audio/Source node.virtual = true node.name = PlasmaPods_HD
           node.description = {label} node.link-group = PlasmaPods_HD priority.session = 1
@@ -542,6 +542,17 @@ mod tests {
         let label = properties.split_once("node.description = ").unwrap().1;
         let mut values = serde_json::Deserializer::from_str(label).into_iter::<String>();
         assert_eq!(values.next().unwrap().unwrap(), LABEL);
+        // BlueZ accepts a name made only of spaces.
+        for (name, label) in [
+            (" \n", "(PlasmaPods HD)"),
+            (" Buds ", "Buds (PlasmaPods HD)"),
+        ] {
+            let properties = super::properties(name);
+            assert!(
+                properties.contains(&format!("description = \"{label}\"")),
+                "{properties}"
+            );
+        }
         assert!(super::properties(&"é".repeat(200_000)).len() < 1000);
         assert!(properties.contains("node.name = PlasmaPods_HD\n"));
     }
