@@ -17,7 +17,7 @@ TestCase {
     function init() {
         bridge.commands = []
         bridge.replies = []
-        bridge.publish(test, {status: "ready", current: "first", device: {model: {}}, hdMic: "off"})
+        bridge.publish(test, {revision: 1, status: "ready", current: "first", device: {model: {}}, hdMic: "off"})
     }
 
     function cleanup() {
@@ -60,7 +60,7 @@ TestCase {
     }
 
     function test_startup_timeout(data) {
-        const state = {status: "ready", current: "first", device: {model: {number: "A2031", controls: ["microphone"]}},
+        const state = {revision: 2, status: "ready", current: "first", device: {model: {number: "A2031", controls: ["microphone"]}},
                        language: data.language, rememberedHD: data.saved, hdMic: "failed"}
         bridge.publish(test, state)
         const status = findChild(mic, "micStatus")
@@ -596,6 +596,35 @@ TestCase {
         mic.forget("hdMic", 0)
         bridge.replies[2](failure)
         bridge.replies[1]({value: "ok"})
+        verify(remember.enabledValue)
+    }
+
+    // Without a revision, only the order of the requests tells which one is newer.
+    function test_legacy_save_does_not_undo_a_newer_forget() {
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: undefined, rememberedHD: "plain"}))
+        const remember = findChild(mic, "rememberHD")
+        mic.choosing = true
+        mic.start(mic.stereoMode)
+        mic.forget("hdMic", 0)
+        bridge.replies[1]({value: "ok"})
+        bridge.replies[0]({value: "ok"})
+        verify(!remember.enabledValue)
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: null}))
+        verify(!remember.enabledValue)
+    }
+
+    // Beta 5 has no revision and can crash WirePlumber 0.5.21 or earlier when HD
+    // keeps stereo. Remembering that would repeat the crash at each reconnect.
+    function test_legacy_service_asks_before_remembering() {
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: undefined}))
+        const remember = findChild(mic, "rememberHD")
+        mic.choosing = true
+        verify(!remember.enabledValue)
+        mic.start(mic.stereoMode)
+        compare(bridge.commands, [["first", "sessionHD", "2"]])
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 10}))
+        mic.choosing = true
+        mic.optedOut = false
         verify(remember.enabledValue)
     }
 

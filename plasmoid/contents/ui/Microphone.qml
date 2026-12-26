@@ -32,13 +32,16 @@ ColumnLayout {
     // Like picking an input on a Mac, enabling HD holds for later connections.
     // Forgetting the choice, or enabling HD without it, turns the default off until
     // a choice is saved again or the control session changes. Turning HD off does not.
+    // Services without a revision can crash WirePlumber when HD keeps stereo, so
+    // remembering stays off until chosen. Each reconnect would repeat the crash.
     property bool optedOut: false
     readonly property bool remember: rememberChoice
-        ?? (rememberedHD ? !forgetting && api.revision >= forgetRevision : !optedOut)
+        ?? (rememberedHD ? !forgetting && api.revision >= forgetRevision : api.revision > 0 && !optedOut)
     onChoosingChanged: rememberChoice = null
     property bool forgetting: false
     property int forgetId: 0
     property int clearedThrough: 0
+    property int acceptedForget: 0
     property double forgetRevision: 0
     readonly property var rememberedHD: api.state.rememberedHD
     onRememberedHDChanged: {
@@ -201,7 +204,9 @@ ColumnLayout {
             const previous = forgetId
             const session = api.pickerSession
             api.send("rememberHD", mode, (done, published) => {
-                if (!done || session !== api.pickerSession || (published && published < forgetRevision)) return
+                // Without revisions, a Forget accepted meanwhile is the newer request.
+                const older = published ? published < forgetRevision : previous < acceptedForget
+                if (!done || session !== api.pickerSession || older) return
                 // A newer Forget still counts, but not the ones before this save.
                 if (previous === forgetId) optedOut = forgetting = false
                 clearedThrough = previous
@@ -224,6 +229,7 @@ ColumnLayout {
         optedOut = true
         forgetting = true
         api.send(command, value, (done, published) => {
+            if (done) acceptedForget = Math.max(acceptedForget, id)
             if (id <= clearedThrough) return
             // A rejected retry cannot undo an accepted opt-out. Older services
             // reply without a revision, so wait for rememberedHD to clear.
