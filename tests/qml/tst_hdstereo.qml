@@ -1000,4 +1000,24 @@ TestCase {
         verify(!choice.visible)
         compare(bridge.commands.length, 0)
     }
+
+    function test_restore_during_menu_press_data() {
+        return [{tag: "mouse"}, {tag: "keyboard"}]
+    }
+
+    function test_restore_during_menu_press(data) {
+        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "stereo"}))
+        const hd = openHD()
+        verify(!hd.checked)
+        const keyboard = data.tag === "keyboard"
+        if (keyboard) hd.forceActiveFocus(Qt.TabFocusReason)
+        keyboard ? keyPress(Qt.Key_Space) : mousePress(hd)
+        verify(hd.pressed)
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 2, hdMic: "opening"}))
+        keyboard ? keyRelease(Qt.Key_Space) : mouseRelease(hd)
+        compare(bridge.commands, [])
+        verify(hd.checked && hd.enabled)
+        mouseClick(hd)
+        compare(bridge.commands, [["first", "hdMic", "0"]])
+    }
 }
