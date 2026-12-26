@@ -588,6 +588,54 @@ TestCase {
         verify(findChild(mic, "rememberHD").enabledValue)
     }
 
+    function test_failed_hd_save_while_wait_is_behind_data() {
+        return [{tag: "reply"}, {tag: "old state"}, {tag: "cleared"}, {tag: "legacy"}, {tag: "save again"}]
+    }
+
+    function test_failed_hd_save_while_wait_is_behind(data) {
+        const publish = (revision, rememberedHD) => bridge.publish(test, Object.assign({}, bridge.state, {
+            revision: data.tag === "legacy" ? undefined : revision, rememberedHD
+        }))
+        publish(10, "plain")
+        mic.forget("hdMic", 0)
+        bridge.replies[0]({isError: true, error: {message: "Could not save settings"}})
+        if (data.tag !== "reply") publish(11, "plain")
+        const cleared = data.tag === "cleared"
+        if (cleared) publish(12, null)
+        mic.choosing = true
+        const remember = findChild(mic, "rememberHD")
+        if (data.tag === "save again") {
+            remember.change(true)
+            mic.start()
+            bridge.replies[1]({value: "13"})
+            verify(remember.enabledValue)
+            return
+        }
+        mic.start()
+        compare(bridge.commands[1], ["first", "sessionHD", cleared ? "2" : "1"])
+    }
+
+    function test_retry_after_unsaved_hd_opt_out_data() {
+        return [{tag: "failure first"}, {tag: "failure last"}]
+    }
+
+    function test_retry_after_unsaved_hd_opt_out(data) {
+        const publish = (revision, rememberedHD) =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
+        publish(10, "plain")
+        mic.forget("hdMic", 0)
+        mic.forget("hdMic", 0)
+        const failed = () => bridge.replies[0]({isError: true, error: {message: "Could not save settings"}})
+        if (data.tag === "failure first") failed()
+        bridge.replies[1]({value: "13"})
+        if (data.tag === "failure last") failed()
+        const remember = findChild(mic, "rememberHD")
+        publish(11, "plain")
+        verify(!remember.enabledValue)
+        publish(14, "stereo")
+        verify(remember.enabledValue)
+    }
+
     // An opt-out holds on this connection even if the service cannot save it.
     function test_unsaved_opt_out_keeps_the_default_off() {
         bridge.publish(test, Object.assign({}, bridge.state, {revision: 10, rememberedHD: "plain"}))

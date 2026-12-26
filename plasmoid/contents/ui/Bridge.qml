@@ -262,7 +262,7 @@ QtObject {
             if (finished) {
                 // Older services returned "ok" without a revision.
                 const revision = reply.isError ? 0 : Number(String(reply.value ?? "")) || 0
-                finished(!reply.isError, revision)
+                finished(!reply.isError, revision, reply.isError ? reply.error.message : "")
             }
             // Only a retry of the same command supersedes its unanswered request.
             if (latestCommands.get(command) !== id) return
