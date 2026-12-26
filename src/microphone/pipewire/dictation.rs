@@ -117,14 +117,10 @@ impl Speech {
         let mut admitted = Instant::now();
         let mut tick = tokio::time::interval(CADENCE);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut deadline = tokio::time::Instant::now() + Duration::from_millis(500);
         loop {
             let first = !self.heard;
-            let deadline = if first {
-                Duration::from_millis(500)
-            } else {
-                PCM_TIMEOUT
-            };
-            let packet = timeout(deadline, service.next());
+            let packet = tokio::time::timeout_at(deadline, service.next());
             tokio::pin!(packet);
             let reply = loop {
                 tokio::select! {
@@ -139,8 +135,10 @@ impl Speech {
                 Err(_) | Ok(Ok(Notification::Refused)) if first => return Ok(true),
                 _ => break,
             };
-            if self.push(&audio, service, queued(output)?).is_err() {
-                break;
+            match self.push(&audio, service, queued(output)?) {
+                Ok(true) => deadline = tokio::time::Instant::now() + PCM_TIMEOUT,
+                Ok(false) => continue,
+                Err(_) => break,
             }
             self.play(output, &mut admitted).await?;
             if first {
@@ -195,7 +193,8 @@ impl Speech {
         }
     }
 
-    fn push(&mut self, audio: &[u8], service: &Service, waiting: u64) -> Result<()> {
+    // Only new frames can end the opening burst or restart the silence timeout.
+    fn push(&mut self, audio: &[u8], service: &Service, waiting: u64) -> Result<bool> {
         let current = self.mute.changes();
         self.playout.set_mute(current);
         let tag = Tag {
@@ -207,9 +206,13 @@ impl Speech {
             },
         };
         let now = Instant::now();
+        let expected = self.voice.expected;
         let frames = self.voice.accept(&audio[3..], tag.mute, |block| {
             self.playout.push_decoded((block, tag), waiting, now);
         })?;
+        if self.voice.expected == expected {
+            return Ok(false);
+        }
         if frames == 1 {
             self.playout.steady(now);
         }
@@ -217,7 +220,7 @@ impl Speech {
         if current != self.generation && current.is_multiple_of(2) {
             self.recover(current, service)?;
         }
-        Ok(())
+        Ok(true)
     }
 
     fn recover(&mut self, current: u64, service: &Service) -> Result<()> {
