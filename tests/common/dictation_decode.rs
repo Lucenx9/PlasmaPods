@@ -91,6 +91,15 @@ async fn dictation_sends_audio_and_hands_back_the_source_on_end() -> Result<()> 
 }
 
 #[tokio::test]
+async fn dictation_never_plays_unsolicited_speech_queued_before_start() -> Result<()> {
+    let (service, peer) = Service::simulated()?;
+    peer.send(&packet(0, 3)).await?;
+    assert!(service.begin().await.is_err());
+    assert!(peer.try_recv(&mut [0; 16]).is_err());
+    Ok(())
+}
+
+#[tokio::test]
 async fn dictation_only_retries_a_silent_start_once() -> Result<()> {
     timeout(Duration::from_secs(5), exercise_reader(Recording::Silent)).await?
 }
@@ -130,7 +139,7 @@ impl Recording {
 }
 
 fn recording_pipe() -> Result<(ChildStdin, tokio::task::JoinHandle<Vec<u8>>)> {
-    let mut pipe = Command::new("cat")
+    let mut pipe = Command::new("/bin/cat")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .kill_on_drop(true)
@@ -146,14 +155,18 @@ fn recording_pipe() -> Result<(ChildStdin, tokio::task::JoinHandle<Vec<u8>>)> {
     Ok((input, reader))
 }
 
+fn reusable_input(mic: &mut crate::microphone::Microphone) -> Capture {
+    let (demand, requests) = watch::channel(None);
+    mic.worker.as_mut().unwrap().demand = Some(requests);
+    Capture::new("Test".into(), Some(demand), mic)
+}
+
 async fn exercise_reader(behavior: Recording) -> Result<()> {
     let voice = behavior.has_voice();
     let (service, peer) = Service::simulated()?;
     let (mut mic, _packets) = armed();
     let radio = Radio::default();
-    let (demand, requests) = watch::channel(None);
-    mic.worker.as_mut().unwrap().demand = Some(requests);
-    let mut capture = Capture::new("Test".into(), Some(demand), &mic);
+    let mut capture = reusable_input(&mut mic);
     capture.dictation = Some(("00:11:22:33:44:55".parse()?, "this".into()));
     let (events, mut phases) = mpsc::channel(1);
     let (mut input, reader) = recording_pipe()?;
@@ -203,40 +216,140 @@ fn dictation_waits_for_the_recorder_to_appear_on_its_own_input() -> Result<()> {
     crate::session::lifecycle::pulse::isolated(late_reader)
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn late_reader() -> Result<()> {
+#[tokio::test]
+async fn dictation_reuses_discovery_only_for_a_matching_reader() -> Result<()> {
+    let Some((_bus, session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    let pair = bluer::Address([1; 6]);
+    let (link, _control) = crate::bluetooth::Link::local(session.adapter("hci0")?.device(pair)?)?;
+    let mut peers = doap::tests::peers();
+    let (mut mic, _packets) = armed();
+    mic.shutdown_link = Some(link);
+    mic.dictation = true;
+    let mut capture = reusable_input(&mut mic);
+    let (_, peer) = timeout(Duration::from_secs(1), peers.recv())
+        .await?
+        .unwrap();
+    doap::tests::table(&peer, 7).await;
+
+    crate::session::lifecycle::pulse::install(std::path::Path::new("."))?;
+    recorders(&capture.dictation.as_ref().unwrap().1)?;
+    let (events, mut phases) = mpsc::channel(1);
+    let (mut input, reader) = recording_pipe()?;
+    let radio = Radio::default();
+    std::fs::write("app", "meeting\n")?;
+    capture.opened();
+    assert!(
+        capture
+            .prepare(&mut input, (&events, Phase::Ready), false)
+            .await?
+    );
+    assert!(phases.try_recv().is_err());
+    assert!(peer.try_recv(&mut [0; 16]).is_err());
+
+    std::fs::write("app", "superwhisper-capture\n")?;
+    let worker = async move {
+        for _ in 0..2 {
+            capture.opened();
+            assert!(
+                capture
+                    .prepare(&mut input, (&events, Phase::Ready), false)
+                    .await?
+            );
+            capture.mute.closed();
+        }
+        Ok::<_, anyhow::Error>(())
+    };
+    let session = async {
+        while let Some(phase) = phases.recv().await {
+            mic.advance(phase, &radio).await;
+        }
+    };
+    let headset = async {
+        doap::tests::subscriptions(&peer).await?;
+        send_recording(&peer, Recording::Voice).await?;
+        // A new recording needs its own socket. Replace the eligible app
+        // while that discovery runs. The second check must prevent MODE_ON.
+        let (_, next) = peers.recv().await.unwrap();
+        std::fs::write("app", "meeting\n")?;
+        doap::tests::table(&next, 7).await;
+        doap::tests::subscriptions(&next).await
+    };
+    let (done, (), sent) = timeout(Duration::from_secs(5), async {
+        tokio::join!(worker, session, headset)
+    })
+    .await?;
+    done?;
+    sent?;
+    assert!(peers.try_recv().is_err());
+    assert_eq!(*radio.sent.borrow(), [doap::MODE_ON, doap::MODE_OFF]);
+    assert!(reader.await?.iter().any(|&byte| byte != 0));
+    Ok(())
+}
+
+fn recorders(instance: &str) -> Result<()> {
+    std::fs::write("source", format!("{instance}\n"))?;
     std::fs::write(
         "pactl",
         r#"#!/bin/sh
 case "$*" in
     '--format=json list sources')
-        echo '[{"index":3,"properties":{"plasmapods.dictation":"old"}},{"index":9,"properties":{"plasmapods.dictation":"this"}}]';;
+        read id <source
+        echo '[{"index":3,"properties":{"plasmapods.dictation":"old"}},{"index":9,"properties":{"plasmapods.dictation":"'"$id"'"}}]';;
     '--format=json list source-outputs')
         if [ ! -e queried ]; then : >queried; echo '[]'; exit 0; fi
-        echo '[{"source":3,"corked":false,"properties":{"node.name":"meeting"}},{"source":9,"corked":false,"properties":{"node.name":"superwhisper-history"}}]';;
+        read name <app
+        echo '[{"source":3,"corked":false,"properties":{"node.name":"meeting"}},{"source":9,"corked":false,"properties":{"node.name":"'"$name"'"}}]';;
     *) exit 1;;
 esac
 "#,
     )?;
+    Ok(())
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn late_reader() -> Result<()> {
+    recorders("this")?;
+    std::fs::write("app", "superwhisper-history\n")?;
     assert!(audio::dictation_recorder("this").await);
     assert!(!audio::dictation_recorder("old").await);
     assert!(!audio::dictation_recorder("unknown").await);
-    let (mic, _packets) = armed();
-    let mut capture = Capture::new("Pods".into(), Some(watch::channel(None).0), &mic);
+    // Missing service, then a new input whose prepared channel went stale.
+    fallback(None).await?;
+    let mut peers = doap::tests::peers();
+    let pending = Preparation::new("00:11:22:33:44:55".parse()?);
+    let (_, peer) = timeout(Duration::from_secs(1), peers.recv())
+        .await?
+        .unwrap();
+    doap::tests::table(&peer, 7).await;
+    peer.send(&packet(0, 3)).await?;
+    timeout(Duration::from_secs(1), fallback(Some(pending))).await??;
+    assert!(peer.try_recv(&mut [0; 16]).is_err());
+    Ok(())
+}
+
+async fn fallback(preparing: Option<Preparation>) -> Result<()> {
+    let (mut mic, mut packets) = armed();
+    let radio = Radio::default();
+    let mut capture = reusable_input(&mut mic);
     capture.dictation = Some(("00:11:22:33:44:55".parse()?, "this".into()));
-    let (events, _rx) = mpsc::channel(1);
-    let mut child = Command::new("/bin/cat")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()?;
-    let mut sink = child.stdin.take().unwrap();
-    // Test builds cannot open a radio channel. Do not retry on every reader.
+    capture.preparing = preparing;
+    let (events, mut phases) = mpsc::channel(1);
+    let (mut sink, reader) = recording_pipe()?;
     capture
         .prepare(&mut sink, (&events, Phase::Ready), false)
         .await?;
     assert!(capture.dictation.is_none());
-
+    let session = async {
+        mic.advance(phases.recv().await.unwrap(), &radio).await;
+    };
+    let start = super::super::start(&mut packets, &events, &capture);
+    let (accepted, ()) = tokio::join!(start, session);
+    assert!(accepted?);
+    assert_eq!(*radio.sent.borrow(), [crate::microphone::START]);
+    drop(sink);
+    assert!(reader.await?.iter().all(|&b| b == 0));
     Ok(())
 }
 
@@ -341,9 +454,7 @@ async fn burst(case: Burst) -> Result<()> {
         .set(matches!(case, Burst::Before | Burst::During | Burst::Slow));
     let mute = mic.mute.clone();
     let radio = Radio::default();
-    let (demand, requests) = watch::channel(None);
-    mic.worker.as_mut().unwrap().demand = Some(requests);
-    let capture = Capture::new("Test".into(), Some(demand), &mic);
+    let capture = reusable_input(&mut mic);
     let (events, mut phases) = mpsc::channel(1);
     let (mut input, reader) = recording_pipe()?;
     let worker = async move {

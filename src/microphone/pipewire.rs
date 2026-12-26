@@ -278,6 +278,7 @@ pub struct Capture {
     pair: String,
     instance: Option<String>,
     dictation: Option<(bluer::Address, String)>,
+    preparing: Option<super::doap::Preparation>,
     reader: (Instant, u64),
     demand: Option<watch::Sender<Demand>>,
     unworn: watch::Receiver<bool>,
@@ -313,6 +314,9 @@ impl Capture {
         Self {
             pair,
             instance,
+            preparing: dictation
+                .as_ref()
+                .map(|(pair, _)| super::doap::Preparation::new(*pair)),
             dictation,
             reader: (Instant::now(), microphone.mute.changes()),
             demand,
