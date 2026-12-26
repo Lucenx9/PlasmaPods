@@ -50,7 +50,8 @@ fn one_damaged_unit_keeps_timing_and_restarts_the_decoder() -> Result<()> {
         aac(6, 2, &[SILENT, TONE, DAMAGED, TONE]),
     ] {
         voice.visit(&packet, |pcm, tag| {
-            assert_eq!((tag.mute, tag.repeat), (2, false));
+            assert_eq!(tag.mute, 2);
+            assert_ne!(tag.kind, Block::Repeat);
             sound.push(pcm.iter().any(|&b| b != 0));
         })?;
     }
@@ -60,11 +61,72 @@ fn one_damaged_unit_keeps_timing_and_restarts_the_decoder() -> Result<()> {
 }
 
 #[test]
-fn malformed_packets_and_first_or_consecutive_decode_errors_stop_capture() -> Result<()> {
+fn two_damaged_packets_keep_time_and_a_good_unit_renews_the_limit() -> Result<()> {
+    let mut voice = Voice::new()?;
+    let mut blocks = 0;
+    for packet in [
+        aac(0, 0, &[TONE]),
+        aac(1, 0, &[DAMAGED; 4]),
+        aac(5, 0, &[DAMAGED; 4]),
+        // No overlap from the tone, then real voice on a fresh decoder.
+        aac(9, 0, &[SILENT, TONE]),
+        aac(11, 0, &[DAMAGED; 4]),
+        aac(15, 0, &[DAMAGED; 4]),
+    ] {
+        voice.visit(&packet, |pcm, tag| {
+            assert_ne!(tag.kind, Block::Repeat);
+            let voiced = pcm.iter().any(|&b| b != 0);
+            assert_eq!(voiced, matches!(blocks, 0 | 10), "block {blocks}");
+            blocks += 1;
+        })?;
+    }
+    assert_eq!(blocks, 19);
+    assert_eq!((voice.losses.units, voice.losses.repeats), (3, 0));
+    let ninth = aac(19, 0, &[DAMAGED]);
+    assert!(
+        voice
+            .visit(&ninth, |_, _| panic!("unbounded silence"))
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn damaged_blocks_after_a_gap_leave_room_for_the_next_words() -> Result<()> {
+    let mut voice = Voice::new()?;
+    let start = Instant::now();
+    let mut audio = Playout::new(start);
+    voice.visit(&aac(0, 0, &[TONE]), |pcm, tag| {
+        audio.push_decoded((pcm, tag), 0, start);
+    })?;
+    let resumed = start + Duration::from_millis(300);
+    audio.next(0, resumed).unwrap(); // First word.
+    audio.next(0, resumed).unwrap(); // Fade after the gap.
+    for (stamp, unit) in [(1, DAMAGED), (5, DAMAGED), (9, TONE), (13, TONE)] {
+        voice.visit(&aac(stamp, 0, &[unit; 4]), |pcm, tag| {
+            audio.push_decoded((pcm, tag), 0, resumed);
+        })?;
+    }
+    let now = resumed + Duration::from_millis(95);
+    let mut voiced = 0;
+    for _ in 0..16 {
+        if let Some(pcm) = audio.next(0, now) {
+            voiced += usize::from(pcm[BLOCK / 2..].iter().any(|&b| b != 0));
+        }
+    }
+    assert_eq!(voiced, 8);
+    Ok(())
+}
+
+#[test]
+fn malformed_packets_and_a_damaged_first_unit_stop_capture() -> Result<()> {
     for (before, next) in [
         (None, aac(0, 0, &[DAMAGED])),
         (Some(aac(0, 0, &[TONE])), aac(1, 2, &[DAMAGED])),
-        (Some(aac(0, 0, &[TONE, DAMAGED])), aac(2, 0, &[DAMAGED])),
+        (
+            Some(aac(0, 1, &[TONE, DAMAGED, DAMAGED])),
+            aac(3, 2, &[DAMAGED]),
+        ),
         (Some(aac(0, 0, &[TONE])), aac(1, 0, &[TONE, &[2, 1]])),
     ] {
         let mut voice = Voice::new()?;
@@ -135,10 +197,10 @@ fn a_lost_packet_is_filled_with_the_last_unit() -> Result<()> {
         aac(12, 0, &[SILENT; 4]),
     ] {
         voice.visit(&packet, |pcm, tag| {
-            if tag.repeat {
+            if tag.kind == Block::Repeat {
                 assert!(pcm.iter().any(|&b| b != 0));
             }
-            assert_eq!(tag.repeat, (8..12).contains(&sent));
+            assert_eq!(tag.kind == Block::Repeat, (8..12).contains(&sent));
             sent += 1;
         })?;
     }
@@ -153,7 +215,7 @@ fn a_repeat_never_crosses_a_mute() -> Result<()> {
         let mut voice = Voice::new()?;
         for (start, mute) in [(0, before), (4, before), (12, after)] {
             voice.visit(&aac(start, mute, &[TONE; 4]), |_, tag| {
-                assert_eq!((tag.repeat, tag.mute), (false, mute));
+                assert_eq!((tag.kind, tag.mute), (Block::Decoded, mute));
             })?;
         }
         assert_eq!((voice.losses.units, voice.losses.repeats), (12, 0));
@@ -173,6 +235,43 @@ fn voiced_samples(packet: &Packet, current: u64) -> Result<usize> {
         .chunks_exact(2)
         .filter(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 300)
         .count())
+}
+
+#[tokio::test]
+async fn unread_audio_while_the_session_is_busy_is_not_a_radio_stall() -> Result<()> {
+    let Some((_bus, session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+    let (link, peer) = crate::bluetooth::Link::local(device)?;
+    let (mut mic, mut packets) = crate::microphone::tests::armed();
+    mic.shutdown_link = Some(link.clone());
+    mic.phase = Some(Phase::Active);
+    let (events, _phases) = mpsc::channel(1);
+    let (demand, _request) = watch::channel(None);
+    let capture = Capture::new("Lab".into(), Some(demand), &mic);
+    tokio::time::pause();
+    peer.send(&aac(0, 0, &[TONE]).audio)?;
+    peer.send(&[4, 0, 4, 0, 4, 0, 0])?;
+    let busy = async {
+        // The session waits up to two seconds for a media player.
+        sleep(Duration::from_secs(2)).await;
+        mic.input().control(&link, &mut [0; 1024]).await
+    };
+    let read = next_packet(&mut packets, &events, &capture, false);
+    let (packet, report) = tokio::join!(read, busy);
+    assert_eq!(report?, Some(7));
+    assert!(voiced_samples(&packet?.context("false radio stall")?, 0)? > 300);
+    // A queued control report alone cannot postpone recovery indefinitely.
+    peer.send(&[4, 0, 4, 0, 4, 0, 0])?;
+    let before = tokio::time::Instant::now();
+    assert!(
+        next_packet(&mut packets, &events, &capture, false)
+            .await?
+            .is_none()
+    );
+    assert!((3000..=3001).contains(&before.elapsed().as_millis()));
+    Ok(())
 }
 
 #[tokio::test]

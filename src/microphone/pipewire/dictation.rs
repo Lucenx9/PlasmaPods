@@ -161,7 +161,7 @@ impl Speech {
             let mut last = Zeroizing::new([0; BLOCK]);
             last[..self.voice.partial.len()].copy_from_slice(&self.voice.partial);
             let tag = Tag {
-                repeat: false,
+                kind: super::Block::Decoded,
                 mute: self.voice.generation,
             };
             self.playout
@@ -198,7 +198,7 @@ impl Speech {
         let current = self.mute.changes();
         self.playout.set_mute(current);
         let tag = Tag {
-            repeat: false,
+            kind: super::Block::Decoded,
             mute: if current == self.generation {
                 current
             } else {

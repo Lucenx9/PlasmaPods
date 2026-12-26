@@ -89,7 +89,7 @@ impl Drop for Losses {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{BLOCK, CADENCE, Tag, playout::Playout};
+    use super::super::{BLOCK, Block, CADENCE, Tag, playout::Playout};
     use super::*;
     use std::time::{Duration, Instant};
 
@@ -209,7 +209,14 @@ mod tests {
             let repeats = std::iter::repeat_n((200, true), repeats);
             for (sound, repeat) in repeats.chain((1..=4).map(|unit| (packet * 4 + unit, false))) {
                 let pcm = [sound as u8; BLOCK];
-                let tag = Tag { repeat, mute: 0 };
+                let tag = Tag {
+                    kind: if repeat {
+                        Block::Repeat
+                    } else {
+                        Block::Decoded
+                    },
+                    mute: 0,
+                };
                 if self.playout.push_decoded((&pcm, tag), self.waiting, now) {
                     self.drain(now);
                 }
