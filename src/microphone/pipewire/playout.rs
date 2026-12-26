@@ -20,8 +20,8 @@ const HOLD: Duration = Duration::from_millis(90);
 // Four 512-frame reads at 48 kHz can arrive while the producer is late
 // by 42 ms. Move voice already in the queue into the pipe ahead of time.
 const PIPE: u64 = 6 * BLOCK as u64;
-// One large graph read (4096/48000) still fits within 90 ms of voice.
-const MAX_PIPE: u64 = 12 * BLOCK as u64;
+// A 4096-frame cycle at 44.1 kHz needs up to 5945 samples, just over 12 blocks.
+const MAX_PIPE: u64 = 13 * BLOCK as u64;
 // A 1024-frame read at 44.1 kHz takes about 2972 bytes. Round up to 24 ms.
 const READ_RESERVE: u64 = 3072;
 const REPRIME: Duration = Duration::from_millis(100);
