@@ -48,9 +48,13 @@ ColumnLayout {
     readonly property var rememberedHD: api.state.rememberedHD
     onRememberedHDChanged: settleRemembered()
     function settleRemembered() {
-        // An earlier Forget and the save that followed it can both arrive
-        // after another Forget. Neither snapshot settles the latest choice.
-        if (optedOut && api.state.revision && (pendingSaves || api.state.revision <= saveRevision)) return
+        // Even a clear can come from another widget before our Forget.
+        // Wait for the reply and ignore snapshots older than our choice.
+        const revision = api.state.revision
+        if (optedOut && revision) {
+            if (forgetting || pendingSaves || revision <= saveRevision) return
+            if (forgetRevision !== Infinity && revision < forgetRevision) return
+        }
         if (!rememberedHD) clearForget()
         // A mode saved after the opt-out, here or in another widget, ends it.
         else if (!forgetting && (api.state.revision ?? 0) >= forgetRevision) optedOut = false

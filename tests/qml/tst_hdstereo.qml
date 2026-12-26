@@ -509,6 +509,28 @@ TestCase {
         compare(bridge.commands[2], ["first", "sessionHD", "1"])
     }
 
+    function test_other_widget_save_before_our_forget_data() {
+        return [{tag: "reply first"}, {tag: "reply between"}, {tag: "reply last"}]
+    }
+
+    function test_other_widget_save_before_our_forget(data) {
+        const publish = (revision, rememberedHD) =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
+        const reply = () => bridge.replies[0]({value: "13"})
+        publish(10, "plain")
+        mic.forget("hdMic", 0)
+        if (data.tag === "reply first") reply()
+        // Another widget clears and re-saves HD before our opt-out takes effect.
+        publish(11, null)
+        publish(12, "stereo")
+        if (data.tag === "reply between") reply()
+        publish(13, null)
+        if (data.tag === "reply last") reply()
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[1], ["first", "sessionHD", "2"])
+    }
+
     function test_latest_forget_survives_an_earlier_clear_data() {
         return [
             {tag: "reply first", before: [0, 1, 2], after: []},
@@ -713,8 +735,12 @@ TestCase {
         verify(remember.enabledValue)
     }
 
-    function test_forget_holds_when_chooser_opens_before_update() {
-        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "plain"}))
+    function test_forget_holds_when_chooser_opens_before_update_data() {
+        return [{tag: "legacy", revision: 0}, {tag: "current", revision: 1}]
+    }
+
+    function test_forget_holds_when_chooser_opens_before_update(data) {
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: data.revision, rememberedHD: "plain"}))
         wait(Qt.styleHints.mouseDoubleClickInterval)
         mouseClick(findChild(mic, "forgetHD"))
         compare(bridge.commands, [["first", "hdMic", "0"]])
@@ -734,8 +760,9 @@ TestCase {
         tryVerify(() => remember.visible)
         verify(!remember.enabledValue)
         // Once published, a choice saved later shows again.
-        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: null}))
-        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "stereo"}))
+        if (data.revision) bridge.replies[1]({value: "3"})
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: data.revision ? 3 : 0, rememberedHD: null}))
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: data.revision ? 4 : 0, rememberedHD: "stereo"}))
         verify(remember.enabledValue)
     }
 
