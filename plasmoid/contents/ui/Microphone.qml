@@ -56,13 +56,13 @@ ColumnLayout {
         const revision = api.state.revision
         if (optedOut && revision) {
             // A later stop can hide this save before Forget replies.
-            if (forgetting && rememberedHD) observedSave = revision
+            if (rememberedHD && (forgetting || forgetRevision === Infinity)) observedSave = revision
             if (forgetting || pendingSaves || revision <= saveRevision) return
             if (forgetRevision !== Infinity && revision < forgetRevision) return
         }
-        if (!rememberedHD) clearForget()
+        if (!rememberedHD) clearForget(optedOut ? revision : 0)
         // A mode saved after the opt-out, here or in another widget, ends it.
-        else if (!forgetting && (api.state.revision ?? 0) >= forgetRevision) optedOut = false
+        else if (!forgetting && (api.state.revision ?? 0) >= forgetRevision) endOptOut()
     }
     visible: sides || phase !== "" || !!rememberedHD
         || (recording && api.ready && api.state.hdMic === null)
@@ -272,15 +272,14 @@ ColumnLayout {
             const session = api.pickerSession
             pendingSaves++
             api.send("rememberHD", mode, (done, published) => {
-                if (session === api.pickerSession) {
-                    pendingSaves--
-                    saveRevision = Math.max(saveRevision, published || 0)
-                    if (optedOut && api.revision) settleRemembered()
-                }
-                // Without revisions, a Forget accepted meanwhile is the newer request.
+                if (session !== api.pickerSession) return
+                // Compare with the opt-out before settling a later stop from Wait.
                 const older = published && forgetRevision !== Infinity
                     ? published < forgetRevision : previous < acceptedForget
-                if (!done || session !== api.pickerSession || older) return
+                pendingSaves--
+                saveRevision = Math.max(saveRevision, published || 0)
+                if (optedOut && api.revision) settleRemembered()
+                if (!done || older) return
                 // A newer Forget still counts, but not the ones before this save.
                 if (previous === forgetId) optedOut = forgetting = false
                 clearedThrough = Math.max(clearedThrough, previous)
@@ -290,10 +289,15 @@ ColumnLayout {
             forget("sessionHD", mode)
         }
     }
-    function clearForget() {
+    function endOptOut() {
+        optedOut = false
+        forgetRevision = 0
+    }
+    function clearForget(revision = 0) {
         clearedThrough = forgetId
         forgetting = false
-        forgetRevision = 0
+        // A rejected retry can still race a save after this clear.
+        forgetRevision = revision
     }
     // Both Forget and a session-only start clear the saved mode. The chooser
     // can reopen before the service publishes that change.
@@ -317,21 +321,24 @@ ColumnLayout {
                 else if (id === acceptedForget)
                     forgetRevision = published || Infinity
             }
-            if (id !== forgetId) return
-            forgetting = false
+            if (id === forgetId) forgetting = false
             // A write error has no revision. The service published the opt-out
             // before replying, so a fresh read also covers a skipped clear.
-            if (unsaved && api.revision) {
+            // A rejected retry did not replace the opt-out we are measuring.
+            if (unsaved && id === acceptedForget && api.revision) {
                 api.readRevision(revision => {
-                    if (id !== forgetId || id <= clearedThrough || forgetRevision !== Infinity) return
-                    forgetRevision = revision
-                    if (rememberedHD && api.revision >= revision) optedOut = false
+                    if (id !== acceptedForget || !forgetRevision) return
+                    if (id > clearedThrough && forgetRevision === Infinity) forgetRevision = revision
+                    checkForLaterSave(revision)
                 })
             }
-            // Another widget may have saved a mode while this reply was on its way.
-            const saved = rememberedHD ? api.revision : observedSave
-            if (done && published && saved > published) optedOut = false
+            checkForLaterSave(forgetRevision)
         })
+    }
+    function checkForLaterSave(revision) {
+        // Another widget may have saved a mode while this reply was on its way.
+        const saved = rememberedHD && acceptedForget === forgetId ? api.revision : observedSave
+        if (!forgetting && revision && saved >= revision) endOptOut()
     }
     SettingsButton {
         objectName: "forgetHD"

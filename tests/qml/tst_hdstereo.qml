@@ -747,6 +747,123 @@ TestCase {
         compare(bridge.commands[1], ["first", "sessionHD", cleared ? "2" : "1"])
     }
 
+    function test_retry_while_checking_unsaved_opt_out_data() {
+        return [
+            {tag: "rejected"},
+            {tag: "rejected before write error", lateError: true},
+            {tag: "rejected after save", lateRetry: true},
+            {tag: "snapshot after stop", lateRead: true},
+            {tag: "accepted", accepted: true},
+            {tag: "accepted after save", accepted: true, lateRetry: true}
+        ]
+    }
+
+    // A session-only start can race the fresh read after an unsaved opt-out.
+    function test_retry_while_checking_unsaved_opt_out(data) {
+        const publish = (revision, rememberedHD, hdMic = "off") =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD, hdMic}))
+        publish(10, "plain")
+        bridge.snapshotReply = null
+        mic.forget("hdMic", 0)
+        const unsaved = () => bridge.replies[0]({isError: true, error: {message: "Could not save settings"}})
+        const retry = () => bridge.replies[1](data.accepted ? {value: "14"} : failure)
+        const snapshot = () => bridge.snapshotReply({value: JSON.stringify(
+            Object.assign({}, bridge.state, {revision: 12, rememberedHD: null})
+        )})
+        if (!data.lateError) unsaved()
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[1], ["first", "sessionHD", "1"])
+        if (!data.lateRetry && !data.accepted) retry()
+        if (data.lateError) unsaved()
+        verify(!!bridge.snapshotReply)
+        publish(11, "plain")
+        verify(!findChild(mic, "rememberHD").enabledValue)
+        // Wait skips the opt-out. Another widget saves HD before the next clear.
+        publish(13, "stereo", data.accepted ? "failed" : "opening")
+        if (data.accepted && !data.lateRetry) retry()
+        if (!data.lateRead) snapshot()
+        publish(14, null, data.accepted ? "opening" : "off")
+        if (data.lateRead) snapshot()
+        if (data.lateRetry) retry()
+        if (data.accepted) publish(15, null)
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[2], ["first", data.accepted ? "sessionHD" : "rememberHD", "2"])
+    }
+
+    function test_rejected_retry_after_published_clear() {
+        const publish = (revision, rememberedHD, hdMic = "off") =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD, hdMic}))
+        publish(10, "plain")
+        mic.forget("hdMic", 0)
+        bridge.replies[0]({isError: true, error: {message: "Could not save settings"}})
+        bridge.snapshotReply({value: JSON.stringify(Object.assign({}, bridge.state, {revision: 11, rememberedHD: null}))})
+        publish(11, null)
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[1], ["first", "sessionHD", "2"])
+        // Another widget has already started HD, so the retry is rejected.
+        publish(12, "stereo", "opening")
+        bridge.replies[1](failure)
+        publish(13, null)
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[2], ["first", "rememberHD", "2"])
+    }
+
+    function test_prior_save_cannot_override_a_new_forget_data() {
+        return [
+            {tag: "clear", clear: true},
+            {tag: "skipped clear"},
+            {tag: "late reply", late: true},
+            {tag: "late snapshot", clear: true, snapshot: true},
+            {tag: "retry before reply", retry: true},
+            {tag: "retry before snapshot", retry: true, snapshot: true}
+        ]
+    }
+
+    function test_prior_save_cannot_override_a_new_forget(data) {
+        const publish = (revision, rememberedHD) =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
+        publish(10, "plain")
+        mic.forget("hdMic", 0)
+        const reply = () => bridge.replies[0]({value: "11"})
+        if (data.snapshot) bridge.replies[0]({isError: true, error: {message: "Could not save settings"}})
+        else if (!data.late && !data.retry) reply()
+        if (data.clear) publish(11, null)
+        publish(12, "stereo")
+        if (data.late) reply()
+        if (!data.retry) verify(findChild(mic, "rememberHD").enabledValue)
+        mic.forget("hdMic", 0)
+        if (data.retry && !data.snapshot) reply()
+        bridge.replies[1](failure)
+        if (data.snapshot)
+            bridge.snapshotReply({value: JSON.stringify(Object.assign({}, bridge.state, {revision: 11, rememberedHD: null}))})
+        publish(13, null)
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[2], ["first", "sessionHD", "2"])
+    }
+
+    function test_save_reply_after_another_widget_stops_hd() {
+        const publish = (revision, rememberedHD) =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
+        publish(10, "plain")
+        mic.forget("hdMic", 0)
+        bridge.replies[0]({value: "11"})
+        publish(11, null)
+        mic.choosing = true
+        findChild(mic, "rememberHD").change(true)
+        mic.start()
+        compare(bridge.commands[1], ["first", "rememberHD", "2"])
+        publish(13, null)
+        bridge.replies[1]({value: "12"})
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[2], ["first", "rememberHD", "2"])
+    }
+
     function test_retry_after_unsaved_hd_opt_out_data() {
         return [{tag: "failure first"}, {tag: "failure last"}]
     }
