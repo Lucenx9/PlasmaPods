@@ -577,15 +577,10 @@ impl Input {
     pub async fn control(self, link: &Link, frame: &mut [u8]) -> Result<Option<usize>> {
         loop {
             // A slow request can leave audio from before an unmute unread.
-            let drained = async {
+            if link.drained() {
                 self.mute.caught_up();
-                std::future::pending().await
-            };
-            let n = tokio::select! {
-                biased;
-                n = link.receive(frame) => n?,
-                n = drained => n,
-            };
+            }
+            let n = link.receive(frame).await?;
             if !self.audio(&frame[..n]) {
                 return Ok(Some(n));
             }

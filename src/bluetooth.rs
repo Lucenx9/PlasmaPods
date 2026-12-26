@@ -357,6 +357,12 @@ impl Link {
         self.socket.recv_mtu().ok().filter(|&mtu| mtu > 0)
     }
 
+    /// Ask the kernel, since tokio learns about new packets late.
+    pub fn drained(&self) -> bool {
+        let socket: &Socket<SeqPacket> = (*self.socket).as_ref();
+        socket.input_buffer().is_ok_and(|bytes| bytes == 0)
+    }
+
     pub async fn receive(&self, buf: &mut [u8]) -> Result<usize> {
         let n = self.socket.recv(buf).await?;
         ensure!(n != 0, "Channel closed");

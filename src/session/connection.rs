@@ -964,10 +964,10 @@ mod tests {
         let idle = timeout(wait, microphone.input().control(&link, &mut frame)).await;
         assert!(idle.is_err());
         assert_eq!(mute.arriving(), 1);
-        // The words arrive while another request keeps the session busy.
+        // The words arrive while another request keeps the session busy, so tokio has
+        // not seen them yet.
         peer.send(&[4, 0, 4, 0, 0x58, 0, 1, 0])?;
         peer.send(&battery)?;
-        tokio::time::sleep(wait).await;
         mute.set(false);
         let read = microphone.input().control(&link, &mut frame).await?;
         assert_eq!(read, Some(battery.len()), "control frames still arrive");
