@@ -53,10 +53,9 @@ async fn standby_ends_on_removal_or_shutdown() -> Result<()> {
     mic.advance(Phase::Active, &radio).await;
     mic.advance(Phase::Standby, &radio).await;
     let (_tx, mut packets) = mpsc::channel(1);
-    let (input, _open) = tokio::io::duplex(128);
+    let (_open, mut states) = mpsc::channel(1);
     mic.report_worn(Some(0));
-    let mut lines = BufReader::new(input).lines();
-    let resume = capture.wait_for_reader(&mut lines, &mut packets);
+    let resume = capture.wait_for_reader(&mut states, &mut packets);
     assert!(!timeout(Duration::from_secs(1), resume).await??);
     mic.stop(&radio).await;
     assert_eq!(*radio.sent.borrow(), [START, STOP]);

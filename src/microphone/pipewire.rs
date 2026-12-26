@@ -1,7 +1,8 @@
-//! One virtual input per explicit request. No profile switches, output nodes,
-//! or disk buffers. Routing requires separate permission for this pair.
+//! One virtual input per explicit request and a silent player during capture.
+//! Routing the input requires separate permission for this pair.
 mod dictation;
 mod losses;
+mod native;
 mod playout;
 use super::{
     Demand, Microphone, Packet, Phase, Standby, framing,
@@ -9,13 +10,13 @@ use super::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use losses::Losses;
+use native::{Input, State, States, Stream};
 use plasmapods::audio;
 use playout::Playout;
 use rusty_aac::decode::Decoder;
-use std::{process::Stdio, sync::Arc, time::Instant};
+use std::{sync::Arc, time::Instant};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, ChildStdin, Command},
+    io::AsyncWriteExt,
     sync::{mpsc, watch},
     time::{Duration, timeout},
 };
@@ -23,6 +24,10 @@ use zeroize::Zeroizing;
 
 type Events = mpsc::Sender<Phase>;
 type Packets = mpsc::Receiver<Packet>;
+
+// Both the native pipe and the recording fixture expose their queued byte count.
+trait PcmWriter: tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin {}
+impl<T: tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin> PcmWriter for T {}
 
 // The stable node name lets WirePlumber find the input again if the user made it
 // the default. The label starts with the pair's name, which can be any text. SPA-JSON
@@ -34,45 +39,30 @@ fn properties(pair: &str, instance: Option<&str>) -> String {
         Some(id) => format!(r#"{} plasmapods.instance = "{id}""#, audio::HD_AUTO),
         None => "PlasmaPods_HD".to_owned(),
     };
+    // The link group lets the last reader pause an otherwise unlinked
+    // source even when it shares a running driver on PipeWire 1.6.
     format!(
         "{{ media.class = Audio/Source node.virtual = true node.name = {node}
+          node.autoconnect = false node.rate = 1/64000 node.latency = 1280/64000
           node.description = {label} node.link-group = PlasmaPods_HD priority.session = 1
           adapter.auto-port-config = {{ mode = dsp monitor = false position = preserve }} }}"
     )
 }
 
-fn source(capture: &Capture) -> Result<Child> {
-    // pw-cat uses fread on stdin. Disable read-ahead so queued PCM can be
-    // discarded on pause without recreating the app's selected source.
-    let mut command = if capture.demand.is_some() {
-        let mut wrapper = Command::new("stdbuf");
-        wrapper.args(["-i0", "pw-cat"]);
-        wrapper
-    } else {
-        Command::new("pw-cat")
-    };
-    // On PipeWire 1.6 a shared driver can keep an unlinked leaf running.
-    // A dedicated link group lets the source pause when the last reader leaves.
-    Ok(command
-        .args([
-            "-p",
-            "-v",
-            "--raw",
-            "--format=s16",
-            "--channels=1",
-            "--rate=64000",
-            "--latency=20ms",
-            "--target=0",
-            "-P",
-            &capture.properties(),
-            "-",
-        ])
-        .env("LC_ALL", "C")
-        .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .stdout(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()?)
+/// Playback failure is independent of capture. Dropping this task removes
+/// the player even while waiting for WirePlumber to link it to the output.
+pub(super) async fn keep_stereo_awake(pair: bluer::Address) -> Result<()> {
+    let props = audio::silence_properties(pair).await?;
+    let (_player, mut states) = Stream::open(props, None).await?;
+    loop {
+        timeout(
+            Duration::from_secs(3),
+            wait_for_transition(&mut states, State::Streaming),
+        )
+        .await
+        .context("Silent playback did not start")??;
+        wait_for_transition(&mut states, State::Paused).await?;
+    }
 }
 
 pub async fn run(
@@ -128,20 +118,20 @@ async fn serve(
     ready: Phase,
     mut capture: Capture,
 ) -> Result<Phase> {
-    let mut pw = source(&capture).context("pw-cat unavailable")?;
-    let mut lines = BufReader::new(pw.stderr.take().context("Missing events")?).lines();
-    let mut output = pw.stdin.take().context("Missing source")?;
-    // Only the state of this child counts. Fail closed on unknown output formats.
-    let _routing = wait_for_consumer(&mut lines, &events, ready, capture.instance.take())
+    let (mut output, input) = Input::pipe()?;
+    capture.input = Some(input.clone());
+    let (_source, mut states) = Stream::open(capture.properties(), Some(input.clone())).await?;
+    let _routing = wait_for_consumer(&mut states, &events, ready, capture.instance.take())
         .await
         .context("PipeWire source unavailable")?;
+    input.opened();
     capture.opened();
     let mut retrying = false;
     loop {
         capture.active = false;
         retrying = tokio::select! {
             biased;
-            result = wait_for_transition(&mut lines, "streaming -> paused") => {
+            result = wait_for_transition(&mut states, State::Paused) => {
                 result?;
                 capture.mute.closed();
                 capture.retries = RETRIES;
@@ -169,27 +159,22 @@ async fn serve(
         demand.send_replace(None);
         // Sending waits for a busy session, and a new app can start reading
         // meanwhile. Discard first so it cannot hear the previous call.
-        discard_pcm(&output).context("Could not clear idle microphone")?;
+        discard_available(&input.reader).context("Could not clear idle microphone")?;
         if retrying {
             // Always stop on timeout, even if an earlier call succeeded.
             events.send(ready).await?;
             continue;
         }
-        if !capture.try_reuse(&events, &mut lines, &mut packets).await? {
+        if !capture
+            .try_reuse(&events, &mut states, &mut packets)
+            .await?
+        {
             events.send(ready).await?;
-            wait_for_transition(&mut lines, "paused -> streaming").await?;
+            wait_for_transition(&mut states, State::Streaming).await?;
         }
+        input.opened();
         capture.opened();
     }
-}
-
-fn discard_pcm(output: &ChildStdin) -> std::io::Result<()> {
-    use std::os::fd::AsRawFd;
-    // Open a separate nonblocking reader on our own anonymous pipe. The
-    // producer has stopped, and pw-cat must retain its blocking descriptor.
-    let reader = tokio::net::unix::pipe::OpenOptions::new()
-        .open_receiver(format!("/proc/self/fd/{}", output.as_raw_fd()))?;
-    discard_available(std::fs::File::from(reader.into_nonblocking_fd()?))
 }
 
 fn discard_available(mut pipe: impl std::io::Read) -> std::io::Result<()> {
@@ -205,45 +190,20 @@ fn discard_available(mut pipe: impl std::io::Read) -> std::io::Result<()> {
     }
 }
 
-async fn wait_for_transition(
-    lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
-    expected: &str,
-) -> Result<()> {
-    while let Some(line) = lines
-        .next_line()
-        .await
-        .context("PipeWire stream read failed")?
-    {
-        if transition(&line, expected)? {
-            return Ok(());
-        }
-    }
-    bail!("PipeWire source closed")
-}
-
-fn transition(line: &str, expected: &str) -> Result<bool> {
-    match line.strip_prefix("stream state changed ") {
-        Some(state) if state == expected => Ok(true),
-        Some(_) => bail!("Unexpected PipeWire stream transition"),
-        None => Ok(false),
-    }
+async fn wait_for_transition(states: &mut States, expected: State) -> Result<()> {
+    ensure!(
+        states.recv().await == Some(expected),
+        "Unexpected PipeWire stream transition"
+    );
+    Ok(())
 }
 
 async fn wait_for_consumer(
-    lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
+    states: &mut States,
     events: &Events,
     phase: Phase,
     instance: Option<String>,
 ) -> Result<tokio::task::JoinSet<()>> {
-    timeout(Duration::from_secs(3), async {
-        while let Some(line) = lines.next_line().await? {
-            if line == "stream state changed connecting -> paused" {
-                return Ok(());
-            }
-        }
-        bail!("Source closed")
-    })
-    .await??;
     events.send(phase).await?;
     // Keep serving readers during selection. Dropping this source cancels
     // any lookup or request still pending for this instance.
@@ -252,7 +212,7 @@ async fn wait_for_consumer(
         let notify = events.clone();
         routing.spawn(select_input(id, notify));
     }
-    wait_for_transition(lines, "paused -> streaming").await?;
+    wait_for_transition(states, State::Streaming).await?;
     Ok(routing)
 }
 
@@ -287,6 +247,7 @@ pub struct Capture {
     retries: u8,
     active: bool,
     standby: watch::Receiver<Standby>,
+    input: Option<Arc<Input>>,
 }
 
 impl Capture {
@@ -327,6 +288,7 @@ impl Capture {
             retries: RETRIES,
             active: false,
             standby: microphone.standby.subscribe(),
+            input: None,
         }
     }
 
@@ -352,7 +314,7 @@ impl Capture {
 
     async fn prepare(
         &mut self,
-        output: &mut ChildStdin,
+        output: &mut impl PcmWriter,
         idle: (&Events, Phase),
         retrying: bool,
     ) -> Result<bool> {
@@ -377,19 +339,19 @@ impl Capture {
     async fn try_reuse(
         &mut self,
         events: &Events,
-        lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
+        states: &mut States,
         packets: &mut Packets,
     ) -> Result<bool> {
         if !self.can_hold() {
             return Ok(false);
         }
         events.send(Phase::Standby).await?;
-        self.wait_for_reader(lines, packets).await
+        self.wait_for_reader(states, packets).await
     }
 
     async fn wait_for_reader(
         &mut self,
-        lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
+        states: &mut States,
         packets: &mut Packets,
     ) -> Result<bool> {
         // Drop queued packets even if the session has not yet read Standby.
@@ -399,7 +361,7 @@ impl Capture {
             _ = self.unworn.changed() => Ok(false),
             () = standby_expired(&mut self.standby) => Ok(false),
             () = discard => bail!("Microphone closed"),
-            result = wait_for_transition(lines, "paused -> streaming") => result.map(|()| true),
+            result = wait_for_transition(states, State::Streaming) => result.map(|()| true),
         }
     }
 
@@ -432,9 +394,8 @@ async fn standby_expired(state: &mut watch::Receiver<Standby>) {
     let _ = state.wait_for(|s| !s.enabled || !s.playing).await;
 }
 
-// pw-cat blocks until each read completes. Keep it supplied so that a
-// departing reader can still pause it and cancel the wait.
-async fn feed_silence<F: Future>(output: &mut ChildStdin, until: F) -> Result<F::Output> {
+// Keep checking that PipeWire consumes the input during setup.
+async fn feed_silence<F: Future>(output: &mut impl PcmWriter, until: F) -> Result<F::Output> {
     let mut playout = Playout::new(Instant::now());
     let mut admitted = Instant::now();
     let mut tick = tokio::time::interval(CADENCE);
@@ -449,13 +410,13 @@ async fn feed_silence<F: Future>(output: &mut ChildStdin, until: F) -> Result<F:
 }
 
 async fn transfer(
-    output: &mut ChildStdin,
+    output: &mut impl PcmWriter,
     packets: &mut Packets,
     events: &Events,
     capture: &mut Capture,
 ) -> Result<Phase> {
     let mut voice = Voice::new()?;
-    let mut playout = Playout::new(Instant::now());
+    let mut playout = Playout::new(Instant::now()).with_input(capture.input.clone());
     let mut admitted = Instant::now();
     let mut tick = tokio::time::interval(CADENCE);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -591,13 +552,13 @@ const PCM_TIMEOUT: Duration = Duration::from_secs(3);
 const START_TIMEOUT: Duration = Duration::from_secs(6);
 const STALL: Duration = Duration::from_secs(1);
 
-// Bytes still in the pipe. pw-cat's own read-ahead is not counted.
+// Bytes queued for the next graph cycle.
 fn queued(output: &impl std::os::fd::AsFd) -> Result<u64> {
     rustix::io::ioctl_fionread(output).context("Audio pipe unavailable")
 }
 
 async fn drain(
-    output: &mut (impl tokio::io::AsyncWrite + std::os::fd::AsFd + Unpin),
+    output: &mut impl PcmWriter,
     playout: &mut Playout,
     admitted: &mut Instant,
 ) -> Result<()> {
@@ -754,7 +715,12 @@ mod microphone_sleep;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::{io::AsyncReadExt, time::sleep};
+    use std::process::Stdio;
+    use tokio::{
+        io::AsyncReadExt,
+        process::{Child, Command},
+        time::sleep,
+    };
 
     mod microphone_decode;
     mod microphone_default;
@@ -787,23 +753,27 @@ mod tests {
 
     #[tokio::test]
     async fn pipewire_faults_are_not_normal_client_exits() {
-        let transitions = b"stream state changed connecting -> paused\nstream state changed paused -> error\nstream state changed paused -> streaming\n";
+        let (tx, mut states) = mpsc::channel(2);
+        tx.try_send(State::Failed).unwrap();
+        tx.try_send(State::Streaming).unwrap();
         let (events, mut rx) = mpsc::channel(4);
         assert!(
-            wait_for_consumer(
-                &mut transitions.as_slice().lines(),
-                &events,
-                Phase::Ready,
-                None
-            )
-            .await
-            .is_err()
+            wait_for_consumer(&mut states, &events, Phase::Ready, None)
+                .await
+                .is_err()
         );
         assert_eq!(rx.recv().await, Some(Phase::Ready));
-        let consumer_left = |line: &str| transition(line, "streaming -> paused");
-        assert!(consumer_left("stream state changed streaming -> error").is_err());
-        assert!(consumer_left("stream state changed streaming -> paused").unwrap());
-        assert!(!consumer_left("other output").unwrap());
+        drop(tx);
+        assert!(
+            wait_for_transition(&mut states, State::Streaming)
+                .await
+                .is_ok()
+        );
+        assert!(
+            wait_for_transition(&mut states, State::Paused)
+                .await
+                .is_err()
+        );
     }
 
     // Bytes requested by pw-cat 1.4.2 for four 512-frame reads at 48 kHz
@@ -1046,8 +1016,8 @@ mod tests {
     }
 
     // A linked app reading the virtual source, as a call would.
-    async fn consumer(rate: usize) -> Result<Child> {
-        let mut command = Command::new("pw-cat");
+    pub(super) async fn consumer(rate: usize) -> Result<Child> {
+        let mut command = Command::new("pw-record");
         if rate == 48000 {
             // Only the private lab reader requests this graph configuration.
             command.env("PIPEWIRE_QUANTUM", "512/48000");
@@ -1060,7 +1030,7 @@ mod tests {
             "--target=0"
         };
         let reader = command
-            .args(["-r", "--raw", &format!("--rate={rate}"), "--channels=1", "--format=s16", target, "-P"])
+            .args(["--raw", &format!("--rate={rate}"), "--channels=1", "--format=s16", target, "-P"])
             .arg("{ node.name = MicReader adapter.auto-port-config = { mode = dsp monitor = false position = preserve } }")
             .arg("-")
             .stdout(Stdio::piped())
@@ -1080,7 +1050,7 @@ mod tests {
     }
 
     // Synthetic silent packets at the device cadence of 480 samples per 7.5 ms.
-    fn stream(input: mpsc::Sender<Packet>, frames: u32) -> tokio::task::JoinHandle<()> {
+    pub(super) fn stream(input: mpsc::Sender<Packet>, frames: u32) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async move {
             let mut packet = framing::AUDIO.to_vec();
             packet.resize(22, 0);
@@ -1142,6 +1112,43 @@ mod tests {
         timeout(Duration::from_secs(2), worker).await???;
         feed.await?;
         check_suspend(&bus).await
+    }
+
+    #[tokio::test]
+    #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+    async fn a_fast_reopen_cannot_read_until_the_worker_discards_old_audio() -> Result<()> {
+        let _bus = lab().await?;
+        let (mut output, input) = Input::pipe()?;
+        let (_source, mut states) =
+            Stream::open(properties(NAME, None), Some(input.clone())).await?;
+        let mut first = consumer(64000).await?;
+        wait_for_transition(&mut states, State::Streaming).await?;
+        input.opened();
+        capture(&mut first).await?;
+        first.kill().await?;
+        wait_for_transition(&mut states, State::Paused).await?;
+        // Simulate an in-flight write by the previous recording, before the
+        // worker has processed the pause. The new reader is already linked.
+        output.write_all(&[32; BLOCK]).await?;
+        let mut next = consumer(64000).await?;
+        wait_for_transition(&mut states, State::Streaming).await?;
+        let mut pcm = [1; 8192];
+        let out = next.stdout.as_mut().unwrap();
+        timeout(Duration::from_secs(2), out.read_exact(&mut pcm)).await??;
+        assert!(pcm.iter().all(|&b| b == 0));
+        assert_eq!(queued(&output)?, BLOCK as u64);
+        discard_available(&input.reader)?;
+        input.opened();
+        output.write_all(&[16; BLOCK]).await?;
+        timeout(Duration::from_secs(2), async {
+            while pcm.iter().all(|&b| b == 0) {
+                out.read_exact(&mut pcm).await?;
+            }
+            std::io::Result::Ok(())
+        })
+        .await??;
+        next.kill().await?;
+        Ok(())
     }
 
     // The source stays available between calls. Run by scripts/mic-lab only.
@@ -1282,7 +1289,8 @@ mod tests {
         requested.borrow().as_ref().unwrap().notify_one();
         send_tone(&input, 42, 0).await?;
         assert_eq!(rx.recv().await, Some(Phase::Active));
-        sleep(Duration::from_millis(250)).await;
+        // Allow two extra graph cycles for the final samples at 4096/48000.
+        sleep(Duration::from_millis(450)).await;
         reader.kill().await?;
         let pcm = recording.await??;
         suspend(&bus).await?;

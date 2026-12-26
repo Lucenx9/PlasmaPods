@@ -29,8 +29,7 @@ if [[ -S /run/pipewire/pipewire-0 ]]; then
 fi
 
 base=(cargo timeout pipewire dbus-run-session dbus-daemon)
-audio=(stdbuf pw-cat)
-if installed "capture and stereo playback" "${base[@]}" "${audio[@]}" ffmpeg pw-link pw-dump jq; then
+if installed "capture and stereo playback" "${base[@]}" pw-cat pw-record ffmpeg pw-link pw-dump pw-metadata jq; then
     lab "capture and stereo playback" ./scripts/mic-lab
 fi
 if installed "autoswitch policy" "${base[@]}" python3 flock wireplumber wpctl; then
@@ -38,7 +37,7 @@ if installed "autoswitch policy" "${base[@]}" python3 flock wireplumber wpctl; t
     policy="autoswitch policy with WirePlumber ${version:-unknown}"
     if commands=$(timeout 5 wpctl --help) && [[ $commands != *settings* ]]; then
         results+=("SKIPPED $policy: it has no \`wpctl settings\`")
-    elif installed "autoswitch policy after a decoder timeout" "${audio[@]}"; then
+    elif installed "autoswitch policy after a decoder timeout" pw-record; then
         lab "$policy" python3 tests/autoswitch.py --mic
     else
         lab "$policy" python3 tests/autoswitch.py

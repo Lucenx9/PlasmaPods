@@ -1,6 +1,7 @@
-//! Decouple decoder bursts from the chunks pw-cat pulls from its pipe.
+//! Decouple decoder bursts from the chunks PipeWire requests.
 use std::{
     collections::VecDeque,
+    sync::Arc,
     time::{Duration, Instant},
 };
 use zeroize::Zeroizing;
@@ -19,8 +20,11 @@ const HOLD: Duration = Duration::from_millis(90);
 // Four 512-frame reads at 48 kHz can arrive while the producer is late
 // by 42 ms. Move voice already in the queue into the pipe ahead of time.
 const PIPE: u64 = 6 * BLOCK as u64;
+// One large graph read (4096/48000) still fits within 90 ms of voice.
+const MAX_PIPE: u64 = 12 * BLOCK as u64;
 // A 1024-frame read at 44.1 kHz takes about 2972 bytes. Round up to 24 ms.
 const READ_RESERVE: u64 = 3072;
+const REPRIME: Duration = Duration::from_millis(100);
 const FADE: usize = 128; // 2 ms at 64 kHz
 
 type Pcm = Zeroizing<Vec<u8>>;
@@ -32,6 +36,7 @@ struct Frame {
 }
 
 pub(super) struct Playout {
+    input: Option<Arc<super::Input>>,
     dictation: bool,
     opening: Option<Instant>,
     pending: VecDeque<Frame>,
@@ -88,8 +93,20 @@ impl Playout {
         !self.pending.is_empty()
     }
 
+    pub(super) fn with_input(mut self, input: Option<Arc<super::Input>>) -> Self {
+        self.input = input;
+        self
+    }
+
+    fn pipe_target(&self) -> u64 {
+        let request = self.input.as_ref().map_or(0, |input| input.requested());
+        // Resampling can alternate between adjacent sample counts.
+        (request + 2).clamp(PIPE, MAX_PIPE)
+    }
+
     pub(super) fn new(now: Instant) -> Self {
         Self {
+            input: None,
             dictation: false,
             opening: None,
             pending: VecDeque::new(),
@@ -179,7 +196,8 @@ impl Playout {
             self.clock.catch_up |= depth > CAPACITY;
             2 * 64000 * 2
         } else {
-            CAPACITY
+            // Preserve the decoder burst allowance across larger graph reads.
+            CAPACITY + (self.pipe_target() - PIPE)
         };
         depth <= capacity || self.drop_replacement()
     }
@@ -212,7 +230,7 @@ impl Playout {
     }
 
     pub(super) fn next(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
-        if waiting >= PIPE {
+        if waiting >= self.pipe_target() {
             return None;
         }
         if self.opening.is_some() {
@@ -236,23 +254,33 @@ impl Playout {
         self.silence(waiting, now - self.last)
     }
 
-    // pw-cat blocks until a complete read, including while reporting a pause.
+    // Keep a graph read ready while priming so a stalled reader is detected.
     fn silence(&mut self, waiting: u64, idle: Duration) -> Option<Pcm> {
         if !self.playing {
             // Top up partial reads without stacking silence in front of voice.
             let missing = PRIMING_SILENCE.saturating_sub(waiting);
             return (missing > 0).then(|| Zeroizing::new(vec![0; missing as usize]));
         }
-        // Supply a fade before the next read runs dry. A brief gap should
-        // still accept the very next block and update the clock estimate.
-        if waiting >= READ_RESERVE || idle < CADENCE * 4 {
+        // A large graph cycle can empty the pipe well before the next
+        // read. Allow late voice to arrive until we would prime again.
+        // The native callback already pads a short read with silence.
+        let large_read = self
+            .input
+            .as_ref()
+            .is_some_and(|input| input.requested() > READ_RESERVE);
+        let fade_after = if large_read { REPRIME } else { CADENCE * 4 };
+        if waiting >= READ_RESERVE || idle < fade_after {
             return None;
         }
         self.silent += 1;
         let mut silence = Zeroizing::new(vec![0; BLOCK]);
+        // Never replay the old fade after the callback supplied silence.
+        if large_read && waiting == 0 {
+            self.tail.fill(0);
+        }
         self.blend(&mut silence, true);
         self.join_next = true;
-        if idle >= Duration::from_millis(100) {
+        if idle >= REPRIME {
             self.first = None;
             self.playing = false;
             self.resume_left = (!self.dictation).then_some(RESUME_BLOCKS);

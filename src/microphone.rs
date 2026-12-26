@@ -611,7 +611,7 @@ impl Microphone {
     // capture running, and the next START tries again.
     fn play_silence(&mut self, pair: bluer::Address) {
         self.silence.spawn(async move {
-            if let Err(error) = audio::keep_stereo_awake(pair).await {
+            if let Err(error) = pipewire::keep_stereo_awake(pair).await {
                 eprintln!("Could not keep playback awake for HD microphone: {error}");
             }
         });

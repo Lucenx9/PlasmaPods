@@ -25,3 +25,73 @@ fn interrupted_drain_discards_the_remaining_samples() -> Result<()> {
     assert_eq!(pipe.0, 3);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+async fn refused_stream() -> anyhow::Result<()> {
+    use super::{Input, Stream, properties};
+
+    let (_output, input) = Input::pipe()?;
+    for source in [Some(input), None] {
+        let result = Stream::open(properties("Lab", None), source).await;
+        let error = result.err().expect("unsafe stream opened");
+        assert_eq!(
+            error.to_string(),
+            std::env::var("PLASMAPODS_EXPECTED_ERROR")?
+        );
+    }
+    Ok(())
+}
+
+// Separate private sockets let us start without a server and then kill
+// our own server without affecting the other recordings.
+#[tokio::test]
+#[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+async fn server_loss() -> anyhow::Result<()> {
+    use super::{Capture, Microphone, Phase, serve};
+    use tokio::{
+        process::Command,
+        sync::mpsc,
+        time::{Duration, sleep, timeout},
+    };
+
+    let runtime = std::env::var("PLASMAPODS_MIC_LAB")?;
+    let socket = format!("{runtime}/pipewire-0");
+    assert_eq!(runtime, std::env::var("PIPEWIRE_RUNTIME_DIR")?);
+    assert_eq!(socket, std::env::var("PIPEWIRE_REMOTE")?);
+    assert!(!std::fs::exists(&socket)?);
+
+    let (events, mut phases) = mpsc::channel(1);
+    let (_input, packets) = mpsc::channel(1);
+    let source = || Capture::new("Lab".into(), None, &Microphone::default());
+    let absent = serve(packets, events.clone(), Phase::Ready, source());
+    assert!(timeout(Duration::from_secs(2), absent).await?.is_err());
+    assert!(phases.try_recv().is_err());
+
+    let mut server = Command::new("pipewire")
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    timeout(Duration::from_secs(2), async {
+        while !std::fs::exists(&socket).unwrap() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    let (input, packets) = mpsc::channel(8);
+    let worker = tokio::spawn(serve(packets, events, Phase::Ready, source()));
+    assert_eq!(phases.recv().await, Some(Phase::Ready));
+    let _recording = if std::env::var_os("PLASMAPODS_ACTIVE_READER").is_some() {
+        let reader = super::tests::consumer(64000).await?;
+        assert_eq!(phases.recv().await, Some(Phase::Starting));
+        let feed = super::tests::stream(input.clone(), 400);
+        assert_eq!(phases.recv().await, Some(Phase::Active));
+        Some((reader, feed))
+    } else {
+        None
+    };
+    server.kill().await?;
+    assert!(timeout(Duration::from_secs(2), worker).await??.is_err());
+    assert_eq!(phases.recv().await, None);
+    Ok(())
+}
