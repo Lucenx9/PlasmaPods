@@ -271,12 +271,13 @@ ColumnLayout {
         forgetting = true
         api.send(command, value, (done, published, error) => {
             // A failed settings write still clears HD for this connection.
-            const applied = done || error === "Could not save settings"
+            const unsaved = error === "Could not save settings"
+            const applied = done || unsaved
             if (applied) acceptedForget = Math.max(acceptedForget, id)
             if (id <= clearedThrough) return
             // Compare revisions when both are known. A failed save or an older
             // service has no revision, so only a later request can supersede it.
-            if (applied && (published || rememberedHD)) {
+            if (applied && (published || rememberedHD || unsaved)) {
                 if (published && forgetRevision !== Infinity)
                     forgetRevision = Math.max(forgetRevision, published)
                 else if (id === acceptedForget)
@@ -284,6 +285,15 @@ ColumnLayout {
             }
             if (id !== forgetId) return
             forgetting = false
+            // A write error has no revision. The service published the opt-out
+            // before replying, so a fresh read also covers a skipped clear.
+            if (unsaved && api.revision) {
+                api.readRevision(revision => {
+                    if (id !== forgetId || id <= clearedThrough || forgetRevision !== Infinity) return
+                    forgetRevision = revision
+                    if (rememberedHD && api.revision >= revision) optedOut = false
+                })
+            }
             // Another widget may have saved a mode while this reply was on its way.
             if (done && published && rememberedHD && api.revision > published) optedOut = false
         })

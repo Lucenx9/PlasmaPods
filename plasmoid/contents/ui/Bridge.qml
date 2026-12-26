@@ -274,6 +274,22 @@ QtObject {
             }
         })
     }
+    // Wait with no previous payload samples the state immediately. Never feed
+    // this reply into the long poll, which may have advanced in the meantime.
+    function readRevision(finished) {
+        const session = pickerSession
+        call("Wait", [""], reply => {
+            if (reply.isError || pickerSession !== session) return
+            let snapshot
+            try {
+                snapshot = JSON.parse(String(reply.value))
+            } catch (error) {
+                return
+            }
+            if (snapshot?.current !== current || snapshot.sessionRevision !== state.sessionRevision) return
+            if (Number.isSafeInteger(snapshot.revision) && snapshot.revision > 0) finished(snapshot.revision)
+        })
+    }
     function resetWatch() {
         state = {}
         previous = ""
@@ -294,7 +310,7 @@ QtObject {
                     return resetWatch()
                 }
                 if (typeof next?.status !== "string") return resetWatch()
-                // Only one Wait is in flight. A lower revision starts a new service
+                // Only one long poll is in flight. A lower revision starts a new service
                 // sequence. Reusing the old payload would make every Wait return immediately.
                 previous = payload
                 state = next

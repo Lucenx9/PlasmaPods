@@ -5,10 +5,12 @@ import "../../plasmoid/contents/ui" as Pods
 Pods.Bridge {
     property var commands: []
     property var replies: []
+    property var snapshotReply
     property var waitReply
     function call(method, args, callback) {
         if (method === "Wait") {
-            waitReply = callback
+            if (previous && !args[0]) snapshotReply = callback
+            else waitReply = callback
             return
         }
         commands.push(args)

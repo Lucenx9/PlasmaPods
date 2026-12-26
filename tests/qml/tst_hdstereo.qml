@@ -588,6 +588,39 @@ TestCase {
         verify(findChild(mic, "rememberHD").enabledValue)
     }
 
+    function test_unsaved_forget_across_widgets_data() {
+        return [{tag: "wait first"}, {tag: "snapshot first"}, {tag: "stale save"}]
+    }
+
+    function test_unsaved_forget_across_widgets(data) {
+        const publish = (revision, rememberedHD) =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
+        const stale = data.tag === "stale save"
+        publish(10, stale ? null : "plain")
+        if (stale) {
+            mic.choosing = true
+            mic.start()
+            bridge.replies[0]({value: "11"})
+            mic.choosing = true
+            findChild(mic, "rememberHD").change(false)
+            mic.start()
+        } else {
+            mic.forget("hdMic", 0)
+        }
+        bridge.replies[Number(stale)]({isError: true, error: {message: "Could not save settings"}})
+        // The extra read cannot predate the failure. The long poll can.
+        const snapshot = () => bridge.snapshotReply({value: JSON.stringify(
+            Object.assign({}, bridge.state, {revision: stale ? 13 : 12, rememberedHD: stale ? null : "stereo"})
+        )})
+        if (data.tag === "snapshot first") snapshot()
+        publish(12, "stereo")
+        if (data.tag !== "snapshot first") snapshot()
+        if (stale) publish(13, null)
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[bridge.commands.length - 1], ["first", stale ? "sessionHD" : "rememberHD", "2"])
+    }
+
     function test_failed_hd_save_while_wait_is_behind_data() {
         return [{tag: "reply"}, {tag: "old state"}, {tag: "cleared"}, {tag: "legacy"}, {tag: "save again"}]
     }
