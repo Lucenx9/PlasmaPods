@@ -72,7 +72,7 @@ impl Playout {
         waiting: u64,
         now: Instant,
     ) -> bool {
-        // FFmpeg can still hold units from before the mute last changed.
+        // Packets can still be queued from before the mute last changed.
         let quiet = mute::silences(self.mute, tag.mute);
         self.join_next |= quiet != std::mem::replace(&mut self.quiet, quiet);
         let pcm = if quiet { &[0; BLOCK] } else { pcm };

@@ -12,6 +12,7 @@ anyhow = "1"
 bluer = { version = "0.17", features = ["bluetoothd", "l2cap"] }
 futures-util = "0.3"
 rustix = { version = "1", default-features = false, features = ["pipe", "std", "time"] }
+rusty_aac = { version = "2.3.1", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
