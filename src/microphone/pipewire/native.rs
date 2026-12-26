@@ -32,16 +32,28 @@ pub(super) type States = mpsc::Receiver<State>;
 pub(super) struct Input {
     pub reader: File,
     opened: AtomicU64,
+    requested: AtomicU64,
 }
 
 impl Input {
     pub fn pipe() -> Result<(pipe::Sender, Arc<Self>)> {
         let (output, reader) = pipe::pipe()?;
+        // A 4096-frame cycle at 48 kHz takes about 11 KiB. Leave room for
+        // partial pages too. Linux can deny growth under per-user limits.
+        const ROOM: usize = 32 * 1024;
+        if rustix::pipe::fcntl_getpipe_size(&output)? < ROOM {
+            let _ = rustix::pipe::fcntl_setpipe_size(&output, ROOM);
+        }
         let input = Self {
             reader: reader.into_nonblocking_fd()?.into(),
             opened: AtomicU64::new(0),
+            requested: AtomicU64::new(0),
         };
         Ok((output, Arc::new(input)))
+    }
+
+    pub fn requested(&self) -> u64 {
+        self.requested.load(Ordering::Relaxed)
     }
 
     // One acknowledgement per recording, after the previous pipe data
@@ -74,6 +86,7 @@ impl Callbacks {
         let Some(input) = &self.input else {
             return true;
         };
+        input.requested.store(pcm.len() as u64, Ordering::Relaxed);
         if input.opened.load(Ordering::Acquire) != self.recording.get() {
             return true;
         }

@@ -186,7 +186,8 @@ impl Speech {
         Self {
             voice: Voice::default(),
             mute: capture.mute.clone(),
-            playout: Playout::for_dictation(Instant::now(), opened),
+            playout: Playout::for_dictation(Instant::now(), opened)
+                .with_input(capture.input.clone()),
             generation,
             heard: false,
             recovery: None,

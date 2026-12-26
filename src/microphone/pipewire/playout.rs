@@ -1,6 +1,7 @@
 //! Decouple decoder bursts from the chunks PipeWire requests.
 use std::{
     collections::VecDeque,
+    sync::Arc,
     time::{Duration, Instant},
 };
 use zeroize::Zeroizing;
@@ -19,6 +20,8 @@ const HOLD: Duration = Duration::from_millis(90);
 // Four 512-frame reads at 48 kHz can arrive while the producer is late
 // by 42 ms. Move voice already in the queue into the pipe ahead of time.
 const PIPE: u64 = 6 * BLOCK as u64;
+// One large graph read (4096/48000) still fits within 90 ms of voice.
+const MAX_PIPE: u64 = 12 * BLOCK as u64;
 // A 1024-frame read at 44.1 kHz takes about 2972 bytes. Round up to 24 ms.
 const READ_RESERVE: u64 = 3072;
 const FADE: usize = 128; // 2 ms at 64 kHz
@@ -32,6 +35,7 @@ struct Frame {
 }
 
 pub(super) struct Playout {
+    input: Option<Arc<super::Input>>,
     dictation: bool,
     opening: Option<Instant>,
     pending: VecDeque<Frame>,
@@ -88,8 +92,20 @@ impl Playout {
         !self.pending.is_empty()
     }
 
+    pub(super) fn with_input(mut self, input: Option<Arc<super::Input>>) -> Self {
+        self.input = input;
+        self
+    }
+
+    fn pipe_target(&self) -> u64 {
+        let request = self.input.as_ref().map_or(0, |input| input.requested());
+        // Resampling can alternate between adjacent sample counts.
+        (request + 2).clamp(PIPE, MAX_PIPE)
+    }
+
     pub(super) fn new(now: Instant) -> Self {
         Self {
+            input: None,
             dictation: false,
             opening: None,
             pending: VecDeque::new(),
@@ -172,7 +188,8 @@ impl Playout {
             self.clock.catch_up |= depth > CAPACITY;
             2 * 64000 * 2
         } else {
-            CAPACITY
+            // Preserve the decoder burst allowance across larger graph reads.
+            CAPACITY + (self.pipe_target() - PIPE)
         };
         depth <= capacity || self.drop_repeat()
     }
@@ -209,7 +226,7 @@ impl Playout {
     }
 
     pub(super) fn next(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
-        if waiting >= PIPE {
+        if waiting >= self.pipe_target() {
             return None;
         }
         if self.opening.is_some() {
@@ -247,6 +264,16 @@ impl Playout {
         }
         self.silent += 1;
         let mut silence = Zeroizing::new(vec![0; BLOCK]);
+        // If a large read already drained the pipe and padded the rest with
+        // silence, replaying the old fade would create a second sound.
+        if waiting == 0
+            && self
+                .input
+                .as_ref()
+                .is_some_and(|input| input.requested() > READ_RESERVE)
+        {
+            self.tail.fill(0);
+        }
         self.blend(&mut silence, true);
         self.join_next = true;
         if idle >= Duration::from_millis(100) {

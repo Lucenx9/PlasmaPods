@@ -119,6 +119,7 @@ async fn serve(
     mut capture: Capture,
 ) -> Result<Phase> {
     let (mut output, input) = Input::pipe()?;
+    capture.input = Some(input.clone());
     let (_source, mut states) = Stream::open(capture.properties(), Some(input.clone())).await?;
     let _routing = wait_for_consumer(&mut states, &events, ready, capture.instance.take())
         .await
@@ -244,6 +245,7 @@ pub struct Capture {
     retries: u8,
     active: bool,
     standby: watch::Receiver<Standby>,
+    input: Option<Arc<Input>>,
 }
 
 impl Capture {
@@ -280,6 +282,7 @@ impl Capture {
             retries: RETRIES,
             active: false,
             standby: microphone.standby.subscribe(),
+            input: None,
         }
     }
 
@@ -407,7 +410,7 @@ async fn transfer(
     capture: &mut Capture,
 ) -> Result<Phase> {
     let mut voice = Voice::new()?;
-    let mut playout = Playout::new(Instant::now());
+    let mut playout = Playout::new(Instant::now()).with_input(capture.input.clone());
     let mut admitted = Instant::now();
     let mut tick = tokio::time::interval(CADENCE);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1237,7 +1240,8 @@ mod tests {
         requested.borrow().as_ref().unwrap().notify_one();
         send_tone(&input, 42, 0).await?;
         assert_eq!(rx.recv().await, Some(Phase::Active));
-        sleep(Duration::from_millis(250)).await;
+        // Allow two extra graph cycles for the final samples at 4096/48000.
+        sleep(Duration::from_millis(450)).await;
         reader.kill().await?;
         let pcm = recording.await??;
         suspend(&bus).await?;
