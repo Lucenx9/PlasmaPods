@@ -53,6 +53,7 @@ api! {
     pw_stream_connect: unsafe extern "C" fn(Handle, u32, u32, u32, *mut *const Format, u32) -> c_int,
     pw_stream_dequeue_buffer: unsafe extern "C" fn(Handle) -> *mut Buffer,
     pw_stream_queue_buffer: unsafe extern "C" fn(Handle, *mut Buffer) -> c_int,
+    pw_stream_update_properties: unsafe extern "C" fn(Handle, *const Dict) -> c_int,
     pw_stream_destroy: unsafe extern "C" fn(Handle),
 }
 
@@ -74,6 +75,20 @@ pub(super) const OUTPUT: u32 = 1;
 pub(super) const MAP_BUFFERS: u32 = 1 << 2;
 pub(super) const AUTOCONNECT: u32 = 1;
 pub(super) const DONT_RECONNECT: u32 = 1 << 7;
+
+// spa/utils/dict.h
+#[repr(C)]
+pub(super) struct Dict {
+    pub flags: u32,
+    pub n_items: u32,
+    pub items: *const Item,
+}
+
+#[repr(C)]
+pub(super) struct Item {
+    pub key: Text,
+    pub value: Text,
+}
 
 // The unused function pointers are always null.
 type Unused = Option<unsafe extern "C" fn()>;

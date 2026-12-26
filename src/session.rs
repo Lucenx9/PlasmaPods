@@ -492,7 +492,7 @@ mod tests {
         state.remembered_hd = None;
         state.session.device.worn = Some(0);
         let data = serde_json::json!({"index":42,"name":"bluez_output.00_11_22_33_44_55.1",
-            "properties":{"bluetooth.protocol":"a2dp_sink"},"mute":false,
+            "properties":{"bluetooth.protocol":"a2dp_sink","device.id":"86","object.id":"99"},"mute":false,
             "volume":{"left":{"value":100},"right":{"value":100}}});
         let mut output = Sink::select(&[data], "00:11:22:33:44:55").unwrap();
         let (tx, rx) = watch::channel(audio::Output::default());
@@ -521,6 +521,7 @@ mod tests {
                 .refresh_hd_output(&SilentLink, &rx, &mut losses, &mut pending)
                 .await
                 .unwrap();
+            assert_eq!(*state.microphone.card.borrow(), Some(86));
             assert!(state.microphone.can_enable());
             assert_eq!(state.due_hd(&mut pending), (!lost).then_some(mode));
             assert_eq!(state.due_hd(&mut pending), None);

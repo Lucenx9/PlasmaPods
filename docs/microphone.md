@@ -19,6 +19,12 @@ The AirPods send microphone audio only while at least one is worn, according to 
 
 The service selects a default input only with your permission. During a capture it [keeps playback awake](#playback-during-capture) with silence. After a capture it can briefly [restart playback](#playback-after-capture) on the AirPods. WirePlumber can still choose the source automatically, especially if it is the only input or was previously selected. The stop button is available as soon as the source is armed. If audio is missing or playback changes, turn off the microphone. Keep the system's normal audio configuration. Report the model and firmware without addresses, serials, recordings or packet dumps.
 
+## Finding the HD input
+
+With dictation enabled for this pair, the reusable input uses the [Superwhisper Linux discovery convention documented by Pods 1.0.12](https://github.com/superultrainc/pods/blob/05439c2a0493b8d24775ae30a600dd4965772fd8/README.md#L95-L106). Its PipeWire name is `pods_input.plasmapods` or `pods_input.plasmapods_auto` for automatic selection. The visible label stays the same. Apps that save the name may need you to select the input again when you change either preference.
+
+The selected stereo output’s [WirePlumber 0.5.8 device ID](https://github.com/PipeWire/wireplumber/blob/0.5.8/src/scripts/monitors/bluez.lua#L34-L48) identifies its Bluetooth card. PlasmaPods advertises this number as `pods.device.id` and updates it on the same input using [PipeWire’s stream API](https://github.com/PipeWire/pipewire/blob/1.4.2/src/pipewire/stream.h). If the ID is unavailable, choose the input manually. If an update fails, audio continues and the next card change retries the update. A private PipeWire test covers card changes and removal. Discovery by Superwhisper itself still needs an app test.
+
 ## Default input
 
 **Make HD the default input when enabled** appears in the HD confirmation screen. It is off by default in PlasmaPods. Changing it saves a separate preference for these AirPods immediately, even if you cancel activation. With it on, enabling HD or restoring HD on reconnect asks the system to select this input. This affects other apps that use the system default, which may start recording. PlasmaPods does not move individual streams.
@@ -29,7 +35,7 @@ The service makes one [pactl 17.0](https://manpages.debian.org/trixie/pulseaudio
 
 The service allows another two seconds for the system to apply the choice. If selection or confirmation fails, the input stays available and the widget shows a warning. While the warning is visible, PlasmaPods checks the default again at increasing intervals, up to 30 seconds apart. Choosing HD in the system audio settings clears the warning on the next check. PlasmaPods only tries to change the default again when the HD input is recreated.
 
-[WirePlumber 0.5.8](https://github.com/PipeWire/wireplumber/blob/0.5.8/src/scripts/default-nodes/state-default-nodes.lua) remembers defaults by node name. Automatic selection uses `PlasmaPods_HD_Auto` and manual selection keeps `PlasmaPods_HD`. Apps storing the node name may need the input selected again when you change the rule. In a private PipeWire 1.4.2 session with two virtual inputs, removing the automatic input returned the default to the other input. Adding a manual HD input left that choice intact. Adding the automatic input again restored it. Other managers may behave differently, especially if HD is the only input.
+[WirePlumber 0.5.8](https://github.com/PipeWire/wireplumber/blob/0.5.8/src/scripts/default-nodes/state-default-nodes.lua) remembers defaults by node name. With dictation off, automatic selection uses `PlasmaPods_HD_Auto` and manual selection keeps `PlasmaPods_HD`. Apps storing the node name may need the input selected again when you change the rule. In a private PipeWire 1.4.2 session with two virtual inputs, removing the automatic input returned the default to the other input. Adding a manual HD input left that choice intact. Adding the automatic input again restored it. Other managers may behave differently, especially if HD is the only input.
 
 ## Dictation for Superwhisper
 

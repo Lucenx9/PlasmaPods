@@ -166,6 +166,10 @@ impl super::State {
     ) -> Result<()> {
         let (stereo, observed) = {
             let current = output.borrow();
+            let card = current.sink.as_ref().and_then(|sink| sink.device_id);
+            self.microphone
+                .card
+                .send_if_modified(|old| std::mem::replace(old, card) != card);
             self.microphone.playing(
                 current
                     .sink

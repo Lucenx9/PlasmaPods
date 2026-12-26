@@ -141,6 +141,7 @@ pub struct Microphone {
     /// Keep stereo awake only while an app is listening.
     silence: JoinSet<()>,
     standby: watch::Sender<Standby>,
+    pub card: watch::Sender<Option<u32>>,
     pub default_input: bool,
     pub dictation: bool,
     dictating: Option<Arc<doap::Service>>,

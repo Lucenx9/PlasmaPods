@@ -91,7 +91,7 @@ for _ in {1..50}; do
             pw-metadata -n settings 0 clock.force-quantum "$quantum"
             run_tests --exact microphone::pipewire::tests::continuous_audio
         done
-        pw-dump | jq -e '[.[] | select(.info.props["node.name"] == "PlasmaPods_HD")] | length == 0' >/dev/null
+        pw-dump | jq -e '[.[] | select(.info.props["node.name"] | IN("PlasmaPods_HD", "PlasmaPods_HD_Auto", "pods_input.plasmapods", "pods_input.plasmapods_auto"))] | length == 0' >/dev/null
         exit 0
     fi
     sleep .05
