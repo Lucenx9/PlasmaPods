@@ -23,13 +23,7 @@ pub(super) async fn try_record(
         if !audio::dictation_recorder(instance).await {
             return Ok(None);
         }
-        // Only the first eligible reader takes the prepared channel. A later
-        // recording always gets a fresh socket and its own discovery.
-        let channel = capture
-            .preparing
-            .take()
-            .unwrap_or_else(|| Preparation::new(*pair));
-        let service = channel.subscribe().await?;
+        let service = Preparation::for_reader(*pair, capture.preparing.take()).await?;
         // A recorder may have been replaced during discovery.
         Ok::<_, anyhow::Error>(
             audio::dictation_recorder(instance)

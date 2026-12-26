@@ -218,6 +218,15 @@ fn dictation_waits_for_the_recorder_to_appear_on_its_own_input() -> Result<()> {
 
 #[tokio::test]
 async fn dictation_reuses_discovery_only_for_a_matching_reader() -> Result<()> {
+    eligible_reader(false).await
+}
+
+#[tokio::test]
+async fn dictation_replaces_a_stale_channel_for_the_first_matching_reader() -> Result<()> {
+    eligible_reader(true).await
+}
+
+async fn eligible_reader(stale: bool) -> Result<()> {
     let Some((_bus, session)) = crate::session::isolated_bluez().await? else {
         return Ok(());
     };
@@ -232,6 +241,9 @@ async fn dictation_reuses_discovery_only_for_a_matching_reader() -> Result<()> {
         .await?
         .unwrap();
     doap::tests::table(&peer, 7).await;
+    if stale {
+        peer.send(&[0x1b, 1, 1, 0]).await?;
+    }
 
     crate::session::lifecycle::pulse::install(std::path::Path::new("."))?;
     recorders(&capture.dictation.as_ref().unwrap().1)?;
@@ -266,16 +278,7 @@ async fn dictation_reuses_discovery_only_for_a_matching_reader() -> Result<()> {
             mic.advance(phase, &radio).await;
         }
     };
-    let headset = async {
-        doap::tests::subscriptions(&peer).await?;
-        send_recording(&peer, Recording::Voice).await?;
-        // A new recording needs its own socket. Replace the eligible app
-        // while that discovery runs. The second check must prevent MODE_ON.
-        let (_, next) = peers.recv().await.unwrap();
-        std::fs::write("app", "meeting\n")?;
-        doap::tests::table(&next, 7).await;
-        doap::tests::subscriptions(&next).await
-    };
+    let headset = record_then_switch_app(pair, peer, &mut peers, stale);
     let (done, (), sent) = timeout(Duration::from_secs(5), async {
         tokio::join!(worker, session, headset)
     })
@@ -286,6 +289,33 @@ async fn dictation_reuses_discovery_only_for_a_matching_reader() -> Result<()> {
     assert_eq!(*radio.sent.borrow(), [doap::MODE_ON, doap::MODE_OFF]);
     assert!(reader.await?.iter().any(|&byte| byte != 0));
     Ok(())
+}
+
+async fn record_then_switch_app(
+    pair: bluer::Address,
+    peer: tokio::net::UnixDatagram,
+    peers: &mut mpsc::UnboundedReceiver<(bluer::Address, tokio::net::UnixDatagram)>,
+    stale: bool,
+) -> Result<()> {
+    let peer = if stale {
+        let (address, fresh) = timeout(Duration::from_secs(1), peers.recv())
+            .await?
+            .unwrap();
+        assert_eq!(address, pair);
+        assert!(peer.try_recv(&mut [0; 16]).is_err());
+        doap::tests::table(&fresh, 7).await;
+        fresh
+    } else {
+        peer
+    };
+    doap::tests::subscriptions(&peer).await?;
+    send_recording(&peer, Recording::Voice).await?;
+    // A new recording needs its own socket. Replace the eligible app
+    // while that discovery runs. The second check must prevent MODE_ON.
+    let (_, next) = peers.recv().await.unwrap();
+    std::fs::write("app", "meeting\n")?;
+    doap::tests::table(&next, 7).await;
+    doap::tests::subscriptions(&next).await
 }
 
 fn recorders(instance: &str) -> Result<()> {
@@ -324,8 +354,18 @@ async fn late_reader() -> Result<()> {
         .unwrap();
     doap::tests::table(&peer, 7).await;
     peer.send(&packet(0, 3)).await?;
-    timeout(Duration::from_secs(1), fallback(Some(pending))).await??;
+    // If even a fresh channel has no matching codec, use regular HD.
+    let reject = async {
+        let (_, fresh) = peers.recv().await.unwrap();
+        doap::tests::table(&fresh, 9).await;
+        Ok::<_, anyhow::Error>(())
+    };
+    timeout(Duration::from_secs(1), async {
+        tokio::try_join!(fallback(Some(pending)), reject)
+    })
+    .await??;
     assert!(peer.try_recv(&mut [0; 16]).is_err());
+    assert!(peers.try_recv().is_err());
     Ok(())
 }
 

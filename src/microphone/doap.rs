@@ -43,17 +43,28 @@ impl Preparation {
         Self { reader, task }
     }
 
-    pub async fn subscribe(mut self) -> Result<Service> {
-        let _ = self.reader.send(());
+    pub async fn for_reader(pair: bluer::Address, pending: Option<Self>) -> Result<Service> {
+        // Discovery may have failed or the idle channel may have closed long
+        // before this reader arrived. One fresh attempt shares its deadline.
         timeout(SETUP, async {
-            let prepared = self
-                .task
-                .join_next()
-                .await
-                .context("Missing dictation channel")???;
-            prepared.subscribe().await
+            if let Some(channel) = pending
+                && let Ok(service) = channel.subscribe().await
+            {
+                return Ok(service);
+            }
+            Self::new(pair).subscribe().await
         })
         .await?
+    }
+
+    async fn subscribe(mut self) -> Result<Service> {
+        let _ = self.reader.send(());
+        let prepared = self
+            .task
+            .join_next()
+            .await
+            .context("Missing dictation channel")???;
+        prepared.subscribe().await
     }
 }
 

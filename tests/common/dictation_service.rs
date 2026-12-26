@@ -166,15 +166,26 @@ async fn dictation_does_not_restart_the_discovery_deadline_when_a_reader_arrives
     tokio::time::pause();
     let mut peers = peers();
     let before = tokio::time::Instant::now();
-    let pending = Preparation::new(bluer::Address([1; 6]));
+    let pair = bluer::Address([1; 6]);
+    let pending = Preparation::new(pair);
     let (_, peer) = timeout(Duration::from_secs(1), peers.recv())
         .await?
         .unwrap();
     expect(&peer, &[8, 1, 0, 255, 255, 3, 40]).await;
     tokio::time::advance(Duration::from_millis(1800)).await;
-    assert!(pending.subscribe().await.is_err());
+    let request = tokio::spawn(Preparation::for_reader(pair, Some(pending)));
+    let (address, fresh) = timeout(Duration::from_secs(1), peers.recv())
+        .await?
+        .unwrap();
+    assert_eq!(address, pair);
     assert!((2000..=2001).contains(&before.elapsed().as_millis()));
     assert!(peer.send(&[1, 8, 1, 0, 10]).await.is_err());
+    expect(&fresh, &[8, 1, 0, 255, 255, 3, 40]).await;
+    assert!(request.await?.is_err());
+    // The retry only gets the time remaining in the reader's two seconds.
+    assert!((3800..=3801).contains(&before.elapsed().as_millis()));
+    assert!(fresh.send(&[1, 8, 1, 0, 10]).await.is_err());
+    assert!(peers.try_recv().is_err());
     Ok(())
 }
 
