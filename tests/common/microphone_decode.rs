@@ -342,3 +342,51 @@ async fn unread_socket_audio_stays_with_the_previous_reader() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn hd_diagnostics_separate_repeated_and_damaged_aac() -> Result<()> {
+    let mut capture = worn(None);
+    let (mut output, _input) = Input::pipe()?;
+    let (tx, mut packets) = mpsc::channel(8);
+    let (events, mut phases) = mpsc::channel(2);
+    let send = async {
+        assert_eq!(phases.recv().await, Some(Phase::Starting));
+        for packet in [
+            aac(0, 0, &[TONE, TONE]),
+            aac(2, 0, &[TONE, TONE]),
+            aac(6, 0, &[TONE, DAMAGED]),
+            aac(8, 0, &[DAMAGED; 4]),
+            aac(12, 0, &[DAMAGED; 4]),
+        ] {
+            tx.send(packet).await.unwrap();
+        }
+    };
+    let (result, ()) = tokio::join!(
+        transfer(&mut output, &mut packets, &events, &mut capture),
+        send
+    );
+    assert!(result.is_err());
+    let stats = capture.stats;
+    assert_eq!(stats.aac_units.load(Relaxed), 5);
+    assert_eq!(stats.aac_repeats.load(Relaxed), 2);
+    assert_eq!(stats.aac_damaged.load(Relaxed), 8);
+    assert_eq!(stats.aac_errors.load(Relaxed), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn hd_diagnostics_retain_last_pcm_when_another_reader_opens_immediately() -> Result<()> {
+    use crate::microphone::tests::{Radio, armed};
+    let (mut mic, _rx) = armed();
+    let mut capture = Capture::new("Test".into(), None, &mic);
+    capture.opened();
+    let start = capture.reader.0;
+    let mut audio = Playout::new(start).with_capture(&capture);
+    audio.push(&[1; BLOCK], 0, start);
+    audio.next(0, start + Duration::from_millis(95)).unwrap();
+    // Ready is queued but has not reached the session yet.
+    capture.opened();
+    mic.advance(Phase::Ready, &Radio::default()).await;
+    assert_eq!(serde_json::to_value(mic)?["hdMicStats"]["firstPcmMs"], 95);
+    Ok(())
+}

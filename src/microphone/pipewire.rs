@@ -5,7 +5,7 @@ mod losses;
 mod native;
 mod playout;
 use super::{
-    Demand, Microphone, Packet, Phase, Standby, framing,
+    Demand, Microphone, Packet, Phase, Relaxed, Standby, Stats, framing,
     mute::{self, Mute},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -244,6 +244,7 @@ pub struct Capture {
     demand: Option<watch::Sender<Demand>>,
     unworn: watch::Receiver<bool>,
     mute: Mute,
+    stats: Arc<Stats>,
     retries: u8,
     active: bool,
     standby: watch::Receiver<Standby>,
@@ -285,6 +286,7 @@ impl Capture {
             demand,
             unworn: microphone.unworn.subscribe(),
             mute: microphone.mute.clone(),
+            stats: microphone.stats.clone(),
             retries: RETRIES,
             active: false,
             standby: microphone.standby.subscribe(),
@@ -304,6 +306,7 @@ impl Capture {
     }
 
     fn opened(&mut self) {
+        self.stats.played.store(false, Relaxed);
         self.mute.opened();
         self.reader = (Instant::now(), self.mute.changes());
     }
@@ -365,6 +368,12 @@ impl Capture {
         }
     }
 
+    fn timeout(&self, first: bool) {
+        if !self.removed() {
+            self.stats.timeout(first);
+        }
+    }
+
     // `serve` waits for an AirPod to be worn, so any change since then explains the
     // silence, even if one is back in. A source for a single call cannot wait again.
     fn removed(&self) -> bool {
@@ -416,7 +425,7 @@ async fn transfer(
     capture: &mut Capture,
 ) -> Result<Phase> {
     let mut voice = Voice::new()?;
-    let mut playout = Playout::new(Instant::now()).with_input(capture.input.clone());
+    let mut playout = Playout::new(Instant::now()).with_capture(capture);
     let mut admitted = Instant::now();
     let mut tick = tokio::time::interval(CADENCE);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -437,14 +446,25 @@ async fn transfer(
             }
         };
         let Some(packet) = packet else {
+            capture.timeout(first);
             voice.report_timeout(capture.removed());
             return Ok(Phase::NoAudio);
         };
         let waiting = queued(output)?;
         playout.set_mute(capture.mute.changes());
-        voice.visit(&packet, |pcm, tag| {
-            playout.push_decoded((pcm, tag), waiting, Instant::now());
-        })?;
+        voice
+            .visit(&packet, |pcm, tag| {
+                let count = match tag.kind {
+                    Block::Decoded => &capture.stats.aac_units,
+                    Block::Repeat => &capture.stats.aac_repeats,
+                    Block::Damaged => &capture.stats.aac_damaged,
+                };
+                count.fetch_add(1, Relaxed);
+                playout.push_decoded((pcm, tag), waiting, Instant::now());
+            })
+            .inspect_err(|_| {
+                capture.stats.aac_errors.fetch_add(1, Relaxed);
+            })?;
         playout.set_mute(capture.mute.changes());
         drain(output, &mut playout, &mut admitted).await?;
         if first {

@@ -59,6 +59,28 @@ fn command(args: &[&str]) -> Result<(&'static str, String)> {
     })
 }
 
+fn hd_diagnostics(stats: &Value, result: &mut Value) {
+    for name in [
+        "aacUnits",
+        "aacRepeats",
+        "aacDamaged",
+        "aacErrors",
+        "aacDrops",
+        "opusFrames",
+        "opusMissing",
+        "opusErrors",
+        "startupTimeouts",
+        "stalls",
+        "paddedSamples",
+        "rebufferings",
+        "firstPcmMs",
+    ] {
+        if let Some(value) = stats[name].as_u64() {
+            result["hd_mic"][name] = json!(value);
+        }
+    }
+}
+
 fn report(state: &Value, diagnostics: bool) -> Value {
     let device = &state["device"];
     let mut result = json!({
@@ -81,6 +103,7 @@ fn report(state: &Value, diagnostics: bool) -> Value {
                 .flat_map(|m| m.keys())
                 .collect::<Vec<_>>()
         );
+        hd_diagnostics(&state["hdMicStats"], &mut result);
         result["battery_provider_unavailable"] = state["battery_unavailable"].clone();
     } else {
         result["mode"] = device["settings"]["mode"].clone();
@@ -152,4 +175,16 @@ fn status_falls_back_to_pending_only_without_a_mode_edit() {
     assert_eq!(report(&state, false)["pending"], 3);
     state["device"]["pendingEdits"]["mode"]["state"] = json!("unconfirmed");
     assert_eq!(report(&state, false)["pending"], Value::Null);
+}
+
+#[test]
+fn hd_diagnostics_only_include_known_unsigned_metrics() {
+    let mut state = json!({});
+    assert!(report(&state, true).get("hd_mic").is_none());
+    state["hdMicStats"] = json!({"aacDrops":3,"opusErrors":0,"mac":"private","stalls":"private","aacUnits":-1,"firstPcmMs":true,"opusFrames":0.25});
+    assert_eq!(
+        report(&state, true)["hd_mic"],
+        json!({"aacDrops":3,"opusErrors":0})
+    );
+    assert!(report(&state, false).get("hd_mic").is_none());
 }

@@ -6,8 +6,8 @@ use zeroize::Zeroizing;
 
 use super::{
     Arc, BLOCK, CADENCE, Capture, Duration, Events, Instant, PCM_TIMEOUT, PcmWriter, Phase,
-    Playout, Result, START_TIMEOUT, Tag, audio, drain, feed_silence, queued, request_stream,
-    timeout,
+    Playout, Relaxed, Result, START_TIMEOUT, Stats, Tag, audio, drain, feed_silence, queued,
+    request_stream, timeout,
 };
 
 pub(super) async fn try_record(
@@ -78,6 +78,7 @@ async fn record(
         };
         let accepted = feed_silence(output, timeout(START_TIMEOUT, request))
             .await?
+            .inspect_err(|_| capture.timeout(true))
             .unwrap_or(Ok(false))?;
         let mut unworn = capture.unworn.clone();
         let mut speech = Speech::new(capture);
@@ -113,7 +114,9 @@ impl Speech {
         events: &Events,
         service: &Service,
     ) -> Result<bool> {
-        feed_silence(output, timeout(Duration::from_secs(1), service.begin())).await???;
+        feed_silence(output, timeout(Duration::from_secs(1), service.begin()))
+            .await?
+            .inspect_err(|_| self.voice.stats.timeout(true))??;
         let mut admitted = Instant::now();
         let mut tick = tokio::time::interval(CADENCE);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -130,7 +133,7 @@ impl Speech {
                     }
                 }
             };
-            let audio = match reply {
+            let audio = match reply.inspect_err(|_| self.voice.stats.timeout(first)) {
                 Ok(Ok(Notification::Audio(bytes))) => bytes,
                 Err(_) | Ok(Ok(Notification::Refused)) if first => return Ok(true),
                 _ => break,
@@ -184,10 +187,12 @@ impl Speech {
     fn new(capture: &Capture) -> Self {
         let (opened, generation) = capture.reader;
         Self {
-            voice: Voice::default(),
+            voice: Voice {
+                stats: capture.stats.clone(),
+                ..Voice::default()
+            },
             mute: capture.mute.clone(),
-            playout: Playout::for_dictation(Instant::now(), opened)
-                .with_input(capture.input.clone()),
+            playout: Playout::for_dictation(Instant::now(), opened).with_capture(capture),
             generation,
             heard: false,
             recovery: None,
@@ -274,6 +279,7 @@ impl MuteRecovery {
 
 #[derive(Default)]
 struct Voice {
+    stats: Arc<Stats>,
     decoder: Option<Box<OpusDecoder>>,
     expected: Option<u16>,
     previous: i16,
@@ -324,9 +330,14 @@ impl Voice {
             // Neither decoder overlap nor interpolated samples may cross a mute.
             *self = Self {
                 generation: mute,
+                stats: self.stats.clone(),
                 ..Self::default()
             };
         }
+        if gap > 0 {
+            self.stats.opus_missing.fetch_add(u64::from(gap), Relaxed);
+        }
+        self.stats.opus_frames.fetch_add(1, Relaxed);
         let samples = self.samples(opus, gap)?;
         if !reset {
             for _ in 0..gap {
@@ -343,6 +354,7 @@ impl Voice {
         if self.generation.is_multiple_of(2) {
             let established = self.decoder.is_some() && gap == 0;
             if let Err(error) = self.decode(opus, &mut samples) {
+                self.stats.opus_errors.fetch_add(1, Relaxed);
                 if !established {
                     return Err(error);
                 }

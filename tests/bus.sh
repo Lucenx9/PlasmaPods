@@ -24,6 +24,19 @@ busctl --user --json=short call "$name" /PlasmaPods "$name.Updates" UpdateStatus
     python3 -c 'import sys,json; s=json.loads(json.load(sys.stdin)["data"][0]); assert s["method"]=="demo" and s["version"]'
 if busctl --user call "$name" /PlasmaPods "$name.Updates" CheckUpdates 2>/dev/null; then exit 1; fi
 before=$(call Wait s '')
+python3 - "$before" <<'REPORT'
+import contextlib, io, json, runpy, sys
+from unittest.mock import patch
+
+state = json.loads(sys.argv[1])
+state["hdMicStats"] = {"aacDrops": 3, "opusErrors": 0, "serial": "private",
+                       "stalls": "private", "aacUnits": -1, "firstPcmMs": True, "opusFrames": 0.25}
+reply = json.dumps({"data": [json.dumps(state)]})
+output = io.StringIO()
+with patch("subprocess.check_output", return_value=reply), contextlib.redirect_stdout(output):
+    runpy.run_path("scripts/diagnostics")
+assert json.loads(output.getvalue())["hd_mic"] == {"aacDrops": 3, "opusErrors": 0}
+REPORT
 echo "$before" | python3 -c 'import json,sys
 s=json.load(sys.stdin)
 assert s["pause"] and s["resume"] and not s["pauseLast"] and not s["duckResume"], (s["pause"], s["resume"], s["pauseLast"], s["duckResume"])'

@@ -6,7 +6,7 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-use super::{BLOCK, Block, CADENCE, Tag, mute};
+use super::{BLOCK, Block, CADENCE, Capture, Relaxed, Stats, Tag, mute};
 
 // At 48 kHz pw-cat 1.4.2 requested 1444 bytes for its first 512 frames.
 // Leave space for this silence alongside six packets after a delayed start.
@@ -37,6 +37,7 @@ struct Frame {
 
 pub(super) struct Playout {
     input: Option<Arc<super::Input>>,
+    metrics: Option<(Instant, Arc<Stats>)>,
     dictation: bool,
     opening: Option<Instant>,
     pending: VecDeque<Frame>,
@@ -93,6 +94,11 @@ impl Playout {
         !self.pending.is_empty()
     }
 
+    pub(super) fn with_capture(mut self, capture: &Capture) -> Self {
+        self.metrics = Some((capture.reader.0, capture.stats.clone()));
+        self.with_input(capture.input.clone())
+    }
+
     pub(super) fn with_input(mut self, input: Option<Arc<super::Input>>) -> Self {
         self.input = input;
         self
@@ -105,12 +111,27 @@ impl Playout {
     }
 
     fn take_padding(&self) -> usize {
-        self.input.as_ref().map_or(0, |input| input.take_padding())
+        let padded = self.input.as_ref().map_or(0, |input| input.take_padding());
+        if padded != 0 {
+            self.count_padding(padded);
+        }
+        padded
+    }
+
+    fn count_padding(&self, bytes: usize) {
+        // The playout buffer can be priming again after a gap. Only the
+        // initial padding before this reader's first block is excluded.
+        if let Some((_, stats)) = &self.metrics
+            && stats.played.load(Relaxed)
+        {
+            stats.padded_samples.fetch_add((bytes / 2) as u64, Relaxed);
+        }
     }
 
     pub(super) fn new(now: Instant) -> Self {
         Self {
             input: None,
+            metrics: None,
             dictation: false,
             opening: None,
             pending: VecDeque::new(),
@@ -260,16 +281,18 @@ impl Playout {
         if self.ready(now)
             && let Some(frame) = self.pending.pop_front()
         {
-            return Some(self.play(frame, waiting));
+            return Some(self.play(frame, waiting, now));
         }
         self.silence(waiting, now - self.last)
     }
 
-    fn play(&mut self, frame: Frame, waiting: u64) -> Pcm {
+    fn play(&mut self, frame: Frame, waiting: u64, now: Instant) -> Pcm {
         if !self.playing {
-            // Padding while priming came before the first voice sample.
             self.take_padding();
             self.silent_bytes = 0;
+            if let Some((opened, stats)) = &self.metrics {
+                stats.playing(now.saturating_duration_since(*opened));
+            }
         }
         let depth = waiting as f64 / BLOCK as f64 + self.pending.len() as f64 + 1.0;
         let mut pcm = self.clock.adjust(frame.pcm, depth);
@@ -297,6 +320,7 @@ impl Playout {
             return None;
         }
         self.silent_bytes += BLOCK;
+        self.count_padding(BLOCK);
         let mut silence = Zeroizing::new(vec![0; BLOCK]);
         // Never replay the old fade after the callback supplied silence.
         if large_read && waiting == 0 {
