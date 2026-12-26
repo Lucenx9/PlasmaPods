@@ -48,8 +48,8 @@ pub(super) struct Playout {
     mute: u64,
     // The last block was pushed as silence.
     quiet: bool,
-    // Blocks of silence played since the last voice.
-    silent: usize,
+    // Both the producer and a short native read can supply silence.
+    silent_bytes: usize,
     tail: Zeroizing<[i16; FADE]>,
     clock: Clock,
 }
@@ -104,6 +104,10 @@ impl Playout {
         (request + 2).clamp(PIPE, MAX_PIPE)
     }
 
+    fn take_padding(&self) -> usize {
+        self.input.as_ref().map_or(0, |input| input.take_padding())
+    }
+
     pub(super) fn new(now: Instant) -> Self {
         Self {
             input: None,
@@ -117,7 +121,7 @@ impl Playout {
             join_next: false,
             mute: 0,
             quiet: false,
-            silent: 0,
+            silent_bytes: 0,
             tail: Zeroizing::new([0; FADE]),
             clock: Clock::default(),
         }
@@ -130,6 +134,7 @@ impl Playout {
         waiting: u64,
         now: Instant,
     ) -> bool {
+        self.silent_bytes += self.take_padding();
         // Packets can still be queued from before the mute last changed.
         let quiet = mute::silences(self.mute, tag.mute);
         self.join_next |= quiet != std::mem::replace(&mut self.quiet, quiet);
@@ -148,7 +153,7 @@ impl Playout {
         self.enqueue((pcm, Block::Decoded), waiting, now);
     }
 
-    fn enqueue(&mut self, (pcm, kind): (&[u8; BLOCK], Block), waiting: u64, now: Instant) -> bool {
+    fn enqueue(&mut self, (pcm, kind): (&[u8], Block), waiting: u64, now: Instant) -> bool {
         if self.playing {
             let interval = now - self.last;
             self.clock
@@ -160,7 +165,7 @@ impl Playout {
             }
         }
         self.last = now;
-        self.silent = 0;
+        self.silent_bytes = 0;
         let depth = waiting + (self.pending.len() + 1) as u64 * BLOCK as u64;
         if self.resume_left == Some(0) || !self.make_room(depth) {
             self.join_next = true;
@@ -228,13 +233,15 @@ impl Playout {
     fn push_repeat(&mut self, pcm: &[u8; BLOCK], waiting: u64, now: Instant) -> bool {
         let queued = waiting as usize / BLOCK + self.pending.len();
         let steady = self.playing && self.resume_left.is_none() && queued < PRIME;
-        let accepted = steady && self.silent == 0;
+        let accepted = steady && self.silent_bytes < BLOCK;
         if !accepted {
-            self.silent = self.silent.saturating_sub(1);
+            self.silent_bytes = self.silent_bytes.saturating_sub(BLOCK);
             self.join_next = true;
             return false;
         }
-        self.enqueue((pcm, Block::Repeat), waiting, now)
+        // A graph read can end partway through the missing unit.
+        self.join_next |= self.silent_bytes != 0;
+        self.enqueue((&pcm[self.silent_bytes..], Block::Repeat), waiting, now)
     }
 
     pub(super) fn next(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
@@ -253,13 +260,22 @@ impl Playout {
         if self.ready(now)
             && let Some(frame) = self.pending.pop_front()
         {
-            let depth = waiting as f64 / BLOCK as f64 + self.pending.len() as f64 + 1.0;
-            let mut pcm = self.clock.adjust(frame.pcm, depth);
-            self.blend(&mut pcm, frame.join || !self.playing);
-            self.playing = true;
-            return Some(pcm);
+            return Some(self.play(frame, waiting));
         }
         self.silence(waiting, now - self.last)
+    }
+
+    fn play(&mut self, frame: Frame, waiting: u64) -> Pcm {
+        if !self.playing {
+            // Padding while priming came before the first voice sample.
+            self.take_padding();
+            self.silent_bytes = 0;
+        }
+        let depth = waiting as f64 / BLOCK as f64 + self.pending.len() as f64 + 1.0;
+        let mut pcm = self.clock.adjust(frame.pcm, depth);
+        self.blend(&mut pcm, frame.join || !self.playing);
+        self.playing = true;
+        pcm
     }
 
     // Keep a graph read ready while priming so a stalled reader is detected.
@@ -280,7 +296,7 @@ impl Playout {
         if waiting >= READ_RESERVE || idle < fade_after {
             return None;
         }
-        self.silent += 1;
+        self.silent_bytes += BLOCK;
         let mut silence = Zeroizing::new(vec![0; BLOCK]);
         // Never replay the old fade after the callback supplied silence.
         if large_read && waiting == 0 {
@@ -310,14 +326,16 @@ impl Playout {
 
     // Continue the preceding tail backwards under a short linear crossfade.
     fn blend(&mut self, pcm: &mut [u8], join: bool) {
-        if join {
+        let length = (pcm.len() / 2).min(FADE);
+        if join && length > 1 {
+            let end = length as i32 - 1;
             for (i, (out, &prev)) in pcm.chunks_exact_mut(2).zip(self.tail.iter()).enumerate() {
                 let t = i as i32;
-                let end = FADE as i32 - 1;
                 let mixed = (i32::from(prev) * (end - t) + sample(out) * t) / end;
                 out.copy_from_slice(&(mixed as i16).to_le_bytes());
             }
         }
+        self.tail.copy_within(..FADE - length, length);
         for (prev, bytes) in self.tail.iter_mut().zip(pcm.rchunks_exact(2)) {
             *prev = sample(bytes) as i16;
         }
@@ -362,6 +380,10 @@ impl Clock {
     }
 
     fn adjust(&mut self, pcm: Pcm, depth: f64) -> Pcm {
+        // Keep a partial repeat aligned with the silence already played.
+        if pcm.len() != BLOCK {
+            return pcm;
+        }
         self.fraction += self.correction(depth);
         let change = self.fraction.trunc() as i32;
         self.fraction -= f64::from(change);
@@ -764,6 +786,43 @@ mod tests {
         // A mute that came and went before the next block still ends what waits.
         audio.set_mute(4);
         silent(&mut audio);
+    }
+
+    #[test]
+    fn padding_between_two_repeats_joins_the_trimmed_one() {
+        let start = Instant::now();
+        let mut audio = Playout::new(start);
+        audio.playing = true;
+        assert!(audio.push_repeat(&[20; BLOCK], 0, start));
+        // A callback padded the pipe while the second repeat was decoding.
+        audio.silent_bytes = 60;
+        assert!(audio.push_repeat(&[40; BLOCK], 0, start));
+        let full = audio.next(0, start).unwrap();
+        let partial = audio.next(0, start).unwrap();
+        assert_eq!(partial.len(), BLOCK - 60);
+        assert_eq!(&full[full.len() - 2..], &partial[..2]);
+    }
+
+    #[test]
+    fn a_partial_repeat_finishes_its_crossfade() {
+        let mut audio = Playout::new(Instant::now());
+        audio.tail.fill(-5140);
+        // 1883 padded samples leave only 37 samples of the fourth repeat.
+        let mut pcm = [20; 2 * 37];
+        audio.blend(&mut pcm, true);
+        assert_eq!(sample(&pcm), -5140);
+        assert_eq!(sample(&pcm[72..]), 5140);
+    }
+
+    #[test]
+    fn a_short_repeat_keeps_the_tail_contiguous_for_the_next_join() {
+        let mut audio = Playout::new(Instant::now());
+        for (i, sample) in audio.tail.iter_mut().enumerate() {
+            *sample = -(i as i16 + 1);
+        }
+        audio.blend(&mut [20; 2 * 37], false);
+        assert_eq!(audio.tail[36], 5140);
+        assert_eq!(audio.tail[37], -1);
     }
 
     #[test]

@@ -11,7 +11,7 @@ use std::{
     ptr,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
 };
 use tokio::{
@@ -33,6 +33,7 @@ pub(super) struct Input {
     pub reader: File,
     opened: AtomicU64,
     requested: AtomicU64,
+    padding: AtomicUsize,
 }
 
 impl Input {
@@ -48,12 +49,17 @@ impl Input {
             reader: reader.into_nonblocking_fd()?.into(),
             opened: AtomicU64::new(0),
             requested: AtomicU64::new(0),
+            padding: AtomicUsize::new(0),
         };
         Ok((output, Arc::new(input)))
     }
 
     pub fn requested(&self) -> u64 {
         self.requested.load(Ordering::Relaxed)
+    }
+
+    pub fn take_padding(&self) -> usize {
+        self.padding.swap(0, Ordering::Relaxed)
     }
 
     fn read(&self, pcm: &mut [u8], padded: &Cell<bool>) -> bool {
@@ -64,12 +70,14 @@ impl Input {
         };
         // Only this loop knows where the callback inserted silence.
         // Fade in place without keeping any samples across recordings.
-        let short = n < pcm.len();
+        let missing = pcm.len() - n;
+        let short = missing != 0;
         let samples = pcm[..n].as_chunks_mut::<2>().0;
         if padded.replace(short) {
             fade(samples.iter_mut());
         }
         if short {
+            self.padding.fetch_add(missing, Ordering::Relaxed);
             fade(samples.iter_mut().rev());
         }
         true
@@ -330,6 +338,90 @@ mod tests {
     use super::super::{BLOCK, Playout};
     use super::*;
     use std::time::Instant;
+
+    async fn gap_samples(padding: usize) -> Result<usize> {
+        use super::super::{Block, Tag};
+        use tokio::io::AsyncWriteExt;
+
+        let (mut output, input) = Input::pipe()?;
+        input.requested.store(10922, Ordering::Relaxed);
+        let start = Instant::now();
+        let mut audio = Playout::new(start).with_input(Some(input.clone()));
+        for _ in 0..13 {
+            audio.push(&[1; BLOCK], 0, start);
+        }
+        while audio.next(0, start).is_some() {}
+
+        output.write_all(&[1; BLOCK]).await?;
+        let mut cycle = vec![0; BLOCK + padding];
+        assert!(input.read(&mut cycle, &Cell::new(false)));
+        let now = start + Duration::from_millis(90);
+        for _ in 0..8 {
+            let tag = Tag {
+                kind: Block::Repeat,
+                mute: 0,
+            };
+            audio.push_decoded((&[2; BLOCK], tag), 0, now);
+        }
+        audio.push(&[3; BLOCK], 0, now);
+        let mut repeated = 0;
+        loop {
+            let pcm = audio.next(repeated, now).expect("voice after the loss");
+            if pcm.last() == Some(&3) {
+                break;
+            }
+            repeated += pcm.len() as u64;
+        }
+        Ok((padding + repeated as usize) / 2)
+    }
+
+    // At 4096/48000 the callback can have already supplied 1883 silent
+    // samples when two lost packets are discovered on the next arrival.
+    #[tokio::test]
+    async fn native_silence_and_aac_repeats_cover_a_gap_once() -> Result<()> {
+        for padding in [0, 3766, 8 * BLOCK] {
+            let gap = gap_samples(padding).await?;
+            assert!(
+                gap.abs_diff(3840) <= 2,
+                "{gap} samples for a 60 ms gap with {padding} bytes of padding"
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn padding_before_the_first_voice_cannot_fill_a_later_gap() -> Result<()> {
+        use super::super::{Block, Tag};
+        use tokio::io::AsyncWriteExt;
+
+        let (mut output, input) = Input::pipe()?;
+        input.requested.store(2732, Ordering::Relaxed);
+        let start = Instant::now();
+        let mut audio = Playout::new(start).with_input(Some(input.clone()));
+        for ms in [0, 30] {
+            for _ in 0..4 {
+                audio.push(&[1; BLOCK], 0, start + Duration::from_millis(ms));
+            }
+        }
+        // The third packet is lost. Each graph read pads the initial silence.
+        let padded = Cell::new(false);
+        for ms in [35, 56, 77] {
+            let silence = audio.next(0, start + Duration::from_millis(ms)).unwrap();
+            output.write_all(&silence).await?;
+            assert!(input.read(&mut [0; 2732], &padded));
+        }
+        let now = start + Duration::from_millis(90);
+        let first = audio.next(0, now).unwrap();
+        assert_eq!(first.last(), Some(&1));
+        let tag = Tag {
+            kind: Block::Repeat,
+            mute: 0,
+        };
+        for _ in 0..4 {
+            assert!(audio.push_decoded((&[2; BLOCK], tag), first.len() as u64, now));
+        }
+        Ok(())
+    }
 
     fn primed(request: u64, start: Instant) -> Result<(Playout, u64)> {
         let (_pipe, input) = Input::pipe()?;
