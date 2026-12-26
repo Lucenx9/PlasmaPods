@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - If the service rejects a retry after failing to save your HD opt-out, the widget now recognizes a newer HD choice saved from another widget ([#466](https://github.com/Lucenx9/PlasmaPods/pull/466)).
 - The HD microphone now decodes audio inside PlasmaPods so that sound from a muted block cannot carry over into the next block when you unmute. Live capture no longer needs FFmpeg ([#447](https://github.com/Lucenx9/PlasmaPods/pull/447)).
 - The HD microphone should no longer lose parts of your voice when nothing is playing. PlasmaPods keeps the AirPods' stereo output awake with silence while an app records ([#441](https://github.com/Lucenx9/PlasmaPods/pull/441)).
+- The HD microphone softens clicks when a delayed packet leaves PipeWire short of audio and speech resumes ([#467](https://github.com/Lucenx9/PlasmaPods/pull/467)).
 - When Bluetooth drops up to 60 ms of HD microphone audio, PlasmaPods usually fills the gap with the last sound, so the voice no longer speeds up around it ([#444](https://github.com/Lucenx9/PlasmaPods/pull/444)).
 
 ## [0.1.0-beta.8] - 2026-12-25

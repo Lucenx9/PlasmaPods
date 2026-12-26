@@ -25,7 +25,7 @@ const MAX_PIPE: u64 = 13 * BLOCK as u64;
 // A 1024-frame read at 44.1 kHz takes about 2972 bytes. Round up to 24 ms.
 const READ_RESERVE: u64 = 3072;
 const REPRIME: Duration = Duration::from_millis(100);
-const FADE: usize = 128; // 2 ms at 64 kHz
+pub(super) const FADE: usize = 128; // 2 ms at 64 kHz
 
 type Pcm = Zeroizing<Vec<u8>>;
 
