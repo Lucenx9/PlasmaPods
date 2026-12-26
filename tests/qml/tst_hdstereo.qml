@@ -509,6 +509,105 @@ TestCase {
         compare(bridge.commands[2], ["first", "sessionHD", "1"])
     }
 
+    function test_other_widget_stops_after_our_forget_data() {
+        return [{tag: "reply first"}, {tag: "reply last"}]
+    }
+
+    function test_other_widget_stops_after_our_forget(data) {
+        const publish = (revision, rememberedHD, hdMic = "off") =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD, hdMic}))
+        const reply = () => bridge.replies[0]({value: "11"})
+        publish(10, "plain")
+        mic.forget("hdMic", 0)
+        publish(11, null)
+        if (data.tag === "reply first") reply()
+        // The newer save ends the opt-out even if HD has already stopped.
+        publish(12, "stereo", "opening")
+        publish(13, null)
+        if (data.tag === "reply last") reply()
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[1], ["first", "rememberHD", "2"])
+    }
+
+    function test_other_widget_save_before_our_forget_data() {
+        return [{tag: "reply first"}, {tag: "reply between"}, {tag: "reply last"}]
+    }
+
+    function test_other_widget_save_before_our_forget(data) {
+        const publish = (revision, rememberedHD) =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
+        const reply = () => bridge.replies[0]({value: "13"})
+        publish(10, "plain")
+        mic.forget("hdMic", 0)
+        if (data.tag === "reply first") reply()
+        // Another widget clears and re-saves HD before our opt-out takes effect.
+        publish(11, null)
+        publish(12, "stereo")
+        if (data.tag === "reply between") reply()
+        publish(13, null)
+        if (data.tag === "reply last") reply()
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[1], ["first", "sessionHD", "2"])
+    }
+
+    function test_latest_forget_survives_an_earlier_clear_data() {
+        return [
+            {tag: "reply first", before: [0, 1, 2], after: []},
+            {tag: "state first", before: [], after: [0, 1, 2]},
+            {tag: "two saves", before: [0], after: [1, 2, 3]},
+            {tag: "reversed", before: [2, 0], after: [1, 3]}
+        ]
+    }
+
+    function test_latest_forget_survives_an_earlier_clear(data) {
+        const publish = (revision, rememberedHD, hdMic = "off") =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD, hdMic}))
+        const save = () => {
+            mic.choosing = true
+            findChild(mic, "rememberHD").change(true)
+            mic.start()
+        }
+        const offset = data.before.length + data.after.length - 3
+        publish(10, "plain")
+        if (offset) save()
+        mic.forget("hdMic", 0)
+        save()
+        mic.forget("hdMic", 0)
+        const reply = i => bridge.replies[i]({value: String(11 + i)})
+        if (offset) publish(11, "plain", "opening")
+        data.before.forEach(reply)
+        publish(11 + offset, null)
+        publish(12 + offset, "plain", "opening")
+        publish(13 + offset, null)
+        data.after.forEach(reply)
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[3 + offset], ["first", "sessionHD", "2"])
+    }
+
+    // The failed opt-out was published while the earlier save still awaited its reply.
+    function test_late_save_releases_a_newer_opt_out_for_the_next_choice() {
+        const publish = (revision, rememberedHD) =>
+            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
+        publish(10, "plain")
+        mic.choosing = true
+        mic.start()
+        mic.forget("hdMic", 0)
+        publish(11, "plain")
+        bridge.replies[1]({isError: true, error: {message: "Could not save settings"}})
+        publish(12, null)
+        bridge.replies[0]({value: "11"})
+        const remember = findChild(mic, "rememberHD")
+        verify(!remember.enabledValue)
+        // Another widget saves HD and then stops it.
+        publish(13, "stereo")
+        verify(remember.enabledValue)
+        publish(14, null)
+        verify(remember.enabledValue)
+    }
+
     function test_newer_saved_mode_after_skipped_opt_out() {
         bridge.publish(test, Object.assign({}, bridge.state, {revision: 10, rememberedHD: "plain"}))
         mouseClick(findChild(mic, "forgetHD"))
@@ -756,8 +855,12 @@ TestCase {
         verify(remember.enabledValue)
     }
 
-    function test_forget_holds_when_chooser_opens_before_update() {
-        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "plain"}))
+    function test_forget_holds_when_chooser_opens_before_update_data() {
+        return [{tag: "legacy", revision: 0}, {tag: "current", revision: 1}]
+    }
+
+    function test_forget_holds_when_chooser_opens_before_update(data) {
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: data.revision, rememberedHD: "plain"}))
         wait(Qt.styleHints.mouseDoubleClickInterval)
         mouseClick(findChild(mic, "forgetHD"))
         compare(bridge.commands, [["first", "hdMic", "0"]])
@@ -777,8 +880,9 @@ TestCase {
         tryVerify(() => remember.visible)
         verify(!remember.enabledValue)
         // Once published, a choice saved later shows again.
-        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: null}))
-        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "stereo"}))
+        if (data.revision) bridge.replies[1]({value: "3"})
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: data.revision ? 3 : 0, rememberedHD: null}))
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: data.revision ? 4 : 0, rememberedHD: "stereo"}))
         verify(remember.enabledValue)
     }
 
