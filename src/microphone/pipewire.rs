@@ -137,6 +137,7 @@ async fn serve(
             result = wait_for_transition(&mut lines, "streaming -> paused") => {
                 result?;
                 capture.mute.closed();
+                capture.retries = RETRIES;
                 false
             }
             result = async {
@@ -248,7 +249,7 @@ pub struct Capture {
     demand: Option<watch::Sender<Demand>>,
     unworn: watch::Receiver<bool>,
     mute: Mute,
-    can_retry: bool,
+    retries: u8,
 }
 
 impl Capture {
@@ -264,7 +265,7 @@ impl Capture {
             demand,
             unworn,
             mute,
-            can_retry: false,
+            retries: RETRIES,
         }
     }
 
@@ -274,12 +275,16 @@ impl Capture {
         self.demand.is_some() && self.unworn.has_changed().unwrap_or(false)
     }
 
-    // Without a removal, the decoder must have requested audio, and a source that
-    // worked before can retry once.
+    // Both setup and radio timeouts spend one try, unless the AirPods came out.
     fn take_retry(&mut self) -> bool {
-        self.removed()
-            || self.demand.as_ref().is_some_and(|d| d.borrow().is_some())
-                && std::mem::take(&mut self.can_retry)
+        if self.removed() {
+            return true;
+        }
+        if self.retries == 0 || self.demand.is_none() {
+            return false;
+        }
+        self.retries -= 1;
+        true
     }
 }
 
@@ -340,7 +345,7 @@ async fn transfer(
         playout.set_mute(capture.mute.changes());
         drain(output, &mut playout, &mut admitted).await?;
         if first {
-            capture.can_retry = true;
+            capture.retries = RETRIES;
             events.send(Phase::Active).await?;
         }
     }
@@ -355,18 +360,20 @@ async fn next_packet(
     first: bool,
 ) -> Result<Option<Packet>> {
     let mut deadline = tokio::time::Instant::now() + PCM_TIMEOUT;
-    if first {
-        let reusable = capture.demand.is_some();
-        let limit = if reusable { START_TIMEOUT } else { PCM_TIMEOUT };
-        if !timeout(limit, start(packets, events, capture))
+    let reusable = capture.demand.is_some();
+    let limit = if reusable { START_TIMEOUT } else { PCM_TIMEOUT };
+    if first
+        && !timeout(limit, start(packets, events, capture))
             .await
             .unwrap_or(Ok(false))?
-        {
-            return Ok(None);
+    {
+        if let Some(demand) = &capture.demand {
+            demand.send_replace(None);
         }
-        if reusable {
-            deadline = tokio::time::Instant::now() + PCM_TIMEOUT;
-        }
+        return Ok(None);
+    }
+    if first && reusable {
+        deadline = tokio::time::Instant::now() + FIRST_AUDIO;
     }
     match tokio::time::timeout_at(deadline, packets.recv()).await {
         Ok(packet) => packet.context("Microphone closed").map(Some),
@@ -395,6 +402,11 @@ async fn start(packets: &mut Packets, events: &Events, capture: &Capture) -> Res
 
 const BLOCK: usize = 960; // 480 mono samples at 64 kHz
 const CADENCE: Duration = Duration::from_micros(7500);
+// A reusable input gets three attempts. Only the first packet after
+// sending START has this short wait. Legacy single calls keep three seconds.
+const RETRIES: u8 = 2;
+// The session can spend two seconds waiting for the player before reading audio.
+const FIRST_AUDIO: Duration = Duration::from_millis(2500);
 // A radio gap can outlast a second while PipeWire is still consuming silence.
 const PCM_TIMEOUT: Duration = Duration::from_secs(3);
 // Allow for both two-second pactl calls and START.
@@ -592,6 +604,48 @@ mod tests {
     // Bytes requested by pw-cat 1.4.2 for four 512-frame reads at 48 kHz
     // from the 64 kHz mono s16 pipe, including resampler startup.
     const READS_48_KHZ: [usize; 4] = [1444, 1366, 1366, 1364];
+
+    #[tokio::test(start_paused = true)]
+    async fn a_setup_timeout_cancels_the_unsent_start_but_can_retry() -> Result<()> {
+        let (_input, mut packets) = mpsc::channel(1);
+        let (events, mut phases) = mpsc::channel(1);
+        let (demand, request) = watch::channel(None);
+        let mut capture = worn(Some(demand));
+        let packet = next_packet(&mut packets, &events, &capture, true).await?;
+        assert!(packet.is_none());
+        assert_eq!(phases.try_recv()?, Phase::Starting);
+        assert!(request.borrow().is_none());
+        assert!(capture.take_retry());
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_reusable_starts_get_a_shorter_radio_deadline() -> Result<()> {
+        let (_input, mut packets) = mpsc::channel(1);
+        let (events, mut phases) = mpsc::channel(1);
+        for (reusable, first, ms) in [(true, true, 2500), (true, false, 3000), (false, true, 3000)]
+        {
+            let (demand, request) = watch::channel(None);
+            let capture = worn(reusable.then_some(demand));
+            let before = tokio::time::Instant::now();
+            let radio = async {
+                if first {
+                    assert_eq!(phases.recv().await, Some(Phase::Starting));
+                    if reusable {
+                        // Waiting on the previous playback restart is separate.
+                        sleep(Duration::from_secs(4)).await;
+                        request.borrow().as_ref().unwrap().notify_one();
+                    }
+                }
+            };
+            let next = next_packet(&mut packets, &events, &capture, first);
+            let (packet, ()) = tokio::join!(next, radio);
+            assert!(packet?.is_none());
+            let setup = if reusable && first { 4000 } else { 0 };
+            assert_eq!(before.elapsed(), Duration::from_millis(ms + setup));
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn a_sent_start_wins_over_a_brief_removal() -> Result<()> {

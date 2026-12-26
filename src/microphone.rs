@@ -447,7 +447,10 @@ impl Microphone {
 
     pub async fn advance(&mut self, next: Phase, link: &impl Transport) {
         if let Some(packets) = self.startup.take()
-            && matches!(next, Phase::Failed | Phase::NoAudio)
+            && matches!(
+                next,
+                Phase::Ready | Phase::Unmanaged | Phase::Failed | Phase::NoAudio
+            )
         {
             eprintln!("HD microphone startup: {packets}");
         }
