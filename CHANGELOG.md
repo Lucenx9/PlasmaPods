@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HD microphone mute and unmute notices take priority over simultaneous listening mode changes and are discarded if the service disconnects before PlasmaPods can show them ([#464](https://github.com/Lucenx9/PlasmaPods/pull/464)).
 - **Enable HD** works again for a single call with the Beta 4 service or earlier ([#456](https://github.com/Lucenx9/PlasmaPods/pull/456)).
 - The widget mentions FFmpeg again when HD fails with an older service that may need it ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
+- Dictation stops using outdated Bluetooth handles when the AirPods signal a possible change during setup or recording ([#468](https://github.com/Lucenx9/PlasmaPods/pull/468)).
 - Duplicate dictation frames no longer cut the opening short or delay the return to regular HD when audio stops ([#457](https://github.com/Lucenx9/PlasmaPods/pull/457)).
 - If the AirPods send no audio, the HD microphone now tries up to three times on the same input, even on the first call ([#448](https://github.com/Lucenx9/PlasmaPods/pull/448)).
 - When you change your mind about remembering HD several times before the widget updates, your last choice to forget it now sticks ([#459](https://github.com/Lucenx9/PlasmaPods/pull/459)).
