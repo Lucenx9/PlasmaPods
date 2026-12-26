@@ -135,6 +135,7 @@ ColumnLayout {
                 }
                 SettingsMenuItem {
                     id: hdOption
+                    PairPressGuard { api: mic.api; button: hdOption; target: String(mic.enabledHD) }
                     objectName: "hdMic"
                     visible: mic.recording
                     height: visible ? implicitHeight : 0
