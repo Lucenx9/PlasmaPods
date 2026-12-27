@@ -123,6 +123,24 @@ TestCase {
         }, 500, "Large labels must fit without eliding section names")
     }
 
+    function test_updates_title_fits_beside_microphone() {
+        const original = bridge.state
+        try {
+            bridge.state = Object.assign({}, original, {language: 2, hdMic: "active"})
+            const entry = findChild(panel, "openUpdates")
+            entry.clicked()
+            verify(waitForPolish(panel.Window.window))
+            const title = visibleText(panel, entry.text)
+            const mic = findChild(panel, "stopMic")
+            verify(mic.visible)
+            verify(!title.truncated, title.text)
+            verify(title.paintedHeight <= title.height)
+            verify(title.mapToItem(mic, title.paintedWidth, 0).x <= 0)
+        } finally {
+            bridge.state = original
+        }
+    }
+
     function test_desktop_mode_changes_require_listening_modes() {
         const original = bridge.state
         const hint = bridge.translate("Assign keyboard shortcuts in System Settings → Keyboard → Shortcuts → PlasmaPods.")

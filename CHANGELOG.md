@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Long settings titles now wrap beside the microphone and Back buttons in narrow panels ([#491](https://github.com/Lucenx9/PlasmaPods/pull/491)).
 - The HD microphone reopens faster from standby, clears the previous recording’s tail and better tolerates delays that could cause brief gaps ([#490](https://github.com/Lucenx9/PlasmaPods/pull/490)).
 - Superwhisper dictation fades out before a long gap and when it ends, instead of cutting the voice off with a possible click ([#489](https://github.com/Lucenx9/PlasmaPods/pull/489)).
 - The HD microphone and Superwhisper dictation fade briefly into the silence that covers damaged or missing audio, instead of cutting the voice off with a possible click ([#488](https://github.com/Lucenx9/PlasmaPods/pull/488)).
