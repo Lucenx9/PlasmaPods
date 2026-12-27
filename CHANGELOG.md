@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Scrolling over the tone volume, output volume or ambient noise slider now moves the page without changing the setting ([#486](https://github.com/Lucenx9/PlasmaPods/pull/486)).
 - Changing how conversations affect playback closes the old volume menu and pauses percentage edits until the new mode is ready ([#485](https://github.com/Lucenx9/PlasmaPods/pull/485)).
 - Switching or disconnecting AirPods no longer discards a change to the widget language or the battery percentage shown in the panel ([#484](https://github.com/Lucenx9/PlasmaPods/pull/484)).
 - Regular HD keeps more speech in reserve so a late Bluetooth packet is less likely to interrupt a long call ([#476](https://github.com/Lucenx9/PlasmaPods/pull/476)).

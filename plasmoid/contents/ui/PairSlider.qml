@@ -19,6 +19,15 @@ QQC.Slider {
     from: 0
     to: 100
     stepSize: 0
+    // KDE handles the wheel in a separate MouseArea even with wheelEnabled off.
+    // Let the surrounding Flickable scroll over the slider.
+    wheelEnabled: false
+    Component.onCompleted: {
+        for (const item of background?.children ?? []) {
+            if (item instanceof MouseArea && item.acceptedButtons === Qt.NoButton && !item.hoverEnabled)
+                item.enabled = false
+        }
+    }
     // Releasing at the original value can otherwise leave the handle at the last touch move.
     snapMode: QQC.Slider.SnapOnRelease
     property int repeatStep: 0
@@ -71,7 +80,7 @@ QQC.Slider {
     onValueChanged: {
         // AT-SPI writes value directly. Bound Readings already match targetValue.
         if (pressed || value === targetValue) return
-        // The wheel moves an unstepped slider by a fraction. That is not a new choice.
+        // Ignore fractional changes that round to the same percentage.
         const amount = Math.round(value)
         if (amount !== targetValue && enabled && visible && pair) commit(amount)
         restore()
