@@ -285,7 +285,7 @@ impl Preferences {
         Ok(prefs)
     }
 
-    // Forget reloads the file. An HD opt-out takes effect even if its save failed.
+    // Reloading the file must preserve HD opt-outs whose save failed.
     fn preserve_hd_opt_outs(&self, next: &mut Self) {
         for (id, device) in &mut next.devices {
             if self.pending_hd_opt_outs.contains(id) {
@@ -331,7 +331,9 @@ impl Preferences {
         next.pending_key_removals
             .retain(|key| !removed.contains(key));
         if next.pending_key_removals.len() != count {
+            self.preserve_hd_opt_outs(&mut next);
             next.save()?;
+            self.clear_pending_hd_opt_outs();
         }
         Ok(())
     }
@@ -484,11 +486,15 @@ impl Preferences {
         file.write_all(&serde_json::to_vec(self)?)?;
         file.as_file().sync_all()?;
         file.persist(path)?;
+        self.clear_pending_hd_opt_outs();
+        Ok(())
+    }
+
+    fn clear_pending_hd_opt_outs(&mut self) {
         self.pending_hd_opt_outs.clear();
         self.pending_keep_off.clear();
         self.pending_default_off.clear();
         self.pending_dictation_off.clear();
-        Ok(())
     }
 }
 
