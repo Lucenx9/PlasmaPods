@@ -218,7 +218,12 @@ call SetFor sss "$first" select "$first"
 call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["volume"] == 41'
 call Set ss select "$second"
 if busctl --user call "$name" /PlasmaPods "$name" SetFor sss "$first" pause 0 2>/dev/null; then exit 1; fi
-# Every pair shares the setup answer, even one the widget has just left.
+# Older widgets can still name the previous pair for app preferences.
+call SetFor sss "$first" language 1
+revision=$(call SetFor sss "$first" indicator 0)
+call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["language"]==1 and not s["indicator"] and s["revision"]==int(sys.argv[1])' "$revision"
+call SetFor sss "$first" language 2
+call SetFor sss "$first" indicator 1
 call SetFor sss "$first" setup 1
 call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["setup"]'
 call SetFor sss "$first" setup 0

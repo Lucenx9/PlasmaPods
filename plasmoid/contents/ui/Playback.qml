@@ -81,16 +81,19 @@ ColumnLayout {
         }
         SettingPicker {
             id: speechMode
-            api: view.api
             Layout.fillWidth: parent.columns === 1
             Layout.preferredWidth: Math.max(150, implicitWidth)
             objectName: "duckMode"
             Accessible.name: modeTitle.text
             implicitContentWidthPolicy: QQC.ComboBox.WidestText
             model: ["Volume cap", "Relative volume", "Pause playback"].map(label => view.api.translate(label))
-            reportedIndex: view.duckMode
+            request: SettingRequest {
+                api: view.api
+                setting: "duckMode"
+                reported: view.duckMode
+            }
             // Leaving Pause resets resume in the same command, before any later edits.
-            onActivated: i => submit("duckMode", i, i, i === 2 ? null : speechResume)
+            onActivated: i => submit(i, i, i === 2 ? null : speechResume)
         }
     }
     SettingToggle {
@@ -115,17 +118,21 @@ ColumnLayout {
             text: view.api.translate(view.duckMode === 1 ? "Share of original volume" : "Volume during conversations")
         }
         SettingPicker {
-            api: view.api
+            id: limitPicker
             Layout.fillWidth: parent.columns === 1
             Layout.preferredWidth: Math.max(150, implicitWidth)
             objectName: "duck"
             Accessible.name: limitTitle.text
             readonly property var limits: [0,15,25,40,60]
             model: [view.api.translate("Unchanged"),"15%","25%","40%","60%"]
-            reportedIndex: limits.indexOf(view.api.state.duck ?? 0)
+            request: SettingRequest {
+                api: view.api
+                setting: "duck"
+                reported: limitPicker.limits.indexOf(view.api.state.duck ?? 0)
+            }
             implicitContentWidthPolicy: QQC.ComboBox.WidestText
             displayText: currentIndex < 0 ? view.api.state.duck + "%" : currentText
-            onActivated: i => submit("duck", limits[i], i)
+            onActivated: i => submit(limits[i], i)
         }
     }
     SettingToggle {

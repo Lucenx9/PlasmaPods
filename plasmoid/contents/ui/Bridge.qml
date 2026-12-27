@@ -73,6 +73,12 @@ QtObject {
         (!state.language && /^it($|[-_])/i.test(systemLanguage))
 
     readonly property string current: state.current ?? ""
+    // The connected and offline pages must show the same choice until Wait catches up.
+    readonly property SettingRequest languageChoice: SettingRequest {
+        api: root
+        setting: "language"
+        reported: root.state.language ?? 0
+    }
     readonly property SettingRequest autoPause: SettingRequest {
         api: root
         setting: "pause"
@@ -202,13 +208,20 @@ QtObject {
     property int commandId: 0
     readonly property var latestCommands: new Map()
     property int errorId: 0
+    function globalPreference(key) {
+        return ["language", "indicator", "setup"].includes(key)
+    }
     function resetCommands() {
         commandId++
-        // Every pair shares the setup answer, so its failure still matters after a switch.
-        const setup = latestCommands.get("setup")
-        latestCommands.clear()
-        if (setup) latestCommands.set("setup", setup)
-        if (failedCommand !== "setup") lastError = ""
+        // A pair switch cannot settle an app preference or dismiss its failure.
+        for (const command of Array.from(latestCommands.keys())) {
+            if (!globalPreference(command)) latestCommands.delete(command)
+        }
+        if (!globalPreference(failedCommand)) {
+            lastError = ""
+            // A dismissed pair error cannot outrank an app preference still in flight.
+            errorId = 0
+        }
     }
     onPickerSessionChanged: resetCommands()
     onCurrentChanged: resetCommands()

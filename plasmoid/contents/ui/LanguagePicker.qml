@@ -11,11 +11,10 @@ RowLayout {
         Layout.fillWidth: true
     }
     SettingPicker {
-        api: root.api
+        request: root.api.languageChoice
         objectName: "languagePicker"
         Accessible.name: label.text
         model: [root.api.translate("System"), "English", "Italiano"]
-        reportedIndex: root.api.state.language ?? 0
-        onActivated: index => submit("language", index)
+        onActivated: index => submit(index)
     }
 }

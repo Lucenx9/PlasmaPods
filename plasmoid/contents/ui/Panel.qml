@@ -219,7 +219,7 @@ Flickable {
             enabled: visible
             spacing: 6
             // Every pair shares this answer, so only a new service discards it.
-            SettingRequest { id: setupOffer; api: panel.api; setting: "setup"; session: panel.api.serviceSession }
+            SettingRequest { id: setupOffer; api: panel.api; setting: "setup" }
             K.InlineMessage {
                 Layout.fillWidth: true
                 visible: true
