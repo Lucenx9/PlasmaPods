@@ -44,11 +44,14 @@ ColumnLayout {
             [2, root.api.translate("ANC"), "anc"]
         ]
         function shown(mode) { return mode !== 4 || root.api.supports("level") }
-        function minimum(text) { return Math.ceil(bold.advanceWidth(text)) + 8 }
         // Equal buttons read as one control. A caption wider than the equal share keeps its own width.
         readonly property real share: {
-            const minimums = choices.filter(choice => shown(choice[0])).map(choice => minimum(choice[1]))
-                                    .sort((a, b) => b - a)
+            const minimums = []
+            for (let i = 0; i < buttons.count; i++) {
+                const button = buttons.itemAt(i)
+                if (button && shown(button.mode)) minimums.push(button.captionWidth)
+            }
+            minimums.sort((a, b) => b - a)
             let space = width - spacing * (minimums.length - 1)
             let count = minimums.length
             for (const width of minimums) {
@@ -58,10 +61,8 @@ ColumnLayout {
             }
             return count ? space / count : 0
         }
-        // Measure with the resolved caption font, including any Qt Quick Controls font override.
-        QQC.Label { id: captionFont; visible: false; font.pixelSize: 12; font.bold: true }
-        FontMetrics { id: bold; font: captionFont.font }
         Repeater {
+            id: buttons
             model: modes.choices
             QQC.AbstractButton {
                 id: choice
@@ -73,7 +74,15 @@ ColumnLayout {
                 text: modelData[1]
                 Layout.fillWidth: true
                 // Reserve the selected caption's width even before the user switches modes.
-                Layout.minimumWidth: modes.minimum(text)
+                QQC.Label {
+                    id: selectedCaption
+                    visible: false
+                    text: choice.text
+                    font.bold: true
+                    font.pixelSize: 12
+                }
+                readonly property int captionWidth: Math.ceil(selectedCaption.implicitWidth) + 8
+                Layout.minimumWidth: captionWidth
                 Layout.preferredWidth: Math.max(Layout.minimumWidth, modes.share)
                 Layout.preferredHeight: 67
                 enabled: !root.api.modePending && (root.api.state.modes ?? []).includes(mode)

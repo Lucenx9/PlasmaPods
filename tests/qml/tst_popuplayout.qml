@@ -103,7 +103,7 @@ TestCase {
             compare(buttons.length, data.count)
             const row = buttons[0].parent
             const label = button => button.contentItem.children.find(item => item.text === button.text)
-            const roomy = buttons.filter(button => row.minimum(button.text) <= row.share)
+            const roomy = buttons.filter(button => button.captionWidth <= row.share)
             verify(roomy.length > 0)
             for (const button of buttons) {
                 verify(button.width >= label(button).implicitWidth + 8, button.text + " " + button.width)
@@ -113,6 +113,26 @@ TestCase {
             verify(last.mapToItem(row, last.width, 0).x <= row.width + 1, "The row stays inside the popup")
         } finally {
             width = 335
+        }
+    }
+
+    function test_mode_padding_survives_language_and_selection_changes() {
+        for (const [language, adaptive] of [[1, true], [2, true], [2, false], [1, true]]) {
+            const controls = adaptive ? ["mode", "level"] : ["mode"]
+            const model = Object.assign({}, bridge.state.device.model, {controls})
+            const modes = adaptive ? [1, 2, 3, 4] : [1, 2, 3]
+            let initialWidth
+            for (const mode of [3, ...modes, 3]) {
+                const device = Object.assign({}, bridge.state.device, {model, settings: {mode}})
+                bridge.state = Object.assign({}, bridge.state, {language, modes, device})
+                verify(waitForPolish(panel.Window.window))
+                const button = findChild(panel, "mode3")
+                const label = button.contentItem.children.find(item => item.text === button.text)
+                compare(button.selected, mode === 3)
+                verify(button.width >= label.implicitWidth + 8, label.text + " in " + button.width)
+                if (initialWidth !== undefined) compare(button.width, initialWidth)
+                initialWidth = button.width
+            }
         }
     }
 
