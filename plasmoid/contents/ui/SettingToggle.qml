@@ -6,6 +6,7 @@ Toggle {
     property alias available: request.available
     property alias reported: request.reported
     readonly property bool sending: request.sending
+    readonly property bool pending: !!request.latest
     signal accepted(bool value, double published)
 
     function track(value) { return request.track(value) }

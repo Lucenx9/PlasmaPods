@@ -111,25 +111,45 @@ impl App<'_> {
         saved
     }
 
+    pub(super) fn confirm_hd(&mut self, remember: bool, value: u8) -> Result<Mode> {
+        ensure!(self.state.microphone.can_enable(), "Command unavailable");
+        const STEREO_WITHOUT_STANDBY: u8 = 3;
+        const STEREO_WITH_STANDBY: u8 = 4;
+        // Reject stale prompts after another widget has saved a choice for this pair.
+        if matches!(value, STEREO_WITHOUT_STANDBY | STEREO_WITH_STANDBY) {
+            ensure!(self.state.hd_offer_standby, "Command unavailable");
+            let address = self.preference_key().context("Device unavailable")?;
+            let mut next = self.prefs.clone();
+            next.keep_microphone_on(address.clone(), u8::from(value == STEREO_WITH_STANDBY))?;
+            next.remember_hd(address, remember.then_some(Mode::Stereo));
+            self.commit_preferences(next)?;
+            return Ok(Mode::Stereo);
+        }
+        let mode = Mode::from_value(value)?;
+        self.remember_hd(remember.then_some(mode))?;
+        Ok(mode)
+    }
+
     pub(super) async fn hd_request(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
         let request = match (req.key.as_str(), req.value) {
             ("hdMic", 0) if self.state.remembered_hd.is_some() || self.hd_opt_out_unsaved() => {
                 // Always shut down capture, even if saving the opt-out fails.
-                self.state
-                    .microphone
-                    .stop(link.context("Device unavailable")?)
-                    .await;
+                if self.state.demo {
+                    self.state.microphone.set(HdRequest::Off, None).await?;
+                } else {
+                    self.state
+                        .microphone
+                        .stop(link.context("Device unavailable")?)
+                        .await;
+                }
                 return self.remember_hd(None);
             }
             ("hdMic", 0) => HdRequest::Off,
             // Older clients only granted permission for one call.
             ("hdMic", 1) => HdRequest::Enable,
             ("hdMicStereo", 1) if link.is_some() => HdRequest::KeepStereo,
-            ("sessionHD" | "rememberHD", value) if link.is_some() => {
-                ensure!(self.state.microphone.can_enable(), "Command unavailable");
-                let mode = Mode::from_value(value)?;
-                self.remember_hd((req.key == "rememberHD").then_some(mode))?;
-                HdRequest::Session(mode)
+            ("sessionHD" | "rememberHD", value) if link.is_some() || self.state.demo => {
+                HdRequest::Session(self.confirm_hd(req.key == "rememberHD", value)?)
             }
             ("hdMicMute", value @ 0..=1) => {
                 ensure!(self.state.microphone.requested(), "Command unavailable");
