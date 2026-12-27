@@ -119,6 +119,7 @@ Flickable {
                     font.pixelSize: 17; font.bold: true
                     text: panel.preferences ? settingsView.title : panel.title
                     textFormat: Text.PlainText
+                    wrapMode: panel.preferences ? Text.Wrap : Text.NoWrap
                     elide: Text.ElideRight
                 }
                 RowLayout {
