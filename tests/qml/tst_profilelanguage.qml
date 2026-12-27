@@ -52,6 +52,46 @@ TestCase {
         compare(bridge.commands, [["profileApply", 1]])
     }
 
+    function test_held_profile_action_data() {
+        return [
+            {tag: "save becomes replace", button: "saveProfile", empty: true},
+            {tag: "apply", button: "applyProfile"},
+            {tag: "delete", button: "deleteProfile", mouse: true},
+            {tag: "delete reassigned", button: "deleteProfile", reassign: true},
+            {tag: "detect", button: "detectApp"},
+            {tag: "save rule", button: "saveRule"},
+            {tag: "remove rule", button: "removeRule", reassign: true},
+            {tag: "unrelated update", button: "deleteProfile", unchanged: true}
+        ]
+    }
+    function test_held_profile_action(data) {
+        bridge.state = Object.assign({}, bridge.state, {
+            revision: 41, modes: [2, 3], device: {settings: {mode: 2}},
+            profiles: data.empty ? [{}] : bridge.state.profiles
+        })
+        if (data.button === "saveRule") findChild(page, "appRule").text = "org.example.Draft"
+        const button = findChild(page, data.button)
+        button.forceActiveFocus(Qt.TabFocusReason)
+        if (data.mouse) mousePress(button)
+        else keyPress(Qt.Key_Space)
+        verify(button.pressed)
+
+        // Another client can replace a profile or its rule without switching pairs.
+        const profile = {settings: {mode: data.unchanged || data.reassign ? 2 : 3},
+                         app: data.reassign ? "org.example.Other" : "org.example.Music"}
+        const other = data.unchanged ? {} : bridge.state.profiles[1]
+        bridge.state = Object.assign({}, bridge.state, {revision: 42, profiles: [profile, other]})
+        if (data.mouse) mouseRelease(button)
+        else keyRelease(Qt.Key_Space)
+        compare(bridge.commands, data.unchanged ? [["profileDelete", 1]] : [])
+
+        if (!data.unchanged) {
+            button.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Space)
+            compare(bridge.commands.length, 1)
+        }
+    }
+
     function test_delete_then_recreate_data() {
         return [{tag: "accepted"}, {tag: "rejected", reject: true}, {tag: "new draft", edit: true}]
     }

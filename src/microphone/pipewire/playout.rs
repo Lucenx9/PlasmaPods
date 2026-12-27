@@ -282,9 +282,13 @@ impl Playout {
             }
             self.steady(now);
         }
-        if self.ready(now)
-            && let Some(frame) = self.pending.pop_front()
-        {
+        if !self.ready(now) {
+            return self.pad(waiting, now);
+        }
+        if let Some(silence) = self.resume_padding(waiting) {
+            return Some(silence);
+        }
+        if let Some(frame) = self.pending.pop_front() {
             return Some(self.play(frame, waiting, now));
         }
         self.pad(waiting, now)
@@ -320,6 +324,25 @@ impl Playout {
             return PRIMING_SILENCE;
         }
         PRIMING_SILENCE.max(self.pipe_target().saturating_sub(5 * BLOCK as u64))
+    }
+
+    // Voice can return before the callback drains the old tail. Finish the
+    // deferred fade now so the next reads keep their voice reserve.
+    fn resume_padding(&mut self, waiting: u64) -> Option<Pcm> {
+        if self.playing || !self.native_fade_pending(waiting) {
+            return None;
+        }
+        let target = self.priming_silence();
+        if waiting >= target {
+            return None;
+        }
+        self.collect_padding();
+        // A whole block leaves a silent tail for the next fade-in.
+        let bytes = BLOCK.max((target - waiting) as usize);
+        let mut silence = Zeroizing::new(vec![0; bytes]);
+        self.blend(&mut silence, true);
+        self.count_padding(silence.len());
+        Some(silence)
     }
 
     // A native read pads only what it needs. Keep space for an AAC packet

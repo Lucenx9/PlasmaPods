@@ -718,6 +718,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_burst_before_the_last_short_read_keeps_voice_for_the_next_cycle() -> Result<()> {
+        // A step gives the time and number of blocks. Zero means a read.
+        let check = |request, mut waiting, steps: [(u64, usize); 5]| -> Result<()> {
+            let start = Instant::now();
+            let (mut audio, _) = primed(request, start)?;
+            while audio.next(0, start).is_some() {}
+            let at = |ms| start + Duration::from_millis(ms);
+            assert!(audio.next(waiting, at(101)).is_none());
+            for (ms, blocks) in steps {
+                for _ in 0..blocks {
+                    audio.push(&[1; BLOCK], waiting, at(ms));
+                }
+                waiting = refill(&mut audio, waiting, at(ms), ms != 150);
+                if blocks == 0 {
+                    assert!(waiting >= request, "{ms} ms: {waiting} / {request} bytes");
+                    waiting -= request;
+                }
+            }
+            Ok(())
+        };
+        // At 2048/48 kHz and 4096/44.1 kHz, three packets arrive together
+        // before the old voice drains. A later packet misses a graph read.
+        check(
+            5462,
+            894,
+            [(150, 12), (151, 0), (180, 4), (194, 0), (236, 0)],
+        )?;
+        check(
+            11890,
+            588,
+            [(150, 12), (178, 0), (180, 4), (210, 4), (271, 0)],
+        )
+    }
+
+    #[tokio::test]
+    async fn a_resumed_burst_finishes_the_deferred_fade() -> Result<()> {
+        let start = Instant::now();
+        let (mut audio, _) = primed(5462, start)?;
+        while audio.next(0, start).is_some() {}
+        // Just 36 bytes short of the priming target. Keep the full fade.
+        let waiting = 1500;
+        assert!(
+            audio
+                .next(waiting, start + Duration::from_millis(101))
+                .is_none()
+        );
+        let now = start + Duration::from_millis(150);
+        for _ in 0..12 {
+            audio.push(&[2; BLOCK], waiting, now);
+        }
+        let fade = audio.next(waiting, now).unwrap();
+        assert_eq!(&fade[..2], &[1, 1]);
+        let tail = 2 * super::super::playout::FADE;
+        assert!(fade.len() >= tail);
+        assert!(fade[fade.len() - tail..].iter().all(|&b| b == 0));
+        let voice = audio.next(waiting + fade.len() as u64, now).unwrap();
+        assert_eq!(&voice[..2], &[0, 0]);
+        assert_eq!(voice.last(), Some(&2));
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_partial_read_does_not_skip_repriming_after_a_long_gap() -> Result<()> {
         let start = Instant::now();
         let (mut audio, _) = primed(5462, start)?;
