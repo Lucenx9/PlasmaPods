@@ -690,6 +690,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_partial_read_does_not_skip_repriming_after_a_long_gap() -> Result<()> {
+        let start = Instant::now();
+        let (mut audio, _) = primed(5462, start)?;
+        while audio.next(0, start).is_some() {}
+        // The last 1,500 bytes are still waiting for the next graph cycle.
+        // A single packet at 120 ms must wait for the rest of the reserve.
+        assert!(
+            audio
+                .next(1500, start + Duration::from_millis(101))
+                .is_none()
+        );
+        let now = start + Duration::from_millis(120);
+        for _ in 0..4 {
+            audio.push(&[2; BLOCK], 1500, now);
+        }
+        assert!(audio.next(1500, now).is_none());
+        let priming = audio.next(0, now).unwrap();
+        assert!(priming.iter().all(|&b| b == 0), "voice resumed too soon");
+        for _ in 0..6 {
+            audio.push(&[3; BLOCK], 0, now);
+        }
+        assert_eq!(audio.next(0, now).unwrap().last(), Some(&2));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_partial_repeat_after_native_padding_starts_from_silence() -> Result<()> {
+        use super::super::{Block, Tag};
+        let (_pipe, input) = Input::pipe()?;
+        let start = Instant::now();
+        let mut audio = Playout::new(start).with_input(Some(input.clone()));
+        for _ in 0..13 {
+            audio.push(&[1; BLOCK], 0, start);
+        }
+        while audio.next(0, start).is_some() {}
+        input.padding.store(200, Ordering::Relaxed);
+        let tag = Tag {
+            kind: Block::Repeat,
+            mute: 0,
+        };
+        let now = start + Duration::from_millis(80);
+        assert!(audio.push_decoded((&[2; BLOCK], tag), 0, now));
+        let repeat = audio.next(0, now).unwrap();
+        assert_eq!(&repeat[..2], &[0, 0], "old tail after padding");
+        assert_eq!(repeat.last(), Some(&2));
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_short_native_read_owns_the_final_fade() -> Result<()> {
         let start = Instant::now();
         let (mut audio, _) = primed(1366, start)?;

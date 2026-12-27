@@ -110,9 +110,11 @@ impl Playout {
         (request + 2).clamp(PIPE, MAX_PIPE)
     }
 
-    fn take_padding(&self) -> usize {
+    fn take_padding(&mut self) -> usize {
         let padded = self.input.as_ref().map_or(0, |input| input.take_padding());
         if padded != 0 {
+            // A partial repeat must join the silence the callback just played.
+            self.tail.fill(0);
             self.count_padding(padded);
         }
         padded
@@ -321,31 +323,44 @@ impl Playout {
     // A native read pads only what it needs. Keep space for an AAC packet
     // delayed by 55 ms (30 + 55 ms rounded up to a whole block). A large
     // read can drain the entire pipe, so wait until we would prime again.
-    fn fade_after(&self, waiting: u64) -> Option<Duration> {
-        let request = self.input.as_ref().map_or(0, |input| input.requested());
-        // A short read can fade the last samples before we finish writing.
-        // Let it drain the pipe so we don't replay the tail after silence.
-        if !self.dictation && (1..request).contains(&waiting) {
-            return None;
+    fn fade_after(&self) -> Duration {
+        match &self.input {
+            Some(input) if input.requested() > READ_RESERVE => REPRIME,
+            Some(_) if !self.dictation => HOLD,
+            _ => CADENCE * 4,
         }
-        Some(if request > READ_RESERVE {
-            REPRIME
-        } else if self.input.is_some() && !self.dictation {
-            HOLD
-        } else {
-            CADENCE * 4
-        })
+    }
+
+    // Let the callback fade the last samples of a short read. This can
+    // defer a write, but never the decision to prime again after a gap.
+    fn native_fade_pending(&self, waiting: u64) -> bool {
+        let request = self.input.as_ref().map_or(0, |input| input.requested());
+        !self.dictation && (1..request).contains(&waiting)
     }
 
     // Keep a graph read ready while priming so a stalled reader is detected.
+    fn top_up(&self, waiting: u64) -> Option<Pcm> {
+        if self.resume_left.is_some() && self.native_fade_pending(waiting) {
+            return None;
+        }
+        let missing = self.priming_silence().saturating_sub(waiting);
+        (missing > 0).then(|| Zeroizing::new(vec![0; missing as usize]))
+    }
+
     fn silence(&mut self, waiting: u64, idle: Duration) -> Option<Pcm> {
         if !self.playing {
-            // Top up partial reads without stacking silence in front of voice.
-            let missing = self.priming_silence().saturating_sub(waiting);
-            return (missing > 0).then(|| Zeroizing::new(vec![0; missing as usize]));
+            return self.top_up(waiting);
         }
-        let fade_after = self.fade_after(waiting)?;
+        let fade_after = self.fade_after();
         if waiting >= READ_RESERVE || idle < fade_after {
+            return None;
+        }
+        if idle >= REPRIME {
+            self.first = None;
+            self.playing = false;
+            self.resume_left = (!self.dictation).then_some(RESUME_BLOCKS);
+        }
+        if self.native_fade_pending(waiting) {
             return None;
         }
         self.silent_bytes += BLOCK;
@@ -356,11 +371,6 @@ impl Playout {
         }
         self.blend(&mut silence, true);
         self.join_next = true;
-        if idle >= REPRIME {
-            self.first = None;
-            self.playing = false;
-            self.resume_left = (!self.dictation).then_some(RESUME_BLOCKS);
-        }
         Some(silence)
     }
 
