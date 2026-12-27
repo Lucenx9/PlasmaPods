@@ -49,8 +49,10 @@ pub struct DevicePrefs {
     pub preset: Option<Preset>,
     #[serde(default)]
     pub remembered_hd: Option<crate::microphone::Mode>,
-    #[serde(default)]
-    pub hd_keep_on: bool,
+    // Missing means the first HD setup can offer standby. Older versions
+    // read a missing field as off and cannot read a JSON null.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hd_keep_on: Option<bool>,
     #[serde(default)]
     pub hd_default: bool,
     #[serde(default)]
@@ -178,7 +180,7 @@ impl Default for DevicePrefs {
             duck: 0,
             preset: None,
             remembered_hd: None,
-            hd_keep_on: false,
+            hd_keep_on: None,
             hd_default: false,
             hd_dictation: false,
             microphone_side: None,
@@ -270,7 +272,7 @@ impl Preferences {
         prefs.defaults.export_battery = false;
         prefs.defaults.preset = None;
         prefs.defaults.remembered_hd = None;
-        prefs.defaults.hd_keep_on = false;
+        prefs.defaults.hd_keep_on = None;
         prefs.defaults.hd_default = false;
         prefs.defaults.hd_dictation = false;
         prefs.defaults.microphone_side = None;
@@ -290,7 +292,7 @@ impl Preferences {
                 device.remembered_hd = None;
             }
             if self.pending_keep_off.contains(id) {
-                device.hd_keep_on = false;
+                device.hd_keep_on = Some(false);
             }
             if self.pending_default_off.contains(id) {
                 device.hd_default = false;
@@ -443,7 +445,7 @@ impl Preferences {
         self.devices
             .entry(device)
             .or_insert(self.defaults)
-            .hd_keep_on = value == 1;
+            .hd_keep_on = Some(value == 1);
         Ok(())
     }
     pub fn set_microphone_side(&mut self, device: String, side: u8) {
@@ -599,7 +601,7 @@ mod tests {
             prefs = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
             let current = |pair| serde_json::to_value(prefs.get(Some(pair))).unwrap();
             assert_eq!(current("one")["hd_keep_on"], enabled);
-            assert_eq!(current("two")["hd_keep_on"], false);
+            assert!(current("two").get("hd_keep_on").is_none());
         }
         Ok(())
     }

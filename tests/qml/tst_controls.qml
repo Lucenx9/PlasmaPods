@@ -50,7 +50,7 @@ TestCase {
 
     function views() {
         const rows = ["", "Settings", ...index.pages.map(page => page[0])].map(page => ["full", page])
-        return rows.concat([["demo", "Audio"], ["chooser", "Audio"], ["recording", ""], ["offline", ""]])
+        return rows.concat([["demo", "Audio"], ["chooser", "Audio"], ["advanced", "Audio"], ["recording", ""], ["offline", ""]])
             .map(([variant, page]) => ({tag: variant + " " + (page || "Panel"), variant, page}))
     }
 
@@ -71,6 +71,7 @@ TestCase {
             profiles: state.profiles.map(() => ({settings, app: "org.example.Player"}))
         })
         state.device.model.controls.push("optimized", "crown")
+        if (variant === "chooser") Object.assign(state, {rememberedHD: null, hdMicOfferStandby: true, hdMicKeepOn: false})
         Object.assign(state.device.settings, {optimized: 1, crown: 0})
         return state
     }
@@ -100,14 +101,18 @@ TestCase {
             verify(entry.visible, "No entry for the page")
             entry.clicked()
         }
-        if (view.variant === "chooser") findChild(panel, "retryHD").clicked()
+        const choosing = view.variant === "chooser" || view.variant === "advanced"
+        if (choosing) findChild(panel, "retryHD").clicked()
+        if (view.variant === "advanced") findChild(panel, "advancedHD").clicked()
         // Positions settle on polish. Rendering each frame would take most of the run.
         while (isPolishScheduled(panel.Window.window)) waitForPolish(panel.Window.window, 1000)
         let settings = entry
         while (!settings.pages) settings = settings.parent
         compare(settings.visible, !!view.page)
         compare(settings.page, page)
-        compare(findChild(panel, "rememberHD").visible, view.variant === "chooser")
+        compare(findChild(panel, "rememberHD").visible, choosing)
+        compare(findChild(panel, "standbyHD").visible, view.variant === "chooser")
+        compare(findChild(panel, "hdMicDefault").visible, view.variant === "advanced")
         verify(controls().some(item => item.objectName !== "preferences"), "The page has no controls of its own")
     }
     // The replacement service reports the same pair from a lower revision.
@@ -158,7 +163,7 @@ TestCase {
         answer = false
         each(view, (item, name) => {
             // These only prepare a choice that another button sends.
-            const local = /^(rememberHD|cycle\d)$/.test(item.objectName) || (view.page === "Profiles" && item instanceof T.ComboBox)
+            const local = /^(rememberHD|standbyHD|cycle\d)$/.test(item.objectName) || (view.page === "Profiles" && item instanceof T.ComboBox)
             const sent = local ? 0 : 1
             if (item instanceof T.ComboBox) {
                 item.Accessible.pressAction()

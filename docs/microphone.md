@@ -6,9 +6,9 @@ The standard service offers the HD microphone in the widget. It stays off until 
 
 1. For a simulation run `./scripts/demo A3048 A3053 A3454`. For an **experimental live session** you need a recognized pair, a stereo A2DP output, PipeWire with its runtime library (`libpipewire-0.3.so.0`, version 0.3.75 or later), PipeWire Pulse with `pactl`, and systemd-logind.
 2. Open **Settings → Audio and playback → Microphone**. Choose Automatic, Right or Left where supported. In the same menu, select **HD microphone (Experimental)**. You can also [make HD the default input](#default-input). The side setting is independent. Max models have no side selector.
-3. **Remember this choice when these AirPods reconnect** starts on, so HD returns whenever this pair reconnects. This is a widget default. With the Beta 5 service the switch starts off. Beta 4 and earlier only support one call at a time, so the switch is hidden and you need to enable HD again for the next call. For this connection only, turn the switch off. Press **Enable HD** to make the input available to local apps with microphone access. PlasmaPods tries to [keep stereo](#keeping-stereo-in-calls) when possible.
+3. **Remember this choice when these AirPods reconnect** starts on, so HD returns whenever this pair reconnects. This is a widget default. With the Beta 5 service the switch starts off. Beta 4 and earlier only support one call at a time, so the switch is hidden and you need to enable HD again for the next call. For this connection only, turn the switch off. On first setup, review [what happens between recordings](#between-recordings). Press **Enable HD microphone** to make the input available to local apps with microphone access. PlasmaPods tries to [keep stereo](#keeping-stereo-in-calls) when possible.
 4. Choose the input named after your AirPods, for example **AirPods Pro (PlasmaPods HD)**, in the application. If you prefer manual routing, make it the default once in Plasma’s sound settings. All pairs using manual routing share the same input name. In a test with WirePlumber 0.5.8 it became the default again each time the input returned, and another input took over in between. After renaming the AirPods, turn HD off and on between calls to update the name. An app that remembers inputs by their visible name needs it selected again after that, or when you switch to a pair with another name. When a client starts the source, PlasmaPods requests microphone audio. Watch for the microphone icon in the panel. The widget reports active capture after the decoder produces samples. The source feeds silence while waiting for the first samples or when the buffer runs dry. This lets PipeWire report when the app closes, even during a radio interruption. A level meter or audio processor can count as a client.
-5. By default, when PipeWire reports that the source has paused, PlasmaPods requests a stop and keeps the input available for the next call. For a faster second recording, see [Between recordings](#between-recordings). Apps that keep the input open may continue capturing. Check the indicator after hanging up.
+5. After a recording, [standby](#between-recordings) keeps the microphone transmitting for 60 seconds and while playback continues. With standby off, PlasmaPods requests a stop when PipeWire reports that the source has paused. The input stays available for the next call. Apps that keep the input open may continue capturing. Check the indicator after hanging up.
 6. Press the microphone button in the widget header or uncheck **HD microphone (Experimental)** to remove the source and forget the choice. If HD is unavailable, choose **Forget automatic HD for these AirPods**. If the settings cannot be saved, HD stays off until PlasmaPods restarts, and the next successful settings change saves the opt-out. Pair changes, loss of A2DP, suspend and disconnect remove the source without erasing a saved choice. The service tries a saved choice when stereo becomes available on a connection, and again if stereo returns after a loss. If switching pairs or disconnecting fails and the same connection stays open, PlasmaPods also restores an HD mode enabled just for that session.
 
 With **Remember** on, your choice is saved when you enable HD, even if the first recording fails. After you opt out of remembering HD or choose **Forget automatic HD for these AirPods**, the switch starts off until you save a choice again, the AirPods reconnect, you switch pairs or refresh the controls, or PlasmaPods restarts.
@@ -27,7 +27,7 @@ The selected stereo output’s [WirePlumber 0.5.8 device ID](https://github.com/
 
 ## Default input
 
-**Make HD the default input when enabled** appears in the HD confirmation screen. It is off by default in PlasmaPods. Changing it saves a separate preference for these AirPods immediately, even if you cancel activation. With it on, enabling HD or restoring HD on reconnect asks the system to select this input. This affects other apps that use the system default, which may start recording. PlasmaPods does not move individual streams.
+Open **Advanced options** in the HD confirmation screen to find **Make HD the default input when enabled**. It is off by default in PlasmaPods. Changing it saves a separate preference for these AirPods immediately, even if you cancel activation. With it on, enabling HD or restoring HD on reconnect asks the system to select this input. This affects other apps that use the system default, which may start recording. PlasmaPods does not move individual streams.
 
 To change the rule, turn off HD and open the confirmation screen again. Turning off HD removes the source and lets the system choose the next input. PlasmaPods does not restore a previous selection over a manual change. On a failed save, disabling automatic selection still takes effect until the service restarts. A later successful save persists the opt-out. Older widgets cannot change the rule. A single-call request never selects an input. An older service omits the switch.
 
@@ -39,7 +39,7 @@ The service allows another two seconds for the system to apply the choice. If se
 
 ## Dictation for Superwhisper
 
-Turn HD off and open the HD confirmation screen. **Try dictation for Superwhisper** is an experimental PlasmaPods option, off by default. It saves your choice for these AirPods immediately. Enabling dictation alone neither starts HD nor changes the default input. Turn it off in the same screen. A failed opt-out still applies until the service restarts. A later successful settings save also saves the opt-out.
+Turn HD off and open **Advanced options** in the HD confirmation screen. **Try dictation for Superwhisper** is an experimental PlasmaPods option, off by default. It saves your choice for these AirPods immediately. Enabling dictation alone neither starts HD nor changes the default input. Turn it off in the same screen. A failed opt-out still applies until the service restarts. A later successful settings save also saves the opt-out.
 
 The AirPods can supply audio from just before the app started recording. Use the option only if you are comfortable with that. PlasmaPods supplies audio to the same local HD input. It does not transcribe speech or send it to a transcription service. Check the recording app’s own privacy settings. The widget shows **Dictation microphone in use** once audio arrives. Muting still takes precedence.
 
@@ -113,13 +113,13 @@ The microphone label shows **default** for the fallback, **saved** for a stored 
 
 ## Keeping stereo in calls
 
-![HD microphone confirmation in a simulated widget with the Remember switch off](images/hd-stereo-en.png)
+![First HD setup in the simulated widget with Remember and standby selected](images/hd-stereo-en.png)
 
-[View the same screen in Italian](images/hd-stereo-it.png)
+[View the same screen in Italian](images/hd-stereo-it.png) or [see the advanced options in Italian](images/hd-advanced-it.png).
 
 An app can open the Bluetooth input before switching to PlasmaPods HD. WirePlumber can then switch to hands-free mode and remove stereo playback. If HD is unavailable, release the Bluetooth input in the app, wait for stereo to return, then enable HD again. The restore delay defaults to four seconds on [WirePlumber 0.5.19](https://pipewire.pages.freedesktop.org/wireplumber/resources/releases.html).
 
-The widget offers one **Enable HD** button. For a new choice, the confirmation explains that PlasmaPods may temporarily pause automatic switching to keep stereo. This permission lasts between calls until you turn HD off. Remembering it also authorizes the temporary change on future connections of this pair.
+The widget offers one **Enable HD microphone** button. For a new choice, the confirmation explains that PlasmaPods may temporarily pause automatic switching to keep stereo. This permission lasts between calls until you turn HD off. Remembering it also authorizes the temporary change on future connections of this pair.
 
 If you previously saved **Enable HD without changes** or **Enable HD with system headset switching**, the widget keeps that preference for this pair. With a service from Beta 5 or earlier, the widget leaves switching to the system because that service lacks the WirePlumber version check. Saving HD with Beta 5 keeps system switching even after an upgrade.
 
@@ -147,9 +147,13 @@ The reason is a hardware observation from another project. On AirPods Pro 3 (A30
 
 ## Between recordings
 
-After enabling HD, you can choose **Keep the microphone on between recordings**. This option is off by default in PlasmaPods. It is a separate choice for each pair and does not enable HD. Once an app has received audio and closes the input, the AirPods can keep transmitting for 60 seconds. If the stereo output is still playing at the end of that minute, they keep transmitting until playback stops. This uses more battery. Turn the option off to end the wait, or turn off HD to remove the input. You can also revoke a saved choice while HD is off.
+On first setup, the widget suggests **Keep the microphone on between recordings** so a second recording can start sooner. This is a PlasmaPods default. Switch it off before pressing **Enable HD microphone** if you prefer the microphone to stop when the app closes the input. **Cancel** discards the suggested choices. Changes under **Advanced options** save immediately.
 
-The microphone indicator stays on. The widget says **Microphone still on between recordings**. An older widget shows **Microphone in use** and can still turn off HD. A new widget hides the option with an older service. Requests for a single call from older widgets still stop after that call.
+The service saves the standby choice for this pair only when you confirm, even if you leave **Remember** off to use HD just for this connection. If the save fails, HD stays off and you can retry. A saved choice, including off, takes precedence. Older versions could save off without asking, so you may need to enable standby after turning on HD.
+
+Once an app has received audio and closes the input, the AirPods can keep transmitting for 60 seconds. If the stereo output is still playing at the end of that minute, they keep transmitting until playback stops. This uses more battery. Turn the option off to end the wait, or turn off HD to remove the input. You can also revoke a saved choice while HD is off.
+
+The microphone indicator stays on. The widget says **Microphone still on between recordings**. Older widgets can still enable HD without changing the standby choice. With an older service, the first setup omits the suggestion. You can still change standby after enabling HD if the service supports it. Requests for a single call from older widgets still stop after that call.
 
 During the wait the service drops the decoder, clears the input pipe, discards incoming voice packets and stops its silent stereo player. Only the selected AirPods’ running output extends the wait. If an app returns in time, it gets a fresh decoder on the same stream. The usual ten-second mute rule still applies. A loss of audio on reopening triggers the usual stop and retry. Removing both AirPods, disabling the option, losing stereo or suspending takes precedence over playback. An opt-out that cannot be saved still applies until restart. A later successful settings save also saves that opt-out.
 
