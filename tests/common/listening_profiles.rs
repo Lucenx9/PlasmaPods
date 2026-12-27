@@ -1,6 +1,29 @@
 use super::{Model, Pair, Result, Startup, app, private_bus, ready_pair, request, shown_error};
 
 #[tokio::test]
+async fn a_matching_profile_clears_the_previous_mode_mismatch() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.demo = false;
+    let transparency = [4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0];
+    app.state.session.report(&transparency).unwrap();
+    app.state.profiles.save(1, &app.state.session)?;
+
+    app.control("mode", 2, None).await?;
+    app.state.session.report(&transparency).unwrap();
+    assert_eq!(
+        shown_error(&mut app),
+        "AirPods selected a different listening mode"
+    );
+
+    app.apply(&request("profileApply", 1).0, None, None).await?;
+    assert_eq!(shown_error(&mut app), "");
+    assert_eq!(app.state.session.pending_mode(), None);
+    Ok(())
+}
+
+#[tokio::test]
 async fn profile_apply_replaces_pending_zero_without_saving_over_it() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let level = |value| [4, 0, 4, 0, 9, 0, 0x2e, value, 0, 0, 0];
