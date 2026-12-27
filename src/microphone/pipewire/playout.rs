@@ -110,14 +110,14 @@ impl Playout {
         (request + 2).clamp(PIPE, MAX_PIPE)
     }
 
-    fn take_padding(&mut self) -> usize {
+    fn collect_padding(&mut self) {
         let padded = self.input.as_ref().map_or(0, |input| input.take_padding());
         if padded != 0 {
             // A partial repeat must join the silence the callback just played.
             self.tail.fill(0);
+            self.silent_bytes += padded;
             self.count_padding(padded);
         }
-        padded
     }
 
     fn count_padding(&self, bytes: usize) {
@@ -157,7 +157,7 @@ impl Playout {
         waiting: u64,
         now: Instant,
     ) -> bool {
-        self.silent_bytes += self.take_padding();
+        self.collect_padding();
         // Packets can still be queued from before the mute last changed.
         let quiet = mute::silences(self.mute, tag.mute);
         self.join_next |= quiet != std::mem::replace(&mut self.quiet, quiet);
@@ -296,8 +296,10 @@ impl Playout {
     }
 
     fn play(&mut self, frame: Frame, waiting: u64, now: Instant) -> Pcm {
+        // A tick can refill the pipe before the next packet arrives. Account
+        // for the short read before replacing the tail with newer voice.
+        self.collect_padding();
         if !self.playing {
-            self.take_padding();
             self.silent_bytes = 0;
             if let Some((opened, stats)) = &self.metrics {
                 stats.playing(now.saturating_duration_since(*opened));

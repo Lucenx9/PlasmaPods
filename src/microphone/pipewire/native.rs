@@ -716,6 +716,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn muting_after_a_larger_read_fades_the_latest_voice() -> Result<()> {
+        use super::super::{Block, Tag};
+        let (_pipe, input) = Input::pipe()?;
+        let start = Instant::now();
+        let mut audio = Playout::new(start).with_input(Some(input.clone()));
+        for _ in 0..13 {
+            audio.push(&[1; BLOCK], 0, start);
+        }
+        // The graph switches from 512 to 4096 frames at 48 kHz. A short
+        // read is followed by a refill before the next packet arrives.
+        input.requested.store(1366, Ordering::Relaxed);
+        let queued = refill(&mut audio, 0, start, true);
+        input.requested.store(10922, Ordering::Relaxed);
+        input
+            .padding
+            .store(10922 - queued as usize, Ordering::Relaxed);
+        let waiting = refill(&mut audio, 0, start + Duration::from_millis(8), true);
+        assert!(waiting > 0);
+        let now = start + Duration::from_millis(30);
+        audio.set_mute(1);
+        let tag = Tag {
+            kind: Block::Decoded,
+            mute: 1,
+        };
+        assert!(audio.push_decoded((&[2; BLOCK], tag), waiting, now));
+        let muted = audio.next(waiting, now).unwrap();
+        assert_eq!(&muted[..2], &[1, 1], "lost the tail written after padding");
+        assert_eq!(muted.last(), Some(&0));
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_partial_repeat_after_native_padding_starts_from_silence() -> Result<()> {
         use super::super::{Block, Tag};
         let (_pipe, input) = Input::pipe()?;
