@@ -98,38 +98,42 @@ async fn standby_ends_after_a_minute_playback_or_opt_out() {
 
 #[tokio::test]
 #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
-async fn two_recordings_can_share_one_start() -> Result<()> {
+async fn recordings_share_one_start_and_reopen_within_100_ms() -> Result<()> {
     let _bus = lab().await?;
     let radio = Radio::default();
     let mut mic = armed(&radio).await?;
     mic.keep_on(true);
-    for call in 0..2 {
-        let mut reader = consumer(48000).await?;
+    for (call, rate) in [48000, 48000, 16000].into_iter().enumerate() {
+        let mut reader = consumer(rate).await?;
         expect_phase(&mut mic, &radio, Phase::Starting).await?;
-        if call == 1 {
+        if call > 0 {
             // Until the link drains, a packet can predate the second reader.
             assert!(mute::silences(mic.mute.changes(), mic.mute.arriving()));
             mic.mute.caught_up();
             assert!(!mute::silences(mic.mute.changes(), mic.mute.arriving()));
         }
-        let mut out = reader.stdout.take().unwrap();
-        let recording = tokio::spawn(async move {
-            let mut pcm = Vec::new();
-            out.read_to_end(&mut pcm).await.map(|_| pcm)
-        });
+        let (recording, mut drain) = recording::record(&mut reader);
         let input = mic.worker.as_ref().unwrap().input.clone();
-        send_tone(&input, 0, mic.mute.arriving()).await?;
+        if rate == 16000 {
+            // Reopen just after a packet, with almost a whole period to wait.
+            sleep(Duration::from_millis(27)).await;
+        }
+        send_tone(&input, 42, mic.mute.arriving()).await?;
         expect_phase(&mut mic, &radio, Phase::Active).await?;
+        // Drain the tone so no previous audio can satisfy the onset check.
+        sleep(Duration::from_millis(300)).await;
         reader.kill().await?;
-        let voiced = recording
-            .await??
-            .chunks_exact(2)
-            .filter(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 300)
-            .count();
-        assert!(
-            voiced > 48000,
-            "recording {call} has only {voiced} voiced samples"
-        );
+        recording.await?;
+        let pcm = drain();
+        check_tone(&pcm, rate)?;
+        if rate == 16000 {
+            let first = pcm
+                .chunks_exact(2)
+                .position(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 300)
+                .context("missing new tone")?;
+            eprintln!("standby tone at {} ms", first as f64 / 16.0);
+            assert!(first < rate / 10, "new tone at sample {first}");
+        }
         let idle = timeout(Duration::from_secs(2), mic.changed()).await?;
         mic.advance(idle, &radio).await;
         assert_eq!(*radio.sent.borrow(), [START]);
@@ -448,12 +452,19 @@ async fn a_busy_session_still_lets_the_stop_settle() -> Result<()> {
 #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
 async fn next_reader_does_not_get_the_previous_call() -> Result<()> {
     let _bus = lab().await?;
+    for rate in [64000, 16000] {
+        check_reader_isolation(rate).await?;
+    }
+    Ok(())
+}
+
+async fn check_reader_isolation(rate: usize) -> Result<()> {
     let (input, packets) = mpsc::channel(8);
     let (events, mut phases) = mpsc::channel(1);
     let (demand, mut requested) = watch::channel(None);
     let worker = tokio::spawn(run(packets, events, None, worn(Some(demand))));
     assert_eq!(phases.recv().await, Some(Phase::Ready));
-    let mut reader = consumer(64000).await?;
+    let mut reader = consumer(rate).await?;
     assert_eq!(phases.recv().await, Some(Phase::Starting));
     requested.borrow().as_ref().unwrap().notify_one();
     // Keep the original sender, or the worker stops when the call ends.
@@ -465,12 +476,12 @@ async fn next_reader_does_not_get_the_previous_call() -> Result<()> {
     timeout(Duration::from_secs(1), requested.wait_for(Option::is_none)).await??;
     voice.abort();
 
-    let mut reader = consumer(64000).await?;
+    let mut reader = consumer(rate).await?;
     sleep(Duration::from_millis(300)).await;
     for phase in [Phase::Active, Phase::Ready, Phase::Starting] {
         assert_eq!(phases.recv().await, Some(phase));
     }
-    let mut pcm = vec![0; 32000];
+    let mut pcm = vec![0; rate / 2];
     let out = reader.stdout.as_mut().context("No samples")?;
     timeout(Duration::from_secs(2), out.read_exact(&mut pcm)).await??;
     let voiced = pcm
@@ -478,8 +489,7 @@ async fn next_reader_does_not_get_the_previous_call() -> Result<()> {
         .filter(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 300);
     let voiced = voiced.count();
     eprintln!("{voiced} samples from the previous call");
-    // PipeWire itself can keep under 1 ms while its source is paused.
-    assert!(voiced < 64, "heard {voiced} samples from the previous call");
+    assert_eq!(voiced, 0, "previous call audible at {rate} Hz");
     assert!(!worker.is_finished());
     reader.kill().await?;
     worker.abort();

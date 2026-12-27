@@ -54,6 +54,7 @@ api! {
     pw_stream_dequeue_buffer: unsafe extern "C" fn(Handle) -> *mut Buffer,
     pw_stream_queue_buffer: unsafe extern "C" fn(Handle, *mut Buffer) -> c_int,
     pw_stream_update_properties: unsafe extern "C" fn(Handle, *const Dict) -> c_int,
+    pw_stream_flush: unsafe extern "C" fn(Handle, bool) -> c_int,
     pw_stream_destroy: unsafe extern "C" fn(Handle),
 }
 
