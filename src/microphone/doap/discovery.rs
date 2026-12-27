@@ -71,7 +71,11 @@ impl Discovery {
         loop {
             let [lo, hi] = from.to_le_bytes();
             let reply = self.request(&[8, lo, hi, 255, 255, 3, 40]).await?;
-            if reply.as_slice() == [1, 8, lo, hi, 10] {
+            // AirPods Pro 3 can end the search with Attribute Not Found
+            // at a later handle in the requested range (from..=0xffff).
+            if let [1, 8, low, high, 10] = reply.as_slice()
+                && u16::from_le_bytes([*low, *high]) >= from
+            {
                 break;
             }
             let [9, size @ (7 | 21), entries @ ..] = reply.as_slice() else {

@@ -40,7 +40,7 @@ async fn expect(peer: &Channel, bytes: &[u8]) {
     assert_eq!(&packet[..len], bytes);
 }
 
-async fn until_codec_read(peer: &Channel) {
+async fn declarations(peer: &Channel) {
     expect(peer, &[8, 1, 0, 255, 255, 3, 40]).await;
     peer.send(&[0x1d, 1, 0, 0]).await.unwrap();
     expect(peer, &[0x1e]).await;
@@ -54,7 +54,12 @@ async fn until_codec_read(peer: &Channel) {
     }
     peer.send(&declarations).await.unwrap();
     expect(peer, &[8, 36, 1, 255, 255, 3, 40]).await;
-    peer.send(&[1, 8, 36, 1, 10]).await.unwrap();
+}
+
+async fn until_codec_read(peer: &Channel, error_handle: u16) {
+    declarations(peer).await;
+    let [lo, hi] = error_handle.to_le_bytes();
+    peer.send(&[1, 8, lo, hi, 10]).await.unwrap();
     for (handle, end) in [(28, 28), (31, 31), (34, 34), (37, 255)] {
         expect(peer, &[4, handle, 1, end, if end == 255 { 255 } else { 1 }]).await;
         peer.send(&[5, 1, handle, 1, 2, 41]).await.unwrap();
@@ -63,7 +68,7 @@ async fn until_codec_read(peer: &Channel) {
 }
 
 pub(crate) async fn table(peer: &Channel, codec: u8) {
-    until_codec_read(peer).await;
+    until_codec_read(peer, 0x0124).await;
     peer.send(&[11, 1, 1, 0, 2, codec, 0]).await.unwrap();
 }
 
@@ -78,16 +83,59 @@ pub(crate) async fn subscriptions(peer: &Channel) -> Result<()> {
 
 #[tokio::test]
 async fn dictation_discovers_the_current_handles_before_writing() -> Result<()> {
+    // AirPods Pro 3 can report a later handle than the start of the final read.
+    for error_handle in [0x0124, 0x0200] {
+        let (client, peer) = Channel::pair()?;
+        let (service, ()) = tokio::try_join!(discover(client), async {
+            until_codec_read(&peer, error_handle).await;
+            peer.send(&[11, 1, 1, 0, 2, 7, 0]).await?;
+            subscriptions(&peer).await
+        })?;
+        assert_eq!(
+            [service.start, service.stop, service.audio, service.event],
+            [283, 286, 289, 292]
+        );
+    }
+    Ok(())
+}
+
+async fn expect_discovery_to_stop(
+    task: tokio::task::JoinHandle<Result<Service>>,
+    peer: &Channel,
+) -> Result<()> {
+    assert!(timeout(Duration::from_secs(1), task).await??.is_err());
+    assert!(peer.try_recv(&mut [0; 16]).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_rejects_unrelated_or_malformed_end_markers() -> Result<()> {
+    for reply in [
+        &[1, 8, 35, 1, 10][..], // before the requested range
+        &[1, 4, 0, 2, 10],      // another request
+        &[1, 8, 0, 2, 1],       // Invalid Handle
+        &[1, 8, 0, 2, 10, 0],   // trailing byte
+    ] {
+        let (client, peer) = Channel::pair()?;
+        let task = tokio::spawn(discover(client));
+        declarations(&peer).await;
+        peer.send(reply).await?;
+        expect_discovery_to_stop(task, &peer).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_rejects_an_incomplete_table_before_looking_up_descriptors() -> Result<()> {
     let (client, peer) = Channel::pair()?;
     let task = tokio::spawn(discover(client));
-    table(&peer, 7).await;
-    subscriptions(&peer).await?;
-    let service = task.await??;
-    assert_eq!(
-        [service.start, service.stop, service.audio, service.event],
-        [283, 286, 289, 292]
-    );
-    Ok(())
+    expect(&peer, &[8, 1, 0, 255, 255, 3, 40]).await;
+    let mut start_only = vec![9, 21, 20, 1, 0x16, 21, 1];
+    start_only.extend(UUIDS[2].to_le_bytes());
+    peer.send(&start_only).await?;
+    expect(&peer, &[8, 21, 1, 255, 255, 3, 40]).await;
+    peer.send(&[1, 8, 0, 2, 10]).await?;
+    expect_discovery_to_stop(task, &peer).await
 }
 
 #[tokio::test]
@@ -95,9 +143,7 @@ async fn dictation_declines_other_codecs_without_any_write() -> Result<()> {
     let (client, peer) = Channel::pair()?;
     let task = tokio::spawn(discover(client));
     table(&peer, 9).await;
-    assert!(timeout(Duration::from_secs(1), task).await??.is_err());
-    assert!(peer.try_recv(&mut [0; 16]).is_err());
-    Ok(())
+    expect_discovery_to_stop(task, &peer).await
 }
 
 use crate::microphone::{
@@ -373,7 +419,7 @@ const CHANGED: &[u8] = &[0x1d, 1, 0, 1, 0, 255, 255];
 async fn dictation_invalidates_an_outstanding_codec_read() -> Result<()> {
     let (client, peer) = Channel::pair()?;
     let task = tokio::spawn(discover(client));
-    until_codec_read(&peer).await;
+    until_codec_read(&peer, 0x0124).await;
     peer.send(CHANGED).await?;
     expect(&peer, &[0x1e]).await;
     // The response can arrive after the table changed or the peer closed.
