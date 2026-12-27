@@ -34,6 +34,8 @@ impl App<'_> {
         for (key, value) in changes {
             self.control(key, value, link).await?;
         }
+        // A matching mode skips control() but still supersedes the previous mode warning.
+        self.state.session.keep_mode();
         // A successful profile also supersedes restores for matching Readings.
         let settings = &self.state.session.device.settings;
         self.restore

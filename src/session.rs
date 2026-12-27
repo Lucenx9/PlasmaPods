@@ -35,6 +35,8 @@ struct State {
     microphone: crate::microphone::Microphone,
     #[serde(rename = "rememberedHD")]
     remembered_hd: Option<crate::microphone::Mode>,
+    #[serde(rename = "hdMicOfferStandby")]
+    hd_offer_standby: bool,
     #[serde(rename = "microphoneSide")]
     microphone_side: Option<u8>,
     #[serde(rename = "savedControls")]

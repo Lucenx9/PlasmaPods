@@ -1,5 +1,76 @@
 use super::*;
 
+#[tokio::test]
+async fn hd_setup_saves_both_choices_or_neither() -> Result<()> {
+    use crate::microphone::Mode;
+    use std::fs;
+    let Some(store) = control_saving::private_store().await? else {
+        return Ok(());
+    };
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let key = ready_pair(&mut app, Model::lookup("A3048").unwrap()).preference_key();
+    app.state.demo = false;
+    app.state.microphone.demo(true);
+    app.apply_preferences();
+
+    let settings = store.join("preferences.json");
+    fs::create_dir_all(&settings)?;
+    assert!(app.confirm_hd(true, 4).is_err());
+    assert_eq!(app.state.remembered_hd, None);
+    assert_eq!(app.prefs.get(Some(&key)).hd_keep_on, None);
+    assert!(app.state.hd_offer_standby);
+
+    fs::remove_dir(&settings)?;
+    // Older widgets can still enable HD without opting into standby.
+    assert_eq!(app.confirm_hd(true, 2)?, Mode::Stereo);
+    assert!(!app.state.hd_offer_standby);
+    assert_eq!(app.prefs.get(Some(&key)).hd_keep_on, None);
+    app.remember_hd(None)?;
+    assert_eq!(app.confirm_hd(false, 3)?, Mode::Stereo);
+    app.prefs = Preferences::load();
+    app.prefs.ensure_loaded()?;
+    app.apply_preferences();
+    assert_eq!(app.state.remembered_hd, None);
+    assert_eq!(app.prefs.get(Some(&key)).hd_keep_on, Some(false));
+    assert!(!app.state.hd_offer_standby);
+    Ok(())
+}
+
+#[tokio::test]
+async fn hd_setup_requires_consent_for_standby_once_per_pair() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.microphone.demo(true);
+    app.apply_preferences();
+    let initial = serde_json::to_value(&app.state)?;
+    assert_eq!(initial["hdMicKeepOn"], false);
+    assert_eq!(initial["hdMicOfferStandby"], true);
+
+    app.apply(&request("rememberHD", 4).0, None, None).await?;
+    let enabled = serde_json::to_value(&app.state)?;
+    assert_eq!(enabled["rememberedHD"], "stereo");
+    assert_eq!(enabled["hdMicKeepOn"], true);
+    assert_eq!(enabled["hdMicOfferStandby"], false);
+    assert_eq!(enabled["hdMicDefault"], false);
+    assert_eq!(enabled["hdMicDictation"], false);
+
+    app.apply(&request("hdMicKeepOn", 0).0, None, None).await?;
+    app.apply(&request("hdMic", 0).0, None, None).await?;
+    // A second widget may still have the initial confirmation open.
+    assert!(
+        app.apply(&request("rememberHD", 4).0, None, None)
+            .await
+            .is_err()
+    );
+    app.apply(&request("rememberHD", 2).0, None, None).await?;
+    let again = serde_json::to_value(&app.state)?;
+    assert_eq!(again["hdMicKeepOn"], false);
+    assert_eq!(again["hdMicOfferStandby"], false);
+    Ok(())
+}
+
 #[test]
 fn speech_during_an_hd_call_leaves_playback_alone() -> Result<()> {
     pulse::isolated(speech_in_hd_call)
@@ -71,7 +142,7 @@ async fn forgetting_another_pair_preserves_an_unsaved_hd_opt_out() -> Result<()>
     assert!(app.remember_hd(None).is_err());
     assert!(app.keep_microphone_on(0).is_err());
     assert!(app.keep_microphone_on(1).is_err());
-    assert!(!app.prefs.get(Some(&first)).hd_keep_on);
+    assert_eq!(app.prefs.get(Some(&first)).hd_keep_on, Some(false));
     assert!(app.default_input(0).is_err());
     assert!(app.default_input(1).is_err());
     assert!(!app.prefs.get(Some(&first)).hd_default);
@@ -92,7 +163,7 @@ async fn forgetting_another_pair_preserves_an_unsaved_hd_opt_out() -> Result<()>
     let saved = Preferences::load();
     saved.ensure_loaded()?;
     assert_eq!(saved.get(Some(&first)).remembered_hd, None);
-    assert!(!saved.get(Some(&first)).hd_keep_on);
+    assert_eq!(saved.get(Some(&first)).hd_keep_on, Some(false));
     assert!(!saved.get(Some(&first)).hd_default);
     assert!(!saved.get(Some(&first)).hd_dictation);
     Ok(())

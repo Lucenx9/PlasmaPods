@@ -88,6 +88,14 @@ impl App<'_> {
         self.state
             .simulate(pair.demo.context("Device unavailable")?);
         self.state.name = pair.name;
+        if let Some(mode) = self.state.remembered_hd
+            && self.state.microphone.can_enable()
+        {
+            self.state
+                .microphone
+                .set(crate::microphone::Request::Session(mode), None)
+                .await?;
+        }
         self.restore_microphone_side(None).await;
         self.restore_controls(None).await;
         self.restore_listening(&mut Startup::default(), None).await;

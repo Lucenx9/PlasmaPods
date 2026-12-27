@@ -52,7 +52,7 @@ TestCase {
         verify(!findChild(mic, "keepStereo") && !findChild(mic, "plainHD"))
         const enable = findChild(mic, "enableHD")
         verify(enable.visible && enable.enabled)
-        compare(enable.Accessible.name, bridge.translate("Enable HD"))
+        compare(enable.Accessible.name, bridge.translate("Enable HD microphone"))
         compare(enable.Accessible.role, Accessible.Button)
         verify(enable.Accessible.description.includes("Bluetooth"))
         compare(bridge.commands, [])
@@ -1021,67 +1021,159 @@ TestCase {
         compare(bridge.commands, [["second", "sessionHD", "2"]])
     }
 
-    function test_dictation_is_a_separate_choice() {
-        const option = findChild(mic, "hdMicDictation")
+    function test_first_standby_choice_data() {
+        return [{tag: "recommended", keep: true, remember: true},
+                {tag: "no standby", keep: false, remember: true},
+                {tag: "this connection", keep: true, remember: false}]
+    }
+
+    function test_first_standby_choice(data) {
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 2, rememberedHD: null,
+            hdMicOfferStandby: true, hdMicKeepOn: false, hdMicDefault: false, hdMicDictation: false}))
+        chooseHD()
+        const standby = findChild(mic, "standbyHD")
+        verify(!!standby && standby.visible && standby.Accessible.checked)
+        const enable = findChild(mic, "enableHD")
+        verify(enable.Accessible.description.includes("60"))
+        standby.Accessible.toggleAction()
+        verify(!standby.Accessible.checked)
+        findChild(mic, "cancelHD").Accessible.pressAction()
+        verify(!mic.choosing)
+        chooseHD()
+        verify(standby.Accessible.checked)
+        if (!data.keep) standby.Accessible.toggleAction()
+        if (!data.remember) findChild(mic, "rememberHD").Accessible.toggleAction()
+        compare(enable.Accessible.description.includes("60"), data.keep)
+        compare(bridge.commands, [])
+        enable.Accessible.pressAction()
+        compare(bridge.commands, [["first", data.remember ? "rememberHD" : "sessionHD", data.keep ? "4" : "3"]])
+    }
+
+    function test_reopen_during_first_setup_data() {
+        return [{tag: "remember", remember: true}, {tag: "session only", remember: false}]
+    }
+
+    function test_reopen_during_first_setup(data) {
+        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
+        publish({revision: 2, rememberedHD: null, hdMicKeepOn: false, hdMicOfferStandby: true})
+        chooseHD()
+        const standby = findChild(mic, "standbyHD")
+        const enable = findChild(mic, "enableHD")
+        standby.Accessible.toggleAction()
+        if (!data.remember) findChild(mic, "rememberHD").Accessible.toggleAction()
+        enable.Accessible.pressAction()
+        chooseHD()
+        verify(!standby.checked && !enable.enabled)
+        bridge.replies[0]({value: "4"})
+        publish({revision: 3})
+        findChild(mic, "cancelHD").Accessible.pressAction()
+        chooseHD()
+        verify(!standby.checked && !enable.enabled)
+        enable.Accessible.pressAction()
+        compare(bridge.commands.length, 1)
+        publish({revision: 4, hdMicOfferStandby: false, rememberedHD: data.remember ? "stereo" : null})
+        verify(!standby.visible && enable.enabled)
+    }
+
+    function test_saved_standby_can_be_revoked_during_setup() {
+        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
+        publish({revision: 2, hdMicKeepOn: true, hdMicOfferStandby: false})
+        chooseHD()
+        const enable = findChild(mic, "enableHD")
+        const keep = findChild(mic, "hdMicKeepOn")
+        verify(!findChild(mic, "standbyHD").visible)
+        verify(keep.visible && keep.Accessible.checked)
+        verify(enable.Accessible.description.includes("60"))
+        keep.Accessible.toggleAction()
+        verify(!enable.enabled)
+        enable.Accessible.pressAction()
+        compare(bridge.commands, [["first", "hdMicKeepOn", "0"]])
+        bridge.replies[0]({value: "3"})
+        publish({revision: 3, hdMicKeepOn: false})
+        verify(enable.enabled && !enable.Accessible.description.includes("60"))
+        enable.Accessible.pressAction()
+        compare(bridge.commands[1], ["first", "rememberHD", "2"])
+    }
+
+    function showAdvanced() {
+        const advanced = findChild(mic, "advancedHD")
+        verify(!!advanced && advanced.visible)
+        compare(advanced.Accessible.name, bridge.translate("Advanced options"))
+        advanced.Accessible.pressAction()
+        compare(advanced.Accessible.name, bridge.translate("Hide advanced options"))
+        verify(waitForPolish(mic))
+    }
+
+    function test_advanced_options_are_optional() {
+        const snapshot = {revision: 3, hdMicKeepOn: false, hdMicDefault: false, hdMicDictation: false}
+        bridge.publish(test, Object.assign({}, bridge.state, snapshot))
+        chooseHD()
+        const input = findChild(mic, "hdMicDefault")
+        const dictation = findChild(mic, "hdMicDictation")
+        verify(!input.visible && !dictation.visible)
+        showAdvanced()
+        verify(input.visible && dictation.visible)
+        verify(!input.checked && !dictation.checked)
+        const advanced = findChild(mic, "advancedHD")
+        advanced.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        verify(!input.visible && !dictation.visible)
+        showAdvanced()
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 1}))
+        verify(!mic.choosing)
+        chooseHD()
+        verify(!input.visible && !dictation.visible)
+        compare(bridge.commands, [])
+    }
+
+    function test_advanced_choice_data() {
+        return [
+            {tag: "dictation", key: "hdMicDictation", label: "Try dictation for Superwhisper"},
+            {tag: "default input", key: "hdMicDefault", label: "Make HD the default input when enabled"}
+        ]
+    }
+
+    function test_advanced_choice(data) {
+        const key = data.key
+        const option = findChild(mic, key)
         verify(!!option)
         const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
         chooseHD()
         verify(!option.visible) // Older service
-        publish({revision: 10, hdMicDictation: false})
+        publish({revision: 10, [key]: false})
+        showAdvanced()
         verify(option.visible && !option.Accessible.checked)
-        compare(option.Accessible.name || option.text, bridge.translate("Try dictation for Superwhisper"))
+        compare(option.Accessible.name || option.text, bridge.translate(data.label))
         compare(option.Accessible.role, Accessible.CheckBox)
         option.Accessible.toggleAction()
-        compare(bridge.commands, [["first", "hdMicDictation", "1"]])
+        compare(bridge.commands, [["first", key, "1"]])
         verify(!findChild(mic, "enableHD").enabled)
         bridge.replies[0]({value:"12"})
         publish({revision: 11})
         verify(option.Accessible.checked)
-        publish({revision: 12, hdMicDictation: true})
+        publish({revision: 12, [key]: true})
         verify(findChild(mic, "enableHD").enabled)
         option.Accessible.toggleAction()
-        compare(bridge.commands[1], ["first", "hdMicDictation", "0"])
+        compare(bridge.commands[1], ["first", key, "0"])
         publish({revision: 1})
         bridge.replies[1]({value:"13"})
         verify(!mic.choosing)
         chooseHD()
+        showAdvanced()
         verify(option.Accessible.checked)
-        publish({revision: 2, current: "second", hdMicDictation: false})
+        publish({revision: 2, current: "second", [key]: false})
         chooseHD()
+        showAdvanced()
         verify(!option.Accessible.checked)
-        publish({revision: 3, current: "first", hdMicDictation: true})
+        publish({revision: 3, current: "first", [key]: true})
         chooseHD()
+        showAdvanced()
         verify(option.Accessible.checked)
     }
 
-    function test_make_default_when_hd_starts() {
+    function test_default_warning_ends_with_the_input() {
         const option = findChild(mic, "hdMicDefault")
-        verify(!!option)
         const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
-        chooseHD()
-        verify(!option.visible) // Older service
-        publish({revision: 10, hdMicDefault: false})
-        verify(option.visible && !option.Accessible.checked)
-        compare(option.Accessible.name || option.text, bridge.translate("Make HD the default input when enabled"))
-        compare(option.Accessible.role, Accessible.CheckBox)
-        option.Accessible.toggleAction()
-        compare(bridge.commands, [["first", "hdMicDefault", "1"]])
-        verify(!findChild(mic, "enableHD").enabled)
-        bridge.replies[0]({value:"12"})
-        publish({revision: 11})
-        verify(option.Accessible.checked)
-        publish({revision: 12, hdMicDefault: true})
-        verify(findChild(mic, "enableHD").enabled)
-        option.Accessible.toggleAction()
-        compare(bridge.commands[1], ["first", "hdMicDefault", "0"])
-        publish({revision: 1})
-        bridge.replies[1]({value:"13"})
-        verify(!mic.choosing)
-        chooseHD()
-        verify(option.Accessible.checked)
-        publish({revision: 2, current: "second", hdMicDefault: false})
-        chooseHD()
-        verify(!option.Accessible.checked)
         publish({revision: 3, current: "first", hdMicDefault: true, hdMic: "ready", hdMicDefaultFailed: true})
         verify(!option.visible && findChild(mic, "hdDefaultWarning").visible)
         publish({revision: 4, hdMic: "failed", hdMicDefaultFailed: undefined})
@@ -1089,6 +1181,7 @@ TestCase {
         compare(findChild(mic, "micStatus").text, bridge.translate("HD unavailable. Check PipeWire."))
         publish({revision: 5, hdMic: "off"})
         chooseHD()
+        showAdvanced()
         verify(option.Accessible.checked)
     }
 
