@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed a Bluetooth discovery error that prevented AirPods Pro 3 from using Opus for Superwhisper dictation ([#475](https://github.com/Lucenx9/PlasmaPods/pull/475)).
 - With 4,096-frame PipeWire cycles, regular HD leaves enough audio in reserve for late Bluetooth packets without dropping the next words ([#471](https://github.com/Lucenx9/PlasmaPods/pull/471)).
 - The HD microphone no longer inserts brief gaps in speech when PipeWire requests 4,096 frames at 44.1 kHz and enough audio is ready ([#463](https://github.com/Lucenx9/PlasmaPods/pull/463)).
 - If HD starts while you are pressing its menu item, releasing it no longer turns HD off and forgets the saved choice ([#455](https://github.com/Lucenx9/PlasmaPods/pull/455)).

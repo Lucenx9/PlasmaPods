@@ -13,7 +13,7 @@ All profiles are **experimental**. The checks use synthetic packets, including e
 | AirPods 5 with Wireless Charging Case | A3439 A3440 A3441 | Adaptive | Simulated |
 | AirPods Pro 1 | A2084 A2083 | ANC and Transparency | Simulated |
 | AirPods Pro 2 | A2931 A2699 A2698 A3047 A3048 A3049 | Adaptive | Simulated and [one-AirPod controls on A3047](#noise-cancellation-with-one-airpod) |
-| AirPods Pro 3 | A3063 A3064 A3065 | Adaptive | Simulated |
+| AirPods Pro 3 | A3063 A3064 A3065 | Adaptive | Simulated and [HD dictation](#hd-microphone-evidence) |
 | AirPods Max 1 | A2096 A3184 | ANC and Transparency | Simulated |
 | AirPods Max 2 | A3454 | Adaptive | Simulated |
 
@@ -93,6 +93,7 @@ The [HD input](microphone.md) is experimental. [Supported models](microphone.md#
 | AirPods 2 A2031, firmware 6F21, Fedora 45, Discord | The [initial test](https://github.com/Lucenx9/PlasmaPods/issues/214#issuecomment-7844458703) and [three retries](https://github.com/Lucenx9/PlasmaPods/issues/214#issuecomment-7847807300) timed out without 0x58 audio, even with automatic headset switching disabled on one retry. The [4ac75b7 retest](https://github.com/Lucenx9/PlasmaPods/pull/216) confirmed a receive MTU of 2582 bytes. A2DP went from suspended to running. The counters identified one `0x0e/0x02` report, consistent with media playback. HD capture still timed out. Since then AirPods 2 no longer offer HD. |
 | AirPods Pro 2 A3047, Fedora 45, Discord | One manual session with AAC stereo playback and HD capture after pausing automatic headset switching. Reuse across calls remains unverified. |
 | AirPods Pro 2 A3048, Arch/Omarchy | [LibrePods #926](https://github.com/librepods-org/librepods/pull/926) reports a similar approach with PipeWire 1.6.9 and WirePlumber 0.5.18. This is independent evidence from another implementation. |
+| AirPods Pro 3, Fedora, Superwhisper 1.5.1, December 2026 | With HD as the default input, PlasmaPods received Opus audio in [two short dictation tests](microphone.md#evidence-and-limits). The tests did not cover reconnecting or listening for the first words. |
 | AirPods 4, Pro 2, Pro 3 and Max 2 | Simulated widget choices with and without a side selector. No audio is exercised by these checks. |
 | Fedora 43, 44 and 45 packages on one host | Isolated WirePlumber policy checks passed with a synthetic source list. The WirePlumber and PipeWire versions were 0.5.11 with 1.4.8, 0.5.13 with 1.6.2 and 0.5.19 with 1.6.12. These checks cover applying and restoring the temporary setting without Bluetooth hardware. |
 
