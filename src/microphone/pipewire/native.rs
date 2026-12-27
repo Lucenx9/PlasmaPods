@@ -392,7 +392,8 @@ mod tests {
     async fn hd_diagnostics_include_short_producer_gaps_before_a_rebuffer() -> Result<()> {
         use super::super::{Block, Tag};
         let (_pipe, input) = Input::pipe()?;
-        input.requested.store(2732, Ordering::Relaxed);
+        // The simulated reader below takes one millisecond of mono PCM.
+        input.requested.store(128, Ordering::Relaxed);
         let mic = crate::microphone::Microphone::default();
         let mut capture = super::super::Capture::new("Test".into(), None, &mic);
         capture.input = Some(input);
@@ -565,31 +566,41 @@ mod tests {
         // A 4096/48000 cycle can catch the first voice blocks at
         // 90 ms or much later. Both need room for every decoded block.
         for offset in 0..=85 {
-            delayed_packets(offset)?;
+            delayed_packets(4096, offset, 300, 42)?;
         }
         Ok(())
     }
 
-    // Every tenth packet arrives 42 ms late with its successor.
-    fn burst(ms: u64) -> usize {
+    #[tokio::test]
+    async fn late_packets_stay_audible_after_thirty_seconds_of_regular_voice() -> Result<()> {
+        // Let clock correction settle before introducing the first delay.
+        for frames in [512, 1024] {
+            delayed_packets(frames, 0, 30_000, 55)?;
+        }
+        Ok(())
+    }
+
+    // Every tenth packet after warmup arrives late with its successor.
+    fn burst(ms: u64, warmup: u64, delay: u64) -> usize {
         match ms % 300 {
-            0 | 30 if ms >= 300 => 0,
-            42 if ms >= 300 => 8,
+            0 | 30 if ms >= warmup => 0,
+            phase if ms >= warmup && phase == delay => 8,
             _ if ms.is_multiple_of(30) => 4,
             _ => 0,
         }
     }
 
-    fn delayed_packets(offset: u64) -> Result<()> {
+    fn delayed_packets(frames: u64, offset: u64, warmup: u64, delay: u64) -> Result<()> {
         use super::super::{Block, Tag};
         let (_pipe, input) = Input::pipe()?;
         let start = Instant::now();
         let mut audio = Playout::new(start).with_input(Some(input.clone()));
         let mut waiting = 0;
         let mut cycle = 0;
-        for ms in 0..1650 {
+        for ms in 0..warmup + 1350 {
             let now = start + Duration::from_millis(ms);
-            for _ in 0..burst(ms) {
+            let blocks = burst(ms, warmup, delay);
+            for _ in 0..blocks {
                 let tag = Tag {
                     kind: Block::Decoded,
                     mute: 0,
@@ -599,18 +610,17 @@ mod tests {
                     "voice dropped at {ms} ms"
                 );
             }
-            while let Some(pcm) = audio.next(waiting, now) {
-                waiting += pcm.len() as u64;
+            // The producer drains on packet arrival and every 7.5 ms.
+            if blocks > 0 || matches!(ms % 15, 0 | 8) {
+                waiting = refill(&mut audio, waiting, now, ms >= warmup);
             }
-            if ms != offset + cycle * 256 / 3 {
+            if ms != offset + cycle * frames / 48 {
                 continue;
             }
-            // The first resampler request is larger than the steady ones.
-            let request = match cycle {
-                0 => 11002,
-                _ if cycle % 3 == 2 => 10924,
-                _ => 10922,
-            };
+            // Convert cumulative 48 kHz frames to 64 kHz mono samples.
+            let samples = |n| n * frames * 4 / 3;
+            let request =
+                (samples(cycle + 1) - samples(cycle)) * 2 + if cycle == 0 { 80 } else { 0 };
             input.requested.store(request, Ordering::Relaxed);
             if ms >= 90 {
                 assert!(waiting >= request, "{ms} ms: {waiting} of {request} bytes");
@@ -619,6 +629,16 @@ mod tests {
             cycle += 1;
         }
         Ok(())
+    }
+
+    fn refill(audio: &mut Playout, mut waiting: u64, now: Instant, started: bool) -> u64 {
+        while let Some(pcm) = audio.next(waiting, now) {
+            if started {
+                assert_eq!(pcm.last(), Some(&1), "silence during continuous voice");
+            }
+            waiting += pcm.len() as u64;
+        }
+        waiting
     }
 
     fn primed(request: u64, start: Instant) -> Result<(Playout, u64)> {
@@ -665,6 +685,20 @@ mod tests {
         assert_eq!(audio.next(waiting, late).unwrap().last(), Some(&2));
         // Once the callback has padded a short read, never replay the tail.
         let silence = audio.next(0, late + Duration::from_millis(110)).unwrap();
+        assert!(silence.iter().all(|&b| b == 0));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_short_native_read_owns_the_final_fade() -> Result<()> {
+        let start = Instant::now();
+        let (mut audio, _) = primed(1366, start)?;
+        while audio.next(0, start).is_some() {}
+        // The callback can take the last 820 bytes and pad the remaining
+        // 546 between the producer checking the pipe and writing a fade.
+        let end = start + Duration::from_millis(91);
+        assert!(audio.next(820, end).is_none(), "second fade queued");
+        let silence = audio.next(0, end + Duration::from_millis(8)).unwrap();
         assert!(silence.iter().all(|&b| b == 0));
         Ok(())
     }

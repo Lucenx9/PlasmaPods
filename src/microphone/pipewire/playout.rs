@@ -177,8 +177,10 @@ impl Playout {
     fn enqueue(&mut self, (pcm, kind): (&[u8], Block), waiting: u64, now: Instant) -> bool {
         if self.playing {
             let interval = now - self.last;
-            self.clock
-                .observe(interval.as_secs_f64() / CADENCE.as_secs_f64());
+            self.clock.observe(
+                interval.as_secs_f64() / CADENCE.as_secs_f64(),
+                self.dictation,
+            );
             // A pause of one block ends the decoder burst. Bound it to
             // one packet period even if blocks keep arriving back to back.
             if interval >= CADENCE || self.first.is_some_and(|t| now - t >= CADENCE * 4) {
@@ -316,6 +318,25 @@ impl Playout {
         PRIMING_SILENCE.max(self.pipe_target().saturating_sub(5 * BLOCK as u64))
     }
 
+    // A native read pads only what it needs. Keep space for an AAC packet
+    // delayed by 55 ms (30 + 55 ms rounded up to a whole block). A large
+    // read can drain the entire pipe, so wait until we would prime again.
+    fn fade_after(&self, waiting: u64) -> Option<Duration> {
+        let request = self.input.as_ref().map_or(0, |input| input.requested());
+        // A short read can fade the last samples before we finish writing.
+        // Let it drain the pipe so we don't replay the tail after silence.
+        if !self.dictation && (1..request).contains(&waiting) {
+            return None;
+        }
+        Some(if request > READ_RESERVE {
+            REPRIME
+        } else if self.input.is_some() && !self.dictation {
+            HOLD
+        } else {
+            CADENCE * 4
+        })
+    }
+
     // Keep a graph read ready while priming so a stalled reader is detected.
     fn silence(&mut self, waiting: u64, idle: Duration) -> Option<Pcm> {
         if !self.playing {
@@ -323,21 +344,14 @@ impl Playout {
             let missing = self.priming_silence().saturating_sub(waiting);
             return (missing > 0).then(|| Zeroizing::new(vec![0; missing as usize]));
         }
-        // A large graph cycle can empty the pipe well before the next
-        // read. Allow late voice to arrive until we would prime again.
-        // The native callback already pads a short read with silence.
-        let large_read = self
-            .input
-            .as_ref()
-            .is_some_and(|input| input.requested() > READ_RESERVE);
-        let fade_after = if large_read { REPRIME } else { CADENCE * 4 };
+        let fade_after = self.fade_after(waiting)?;
         if waiting >= READ_RESERVE || idle < fade_after {
             return None;
         }
         self.silent_bytes += BLOCK;
         let mut silence = Zeroizing::new(vec![0; BLOCK]);
         // Never replay the old fade after the callback supplied silence.
-        if large_read && waiting == 0 {
+        if waiting == 0 && fade_after >= HOLD {
             self.tail.fill(0);
         }
         self.blend(&mut silence, true);
@@ -393,12 +407,12 @@ struct Clock {
 }
 
 impl Clock {
-    // Target 75–90 ms. Raise it immediately for late packets, then let
-    // the extra two blocks decay over about eight seconds of regular input.
-    fn observe(&mut self, interval: f64) {
+    // AAC packets span 30 ms, versus 20 ms for dictation. Keep one
+    // extra 7.5 ms block on AAC even after long stretches without jitter.
+    fn observe(&mut self, interval: f64, dictation: bool) {
         self.cushion = (self.cushion - 1.0 / 512.0)
             .max(interval - 8.0)
-            .clamp(0.0, 2.0);
+            .clamp(if dictation { 0.0 } else { 1.0 }, 2.0);
     }
 
     fn correction(&mut self, depth: f64) -> f64 {
@@ -450,12 +464,12 @@ mod tests {
     #[test]
     fn late_packets_grow_the_reserve_then_regular_arrivals_release_it() {
         let mut clock = Clock::default();
-        // Hold the queue at 75 ms so only the arrival pattern changes.
+        // Hold the AAC queue at 82.5 ms so only the arrival pattern changes.
         let mut produced = |interval, blocks| {
             let mut bytes = 0;
             for i in 0..blocks {
-                clock.observe(if i % 40 == 0 { interval } else { 1.0 });
-                bytes += clock.adjust(Zeroizing::new(vec![0; BLOCK]), 10.0).len();
+                clock.observe(if i % 40 == 0 { interval } else { 1.0 }, false);
+                bytes += clock.adjust(Zeroizing::new(vec![0; BLOCK]), 11.0).len();
             }
             bytes
         };
