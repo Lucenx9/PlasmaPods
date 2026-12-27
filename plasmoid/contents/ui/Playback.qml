@@ -110,7 +110,7 @@ ColumnLayout {
         columns: view.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
         Layout.fillWidth: true
         visible: view.api.supports("conversation") && view.duckMode !== 2
-        enabled: visible
+        enabled: visible && speechMode.currentIndex === view.duckMode && !speechMode.sending
         QQC.Label {
             id: limitTitle
             Layout.fillWidth: true
@@ -119,6 +119,8 @@ ColumnLayout {
         }
         SettingPicker {
             id: limitPicker
+            // The same percentage means a cap or a share of the original volume.
+            inputSession: [view.api.pickerSession, view.duckMode]
             Layout.fillWidth: parent.columns === 1
             Layout.preferredWidth: Math.max(150, implicitWidth)
             objectName: "duck"

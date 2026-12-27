@@ -808,6 +808,69 @@ TestCase {
         compare(commands[2], ["demo-0", "resume", "0"])
     }
 
+    function test_volume_menu_follows_conversation_mode_data() {
+        return [{tag: "cap to relative", from: 0, to: 1}, {tag: "relative to cap", from: 1, to: 0},
+                {tag: "pause", from: 0, to: 2}]
+    }
+
+    function test_volume_menu_follows_conversation_mode(data) {
+        report({revision: 10, duckMode: data.from, duck: 25})
+        const limit = open("Audio", "duck")
+        limit.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        tryCompare(limit.popup, "opened", true)
+        keyClick(Qt.Key_Down)
+        report({revision: 11, duckMode: data.from, duck: 25, volume: 60})
+        verify(limit.popup.visible)
+        report({revision: 12, duckMode: data.to, duck: 25})
+        keyClick(Qt.Key_Return)
+        compare(commands, [])
+        tryCompare(limit.popup, "visible", false)
+        compare(limit.currentIndex, 2)
+    }
+
+    function test_volume_waits_for_conversation_mode_data() {
+        return [{tag: "reply first"}, {tag: "snapshot first", waitFirst: true},
+                {tag: "leave pause", waitFirst: true, from: 2}, {tag: "legacy", legacy: true},
+                {tag: "pause", pause: true}, {tag: "rejected", reject: true}]
+    }
+
+    function test_volume_waits_for_conversation_mode(data) {
+        report({revision: data.legacy ? undefined : 10, duckMode: data.from ?? 0, duck: 25})
+        const mode = open("Audio", "duckMode")
+        const limit = findChild(panel, "duck")
+        const next = data.pause ? 2 : 1
+        mode.activated(next)
+        compare(mode.currentIndex, next)
+        verify(!limit.enabled)
+        if (data.reject) replies[0]({isError: true, error: {message: "Could not save settings"}})
+        else if (data.legacy) {
+            replies[0]({value: "ok"})
+            report({duckMode: 0, duck: 25})
+            verify(!limit.enabled)
+            report({duckMode: next, duck: 25})
+        } else if (data.waitFirst) {
+            report({revision: 12, duckMode: next, duck: 25})
+            verify(limit.visible)
+            verify(!limit.enabled)
+            replies[0]({value: "12"})
+        } else {
+            replies[0]({value: "12"})
+            report({revision: 11, duckMode: 0, duck: 25})
+            verify(!limit.enabled)
+            report({revision: 12, duckMode: next, duck: 25})
+        }
+        compare(commands, [["demo-0", "duckMode", String(next)]])
+        if (data.pause) {
+            verify(!limit.visible)
+            return
+        }
+        verify(limit.enabled)
+        limit.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Down)
+        compare(commands[1], ["demo-0", "duck", "40"])
+    }
+
     function test_rejected_return_to_pause_data() {
         return [{tag: "in-order"}, {tag: "late-reply", late: true}, {tag: "both-rejected", rejectBoth: true}]
     }
