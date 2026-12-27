@@ -154,24 +154,24 @@ impl Speech {
         Ok(false)
     }
 
-    // When the stream ends the app is still reading. Pad the last part of a
-    // block and hand off all pending voice before switching the input to AAC.
+    // When the stream ends the app is still reading. Fade out the last voice
+    // and hand off all that is pending before switching the input to AAC.
     // A reader departure, removal or suspend can still cancel this drain.
     async fn finish(&mut self, output: &mut impl PcmWriter, admitted: &mut Instant) -> Result<()> {
         if !self.heard {
             return Ok(());
         }
         let now = Instant::now();
-        if !self.voice.partial.is_empty() {
-            let mut last = Zeroizing::new([0; BLOCK]);
-            last[..self.voice.partial.len()].copy_from_slice(&self.voice.partial);
-            let tag = Tag {
-                kind: super::Block::Decoded,
-                mute: self.voice.generation,
-            };
-            self.playout
-                .push_decoded((&last, tag), queued(output)?, now);
-        }
+        let waiting = queued(output)?;
+        let tag = Tag {
+            kind: super::Block::Decoded,
+            mute: self.voice.generation,
+        };
+        self.voice.faded = self.playout.silent();
+        self.voice.end(&mut |block| {
+            self.playout.push_decoded((block, tag), waiting, now);
+        });
+        // Only a full opening buffer makes room for the block above.
         self.playout.steady(now);
         let mut tick = tokio::time::interval(CADENCE);
         while self.playout.pending() {
@@ -214,10 +214,7 @@ impl Speech {
             },
         };
         let now = Instant::now();
-        // An underrun already faded the voice, so nothing is left to ramp from.
-        if self.voice.partial.is_empty() && self.playout.silent() {
-            self.voice.previous = 0;
-        }
+        self.voice.faded = self.playout.silent();
         let expected = self.voice.expected;
         let frames = self.voice.accept(&audio[3..], tag.mute, |block| {
             self.playout.push_decoded((block, tag), waiting, now);
@@ -289,6 +286,8 @@ struct Voice {
     decoder: Option<Box<OpusDecoder>>,
     expected: Option<u16>,
     previous: i16,
+    // The app has heard silence since the last whole block.
+    faded: bool,
     partial: Zeroizing<Vec<u8>>,
     generation: u64,
 }
@@ -333,6 +332,9 @@ impl Voice {
         }
         let reset = self.generation != mute || gap > 4;
         if reset {
+            if self.generation == mute {
+                self.end(emit);
+            }
             // Neither decoder overlap nor interpolated samples may cross a mute.
             *self = Self {
                 generation: mute,
@@ -349,8 +351,18 @@ impl Voice {
             self.fill(gap, &mut samples, emit);
         }
         self.expected = Some(seq.wrapping_add(1));
-        self.write(&samples, emit);
+        self.write(&samples[..], emit);
         Ok(())
+    }
+
+    // Fade out before unrelated sound by completing one block, which always
+    // has room for the fade.
+    fn end(&mut self, emit: &mut impl FnMut(&[u8; BLOCK])) {
+        if !self.faded {
+            let left = (BLOCK - self.partial.len()) / 8;
+            let silence = self.silence();
+            self.write(&silence[..left], emit);
+        }
     }
 
     // Missing frames before `next` become silence.
@@ -359,7 +371,8 @@ impl Voice {
             return;
         }
         for _ in 0..gap {
-            self.write(&self.silence(), emit);
+            let silence = self.silence();
+            self.write(&silence, emit);
         }
         // The decoder kept its overlap, so its voice resumes at full level.
         for (sample, level) in next.iter_mut().zip(0..FADE) {
@@ -386,8 +399,13 @@ impl Voice {
     }
 
     // A frame that ramps from the last sample to zero instead of cutting the
-    // voice off.
-    fn silence(&self) -> [i16; 320] {
+    // voice off. An underrun already did, so what is left would only click.
+    fn silence(&mut self) -> [i16; 320] {
+        if self.faded {
+            self.partial.fill(0);
+            self.partial.clear();
+            self.previous = 0;
+        }
         let last = i32::from(self.previous);
         std::array::from_fn(|i| (last * (FADE - 1 - i as i32).max(0) / FADE) as i16)
     }
@@ -408,7 +426,7 @@ impl Voice {
         Ok(())
     }
 
-    fn write(&mut self, samples: &[i16; 320], emit: &mut impl FnMut(&[u8; BLOCK])) {
+    fn write(&mut self, samples: &[i16], emit: &mut impl FnMut(&[u8; BLOCK])) {
         for &sample in samples {
             let prev = i32::from(self.previous);
             for step in 1..=4 {
@@ -422,6 +440,7 @@ impl Voice {
                 self.partial.clear();
             }
         }
+        self.faded = false;
     }
 }
 
