@@ -97,6 +97,8 @@ async fn record(
     Ok(false)
 }
 
+const FADE: i32 = 32; // 2 ms at 16 kHz
+
 struct Speech {
     mute: super::Mute,
     voice: Voice,
@@ -212,6 +214,10 @@ impl Speech {
             },
         };
         let now = Instant::now();
+        // An underrun already faded the voice, so nothing is left to ramp from.
+        if self.voice.partial.is_empty() && self.playout.silent() {
+            self.voice.previous = 0;
+        }
         let expected = self.voice.expected;
         let frames = self.voice.accept(&audio[3..], tag.mute, |block| {
             self.playout.push_decoded((block, tag), waiting, now);
@@ -338,15 +344,27 @@ impl Voice {
             self.stats.opus_missing.fetch_add(u64::from(gap), Relaxed);
         }
         self.stats.opus_frames.fetch_add(1, Relaxed);
-        let samples = self.samples(opus, gap)?;
+        let mut samples = self.samples(opus, gap)?;
         if !reset {
-            for _ in 0..gap {
-                self.write(&[0; 320], emit);
-            }
+            self.fill(gap, &mut samples, emit);
         }
         self.expected = Some(seq.wrapping_add(1));
         self.write(&samples, emit);
         Ok(())
+    }
+
+    // Missing frames before `next` become silence.
+    fn fill(&mut self, gap: u16, next: &mut [i16; 320], emit: &mut impl FnMut(&[u8; BLOCK])) {
+        if gap == 0 {
+            return;
+        }
+        for _ in 0..gap {
+            self.write(&self.silence(), emit);
+        }
+        // The decoder kept its overlap, so its voice resumes at full level.
+        for (sample, level) in next.iter_mut().zip(0..FADE) {
+            *sample = (i32::from(*sample) * level / FADE) as i16;
+        }
     }
 
     fn samples(&mut self, opus: &[u8], gap: u16) -> Result<Zeroizing<[i16; 320]>> {
@@ -361,10 +379,17 @@ impl Voice {
                 // One damaged frame in an established run becomes silence.
                 // The next good frame starts with no decoder overlap.
                 self.decoder = None;
-                samples.fill(0);
+                *samples = self.silence();
             }
         }
         Ok(samples)
+    }
+
+    // A frame that ramps from the last sample to zero instead of cutting the
+    // voice off.
+    fn silence(&self) -> [i16; 320] {
+        let last = i32::from(self.previous);
+        std::array::from_fn(|i| (last * (FADE - 1 - i as i32).max(0) / FADE) as i16)
     }
 
     fn decode(&mut self, opus: &[u8], samples: &mut [i16; 320]) -> Result<()> {

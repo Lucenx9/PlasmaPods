@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The HD microphone and Superwhisper dictation fade briefly into the silence that covers damaged or missing audio, instead of cutting the voice off with a possible click ([#488](https://github.com/Lucenx9/PlasmaPods/pull/488)).
 - After you choose a noise control mode with the keyboard, the focus outline stays visible when the command finishes ([#487](https://github.com/Lucenx9/PlasmaPods/pull/487)).
 - Scrolling over the tone volume, output volume or ambient noise slider now moves the page without changing the setting ([#486](https://github.com/Lucenx9/PlasmaPods/pull/486)).
 - Changing how conversations affect playback closes the old volume menu and pauses percentage edits until the new mode is ready ([#485](https://github.com/Lucenx9/PlasmaPods/pull/485)).

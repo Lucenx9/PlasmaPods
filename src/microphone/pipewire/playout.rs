@@ -94,6 +94,12 @@ impl Playout {
         !self.pending.is_empty()
     }
 
+    /// Whether the last sound handed to the app was silence.
+    pub(super) fn silent(&mut self) -> bool {
+        self.collect_padding();
+        self.pending.is_empty() && self.tail.iter().all(|&sample| sample == 0)
+    }
+
     pub(super) fn with_capture(mut self, capture: &Capture) -> Self {
         self.metrics = Some((capture.reader.0, capture.stats.clone()));
         self.with_input(capture.input.clone())
@@ -161,6 +167,10 @@ impl Playout {
         // Packets can still be queued from before the mute last changed.
         let quiet = mute::silences(self.mute, tag.mute);
         self.join_next |= quiet != std::mem::replace(&mut self.quiet, quiet);
+        // Its silence has no overlap with the voice before it, and neither has
+        // the restarted decoder if the block is left out. While muted, a join
+        // could only bring back voice from before the mute.
+        self.join_next |= tag.kind == Block::Damaged && !quiet;
         let pcm = if quiet { &[0; BLOCK] } else { pcm };
         match tag.kind {
             Block::Repeat => self.push_repeat(pcm, waiting, now),
@@ -878,6 +888,47 @@ mod tests {
         // A mute that came and went before the next block still ends what waits.
         audio.set_mute(4);
         silent(&mut audio);
+    }
+
+    #[test]
+    fn a_damaged_block_fades_the_voice_before_it() {
+        let start = Instant::now();
+        // During the burst after a stall the damaged block itself is left out.
+        for resuming in [false, true] {
+            let mut audio = Playout::new(start);
+            audio.playing = true;
+            let push = |audio: &mut Playout, byte, kind| {
+                audio.push_decoded((&[byte; BLOCK], Tag { kind, mute: 0 }), 0, start)
+            };
+            assert!(push(&mut audio, 64, Block::Decoded));
+            audio.resume_left = resuming.then_some(RESUME_BLOCKS);
+            assert_eq!(push(&mut audio, 0, Block::Damaged), !resuming);
+            // The restarted decoder has no overlap, so its voice starts at zero.
+            assert!(push(&mut audio, 0, Block::Decoded));
+            audio.next(0, start).unwrap();
+            let after = audio.next(0, start).unwrap();
+            assert_eq!(after[..2], [64; 2], "hard edge, resuming={resuming}");
+            assert_eq!(after.last(), Some(&0));
+        }
+    }
+
+    #[test]
+    fn a_damaged_block_after_a_mute_adds_no_voice() {
+        let start = Instant::now();
+        let mut audio = Playout::new(start);
+        audio.playing = true;
+        audio.push(&[64; BLOCK], 0, start);
+        audio.next(0, start).unwrap();
+        audio.set_mute(1);
+        // Only 37 samples of the repeat are left, so its fade ends early.
+        audio.silent_bytes = BLOCK - 2 * 37;
+        for kind in [Block::Repeat, Block::Damaged] {
+            let tag = Tag { kind, mute: 0 };
+            assert!(audio.push_decoded((&[64; BLOCK], tag), 0, start));
+        }
+        assert_eq!(audio.next(0, start).unwrap().len(), 2 * 37);
+        let muted = audio.next(0, start).unwrap();
+        assert!(muted.iter().all(|&byte| byte == 0));
     }
 
     #[test]
