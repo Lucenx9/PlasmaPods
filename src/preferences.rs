@@ -303,11 +303,17 @@ impl Preferences {
 
     pub fn without_pair(&self, key: &str, demo: bool) -> Result<Self> {
         // The startup fallback for unreadable settings contains no other pairs.
-        let mut next = if demo { self.clone() } else { Self::read()? };
-        self.preserve_hd_opt_outs(&mut next);
-        if !demo && next.get(Some(key)).proximity {
-            next.pending_key_removals.insert(key.to_owned());
-        }
+        let mut next = if demo {
+            // The demo never saves. Its in-memory choices are already current.
+            self.clone()
+        } else {
+            let mut saved = Self::read()?;
+            self.preserve_hd_opt_outs(&mut saved);
+            if saved.get(Some(key)).proximity {
+                saved.pending_key_removals.insert(key.to_owned());
+            }
+            saved
+        };
         next.devices.remove(key);
         next.controls.remove(key);
         next.profiles.remove(key);
