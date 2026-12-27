@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The HD microphone no longer inserts brief gaps in speech when PipeWire requests 4,096 frames at 44.1 kHz and enough audio is ready ([#463](https://github.com/Lucenx9/PlasmaPods/pull/463)).
 - If HD starts while you are pressing its menu item, releasing it no longer turns HD off and forgets the saved choice ([#455](https://github.com/Lucenx9/PlasmaPods/pull/455)).
 - Applying a profile that matches the current listening mode now clears the warning about an earlier mode change ([#480](https://github.com/Lucenx9/PlasmaPods/pull/480)).
+- If a listening profile or its app rule changes while you hold a button, releasing it no longer acts on the changed profile ([#481](https://github.com/Lucenx9/PlasmaPods/pull/481)).
 - During an HD call, PlasmaPods starts recovery after one second without an audio packet ([#460](https://github.com/Lucenx9/PlasmaPods/pull/460)).
 - The HD microphone stays connected through up to eight consecutive damaged AAC blocks (60 ms) during a call ([#453](https://github.com/Lucenx9/PlasmaPods/pull/453), [#460](https://github.com/Lucenx9/PlasmaPods/pull/460)).
 - If PlasmaPods cannot save your choice to forget automatic HD, the widget keeps Remember off for the current connection even when a status update arrives late ([#458](https://github.com/Lucenx9/PlasmaPods/pull/458)).
