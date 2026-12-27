@@ -149,6 +149,20 @@ unsafe extern "C" fn state_changed(data: Handle, old: i32, new: i32, _: abi::Tex
     match (old, new) {
         (UNCONNECTED, CONNECTING) => {}
         (CONNECTING | STREAMING, PAUSED) => {
+            if old == STREAMING
+                && let Some(input) = &callbacks.input
+            {
+                // Clear PipeWire's queued audio and converter history before
+                // the next reader, even if it reconnects ahead of the worker.
+                // SAFETY: the paused stream is live on its own thread loop.
+                if unsafe { (callbacks.api.pw_stream_flush)(callbacks.stream.get(), false) } < 0 {
+                    callbacks.notify(State::Failed);
+                    return;
+                }
+                callbacks.padded.set(false);
+                input.requested.store(0, Ordering::Relaxed);
+                input.take_padding();
+            }
             callbacks
                 .recording
                 .set(callbacks.recording.get().wrapping_add(1));
@@ -566,7 +580,7 @@ mod tests {
         // A 4096/48000 cycle can catch the first voice blocks at
         // 90 ms or much later. Both need room for every decoded block.
         for offset in 0..=85 {
-            delayed_packets(4096, offset, 300, 42)?;
+            delayed_packets((4096, offset), 300, 42, false)?;
         }
         Ok(())
     }
@@ -575,7 +589,17 @@ mod tests {
     async fn late_packets_stay_audible_after_thirty_seconds_of_regular_voice() -> Result<()> {
         // Let clock correction settle before introducing the first delay.
         for frames in [512, 1024] {
-            delayed_packets(frames, 0, 30_000, 55)?;
+            delayed_packets((frames, 0), 30_000, 55, false)?;
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn standby_reopens_cover_a_late_packet_at_every_graph_offset() -> Result<()> {
+        for frames in [512u64, 1024] {
+            for offset in 0..frames.div_ceil(48) {
+                delayed_packets((frames, offset), 300, 42, true)?;
+            }
         }
         Ok(())
     }
@@ -590,11 +614,21 @@ mod tests {
         }
     }
 
-    fn delayed_packets(frames: u64, offset: u64, warmup: u64, delay: u64) -> Result<()> {
+    fn delayed_packets(
+        (frames, offset): (u64, u64),
+        warmup: u64,
+        delay: u64,
+        reused: bool,
+    ) -> Result<()> {
         use super::super::{Block, Tag};
         let (_pipe, input) = Input::pipe()?;
-        let start = Instant::now();
-        let mut audio = Playout::new(start).with_input(Some(input.clone()));
+        let mic = crate::microphone::Microphone::default();
+        let mut capture = super::super::Capture::new("Test".into(), None, &mic);
+        capture.reused = reused;
+        capture.input = Some(input.clone());
+        capture.opened();
+        let start = capture.reader.0;
+        let mut audio = Playout::new(start).with_capture(&capture);
         let mut waiting = 0;
         let mut cycle = 0;
         for ms in 0..warmup + 1350 {
@@ -653,6 +687,20 @@ mod tests {
             waiting += pcm.len() as u64;
         }
         Ok((audio, waiting))
+    }
+
+    #[tokio::test]
+    async fn graph_reads_survive_a_late_refill() -> Result<()> {
+        // A 42 ms delay plus one missed 7.5 ms refill can span five
+        // 512-frame reads at 48 kHz, or two 1024-frame reads at 44.1 kHz.
+        for (request, cycles) in [(1366, 5), (2974, 2)] {
+            let (_, waiting) = primed(request, Instant::now())?;
+            assert!(
+                waiting >= cycles * request,
+                "{waiting} bytes for {cycles} reads of {request}"
+            );
+        }
+        Ok(())
     }
 
     #[tokio::test]

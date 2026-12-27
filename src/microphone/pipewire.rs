@@ -47,11 +47,13 @@ fn properties(pair: &str, instance: Option<&str>, dictation: Option<&str>) -> St
     if let Some(id) = dictation {
         node.push_str(&format!(r#" plasmapods.dictation = "{id}""#));
     }
+    // A 20 ms hint rounds down to 512 frames on common 44.1/48 kHz graphs.
+    // Leave room for 1024 unless a reader needs a shorter cycle.
     // The link group lets the last reader pause an otherwise unlinked
     // source even when it shares a running driver on PipeWire 1.6.
     format!(
         "{{ media.class = Audio/Source node.virtual = true node.name = {node}
-          node.autoconnect = false node.slow-resume = true node.rate = 1/64000 node.latency = 1280/64000
+          node.autoconnect = false node.slow-resume = true node.rate = 1/64000 node.latency = 1024/44100
           node.description = {label} node.link-group = PlasmaPods_HD priority.session = 1
           adapter.auto-port-config = {{ mode = dsp monitor = false position = preserve }} }}"
     )
@@ -207,13 +209,14 @@ async fn record_calls(
         discard_available(&input.reader).context("Could not clear idle microphone")?;
         if retrying {
             // Always stop on timeout, even if an earlier call succeeded.
+            capture.reused = false;
             events.send(ready).await?;
             continue;
         }
-        if !capture
+        capture.reused = capture
             .try_reuse(&events, &mut states, &mut packets)
-            .await?
-        {
+            .await?;
+        if !capture.reused {
             events.send(ready).await?;
             wait_for_transition(&mut states, State::Streaming).await?;
         }
@@ -294,6 +297,7 @@ pub struct Capture {
     stats: Arc<Stats>,
     retries: u8,
     active: bool,
+    reused: bool,
     standby: watch::Receiver<Standby>,
     input: Option<Arc<Input>>,
 }
@@ -337,6 +341,7 @@ impl Capture {
             stats: microphone.stats.clone(),
             retries: RETRIES,
             active: false,
+            reused: false,
             standby: microphone.standby.subscribe(),
             input: None,
         }
@@ -1125,6 +1130,9 @@ mod tests {
         if rate == 48000 {
             // Only the private lab reader requests this graph configuration.
             command.env("PIPEWIRE_QUANTUM", "512/48000");
+        } else if rate == 16000 {
+            // Match the reader in Pods' warm reopen test.
+            command.args(["--latency=20ms", "--quality=10"]);
         }
         // With a policy manager, a manual pw-link can race its own routing.
         let managed = std::env::var_os("PLASMAPODS_POLICY_LAB").is_some();
@@ -1200,9 +1208,17 @@ mod tests {
         let nodes = Command::new("pw-dump").output().await?;
         let nodes: Vec<serde_json::Value> = serde_json::from_slice(&nodes.stdout)?;
         let mut nodes = nodes.iter().map(|node| &node["info"]["props"]);
-        let source = nodes.find(|props| props["node.name"] == "PlasmaPods_HD");
-        assert_eq!(source.unwrap()["node.description"], LABEL);
-        assert_eq!(source.unwrap()["node.slow-resume"], true);
+        let source = nodes
+            .find(|props| props["node.name"] == "PlasmaPods_HD")
+            .unwrap();
+        assert_eq!(source["node.description"], LABEL);
+        let latency = source["node.latency"].as_str().unwrap();
+        let (frames, rate) = latency.split_once('/').unwrap();
+        assert!(
+            frames.parse::<u64>()? * 44100 >= 1024 * rate.parse::<u64>()?,
+            "{latency} requests less than 1024 frames at 44.1 kHz"
+        );
+        assert_eq!(source["node.slow-resume"], true);
         assert!(
             timeout(Duration::from_millis(100), rx.recv())
                 .await

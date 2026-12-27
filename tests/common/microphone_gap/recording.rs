@@ -1,7 +1,9 @@
 use super::*;
 
 // Keep the app reading throughout a gap. Inspect the samples between phases.
-fn record(reader: &mut Child) -> (tokio::task::JoinHandle<()>, impl FnMut() -> Vec<u8> + use<>) {
+pub(super) fn record(
+    reader: &mut Child,
+) -> (tokio::task::JoinHandle<()>, impl FnMut() -> Vec<u8> + use<>) {
     let mut out = reader.stdout.take().unwrap();
     let (heard, mut samples) = mpsc::unbounded_channel();
     let recording = tokio::spawn(async move {

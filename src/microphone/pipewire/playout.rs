@@ -39,6 +39,7 @@ pub(super) struct Playout {
     input: Option<Arc<super::Input>>,
     metrics: Option<(Instant, Arc<Stats>)>,
     dictation: bool,
+    reused: bool,
     opening: Option<Instant>,
     pending: VecDeque<Frame>,
     last: Instant,
@@ -102,6 +103,7 @@ impl Playout {
 
     pub(super) fn with_capture(mut self, capture: &Capture) -> Self {
         self.metrics = Some((capture.reader.0, capture.stats.clone()));
+        self.reused = capture.reused && !self.dictation;
         self.with_input(capture.input.clone())
     }
 
@@ -141,6 +143,7 @@ impl Playout {
             input: None,
             metrics: None,
             dictation: false,
+            reused: false,
             opening: None,
             pending: VecDeque::new(),
             last: now,
@@ -237,7 +240,9 @@ impl Playout {
             2 * 64000 * 2
         } else {
             // Preserve the decoder burst allowance across larger graph reads.
-            CAPACITY + (self.pipe_target() - PIPE) + (self.priming_silence() - PRIMING_SILENCE)
+            CAPACITY
+                + (self.pipe_target() - PIPE)
+                + self.priming_silence().saturating_sub(PRIMING_SILENCE)
         };
         // steady() trims the opening backwards from the newest speech.
         // Dropping new blocks here would move that window into older audio.
@@ -279,8 +284,18 @@ impl Playout {
         self.enqueue((&pcm[self.silent_bytes..], Block::Repeat), waiting, now)
     }
 
+    fn refill_target(&self) -> u64 {
+        // Keep two packets within reach of the native reader if the
+        // producer misses a refill. Move queued voice, never add silence.
+        let mut target = self.pipe_target();
+        if self.input.is_some() && !self.dictation {
+            target = target.max(8 * BLOCK as u64);
+        }
+        target
+    }
+
     pub(super) fn next(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
-        if waiting >= self.pipe_target() {
+        if waiting >= self.refill_target() {
             return None;
         }
         if self.opening.is_some() {
@@ -326,7 +341,20 @@ impl Playout {
         pcm
     }
 
+    fn standby_read(&self) -> Option<u64> {
+        if !self.reused || self.resume_left.is_some() {
+            return None;
+        }
+        let bytes = self.input.as_ref()?.requested();
+        (1..=READ_RESERVE).contains(&bytes).then_some(bytes)
+    }
+
     fn priming_silence(&self) -> u64 {
+        // At 512/48 kHz one sample suffices to detect a stalled reader.
+        // Keep enough silence for longer reads to leave 45 ms for jitter.
+        if let Some(request) = self.standby_read() {
+            return request.saturating_sub(2 * BLOCK as u64).max(2);
+        }
         // The first large cycle can arrive just as the 90 ms hold ends.
         // Spend at most five blocks (37.5 ms) of that reserve on it,
         // leaving 52.5 ms for a packet delayed by 42 ms and decoding.
@@ -418,6 +446,10 @@ impl Playout {
     fn ready(&self, now: Instant) -> bool {
         let prime = if self.resume_left.is_some() {
             10
+        } else if self.standby_read().is_some() {
+            // Three fresh AAC packets hold 90 ms. On a running stream
+            // this saves a full packet interval without using old samples.
+            12
         } else {
             PRIME
         };

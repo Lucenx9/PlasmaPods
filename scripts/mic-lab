@@ -86,7 +86,7 @@ for _ in {1..50}; do
             ln -s "$(command -v "$tool")" "$runtime/tools/$tool"
         done
         run_tests microphone::pipewire::tests:: microphone::playback_awake::
-        # The private graph may demand much more than our preferred 20 ms.
+        # The private graph may demand much more than our preferred 1,024 frames.
         for quantum in 2048 4096; do
             pw-metadata -n settings 0 clock.force-quantum "$quantum"
             run_tests --exact microphone::pipewire::tests::continuous_audio
