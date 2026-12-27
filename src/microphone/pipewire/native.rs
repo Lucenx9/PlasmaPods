@@ -690,6 +690,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn priming_after_a_gap_keeps_a_reserve_for_the_next_read() -> Result<()> {
+        for request in [10922, 11890, 1366] {
+            let start = Instant::now();
+            let (mut audio, _) = primed(request, start)?;
+            while audio.next(0, start).is_some() {}
+            // The pipe is already empty. Newly written silence needs no fade.
+            let gap = start + Duration::from_millis(101);
+            let mut waiting = refill(&mut audio, 0, gap, false);
+            if request == 1366 {
+                assert!(waiting >= request, "short read during priming");
+                waiting = refill(&mut audio, waiting - request, gap, false);
+                assert!(waiting >= request, "partial silence was not topped up");
+            }
+            let now = start + Duration::from_millis(120);
+            for _ in 0..10 {
+                audio.push(&[1; BLOCK], waiting, now);
+            }
+            let queued = refill(&mut audio, waiting, now, true);
+            assert!(
+                queued >= request,
+                "{queued} bytes for a {request}-byte read"
+            );
+            assert!(audio.pending(), "no voice left for the next read");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_partial_read_does_not_skip_repriming_after_a_long_gap() -> Result<()> {
         let start = Instant::now();
         let (mut audio, _) = primed(5462, start)?;

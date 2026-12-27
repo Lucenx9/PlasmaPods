@@ -336,17 +336,22 @@ impl Playout {
     // Let the callback fade the last samples of a short read. This can
     // defer a write, but never the decision to prime again after a gap.
     fn native_fade_pending(&self, waiting: u64) -> bool {
+        if self.dictation || waiting == 0 {
+            return false;
+        }
         let request = self.input.as_ref().map_or(0, |input| input.requested());
-        !self.dictation && (1..request).contains(&waiting)
+        // Silence queued during priming needs no fade, even on a short read.
+        waiting < request && self.tail.iter().any(|&sample| sample != 0)
     }
 
     // Keep a graph read ready while priming so a stalled reader is detected.
-    fn top_up(&self, waiting: u64) -> Option<Pcm> {
-        if self.resume_left.is_some() && self.native_fade_pending(waiting) {
+    fn top_up(&mut self, waiting: u64) -> Option<Pcm> {
+        let missing = self.priming_silence().saturating_sub(waiting);
+        if missing == 0 || self.native_fade_pending(waiting) {
             return None;
         }
-        let missing = self.priming_silence().saturating_sub(waiting);
-        (missing > 0).then(|| Zeroizing::new(vec![0; missing as usize]))
+        self.tail.fill(0);
+        Some(Zeroizing::new(vec![0; missing as usize]))
     }
 
     fn silence(&mut self, waiting: u64, idle: Duration) -> Option<Pcm> {
