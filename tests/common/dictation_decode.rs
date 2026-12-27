@@ -95,6 +95,115 @@ async fn dictation_fades_a_word_only_once_after_an_underrun() -> Result<()> {
     Ok(())
 }
 
+// The largest change between two samples. Steady speech from TONE stays below 750.
+fn largest_step(pcm: &[u8]) -> i32 {
+    let samples = pcm.as_chunks::<2>().0.iter();
+    let samples: Vec<_> = samples.map(|b| i32::from(i16::from_le_bytes(*b))).collect();
+    let steps = samples.windows(2).map(|pair| (pair[1] - pair[0]).abs());
+    steps.max().unwrap_or(0)
+}
+
+fn dictated(frames: u16) -> Result<(Speech, Arc<Service>)> {
+    let (mic, _packets) = armed();
+    let (service, _peer) = Service::simulated()?;
+    let mut capture = Capture::new("Test".into(), None, &mic);
+    capture.reader.0 -= Duration::from_secs(1);
+    let mut speech = Speech::new(&capture);
+    for seq in 0..frames {
+        speech.push(&packet(seq, 1), &service, 0)?;
+    }
+    Ok((speech, service))
+}
+
+#[tokio::test]
+async fn dictation_fades_across_a_long_gap_while_voice_is_queued() -> Result<()> {
+    // Six frames fill whole blocks. Five leave part of a block.
+    for frames in [6, 5] {
+        let (mut speech, service) = dictated(frames)?;
+        speech.push(&packet(frames + 5, 1), &service, 0)?;
+        let mut heard = Vec::new();
+        while speech.playout.pending() {
+            let pcm = speech
+                .playout
+                .next(0, Instant::now() + Duration::from_millis(100));
+            heard.extend_from_slice(&pcm.context("Missing voice")?);
+        }
+        // Voice before the gap and after it.
+        let voiced = |pcm: &[u8]| pcm.iter().any(|&b| b != 0);
+        assert!(voiced(&heard[..heard.len() / 2]) && voiced(&heard[heard.len() - BLOCK..]));
+        let step = largest_step(&heard);
+        assert!(step < 750, "{frames} frames: jumped by {step}");
+    }
+    Ok(())
+}
+
+// The app has heard silence, and part of a block of voice is left.
+fn underrun() -> Result<(Speech, Arc<Service>, Instant)> {
+    let (mut speech, service) = dictated(5)?;
+    let now = Instant::now() + Duration::from_millis(100);
+    while speech.playout.pending() {
+        speech.playout.next(0, now).context("Missing voice")?;
+    }
+    speech.playout.next(0, now).context("Missing silence")?;
+    assert!(!speech.voice.partial.is_empty());
+    Ok((speech, service, now))
+}
+
+#[tokio::test]
+async fn dictation_drops_old_voice_when_a_gap_follows_an_underrun() -> Result<()> {
+    // Later frames in the same packet follow voice, not silence.
+    assert!(!dictated(1)?.0.voice.faded);
+    // Five frames were heard. The next one is missing, or the next five are.
+    for (seq, silent) in [(6, 2), (10, 0)] {
+        let (mut speech, service, now) = underrun()?;
+        speech.push(&packet(seq, 1), &service, 0)?;
+        let mut blocks = Vec::new();
+        while speech.playout.pending() {
+            let block = speech.playout.next(0, now + Duration::from_millis(100));
+            blocks.push(block.context("Missing block")?.iter().any(|&b| b != 0));
+        }
+        let voice = blocks.iter().position(|&voiced| voiced);
+        assert_eq!(voice, Some(silent), "{seq}: {blocks:?}");
+        // Two frames fill five blocks. One fills two.
+        assert_eq!(blocks.len(), if silent == 0 { 2 } else { 5 });
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_ends_silently_after_an_underrun() -> Result<()> {
+    let (mut speech, _service, _) = underrun()?;
+    let (mut output, _input) = tokio::net::unix::pipe::pipe()?;
+    speech.finish(&mut output, &mut Instant::now()).await?;
+    assert_eq!(queued(&output)?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_fades_out_when_the_stream_ends() -> Result<()> {
+    use tokio::io::AsyncReadExt;
+    for frames in [6, 5] {
+        let (mut speech, _service) = dictated(frames)?;
+        let (mut output, mut input) = tokio::net::unix::pipe::pipe()?;
+        let mut heard = Vec::new();
+        let stream = async {
+            speech.finish(&mut output, &mut Instant::now()).await?;
+            drop(output);
+            Ok::<_, anyhow::Error>(())
+        };
+        let (ended, read) = tokio::join!(stream, input.read_to_end(&mut heard));
+        ended?;
+        read?;
+        assert!(heard[heard.len() - 2 * BLOCK..].iter().any(|&b| b != 0));
+        // The switch to regular HD continues with silence.
+        heard.extend([0; 2]);
+        // This is after the gain, which is at most 5.02.
+        let step = largest_step(&heard);
+        assert!(step < 3750, "{frames} frames: jumped by {step}");
+    }
+    Ok(())
+}
+
 #[test]
 fn hd_diagnostics_keep_opus_errors_across_mute_and_ignore_duplicates() -> Result<()> {
     let mut voice = Voice::default();
