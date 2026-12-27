@@ -79,8 +79,6 @@ impl Player {
             .get_connection_unix_process_id(owner.try_into()?)
             .await?;
         let root = Proxy::new(bus, owner, MPRIS, "org.mpris.MediaPlayer2").await?;
-        // One frozen player must not use up the time to pause or skip another.
-        // Reads are sequential, so several frozen players can still use it up.
         let entry = root.get_property::<String>("DesktopEntry");
         let reply = tokio::time::timeout(Duration::from_millis(500), entry).await;
         let timed_out = reply.is_err();
@@ -130,15 +128,18 @@ struct Players {
 }
 
 async fn players(bus: &Connection) -> Result<Players> {
-    let proxy = DBusProxy::new(bus).await?;
+    let proxy = &DBusProxy::new(bus).await?;
     let mut players = Players::default();
-    let services = media_owners(&proxy).await?;
+    let services = media_owners(proxy).await?;
     let mut timed_out = BTreeSet::new();
-    for (owner, service) in &services {
-        if service.remote {
-            continue;
-        }
-        let (player, timeout) = match Player::lookup(bus, &proxy, owner).await {
+    // Auto Pause checks the route twice in two seconds. Slow players must share
+    // the wait for DesktopEntry on each pass.
+    let local = services.iter().filter(|(_, service)| !service.remote);
+    let lookups = local.map(|(owner, service)| async move {
+        (owner, service, Player::lookup(bus, proxy, owner).await)
+    });
+    for (owner, service, result) in futures_util::future::join_all(lookups).await {
+        let (player, timeout) = match result {
             Ok(player) => player,
             Err(_) if !proxy.name_has_owner(owner.as_str().try_into()?).await? => continue,
             Err(error) => return Err(error),
