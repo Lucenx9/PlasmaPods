@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as QQC
+import org.kde.kirigami as K
 
 Picker {
     id: picker
@@ -49,6 +50,15 @@ Picker {
         textFormat: Text.PlainText
         elide: Text.ElideMiddle
         Accessible.ignored: true
+    }
+    // Some styles, including Kvantum, draw no focus frame on a flat combo box.
+    Rectangle {
+        anchors.fill: parent
+        visible: picker.flat && picker.visualFocus
+        color: "transparent"
+        radius: 4
+        border.width: 2
+        border.color: Qt.tint(K.Theme.textColor, Qt.alpha(K.Theme.highlightColor, 0.65))
     }
     delegate: QQC.ItemDelegate {
         id: row
