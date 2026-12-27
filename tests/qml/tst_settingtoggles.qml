@@ -41,6 +41,7 @@ TestCase {
     function cleanup() {
         panel.preferences = false
         bridge.publish(test, {status: "offline"})
+        bridge.state = {} // App preferences survive going offline, but must not leak into the next test.
     }
 
     function test_reverse_data() {
@@ -130,6 +131,103 @@ TestCase {
         mouseClick(alerts)
         replies[2]({value: "43"})
         compare(error.text, "")
+    }
+
+    function test_global_preference_during_pair_switch_data() {
+        return [
+            {tag: "language", picker: true},
+            {tag: "indicator"},
+            {tag: "legacy language rejection", picker: true, reject: true},
+            {tag: "indicator save failure", reject: true},
+            {tag: "late failure after restart", restart: true}
+        ]
+    }
+
+    function test_global_preference_during_pair_switch(data) {
+        report({revision: 40, language: 1, indicator: false})
+        panel.preferences = true
+        const field = data.picker ? findChild(panel, "languagePicker") : open("Desktop", "indicator")
+        const selected = () => data.picker ? field.currentIndex === 2 : field.checked
+        if (data.picker) field.activated(2)
+        else mouseClick(field)
+        verify(selected())
+        compare(commands[0], data.picker ? ["demo-0", "language", "2"] : ["demo-0", "indicator", "1"])
+
+        const publish = (revision, changed = false) => report({
+            revision, current: "demo-1", language: changed ? 2 : 1, indicator: changed
+        })
+        publish(data.restart ? 1 : 41)
+        if (data.reject || data.restart) {
+            const error = data.picker ? "Device changed" : "Could not save settings"
+            replies[0]({isError: true, error: {message: error}})
+            compare(bridge.lastError, data.restart ? "" : error)
+            verify(!selected())
+            return
+        }
+        verify(selected())
+        replies[0]({value: "43"})
+        publish(42)
+        verify(selected())
+        publish(43, true)
+        publish(44)
+        verify(!selected())
+    }
+
+    function test_reconnect_discards_all_pair_errors() {
+        report({revision: 40, sessionRevision: 1})
+        bridge.send("pause", 0)
+        bridge.send("popup", 0)
+        bridge.send("indicator", 1)
+        report({revision: 41, sessionRevision: 41})
+        for (const reply of replies.slice(0, 2))
+            reply({isError: true, error: {message: "Device changed"}})
+        compare(bridge.lastError, "")
+        replies[2]({isError: true, error: {message: "Could not save settings"}})
+        compare(bridge.lastError, "Could not save settings")
+    }
+
+    function test_pair_error_does_not_hide_a_late_preference_failure() {
+        report({revision: 40, language: 1})
+        panel.preferences = true
+        const field = findChild(panel, "languagePicker")
+        field.activated(2)
+        bridge.send("pause", 0)
+        replies[1]({isError: true, error: {message: "Service busy"}})
+        compare(bridge.lastError, "Service busy")
+        report({revision: 41, current: "demo-1", language: 1})
+        compare(bridge.lastError, "")
+        replies[0]({isError: true, error: {message: "Could not save settings"}})
+        compare(field.currentIndex, 1)
+        compare(bridge.lastError, "Could not save settings")
+        report({revision: 42, language: 1})
+        compare(bridge.lastError, "Could not save settings")
+        field.activated(2)
+        replies[2]({value: "43"})
+        report({revision: 43, language: 2})
+        compare(bridge.lastError, "")
+        compare(field.currentIndex, 2)
+    }
+
+    function test_language_choice_follows_the_service_offline() {
+        report({revision: 40, language: 1})
+        panel.preferences = true
+        const ready = findChild(panel, "languagePicker")
+        verify(ready.visible)
+        ready.activated(2)
+        compare(ready.currentIndex, 2)
+        replies[0]({value: "43"})
+        bridge.publish(test, {status: "offline", language: 1, revision: 41})
+        const offline = findChild(findChild(panel, "offlineUpdates").parent, "languagePicker")
+        verify(offline.visible)
+        compare(offline.currentIndex, 2)
+        offline.activated(0)
+        replies[1]({isError: true, error: {message: "Could not save settings"}})
+        compare(offline.currentIndex, 2)
+        report({revision: 43, language: 2})
+        panel.preferences = true
+        compare(ready.currentIndex, 2)
+        report({revision: 44, language: 1})
+        compare(ready.currentIndex, 1)
     }
 
     function test_indicator_reply_while_page_is_hidden() {

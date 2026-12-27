@@ -18,6 +18,15 @@ impl App<'_> {
         Ok(())
     }
 
+    // These commands work even before the AirPods are ready. History still belongs to the pair.
+    pub(super) fn local_command(&mut self, req: &Request) -> Option<Result<()>> {
+        match req.key.as_str() {
+            "history" | "clearHistory" | "eraseAllHistory" => Some(self.history_command(req)),
+            _ if req.global_preference() => Some(self.preference(&req.key, req.value)),
+            _ => None,
+        }
+    }
+
     async fn select(&mut self, req: &Request) -> Result<()> {
         let pair = self.pair(req.text.as_deref())?;
         let id = pair.id.clone();
@@ -44,11 +53,13 @@ impl App<'_> {
 
     pub(super) async fn idle_request(&mut self, req: &Request) -> Result<()> {
         self.check_target(req)?;
+        if let Some(result) = self.local_command(req) {
+            return result;
+        }
         if self.state.already_connected(req) {
             return Ok(());
         }
         match req.key.as_str() {
-            "history" | "clearHistory" | "eraseAllHistory" => self.history_command(req),
             "forgetPair" | "retryKeys" => self.erase_pair(req, None).await,
             "forget" => self.forget(req.text.as_deref()),
             "select" => self.select(req).await,
@@ -65,7 +76,6 @@ impl App<'_> {
                 .connect(true)
                 .await
                 .map(drop),
-            "language" | "indicator" | "setup" => self.preference(&req.key, req.value),
             "refresh" => Ok(()),
             _ => Err(anyhow::anyhow!("AirPods disconnected")),
         }
@@ -145,15 +155,11 @@ impl App<'_> {
         link: Option<&Link>,
         startup: Option<&mut Startup>,
     ) -> Result<()> {
-        if matches!(
-            req.key.as_str(),
-            "history" | "clearHistory" | "eraseAllHistory"
-        ) {
-            return self.history_command(req);
+        if let Some(result) = self.local_command(req) {
+            return result;
         }
         ensure!(
-            self.state.session.status == "ready"
-                || matches!(req.key.as_str(), "disconnect" | "setup"),
+            self.state.session.status == "ready" || req.key == "disconnect",
             "Controls unavailable"
         );
         match (req.key.as_str(), link) {
@@ -186,7 +192,7 @@ impl App<'_> {
             (
                 "pause" | "popup" | "alerts" | "osd" | "exportBattery" | "proximity"
                 | "autoConnect" | "lidPopup" | "pauseLast" | "duckMode" | "duckResume" | "restore"
-                | "language" | "resume" | "duck" | "indicator" | "setup",
+                | "resume" | "duck",
                 _,
             ) => self.preference(&req.key, req.value),
             ("disconnect", Some(link)) => {
@@ -342,24 +348,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_setup_answer_survives_a_pair_switch() {
+    async fn global_preferences_survive_a_pair_switch() {
         let (_daemon, bus) = private_bus().await;
         let mut app = app(&bus);
         ready_pair(&mut app, Model::lookup("A3048").unwrap());
-        // The widget still names the pair it showed before the switch.
-        let (mut answer, _reply) = request("setup", 0);
-        answer.target = Some("previous".into());
-        for status in ["sync", "ready"] {
+        for status in ["sync", "ready", "offline"] {
             app.state.session.status = status;
             app.prefs.setup = true;
-            let quit = app.link_request(&answer, None, None).await;
-            assert!(matches!(quit, Ok(false)), "{status}: {quit:?}");
-            assert!(!app.prefs.setup, "{status}");
+            app.prefs.language = 0;
+            app.prefs.indicator = false;
+            for (key, value) in [("setup", 0), ("language", 2), ("indicator", 1)] {
+                // The widget still names the pair it showed before the switch.
+                let (mut edit, _reply) = request(key, value);
+                edit.target = Some("previous".into());
+                if status == "offline" {
+                    app.idle_request(&edit).await.unwrap();
+                } else {
+                    let quit = app.link_request(&edit, None, None).await;
+                    assert!(matches!(quit, Ok(false)), "{key} during {status}: {quit:?}");
+                }
+            }
+            assert!(!app.prefs.setup);
+            assert_eq!(app.prefs.language, 2);
+            assert!(app.prefs.indicator);
         }
-        app.prefs.setup = true;
-        assert!(app.idle_request(&answer).await.is_ok());
-        assert!(!app.prefs.setup);
-        answer.key = "pause".into();
-        assert!(app.link_request(&answer, None, None).await.is_err());
+        let (mut pause, _reply) = request("pause", 0);
+        pause.target = Some("previous".into());
+        app.state.session.status = "ready";
+        assert!(app.link_request(&pause, None, None).await.is_err());
     }
 }

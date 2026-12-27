@@ -8,7 +8,8 @@ Timer {
     required property string setting
     property bool available: true
     property int reported: api.state[setting] ? 1 : 0
-    property int session: available ? api.pickerSession : -1
+    property int session: !available ? -1
+        : api.globalPreference(setting) ? api.serviceSession : api.pickerSession
     readonly property double revision: api.revision
     property var requests: []
     readonly property var latest: requests[requests.length - 1]

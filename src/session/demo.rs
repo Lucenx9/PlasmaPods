@@ -125,9 +125,11 @@ impl App<'_> {
     }
     async fn demo_request(&mut self, req: &Request) -> Result<()> {
         self.check_target(req)?;
+        if let Some(result) = self.local_command(req) {
+            return result;
+        }
         match req.key.as_str() {
             "demoLid" => self.demo_lid(req.value),
-            "history" | "clearHistory" | "eraseAllHistory" => self.history_command(req),
             "forgetPair" | "retryKeys" => self.erase_pair(req, None).await,
             "forget" if self.state.session.status != "ready" => self.forget(req.text.as_deref()),
             "select" | "connect" if self.state.already_connected(req) => Ok(()),
@@ -137,7 +139,6 @@ impl App<'_> {
                 self.unannounced = true;
                 Ok(())
             }
-            "language" | "indicator" | "setup" => self.preference(&req.key, req.value),
             _ if self.state.session.status != "ready" => anyhow::bail!("AirPods disconnected"),
             "demoApp" => {
                 self.on_application(req.text.clone().filter(|s| !s.is_empty()), None, None)
