@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - If a listening profile or its app rule changes while you hold a button, releasing it no longer acts on the changed profile ([#481](https://github.com/Lucenx9/PlasmaPods/pull/481)).
 - During an HD call, PlasmaPods starts recovery after one second without an audio packet ([#460](https://github.com/Lucenx9/PlasmaPods/pull/460)).
 - The HD microphone stays connected through up to eight consecutive damaged AAC blocks (60 ms) during a call ([#453](https://github.com/Lucenx9/PlasmaPods/pull/453), [#460](https://github.com/Lucenx9/PlasmaPods/pull/460)).
+- In the demo, forgetting a pair now keeps the HD microphone options you turned back on for another pair ([#477](https://github.com/Lucenx9/PlasmaPods/pull/477)).
 - If PlasmaPods cannot save your choice to forget automatic HD, the widget keeps Remember off for the current connection even when a status update arrives late ([#458](https://github.com/Lucenx9/PlasmaPods/pull/458)).
 - Reopening the HD microphone no longer plays audio left in the Bluetooth socket by the previous recording ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
 - If the dictation buffer fills at startup, the app now receives the newest speech instead of older audio from before it opened the input ([#465](https://github.com/Lucenx9/PlasmaPods/pull/465)).
