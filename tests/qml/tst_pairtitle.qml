@@ -10,7 +10,8 @@ TestCase {
     height: 562
     visible: true
 
-    Rectangle { anchors.fill: parent; color: "white" }
+    SystemPalette { id: colors }
+    Rectangle { anchors.fill: parent; color: colors.window }
     Pods.Bridge {
         id: bridge
         function watch() {}
@@ -26,7 +27,12 @@ TestCase {
     }
 
     // Bounds of the drawn title, above the status line and clear of the menu arrow.
-    function ink() {
+    function ink(others) {
+        // Compare with a blank name so the style's background and arrow don't count as text.
+        show(" ", others)
+        const blank = grabImage(panel)
+        show("AirPods Pro 2", others)
+        compare(findChild(panel, "pairPicker").visible, others.length > 0)
         const status = findChild(panel, "connectionStatus")
         const bottom = Math.floor(status.mapToItem(panel, 0, 0).y)
         const right = Math.floor(findChild(panel, "preferences").mapToItem(panel, 0, 0).x) - 40
@@ -34,7 +40,7 @@ TestCase {
         const box = {left: right, right: 0, top: bottom, bottom: 0}
         for (let x = 0; x < right; x++)
             for (let y = 0; y < bottom; y++)
-                if (image.red(x, y) + image.green(x, y) + image.blue(x, y) < 380) {
+                if (!Qt.colorEqual(image.pixel(x, y), blank.pixel(x, y))) {
                     box.left = Math.min(box.left, x); box.right = Math.max(box.right, x)
                     box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y)
                 }
@@ -42,13 +48,9 @@ TestCase {
     }
 
     function test_title_looks_the_same_with_one_or_more_pairs() {
-        show("AirPods Pro 2", [])
-        verify(!findChild(panel, "pairPicker").visible)
-        const single = ink()
+        const single = ink([])
         verify(single.right > single.left)
-        show("AirPods Pro 2", ["Max"])
-        verify(findChild(panel, "pairPicker").visible)
-        const several = ink()
+        const several = ink(["Max"])
         fuzzyCompare(several.left, single.left, 1)
         fuzzyCompare(several.right, single.right, 2)
         fuzzyCompare(several.bottom - several.top, single.bottom - single.top, 1)
@@ -75,9 +77,32 @@ TestCase {
         verify(changedPixels(first, grabImage(panel), picker) > 0, "The pair number must stay visible on long names")
     }
 
-    function test_keyboard_focus_is_visible() {
+    function test_keyboard_focus_is_visible_data() {
+        return [{tag: "native", nativeFrame: true}, {tag: "flat style without focus", nativeFrame: false}]
+    }
+
+    function test_keyboard_focus_is_visible(data) {
         show("AirPods Pro 2", ["Max"])
         const picker = findChild(panel, "pairPicker")
+        if (data.nativeFrame) {
+            checkFocus(picker)
+            return
+        }
+        // Some styles leave a flat combo box unchanged on focus.
+        const background = picker.background.opacity
+        const content = picker.contentItem.opacity
+        try {
+            picker.background.opacity = 0
+            picker.contentItem.opacity = 0
+            const before = checkFocus(picker)
+            compare(changedPixels(before, grabImage(panel), picker), 0)
+        } finally {
+            picker.background.opacity = background
+            picker.contentItem.opacity = content
+        }
+    }
+
+    function checkFocus(picker) {
         findChild(panel, "preferences").forceActiveFocus(Qt.TabFocusReason)
         waitForRendering(panel, 250)
         const before = grabImage(panel)
@@ -86,5 +111,9 @@ TestCase {
         waitForRendering(panel, 250)
         const changed = changedPixels(before, grabImage(panel), picker)
         verify(changed > picker.width, "The focus frame must stay visible, changed pixels " + changed)
+        findChild(panel, "preferences").forceActiveFocus(Qt.TabFocusReason)
+        waitForRendering(panel, 250)
+        verify(!picker.visualFocus)
+        return before
     }
 }
