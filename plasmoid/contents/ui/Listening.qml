@@ -97,7 +97,18 @@ ColumnLayout {
                 // Qt's default accessible toggle marks a second mode without sending it.
                 Accessible.onToggleAction: if (choice.visible && choice.enabled) choice.clicked()
                 PairPressGuard { api: root.api; button: choice }
+                // Disabling the focused button while the edit is pending resets Qt's focus reason.
+                property int keyboardReason: Qt.OtherFocusReason
                 onClicked: root.api.modeChoice.select(mode)
+                onVisualFocusChanged: {
+                    if (enabled) keyboardReason = visualFocus ? focusReason : Qt.OtherFocusReason
+                }
+                onFocusChanged: if (!focus) keyboardReason = Qt.OtherFocusReason
+                onEnabledChanged: {
+                    if (!enabled) return
+                    if (!activeFocus) keyboardReason = Qt.OtherFocusReason
+                    else if (keyboardReason !== Qt.OtherFocusReason) focusReason = keyboardReason
+                }
                 background: Rectangle {
                     radius: 8
                     color: choice.down ? Qt.alpha(K.Theme.highlightColor, 0.32)
