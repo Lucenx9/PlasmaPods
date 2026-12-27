@@ -280,4 +280,15 @@ call Set ss select demo-0
 call Wait s '' | python3 -c 'import json,sys
 s=json.load(sys.stdin)
 assert not s["savedControls"] and not s["history_enabled"] and not s["proximity"]'
+# Forgetting another pair must keep the latest HD choices, even after an opt-out.
+for key in hdMicKeepOn hdMicDefault hdMicDictation; do
+    call SetFor sss demo-0 "$key" 0
+    call SetFor sss demo-0 "$key" 1
+done
+call Set ss select demo-1
+call SetFor sss demo-1 forgetPair demo-1
+call Set ss select demo-0
+call Wait s '' | python3 -c 'import json,sys
+s=json.load(sys.stdin)
+assert s["hdMicKeepOn"] and s["hdMicDefault"] and s["hdMicDictation"], "Forgetting demo-1 reset HD choices on demo-0"'
 TEST

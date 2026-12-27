@@ -39,7 +39,17 @@ ColumnLayout {
     property bool optedOut: false
     readonly property bool remember: rememberChoice
         ?? (rememberedHD ? !forgetting && api.revision >= forgetRevision : api.revision > 0 && !optedOut)
-    onChoosingChanged: rememberChoice = null
+    // Older services cannot distinguish a saved opt-out from a new pair.
+    readonly property bool offerStandby: keepStereo && !rememberedHD
+        && api.state.hdMicOfferStandby === true && api.state.hdMicKeepOn === false
+    property bool standbyChoice: true
+    property bool advanced: false
+    onChoosingChanged: {
+        rememberChoice = null
+        // Reopening before Wait catches up must keep the submitted choice.
+        standbyChoice = keepOn.pending ? keepOn.enabledValue : true
+        advanced = false
+    }
     property bool forgetting: false
     property int forgetId: 0
     property int clearedThrough: 0
@@ -165,7 +175,8 @@ ColumnLayout {
                     checked: mic.enabledHD
                     onTriggered: {
                         checked = Qt.binding(() => mic.enabledHD)
-                        if (mic.enabledHD || mic.api.state.demo)
+                        // Older demos accept only the single-call command.
+                        if (mic.enabledHD || (mic.api.state.demo && mic.api.state.hdMicOfferStandby === undefined))
                             mic.api.send("hdMic", Number(!mic.enabledHD))
                         else
                             mic.choosing = !mic.choosing
@@ -184,13 +195,19 @@ ColumnLayout {
         text: mic.api.translate("Mute microphone")
     }
     SettingToggle {
+        id: keepOn
         api: mic.api
         setting: "hdMicKeepOn"
         available: mic.phase !== "" && mic.api.state.hdMicKeepOn !== undefined
-        visible: available && !mic.choosing && (mic.enabledHD || mic.api.state.hdMicKeepOn === true)
+        visible: available && (mic.enabledHD || mic.api.state.hdMicKeepOn === true)
         symbol: "chronometer"
         text: mic.api.translate("Keep the microphone on between recordings")
-        explanation: mic.api.translate("For these AirPods, HD keeps transmitting for 60 seconds and while playback continues. Audio is discarded while no app listens. Uses more battery.")
+        explanation: standby.explanation
+    }
+    component SetupButton: SettingsButton {
+        api: mic.api
+        Accessible.role: Accessible.Button
+        Accessible.onPressAction: if (visible && enabled) clicked()
     }
     ColumnLayout {
         visible: mic.choosing
@@ -216,18 +233,38 @@ ColumnLayout {
             objectName: "rememberHD"
             api: mic.api
             visible: !mic.singleCall
-            enabled: visible
+            enabled: visible && !keepOn.pending
             enabledValue: mic.remember
             text: mic.api.translate("Remember this choice when these AirPods reconnect")
             symbol: "view-refresh"
             onChange: value => mic.rememberChoice = value
+        }
+        Toggle {
+            id: standby
+            objectName: "standbyHD"
+            api: mic.api
+            visible: mic.offerStandby
+            enabled: visible && !keepOn.pending
+            enabledValue: mic.standbyChoice
+            symbol: keepOn.symbol
+            text: keepOn.text
+            explanation: mic.api.translate("For these AirPods, HD keeps transmitting for 60 seconds and while playback continues. Audio is discarded while no app listens. Uses more battery.")
+            onChange: value => mic.standbyChoice = value
+        }
+        SetupButton {
+            objectName: "advancedHD"
+            visible: defaultInput.available || dictation.available
+            flat: true
+            icon.name: mic.advanced ? "arrow-up" : "arrow-down"
+            title: mic.advanced ? mic.api.translate("Hide advanced options") : mic.api.translate("Advanced options")
+            onClicked: mic.advanced = !mic.advanced
         }
         SettingToggle {
             id: defaultInput
             api: mic.api
             setting: "hdMicDefault"
             available: mic.phase !== "" && !mic.enabledHD && mic.api.state.hdMicDefault !== undefined
-            visible: available
+            visible: available && mic.advanced
             symbol: "audio-input-microphone"
             text: mic.api.translate("Make HD the default input when enabled")
             explanation: mic.api.translate("Saved immediately for these AirPods. Apps using the system default may record from HD.")
@@ -237,32 +274,34 @@ ColumnLayout {
             api: mic.api
             setting: "hdMicDictation"
             available: mic.phase !== "" && !mic.enabledHD && mic.api.state.hdMicDictation !== undefined
-            visible: available
+            visible: available && mic.advanced
             symbol: "audio-input-microphone"
             text: mic.api.translate("Try dictation for Superwhisper")
             explanation: mic.api.translate("Experimental. Saved immediately for these AirPods. Dictation may include audio from just before recording. Uses regular HD if unavailable.")
         }
-        SettingsButton {
+        SetupButton {
+            id: enableHD
             objectName: "enableHD"
-            api: mic.api
-            enabled: !defaultInput.sending && !dictation.sending
-            title: mic.api.translate("Enable HD")
-            Accessible.role: Accessible.Button
+            highlighted: true
+            enabled: !keepOn.pending && !defaultInput.sending && !dictation.sending
+            title: mic.api.translate("Enable HD microphone")
             Accessible.description: switching.text + " " + availability.text
-            Accessible.onPressAction: if (visible && enabled) clicked()
+                + (keepOn.enabledValue || (mic.offerStandby && mic.standbyChoice) ? " " + standby.explanation : "")
             target: String(mic.singleCall) + String(mic.keepStereo) + String(mic.remember) + String(defaultInput.enabledValue) + String(dictation.enabledValue)
+                + String(mic.offerStandby) + String(mic.standbyChoice) + String(keepOn.enabledValue)
             onClicked: mic.start()
         }
-        SettingsButton {
+        SetupButton {
             objectName: "cancelHD"
-            api: mic.api
             title: mic.api.translate("Cancel")
             onClicked: mic.choosing = false
         }
     }
     function start() {
-        if (!visible || !choosing || !phase || enabledHD || defaultInput.sending || dictation.sending) return
-        const mode = keepStereo ? 2 : 1
+        if (!visible || !choosing || !phase || enabledHD || !enableHD.enabled) return
+        const stereoWithStandby = 4, stereoWithoutStandby = 3
+        const mode = offerStandby ? (standbyChoice ? stereoWithStandby : stereoWithoutStandby) : (keepStereo ? 2 : 1)
+        const finishStandby = offerStandby ? keepOn.track(standbyChoice) : null
         const persist = remember
         choosing = false
         if (singleCall) {
@@ -272,6 +311,7 @@ ColumnLayout {
             const session = api.pickerSession
             pendingSaves++
             api.send("rememberHD", mode, (done, published) => {
+                if (finishStandby) finishStandby(done, published)
                 if (session !== api.pickerSession) return
                 // Compare with the opt-out before settling a later stop from Wait.
                 const older = published && forgetRevision !== Infinity
@@ -286,7 +326,7 @@ ColumnLayout {
                 forgetRevision = 0
             })
         } else {
-            forget("sessionHD", mode)
+            forget("sessionHD", mode, finishStandby)
         }
     }
     function endOptOut() {
@@ -301,13 +341,14 @@ ColumnLayout {
     }
     // Both Forget and a session-only start clear the saved mode. The chooser
     // can reopen before the service publishes that change.
-    function forget(command, value) {
+    function forget(command, value, finishStandby) {
         const id = ++forgetId
         observedSave = 0
         rememberChoice = null
         optedOut = true
         forgetting = true
         api.send(command, value, (done, published, error) => {
+            if (finishStandby) finishStandby(done, published)
             // A failed settings write still clears HD for this connection.
             const unsaved = error === "Could not save settings"
             const applied = done || unsaved

@@ -13,6 +13,8 @@ ColumnLayout {
     readonly property var profileNames: ["Music", "Work", "Travel", "Gaming"]
     readonly property var activeRule: rules.count ? rules.objectAt(slot - 1) : null
     readonly property var saved: activeRule?.profile?.settings
+    // Wait rebuilds every profile. Cancel a held press only if its slot or contents change.
+    readonly property string profileTarget: JSON.stringify([slot, activeRule?.profile])
 
     function loadRule(app = activeRule?.requestedApp ?? "") {
         rule.text = app
@@ -119,6 +121,7 @@ ColumnLayout {
         CommandButton {
             objectName: "saveProfile"
             api: root.api
+            target: root.profileTarget
             Layout.fillWidth: true
             enabled: root.api.modeConfirmed
             text: root.api.translate(root.saved ? "Replace" : "Save")
@@ -127,6 +130,7 @@ ColumnLayout {
         CommandButton {
             objectName: "applyProfile"
             api: root.api
+            target: root.profileTarget
             Layout.fillWidth: true
             enabled: !!root.saved && !!root.api.state.device?.settings?.mode && !root.api.modePending
                 && (root.api.state.modes ?? []).includes(root.saved.mode)
@@ -142,7 +146,7 @@ ColumnLayout {
             QQC.ToolTip.text: Accessible.name
             QQC.ToolTip.delay: K.Units.toolTipDelay
             QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus) && QQC.ToolTip.text.length > 0
-            PairPressGuard { api: root.api; button: deleteProfile }
+            PairPressGuard { api: root.api; button: deleteProfile; target: root.profileTarget }
             onClicked: root.submitRule("profileDelete", root.slot, {app: ""})
         }
     }
@@ -159,6 +163,7 @@ ColumnLayout {
     SettingsButton {
         objectName: "detectApp"
         api: root.api
+        target: root.profileTarget
         title: root.api.translate("Assign the playing app")
         icon.name: "audio-volume-high"
         enabled: !!root.saved
@@ -185,6 +190,7 @@ ColumnLayout {
             id: saveRule
             objectName: "saveRule"
             api: root.api
+            target: root.profileTarget
             Layout.fillWidth: true
             text: root.api.translate("Save rule")
             enabled: !!root.saved && !!rule.appId && root.activeRule?.requestedApp !== rule.appId
@@ -194,6 +200,7 @@ ColumnLayout {
             Layout.fillWidth: true
             objectName: "removeRule"
             api: root.api
+            target: root.profileTarget
             enabled: !!root.activeRule?.requestedApp
             text: root.api.translate("Remove rule")
             onClicked: root.saveApp(true)

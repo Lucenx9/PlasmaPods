@@ -19,7 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The HD microphone now has one **Enable HD** button. PlasmaPods tries to keep stereo when possible and respects previously saved headset switching preferences ([#454](https://github.com/Lucenx9/PlasmaPods/pull/454)).
+- First HD setup suggests keeping the microphone on for 60 seconds between recordings and while playback continues. Default input and Superwhisper dictation are under **Advanced options** ([#482](https://github.com/Lucenx9/PlasmaPods/pull/482)).
+- The HD microphone now has one **Enable HD microphone** button. PlasmaPods tries to keep stereo when possible and respects previously saved headset switching preferences ([#454](https://github.com/Lucenx9/PlasmaPods/pull/454)).
 - The HD microphone raises quiet speech by 14 dB and limits louder peaks to leave room for resampling ([#446](https://github.com/Lucenx9/PlasmaPods/pull/446)).
 - If you opt in to Superwhisper dictation, PlasmaPods looks up the service and selects the Opus codec when you enable HD so the first recording can start sooner ([#461](https://github.com/Lucenx9/PlasmaPods/pull/461), [#470](https://github.com/Lucenx9/PlasmaPods/pull/470)).
 - The HD microphone input carries the name of your AirPods, for example “AirPods Pro (PlasmaPods HD)”. If you make it the default input in Plasma’s sound settings, WirePlumber can make it the default again each time it returns ([#442](https://github.com/Lucenx9/PlasmaPods/pull/442)).
@@ -29,12 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Regular HD keeps more speech in reserve so a late Bluetooth packet is less likely to interrupt a long call ([#476](https://github.com/Lucenx9/PlasmaPods/pull/476)).
 - Fixed a Bluetooth discovery error that prevented AirPods Pro 3 from using Opus for Superwhisper dictation ([#475](https://github.com/Lucenx9/PlasmaPods/pull/475)).
 - With 4,096-frame PipeWire cycles, regular HD leaves enough audio in reserve for late Bluetooth packets without dropping the next words ([#471](https://github.com/Lucenx9/PlasmaPods/pull/471)).
 - The HD microphone no longer inserts brief gaps in speech when PipeWire requests 4,096 frames at 44.1 kHz and enough audio is ready ([#463](https://github.com/Lucenx9/PlasmaPods/pull/463)).
 - If HD starts while you are pressing its menu item, releasing it no longer turns HD off and forgets the saved choice ([#455](https://github.com/Lucenx9/PlasmaPods/pull/455)).
+- Applying a profile that matches the current listening mode now clears the warning about an earlier mode change ([#480](https://github.com/Lucenx9/PlasmaPods/pull/480)).
+- If a listening profile or its app rule changes while you hold a button, releasing it no longer acts on the changed profile ([#481](https://github.com/Lucenx9/PlasmaPods/pull/481)).
 - During an HD call, PlasmaPods starts recovery after one second without an audio packet ([#460](https://github.com/Lucenx9/PlasmaPods/pull/460)).
 - The HD microphone stays connected through up to eight consecutive damaged AAC blocks (60 ms) during a call ([#453](https://github.com/Lucenx9/PlasmaPods/pull/453), [#460](https://github.com/Lucenx9/PlasmaPods/pull/460)).
+- In the demo, forgetting a pair now keeps the HD microphone options you turned back on for another pair ([#477](https://github.com/Lucenx9/PlasmaPods/pull/477)).
 - If PlasmaPods cannot save your choice to forget automatic HD, the widget keeps Remember off for the current connection even when a status update arrives late ([#458](https://github.com/Lucenx9/PlasmaPods/pull/458)).
 - Reopening the HD microphone no longer plays audio left in the Bluetooth socket by the previous recording ([#452](https://github.com/Lucenx9/PlasmaPods/pull/452)).
 - If the dictation buffer fills at startup, the app now receives the newest speech instead of older audio from before it opened the input ([#465](https://github.com/Lucenx9/PlasmaPods/pull/465)).
