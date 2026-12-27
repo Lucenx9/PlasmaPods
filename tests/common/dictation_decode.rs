@@ -35,6 +35,67 @@ fn dictation_conceals_one_damaged_frame_and_resumes() -> Result<()> {
 }
 
 #[test]
+fn dictation_fades_into_and_out_of_concealed_frames() -> Result<()> {
+    const FRAME: usize = 1280; // 20 ms at 64 kHz
+    // Four good frames, then these. Returns the sound from the fifth on.
+    let record = |frames: &[(u16, &[u8])]| {
+        let mut voice = Voice::default();
+        let mut pcm = Vec::new();
+        for (seq, data) in [0, 1, 2, 3].map(|seq| (seq, TONE)).iter().chain(frames) {
+            voice.accept(&audio(*seq, 1, data), 0, |block| {
+                let samples = block.as_chunks::<2>().0.iter();
+                pcm.extend(samples.map(|bytes| i16::from_le_bytes(*bytes)));
+            })?;
+        }
+        Ok::<_, anyhow::Error>(pcm.split_off(4 * FRAME))
+    };
+    let steady = record(&[(4, TONE), (5, TONE), (6, TONE)])?;
+    for (name, frames) in [
+        ("damaged", [(4, &[0xff][..]), (5, TONE), (6, TONE)]),
+        ("missing", [(5, TONE), (6, TONE), (7, TONE)]),
+    ] {
+        let pcm = record(&frames)?;
+        assert_ne!(pcm[64], 0, "{name}: cut off within a millisecond");
+        assert!(pcm[128..FRAME].iter().all(|&s| s == 0), "{name}: too long");
+        // The tone is at its loudest about 0.4 ms into a frame.
+        let (back, full) = (pcm[FRAME + 24], steady[FRAME + 24]);
+        assert!(
+            back.unsigned_abs() < full.unsigned_abs() / 3,
+            "{name}: {back} of {full}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_fades_a_word_only_once_after_an_underrun() -> Result<()> {
+    let (mic, _packets) = armed();
+    let (service, _peer) = Service::simulated()?;
+    let damaged = [vec![0x1b, 33, 1], audio(6, 1, &[0xff])].concat();
+    for (name, late) in [("damaged", damaged), ("missing", packet(7, 1))] {
+        let mut capture = Capture::new("Test".into(), None, &mic);
+        capture.reader.0 -= Duration::from_secs(1);
+        let mut speech = Speech::new(&capture);
+        // Six frames fill 16 blocks exactly, so nothing is left to interpolate.
+        for seq in 0..6 {
+            speech.push(&packet(seq, 1), &service, 0)?;
+        }
+        let now = Instant::now();
+        while speech.playout.pending() {
+            speech.playout.next(0, now).context("Missing voice")?;
+        }
+        let faded = speech.playout.next(0, now + CADENCE * 5);
+        assert!(faded.context("Missing silence")?.iter().any(|&b| b != 0));
+        speech.push(&late, &service, 0)?;
+        for _ in 0..2 {
+            let block = speech.playout.next(0, now).context("Missing block")?;
+            assert!(block.iter().all(|&b| b == 0), "{name}: faded twice");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn hd_diagnostics_keep_opus_errors_across_mute_and_ignore_duplicates() -> Result<()> {
     let mut voice = Voice::default();
     let stats = voice.stats.clone();
