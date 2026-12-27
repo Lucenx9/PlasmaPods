@@ -62,24 +62,16 @@ impl Input {
         self.padding.swap(0, Ordering::Relaxed)
     }
 
-    fn read(&self, pcm: &mut [u8], padded: &Cell<bool>) -> bool {
+    // `last` is the last voice sample handed over, or None after silence.
+    fn read(&self, pcm: &mut [u8], last: &Cell<Option<i16>>) -> bool {
         let n = match rustix::io::read(&self.reader, &mut *pcm) {
             Ok(n) => n,
             Err(rustix::io::Errno::AGAIN | rustix::io::Errno::INTR) => 0,
             Err(_) => return false,
         };
         // Only this loop knows where the callback inserted silence.
-        // Fade in place without keeping any samples across recordings.
-        let missing = pcm.len() - n;
-        let short = missing != 0;
-        let samples = pcm[..n].as_chunks_mut::<2>().0;
-        if padded.replace(short) {
-            fade(samples.iter_mut());
-        }
-        if short {
-            self.padding.fetch_add(missing, Ordering::Relaxed);
-            fade(samples.iter_mut().rev());
-        }
+        self.padding.fetch_add(pcm.len() - n, Ordering::Relaxed);
+        last.set(fade_edges(pcm, n, last.get()));
         true
     }
 
@@ -88,6 +80,30 @@ impl Input {
     pub fn opened(&self) {
         self.opened.fetch_add(1, Ordering::Release);
     }
+}
+
+// Fade where the first `n` bytes of voice meet silence. Returns the last
+// sample, or None after silence.
+fn fade_edges(pcm: &mut [u8], n: usize, last: Option<i16>) -> Option<i16> {
+    let pcm = pcm.as_chunks_mut::<2>().0;
+    let (voice, silence) = pcm.split_at_mut(n / 2);
+    let padded = !silence.is_empty();
+    // Hold the last sample while too little voice is left for a whole fade.
+    let hold = super::playout::FADE.saturating_sub(voice.len());
+    let hold = hold.min(silence.len());
+    match last {
+        None if hold > 0 => voice.fill([0; 2]),
+        None => fade(voice.iter_mut()),
+        Some(_) => {}
+    }
+    let end = voice.last().map(|bytes| i16::from_le_bytes(*bytes));
+    let end = end.or(last);
+    if !padded {
+        return end;
+    }
+    silence[..hold].fill(end.unwrap_or(0).to_le_bytes());
+    fade(pcm[..n / 2 + hold].iter_mut().rev());
+    None
 }
 
 fn fade<'a>(samples: impl ExactSizeIterator<Item = &'a mut [u8; 2]>) {
@@ -103,7 +119,7 @@ struct Callbacks {
     stream: Cell<Handle>,
     states: Cell<Option<mpsc::Sender<State>>>,
     recording: Cell<u64>,
-    padded: Cell<bool>,
+    last: Cell<Option<i16>>,
     input: Option<Arc<Input>>,
 }
 
@@ -126,7 +142,7 @@ impl Callbacks {
         if input.opened.load(Ordering::Acquire) != self.recording.get() {
             return true;
         }
-        input.read(pcm, &self.padded)
+        input.read(pcm, &self.last)
     }
 }
 
@@ -159,7 +175,7 @@ unsafe extern "C" fn state_changed(data: Handle, old: i32, new: i32, _: abi::Tex
                     callbacks.notify(State::Failed);
                     return;
                 }
-                callbacks.padded.set(false);
+                callbacks.last.set(Some(0));
                 input.requested.store(0, Ordering::Relaxed);
                 input.take_padding();
             }
@@ -320,7 +336,7 @@ impl Stream {
                 stream: Cell::new(ptr::null_mut()),
                 states: Cell::new(Some(tx)),
                 recording: Cell::new(0),
-                padded: Cell::new(false),
+                last: Cell::new(Some(0)),
                 input,
             }));
             let owner = Self {
@@ -395,6 +411,7 @@ mod tests {
                 let now = start + Duration::from_millis(ms);
                 audio.push(&[1; BLOCK], 0, now);
                 audio.next(0, now + Duration::from_millis(90)).unwrap();
+                after_padding(&audio);
                 audio.next(0, now + Duration::from_millis(145)).unwrap();
                 assert_eq!(count(), u64::from(ms > 0));
             }
@@ -455,14 +472,16 @@ mod tests {
         capture.opened();
         let start = capture.reader.0;
         let mut audio = Playout::new(start).with_capture(&capture);
-        let padded = Cell::new(false);
+        let padded = Cell::new(Some(0));
         // Initial padding is not a gap in speech.
         let initial = audio.next(0, start).unwrap();
         output.write_all(&initial).await?;
         assert!(input.read(&mut [0; 2732], &padded));
         audio.push(&[1; BLOCK], 0, start);
-        audio.next(0, start + Duration::from_millis(90)).unwrap();
+        let voice = audio.next(0, start + Duration::from_millis(90)).unwrap();
         assert_eq!(mic.stats.padded_samples.load(Ordering::Relaxed), 0);
+        output.write_all(&voice).await?;
+        assert!(input.read(&mut [0; 2732], &padded));
         // The worker supplies one block. The callback pads only the rest.
         let silence = audio.next(0, start + Duration::from_millis(110)).unwrap();
         assert_eq!(silence.len(), BLOCK);
@@ -479,7 +498,10 @@ mod tests {
         };
         audio.push_decoded((&[1; BLOCK], tag), 0, start + Duration::from_millis(150));
         audio.next(0, start + Duration::from_millis(240)).unwrap();
-        assert_eq!(mic.stats.padded_samples.load(Ordering::Relaxed), 1366 + 768);
+        assert_eq!(
+            mic.stats.padded_samples.load(Ordering::Relaxed),
+            886 + 1366 + 768
+        );
         assert_eq!(mic.stats.rebufferings.load(Ordering::Relaxed), 1);
         Ok(())
     }
@@ -502,7 +524,7 @@ mod tests {
 
         output.write_all(&[1; BLOCK]).await?;
         let mut cycle = vec![0; BLOCK + padding];
-        assert!(input.read(&mut cycle, &Cell::new(false)));
+        assert!(input.read(&mut cycle, &Cell::new(Some(0))));
         let now = start + Duration::from_millis(90);
         for _ in 0..8 {
             let tag = Tag {
@@ -556,7 +578,7 @@ mod tests {
             }
         }
         // The third packet is lost. Each graph read pads the initial silence.
-        let padded = Cell::new(false);
+        let padded = Cell::new(Some(0));
         for ms in [35, 56, 77] {
             let silence = audio.next(0, start + Duration::from_millis(ms)).unwrap();
             output.write_all(&silence).await?;
@@ -689,6 +711,12 @@ mod tests {
         Ok((audio, waiting))
     }
 
+    // The callback just filled the end of a read with silence.
+    fn after_padding(audio: &Playout) {
+        let input = audio.input.as_ref().unwrap();
+        input.padding.store(546, Ordering::Relaxed);
+    }
+
     #[tokio::test]
     async fn graph_reads_survive_a_late_refill() -> Result<()> {
         // A 42 ms delay plus one missed 7.5 ms refill can span five
@@ -732,6 +760,7 @@ mod tests {
         audio.push(&[2; BLOCK], waiting, late);
         assert_eq!(audio.next(waiting, late).unwrap().last(), Some(&2));
         // Once the callback has padded a short read, never replay the tail.
+        after_padding(&audio);
         let silence = audio.next(0, late + Duration::from_millis(110)).unwrap();
         assert!(silence.iter().all(|&b| b == 0));
         Ok(())
@@ -744,6 +773,7 @@ mod tests {
             let (mut audio, _) = primed(request, start)?;
             while audio.next(0, start).is_some() {}
             // The pipe is already empty. Newly written silence needs no fade.
+            after_padding(&audio);
             let gap = start + Duration::from_millis(101);
             let mut waiting = refill(&mut audio, 0, gap, false);
             if request == 1366 {
@@ -793,11 +823,15 @@ mod tests {
             894,
             [(150, 12), (151, 0), (180, 4), (194, 0), (236, 0)],
         )?;
-        check(
-            11890,
-            588,
-            [(150, 12), (178, 0), (180, 4), (210, 4), (271, 0)],
-        )
+        // The voice can also have ended exactly on the last read.
+        for waiting in [588, 0] {
+            check(
+                11890,
+                waiting,
+                [(150, 12), (178, 0), (180, 4), (210, 4), (271, 0)],
+            )?;
+        }
+        Ok(())
     }
 
     #[tokio::test]
@@ -844,6 +878,7 @@ mod tests {
             audio.push(&[2; BLOCK], 1500, now);
         }
         assert!(audio.next(1500, now).is_none());
+        after_padding(&audio);
         let priming = audio.next(0, now).unwrap();
         assert!(priming.iter().all(|&b| b == 0), "voice resumed too soon");
         for _ in 0..6 {
@@ -917,6 +952,7 @@ mod tests {
         // 546 between the producer checking the pipe and writing a fade.
         let end = start + Duration::from_millis(91);
         assert!(audio.next(820, end).is_none(), "second fade queued");
+        after_padding(&audio);
         let silence = audio.next(0, end + Duration::from_millis(8)).unwrap();
         assert!(silence.iter().all(|&b| b == 0));
         Ok(())
@@ -926,7 +962,7 @@ mod tests {
     async fn a_short_read_fades_into_padding_and_back_into_voice() -> Result<()> {
         use tokio::io::AsyncWriteExt;
         let (mut output, input) = Input::pipe()?;
-        let padded = Cell::new(false);
+        let padded = Cell::new(Some(0));
         let voice = [20; BLOCK];
         output.write_all(&voice).await?;
         let mut cycle = [0; 10922];
@@ -957,7 +993,7 @@ mod tests {
     async fn an_empty_read_fades_the_next_short_buffer() -> Result<()> {
         use tokio::io::AsyncWriteExt;
         let (mut output, input) = Input::pipe()?;
-        let padded = Cell::new(false);
+        let padded = Cell::new(Some(0));
         let mut cycle = [0; 64];
         assert!(input.read(&mut cycle, &padded));
         output.write_all(&[20; 64]).await?;
@@ -968,7 +1004,101 @@ mod tests {
         cycle.fill(0);
         output.write_all(&[20; 2]).await?;
         assert!(input.read(&mut cycle, &padded));
-        assert_eq!(cycle, [0; 64]);
+        // One sample cannot hold a fade, so the silence after it does.
+        assert_eq!((&cycle[..2], &cycle[62..]), (&[20; 2][..], &[0; 2][..]));
+        Ok(())
+    }
+
+    // The pipe can run dry on a read boundary, or leave too few samples to fade.
+    #[tokio::test]
+    async fn voice_fades_when_little_or_nothing_is_left_for_a_short_read() -> Result<()> {
+        let level = 10_000i16;
+        // Samples per read, then left for the short one.
+        for (size, left) in [(1280, 0), (1280, 1), (1280, 20), (1280, 200), (171, 85)] {
+            let (output, input) = Input::pipe()?;
+            let edge = Cell::new(Some(0));
+            let voice = level.to_le_bytes().repeat(size + left);
+            assert_eq!(rustix::io::write(&output, &voice)?, voice.len());
+            let mut heard = vec![0; 6 * size];
+            for cycle in heard.chunks_mut(2 * size) {
+                assert!(input.read(cycle, &edge));
+            }
+            // A scrap of voice between two silences has no room for a fade.
+            assert_eq!(rustix::io::write(&output, &voice[..2 * left])?, 2 * left);
+            assert!(input.read(&mut heard[4 * size..], &edge));
+            // 10,000 amplitude units over the 127 steps in a 2 ms fade.
+            for pair in heard.as_chunks::<2>().0.windows(2) {
+                let [a, b] = [pair[0], pair[1]].map(i16::from_le_bytes);
+                assert!(a.abs_diff(b) <= 79, "{left}/{size}: jump from {a} to {b}");
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn only_the_callback_fades_voice_that_ended_on_a_read_boundary() -> Result<()> {
+        let start = Instant::now();
+        // Before and after the buffer starts priming again.
+        for ms in [91, 101] {
+            let (mut audio, _) = primed(2560, start)?;
+            while audio.next(0, start).is_some() {}
+            // The callback can pad and fade at any moment. Do not race it.
+            let now = start + Duration::from_millis(ms);
+            assert!(audio.next(0, now).is_none(), "{ms} ms");
+            after_padding(&audio);
+            let silence = audio.next(0, now).unwrap();
+            assert!(silence.iter().all(|&b| b == 0), "{ms} ms");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn padding_before_the_queued_voice_does_not_cancel_its_fade() -> Result<()> {
+        let start = Instant::now();
+        let (mut audio, _) = primed(1366, start)?;
+        while audio.next(0, start).is_some() {}
+        // The callback padded a read just before the worker wrote this voice.
+        after_padding(&audio);
+        let silence = audio.next(2496, start + Duration::from_millis(91));
+        assert_eq!(silence.unwrap()[..2], [1, 1]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_mute_undone_between_packets_joins_the_restarted_decoder() -> Result<()> {
+        use super::super::{Block, Tag};
+        let start = Instant::now();
+        let (mut audio, _) = primed(10922, start)?;
+        while audio.next(0, start).is_some() {}
+        audio.set_mute(1);
+        audio.set_mute(2);
+        let tag = Tag {
+            kind: Block::Decoded,
+            mute: 2,
+        };
+        // The decoder starts again from silence after a mute change.
+        assert!(audio.push_decoded((&[0; BLOCK], tag), 0, start));
+        assert_eq!(audio.next(0, start).unwrap()[..2], [1, 1]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_shorter_read_during_a_gap_still_fades_the_last_voice() -> Result<()> {
+        let start = Instant::now();
+        // Priming can need just one more sample to reach its target.
+        for waiting in [900, 1532, 1534] {
+            let (mut audio, _) = primed(5462, start)?;
+            while audio.next(0, start).is_some() {}
+            // The callback would fade a short read, but the next one is not short.
+            let gap = start + Duration::from_millis(101);
+            assert!(audio.next(waiting, gap).is_none());
+            let input = audio.input.as_ref().unwrap();
+            input.requested.store(342, Ordering::Relaxed);
+            let silence = audio.next(waiting, gap).unwrap();
+            assert_eq!(silence[..2], [1, 1], "{waiting} bytes left");
+            assert!(silence.len() >= 2 * super::super::playout::FADE);
+            assert_eq!(silence.last(), Some(&0));
+        }
         Ok(())
     }
 }
