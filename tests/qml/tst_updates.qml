@@ -63,6 +63,40 @@ TestCase {
         verify(!panel.preferences)
         verify(button.visualFocus)
     }
+    function test_check_while_service_unavailable() {
+        item("openUpdates").clicked()
+        const button = item("checkUpdates")
+        tryVerify(() => button.visible && button.enabled)
+        waitForRendering(panel, 250)
+        const original = bridge.state
+        bridge.resetWatch()
+        mouseClick(button)
+        compare(requests, ["UpdateStatus"])
+        verify(!button.enabled)
+        bridge.state = original
+        tryVerify(() => button.visible && button.enabled)
+        mouseClick(button)
+        compare(requests, ["UpdateStatus", "UpdateStatus", "CheckUpdates"])
+    }
+    function test_old_status_during_service_gap() {
+        info.update.automatic = true
+        item("openUpdates").clicked()
+        const previous = info
+        const original = bridge.state
+        const poll = item("updatePoll")
+        info = null
+        poll.triggered()
+        bridge.resetWatch()
+        verify(!poll.running)
+        statusReply({value: JSON.stringify(previous)})
+        verify(!poll.running)
+        verify(!item("checkUpdates").enabled)
+        info = {method: "system", version: "2.0.0"}
+        bridge.state = original
+        verify(!item("checkUpdates").visible)
+        verify(item("installedVersion").text.includes(info.version))
+    }
+
     function test_restart_between_status_reports_data() {
         return [{tag: "restart", revision: 1}, {tag: "downgrade"}, {tag: "checking", revision: 1, checking: true}]
     }

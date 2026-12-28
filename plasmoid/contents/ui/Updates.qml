@@ -13,7 +13,7 @@ ColumnLayout {
     property bool failed: false
     property bool retryingStatus: false
     readonly property bool serviceAvailable: !!api.state.status
-    onServiceAvailableChanged: if (visible && serviceAvailable) refresh()
+    onServiceAvailableChanged: if (visible) refresh()
     // A replacement service can answer Wait without a gap in availability.
     Connections {
         target: root.api
@@ -49,10 +49,14 @@ ColumnLayout {
         // A click on a stale Check button would invalidate this status request.
         if (!busy && !background) info = {}
         const id = ++requestId
+        // The updater can restart the service. Invalidate old replies but keep
+        // an ongoing check visible until the new service reports its status.
+        if (!serviceAvailable) {
+            retryingStatus = false
+            return
+        }
         api.call("UpdateStatus", [], reply => {
             if (id !== requestId) return
-            // The updater may restart the D-Bus service while the page is open.
-            if (reply.isError && busy && !serviceAvailable) return
             let next
             try {
                 next = JSON.parse(String(reply.value))
