@@ -113,6 +113,19 @@ TestCase {
         compare(findChild(chart, "historyLevel0").text, "72%")
     }
 
+    function test_pin_newest_reading_data() {
+        return [{tag: "pin"}, {tag: "release", release: true}]
+    }
+
+    function test_pin_newest_reading(data) {
+        const chart = open(samples.slice(0, 2))
+        const plot = findChild(chart, "historyPlot")
+        mouseClick(plot, plot.width - 1, 45)
+        if (data.release) mouseClick(plot, plot.width - 1, 45)
+        publish(samples)
+        compare(findChild(chart, "historyLevel0").text, data.release ? "72%" : "85%")
+    }
+
     function test_scrolling_cancels_touch_preview() {
         height = 400
         const chart = open(samples)
