@@ -9,6 +9,8 @@ QQC.AbstractButton {
     required property string symbol
     required property bool enabledValue
     property bool known: true
+    property bool fallback: api.isDefault(objectName)
+    readonly property bool asksChoice: !known || fallback
     property string explanation: ""
     signal change(bool value)
     Layout.fillWidth: true
@@ -28,10 +30,10 @@ QQC.AbstractButton {
         function onPickerSessionChanged() { options.close() }
     }
     onVisibleChanged: if (!visible) options.close()
-    // A press started on the old value would send the opposite of the choice.
-    PairPressGuard { api: root.api; button: root; target: String(root.enabledValue) }
+    // A press started on the old value or menu action would send the wrong choice.
+    PairPressGuard { api: root.api; button: root; target: root.asksChoice ? "menu" : String(root.enabledValue) }
     onClicked: {
-        if (known && !api.isDefault(objectName)) return change(!enabledValue)
+        if (!asksChoice) return change(!enabledValue)
         options.returnReason = focusReason
         options.open()
     }

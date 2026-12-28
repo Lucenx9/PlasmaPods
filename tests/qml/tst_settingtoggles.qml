@@ -1056,4 +1056,44 @@ TestCase {
         compare(commands[1], [data.pair, "proximity", "1"])
         verify(button.enabledValue)
     }
+
+    function test_reverse_from_widget_default_before_wait_data() {
+        return [
+            {tag: "in-flight enable", choice: 0, first: "1", second: "0"},
+            {tag: "waiting enable", choice: 0, first: "1", second: "0", reply: true},
+            {tag: "waiting disable", choice: 1, first: "0", second: "1", reply: true}
+        ]
+    }
+
+    function test_reverse_from_widget_default_before_wait(data) {
+        report({device: {settings: {}}})
+        const button = open("Audio", "one")
+        mouseClick(button)
+        const options = findChild(button, "toggleOptions")
+        tryCompare(options, "opened", true)
+        verify(waitForPolish(options.contentItem))
+        mouseClick(options.itemAt(data.choice))
+        tryCompare(options, "visible", false)
+        compare(commands, [["demo-0", "remember.one", data.first]])
+        if (data.reply) replies[0]({value: String(bridge.revision + 2)})
+        // Before Wait catches up, clicking again must reverse the choice instead of reopening the menu.
+        mouseClick(button)
+        verify(!options.visible)
+        compare(commands, [["demo-0", "remember.one", data.first],
+                           ["demo-0", "remember.one", data.second]])
+    }
+
+    function test_held_default_toggle_cancels_when_off_reading_arrives() {
+        report({device: {settings: {}}})
+        const button = open("Audio", "one")
+        verify(button.asksChoice && !button.enabledValue)
+        mousePress(button)
+        verify(button.pressed)
+        report({device: {settings: {one: 0}}})
+        mouseRelease(button)
+        compare(commands, [])
+        // A new click now enables the setting normally.
+        mouseClick(button)
+        compare(commands, [["demo-0", "remember.one", "1"]])
+    }
 }
