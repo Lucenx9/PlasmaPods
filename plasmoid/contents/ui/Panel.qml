@@ -12,7 +12,7 @@ Flickable {
     readonly property var state: api.state
     readonly property var device: state.device
     readonly property bool ready: api.ready
-    readonly property bool showOfflinePairs: ["offline","unavailable","multiple"].includes(state.status)
+    readonly property bool showOfflinePairs: ["offline","unavailable","multiple"].includes(state.status) && !!state.pairs?.length
     readonly property string title: state.name || "PlasmaPods"
     readonly property string sub: [
         state.demo ? "Demo" : "", placement(),
@@ -93,8 +93,8 @@ Flickable {
     ColumnLayout {
         id: content
         x: 16; y: 16
-        // Leave the desktop style's scrollbar clear of switches on the settings page.
-        width: panel.width - 32 - (panel.preferences ? Math.max(0, scrollBar.implicitWidth - 10) : 0)
+        // Leave the desktop style's scrollbar clear of the controls along the right edge.
+        width: panel.width - 32 - (panel.preferences || panel.showOfflinePairs ? Math.max(0, scrollBar.implicitWidth - 10) : 0)
         // Plasma's shared tray can allocate a taller page than the standalone popup.
         height: panel.ready && !panel.preferences ? Math.max(implicitHeight, panel.height - 32) : implicitHeight
         spacing: 9
@@ -395,12 +395,14 @@ Flickable {
             sourceComponent: StoreSetup { api: panel.api; controller: panel.store }
         }
         ColumnLayout {
+            objectName: "offlinePage"
             visible: !panel.ready && !panel.preferences && !onboarding.active
             enabled: visible
             Layout.fillWidth: true
-            Layout.topMargin: 35
-            spacing: 16
+            Layout.topMargin: panel.showOfflinePairs ? 0 : 35
+            spacing: panel.showOfflinePairs ? 10 : 16
             SymbolIcon {
+                visible: !panel.showOfflinePairs
                 symbol: Qt.resolvedUrl("../images/coppia.svg")
                 size: 64
                 color: K.Theme.textColor
@@ -409,16 +411,19 @@ Flickable {
             }
             QQC.Label {
                 objectName: "offlineTitle"
-                text: panel.title
+                text: panel.showOfflinePairs && panel.state.status !== "unavailable"
+                    ? panel.api.translate("AirPods disconnected") : panel.title
                 textFormat: Text.PlainText
                 font.bold: true
+                font.pointSize: K.Theme.defaultFont.pointSize * (panel.showOfflinePairs ? 1.15 : 1)
                 Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
+                horizontalAlignment: panel.showOfflinePairs ? Text.AlignLeft : Text.AlignHCenter
+                elide: Text.ElideMiddle
             }
             QQC.Label {
                 Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
+                visible: !panel.showOfflinePairs || panel.state.status === "unavailable"
+                horizontalAlignment: panel.showOfflinePairs ? Text.AlignLeft : Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: ({
                     starting:panel.api.translate("Starting…"), sync:panel.api.translate("Connecting to AirPods…"),
@@ -429,28 +434,17 @@ Flickable {
                     unavailable:panel.api.translate("AirPods controls unavailable. Retrying…")
                 })[panel.state.status] ?? panel.api.translate("Start the plasmapods user service.")
             }
-            NearbyReadings { api: panel.api }
-            PairPicker {
-                api: panel.api
-                objectName: "offlinePicker"
-                visible: panel.api.multiple && panel.showOfflinePairs
+            Loader {
+                active: !panel.showOfflinePairs && !panel.ready && Object.keys(panel.state.nearby ?? {}).length > 0
+                visible: active
                 Layout.fillWidth: true
+                sourceComponent: NearbyReadings { api: panel.api }
             }
-            Repeater {
-                model: panel.showOfflinePairs ?
-                       (panel.state.pairs ?? []).filter(pair => panel.state.nearby_ids?.includes(pair.id)) : []
-                SettingsButton {
-                    required property var modelData
-                    api: panel.api
-                    target: modelData.id
-                    icon.name: "network-bluetooth"
-                    title: panel.api.translate("Disable proximity")
-                    pairName: {
-                        const index = panel.state.pairs?.findIndex(pair => pair.id === modelData.id) ?? -1
-                        return panel.api.pairName(index)
-                    }
-                    onClicked: panel.api.send("forget", modelData.id)
-                }
+            OfflinePairs {
+                api: panel.api
+                visible: panel.showOfflinePairs
+                enabled: visible
+                Layout.fillWidth: true
             }
             CommandButton {
                 objectName: "reconnect"
@@ -460,23 +454,12 @@ Flickable {
                 Layout.fillWidth: true
                 Layout.minimumHeight: 34
                 icon.name: command === "connect" ? "network-connect" : "view-refresh"
-                visible: ["offline","unpaired","radio","unavailable"].includes(panel.state.status)
+                visible: !panel.showOfflinePairs && ["offline","unpaired","radio","unavailable"].includes(panel.state.status)
                 enabled: visible
                 text: command === "connect" ? panel.api.translate("Connect") : panel.api.translate("Retry")
                 onClicked: panel.api.send(command, 1)
             }
-            Repeater {
-                model: panel.showOfflinePairs ? (panel.state.pairs?.length ?? 0) : 0
-                ForgetPair {
-                    required property int index
-                    api: panel.api
-                    pairId: panel.state.pairs?.[index]?.id ?? ""
-                    pairName: panel.api.pairName(index)
-                    showName: panel.api.multiple
-                    visible: !!pairId && (!panel.api.current || panel.api.current === pairId)
-                    enabled: visible
-                }
-            }
+            K.Separator { visible: panel.showOfflinePairs; Layout.fillWidth: true }
             // Pair actions come first. Language and updates are app settings.
             LanguagePicker {
                 api: panel.api
@@ -492,6 +475,7 @@ Flickable {
                 enabled: visible
                 Layout.alignment: Qt.AlignHCenter
                 Layout.maximumWidth: implicitWidth
+                flat: panel.showOfflinePairs
                 title: panel.api.translate("About and updates")
                 icon.name: "system-software-update"
                 onClicked: {
