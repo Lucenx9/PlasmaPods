@@ -44,7 +44,9 @@ impl App<'_> {
         self.state.popup = prefs.popup;
         if !prefs.popup {
             self.state.connected_at = None;
-            self.pair_restore().connection_notice.abort_all();
+            let pair = self.pair_restore();
+            pair.unannounced = false;
+            pair.connection_notice.abort_all();
         }
         self.state.session.alerts = prefs.alerts;
         // Low battery alerts start over once they are turned on again.

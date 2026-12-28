@@ -302,6 +302,7 @@ Flickable {
                     enabled: visible
                     text: panel.api.conversation.label
                     known: panel.api.conversation.value !== undefined
+                    fallback: panel.api.conversation.fallback
                     enabledValue: !!panel.api.conversation.value
                     onChange: v => panel.api.conversation.select(Number(v))
                 }
@@ -324,7 +325,7 @@ Flickable {
                 enabled: available
                 QQC.ToolButton {
                     id: muteButton
-                    PairPressGuard { api: panel.api; button: muteButton; target: String(output.session) }
+                    PairPressGuard { api: panel.api; button: muteButton; target: output.session + ":" + mute.value }
                     objectName: "mute"
                     enabled: panel.state.muted != null
                     ChoiceDraft {

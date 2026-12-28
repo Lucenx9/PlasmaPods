@@ -49,6 +49,7 @@ impl App<'_> {
             pair.waiting.clear();
             pair.mode_unsent = false;
             pair.stem = false;
+            pair.unannounced = false;
             pair.trigger = Default::default();
         }
         if let Some(addr) = address {

@@ -117,7 +117,6 @@ pub async fn run(
         rx,
         bus,
         last_notice: None,
-        unannounced: false,
         preferred: None,
         restore: Restore::default(),
         prefs: Preferences::default(),
@@ -189,7 +188,6 @@ struct App<'a> {
     preferred: Option<String>,
     restore: Restore,
     last_notice: Option<(bluer::Address, Instant)>,
-    unannounced: bool,
 }
 impl App<'_> {
     fn reset(&mut self, status: &'static str) {
