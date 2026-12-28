@@ -18,10 +18,40 @@ async fn pause_on_removal(desktop: &mut Desktop) -> Result<(AirPods, Receiver<&'
     let airpods = desktop.airpods().await?;
     airpods.report(&worn(0)).await?;
     airpods.report(&worn(1)).await?;
-    assert_eq!(timeout(LIMIT, calls.recv()).await?, Some("Pause"));
-    pulse::music_stream(true)?;
     desktop.shows("/device/worn", json!(1)).await?;
+    assert_eq!(calls.try_recv().ok(), Some("Pause"));
+    pulse::music_stream(true)?;
     Ok((airpods, calls))
+}
+
+struct Frozen;
+#[zbus::interface(name = "org.mpris.MediaPlayer2")]
+impl Frozen {
+    #[zbus(property)]
+    async fn desktop_entry(&self) -> String {
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn unrelated_frozen_players_do_not_block_auto_pause() -> Result<()> {
+    run(auto_pause, async |desktop| {
+        let players = [Connection::system().await?, Connection::system().await?];
+        for (index, player) in players.iter().enumerate() {
+            player
+                .object_server()
+                .at("/org/mpris/MediaPlayer2", Frozen)
+                .await?;
+            player
+                .request_name(format!("org.mpris.MediaPlayer2.Frozen{index}"))
+                .await?;
+        }
+        let (airpods, mut calls) = pause_on_removal(desktop).await?;
+        airpods.report(&worn(0)).await?;
+        assert_eq!(timeout(LIMIT, calls.recv()).await?, Some("Play"));
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test]

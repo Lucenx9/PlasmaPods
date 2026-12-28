@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Auto Pause keeps working when several unrelated media players fail to respond ([#493](https://github.com/Lucenx9/PlasmaPods/pull/493)).
 - Long settings titles now wrap beside the microphone and Back buttons in narrow panels ([#491](https://github.com/Lucenx9/PlasmaPods/pull/491)).
 - The HD microphone fades the last voice before a gap even when the audio runs out exactly between two reads, and after a quick mute and unmute, instead of cutting it off with a possible click ([#492](https://github.com/Lucenx9/PlasmaPods/pull/492)).
 - The HD microphone reopens faster from standby, clears the previous recording’s tail and better tolerates delays that could cause brief gaps ([#490](https://github.com/Lucenx9/PlasmaPods/pull/490)).
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After you choose a noise control mode with the keyboard, the focus outline stays visible when the command finishes ([#487](https://github.com/Lucenx9/PlasmaPods/pull/487)).
 - Scrolling over the tone volume, output volume or ambient noise slider now moves the page without changing the setting ([#486](https://github.com/Lucenx9/PlasmaPods/pull/486)).
 - Changing how conversations affect playback closes the old volume menu and pauses percentage edits until the new mode is ready ([#485](https://github.com/Lucenx9/PlasmaPods/pull/485)).
+- The Updates page stops polling and ignores clicks on Check for updates while the service restarts ([#494](https://github.com/Lucenx9/PlasmaPods/pull/494)).
 - Switching or disconnecting AirPods no longer discards a change to the widget language or the battery percentage shown in the panel ([#484](https://github.com/Lucenx9/PlasmaPods/pull/484)).
 - Regular HD keeps more speech in reserve so a late Bluetooth packet is less likely to interrupt a long call ([#476](https://github.com/Lucenx9/PlasmaPods/pull/476)).
 - Fixed a Bluetooth discovery error that prevented AirPods Pro 3 from using Opus for Superwhisper dictation ([#475](https://github.com/Lucenx9/PlasmaPods/pull/475)).
