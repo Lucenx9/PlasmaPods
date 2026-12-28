@@ -117,16 +117,10 @@ async fn speech_in_hd_call() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn forgetting_another_pair_preserves_an_unsaved_hd_opt_out() -> Result<()> {
+fn fail_hd_opt_out(app: &mut App<'_>, store: &std::path::Path) -> Result<String> {
     use crate::microphone::Mode;
     use std::fs;
-    let Some(store) = control_saving::private_store().await? else {
-        return Ok(());
-    };
-    let (_daemon, bus) = private_bus().await;
-    let mut app = app(&bus);
-    let first = ready_pair(&mut app, Model::lookup("A3048").unwrap()).preference_key();
+    let first = ready_pair(app, Model::lookup("A3048").unwrap()).preference_key();
     app.state.demo = false;
     app.remember_hd(Some(Mode::Stereo))?;
     app.state.microphone.demo(true);
@@ -151,6 +145,25 @@ async fn forgetting_another_pair_preserves_an_unsaved_hd_opt_out() -> Result<()>
     assert!(!app.prefs.get(Some(&first)).hd_dictation);
     fs::remove_dir(&settings)?;
     fs::rename(backup, settings)?;
+    assert!(app.prefs.hd_opt_out_unsaved(&first));
+    Ok(first)
+}
+
+fn assert_hd_off(saved: &Preferences, pair: &str) {
+    let device = saved.get(Some(pair));
+    assert_eq!(device.remembered_hd, None);
+    assert_eq!(device.hd_keep_on, Some(false));
+    assert_eq!((device.hd_default, device.hd_dictation), (false, false));
+}
+
+#[tokio::test]
+async fn forgetting_another_pair_preserves_an_unsaved_hd_opt_out() -> Result<()> {
+    let Some(store) = control_saving::private_store().await? else {
+        return Ok(());
+    };
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let first = fail_hd_opt_out(&mut app, &store)?;
 
     let other = "00:11:22:33:44:55";
     app.state.pairs[0].id = other.into();
@@ -162,9 +175,32 @@ async fn forgetting_another_pair_preserves_an_unsaved_hd_opt_out() -> Result<()>
     assert_eq!(app.prefs.get(Some(&first)).remembered_hd, None);
     let saved = Preferences::load();
     saved.ensure_loaded()?;
-    assert_eq!(saved.get(Some(&first)).remembered_hd, None);
-    assert_eq!(saved.get(Some(&first)).hd_keep_on, Some(false));
-    assert!(!saved.get(Some(&first)).hd_default);
-    assert!(!saved.get(Some(&first)).hd_dictation);
+    assert_hd_off(&saved, &first);
+    Ok(())
+}
+
+#[tokio::test]
+async fn removing_proximity_keys_saves_outstanding_hd_opt_outs() -> Result<()> {
+    let Some(store) = control_saving::private_store().await? else {
+        return Ok(());
+    };
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let other = "00:11:22:33:44:55";
+    app.prefs.pending_key_removals.insert(other.into());
+    let first = fail_hd_opt_out(&mut app, &store)?;
+
+    // The file changes while KWallet is still removing the other pair's keys.
+    let mut disk = Preferences::load();
+    disk.language = 2;
+    disk.save()?;
+    app.prefs.removed_keys(&[other.into()])?;
+
+    let saved = Preferences::load();
+    saved.ensure_loaded()?;
+    assert!(saved.pending_key_removals.is_empty());
+    assert_eq!(saved.language, 2);
+    assert_hd_off(&saved, &first);
+    assert!(!app.prefs.hd_opt_out_unsaved(&first));
     Ok(())
 }
