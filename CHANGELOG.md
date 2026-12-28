@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- When disconnected, click a pair’s name to connect and use its three-dot menu to disable proximity or forget the pair ([#498](https://github.com/Lucenx9/PlasmaPods/pull/498)).
 - First HD setup suggests keeping the microphone on for 60 seconds between recordings and while playback continues. Default input and Superwhisper dictation are under **Advanced options** ([#482](https://github.com/Lucenx9/PlasmaPods/pull/482)).
 - The HD microphone now has one **Enable HD microphone** button. PlasmaPods tries to keep stereo when possible and respects previously saved headset switching preferences ([#454](https://github.com/Lucenx9/PlasmaPods/pull/454)).
 - The HD microphone raises quiet speech by 14 dB and limits louder peaks to leave room for resampling ([#446](https://github.com/Lucenx9/PlasmaPods/pull/446)).

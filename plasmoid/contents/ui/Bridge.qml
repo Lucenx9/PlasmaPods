@@ -15,12 +15,11 @@ QtObject {
     property string activeSession: ""
     signal revisionReset()
     onStateChanged: {
-        // An offline picker has no active pair, but its choices still belong to one service.
-        // A long poll can skip every snapshot between two ready sessions of the same pair.
         const next = state.revision ?? 0
         const reset = next < revision
-        const session = state.status === "ready"
-            ? (state.current ?? "") + "\0" + (state.sessionRevision ?? "") : ""
+        // Wait can skip a whole connection between two identical offline lists.
+        const pair = state.status === "ready" ? (state.current ?? "") + "\0" : ""
+        const session = pair + (state.sessionRevision ?? "")
         if (!state.status || reset) {
             latestCommands.clear()
             lastError = ""

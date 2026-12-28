@@ -37,14 +37,13 @@ TestCase {
         verify(label.color.r > 0.8, label.color.toString())
     }
 
-    function action(parent) {
-        if (parent instanceof QQC.Button && parent.visible && parent.text.startsWith(bridge.translate("Disable proximity")))
-            return parent
-        for (const child of parent.children) {
-            const found = action(child)
-            if (found) return found
-        }
-        return null
+    function row(index) { return findChild(panel, "offlinePair" + index) }
+    function openMenu(index) {
+        const button = findChild(row(index), "pairOptions")
+        button.Accessible.pressAction()
+        const menu = findChild(button, "pairMenu")
+        tryCompare(menu, "opened", true)
+        return menu
     }
     function test_disable_proximity_pair_data() {
         return [{tag:"first", ids:["one","two"], name:"Buds (1)", language:1},
@@ -58,26 +57,30 @@ TestCase {
         const pairs = [{id:"one",name}, {id:"three",name:"Solo"}, {id:"two",name}]
         bridge.state = {status:"multiple", language:data.language, pairs, nearby_ids:data.ids}
         waitForRendering(panel, 100)
-        const button = action(panel)
-        const expected = bridge.translate("Disable proximity") + " · " + data.name
+        const index = pairs.findIndex(pair => pair.id === data.ids[0])
+        const label = findChild(row(index), "pairName")
+        compare(label.text, data.name)
         if (data.tag === "long") {
-            button.font.pixelSize = 20
+            label.font.pixelSize = 20
             waitForRendering(panel, 100)
-            verify(button.text.endsWith(" (3)"))
-            verify(button.implicitWidth <= button.width)
-        } else {
-            compare(button.text.replace("\n", " · "), expected)
+            verify(label.truncated)
+            compare(label.elide, Text.ElideMiddle)
         }
-        compare(button.Accessible.name, expected)
-        button.clicked()
+        const menu = openMenu(index)
+        const button = menu.itemAt(0)
+        verify(button.visible && button.enabled)
+        compare(button.text, bridge.translate("Disable proximity"))
+        compare(button.Accessible.name, button.text + " · " + data.name)
+        button.Accessible.pressAction()
+        tryCompare(menu, "visible", false)
         compare(calls, [["forget", data.ids[0]]])
     }
 
     function cleanup() { calls = [] }
 
     function firstForgetAction() {
-        const button = findChild(findChild(panel, "offlinePicker").parent, "forgetPair")
-        return {button, dialog: findChild(button.parent, "confirmForget")}
+        const menu = openMenu(0)
+        return {button: menu.itemAt(1), dialog: findChild(row(0), "confirmForget")}
     }
 
     function test_forget_long_pair_name() {
@@ -85,14 +88,14 @@ TestCase {
         const name = "AirPods Pro ".repeat(8).trim()
         bridge.state = {status:"multiple", pairs:[{id:"one", name}, {id:"two", name}]}
         const {button, dialog} = firstForgetAction()
-        button.font.pixelSize = 32
+        const nameLabel = findChild(row(0), "pairName")
+        nameLabel.font.pixelSize = 32
         dialog.font.pixelSize = 32
         waitForRendering(panel, 100)
         compare(button.Accessible.name, bridge.translate("Forget pair…") + " · " + name + " (1)")
-        verify(button.text.endsWith(" (1)"))
-        const lines = button.text.split("\n")
-        verify(lines.length >= (bridge.italian ? 3 : 2))
-        verify(button.height >= lines.length * button.font.pixelSize)
+        verify(nameLabel.truncated)
+        compare(nameLabel.elide, Text.ElideMiddle)
+        verify(nameLabel.text.endsWith(" (1)"))
         mouseClick(button)
         tryCompare(dialog, "opened", true)
         try {
@@ -124,7 +127,7 @@ TestCase {
         const {button, dialog} = firstForgetAction()
         verify(button.visible)
         compare(button.Accessible.name, "Forget pair… · Buds (1)")
-        button.clicked()
+        button.Accessible.pressAction()
         tryCompare(dialog, "opened", true)
         bridge.state = {status:"multiple", language:1, pairs:[second, first]}
         tryCompare(dialog, "visible", false)
@@ -139,7 +142,7 @@ TestCase {
         const timestamps = []
         const collect = item => {
             if (item instanceof QQC.Label && item.visible) {
-                if (item.font.bold && item.text.startsWith("Buds")) titles.push(item)
+                if (item.text.startsWith("Buds")) titles.push(item)
                 if (item.text.startsWith(bridge.translate("Last BLE reading"))) timestamps.push(item)
             }
             for (const child of item.children) collect(child)
@@ -147,23 +150,30 @@ TestCase {
         collect(panel)
         compare(titles.map(label => label.text), ["Buds (1)", "Buds (2)"])
         compare(timestamps.length, 2)
-        for (const label of timestamps) label.font.pixelSize = 32
+        for (const label of timestamps) label.font.pointSize = 24
         waitForRendering(panel, 100)
-        for (const item of [...titles, ...timestamps, action(panel)])
+        for (const item of [...titles, ...timestamps, findChild(row(1), "pairOptions")])
             verify(item.mapToItem(panel, item.width, 0).x <= panel.width)
+    }
+
+    function test_reading_during_sync() {
+        const reading = {seenAt:Date.now(), levels:[50,60,70], charging:[]}
+        bridge.state = {status:"sync", pairs:[{id:"one",name:"Buds"}], nearby:{one:reading}}
+        tryVerify(() => !!findChild(panel, "bleLevel0")?.visible, 500)
+        compare(findChild(panel, "bleLevel0").text, "50%")
     }
 
     function test_name() {
         const name = "L&X " + "Pods".repeat(48)
         bridge.state = {status:"offline", pairs:[{id:"one", name}], nearby_ids:["one"]}
         waitForRendering(panel, 100)
-        const button = action(panel)
+        const button = findChild(row(0), "connectPair")
         verify(!!button)
         verify(button.mapToItem(panel, button.width, 0).x <= panel.width, button.width.toString())
         keyClick(Qt.Key_X, Qt.AltModifier)
         wait(150)
         compare(calls, [])
-        compare(button.Accessible.name, bridge.translate("Disable proximity") + " · " + name)
+        compare(button.Accessible.name, bridge.translate("Connect") + " · " + name)
         button.forceActiveFocus(Qt.TabFocusReason)
         tryCompare(button.QQC.ToolTip, "visible", true)
         compare(button.QQC.ToolTip.text, button.Accessible.name)
