@@ -474,6 +474,29 @@ fn discharge_tracks_fresh_readings_between_samples() {
 }
 
 #[test]
+fn discharge_uses_the_oldest_reading_still_in_the_last_hour() {
+    let mut device = Device::default();
+    let mut discharge = Discharge::default();
+    let seconds = std::time::Duration::from_secs;
+    // At 3601s only the second 90% Reading is still in the window.
+    for (time, level) in [
+        (0, 90),
+        (1, 90),
+        (901, 87),
+        (1801, 87),
+        (2701, 87),
+        (3601, 87),
+    ] {
+        assert!(device.receive(&[4, 0, 4, 0, 4, 0, 1, 4, 1, level, 2, 0]));
+        discharge.record(&device, seconds(time));
+    }
+    assert_eq!(discharge.estimate(0, seconds(3601)), Some((3, 1740)));
+    assert_eq!(discharge.next_expiry(seconds(3601)), Some(seconds(4502)));
+    discharge.record(&device, seconds(3602));
+    assert_eq!(discharge.estimate(0, seconds(3602)), None);
+}
+
+#[test]
 fn three_battery_readings_over_fifteen_minutes_give_an_estimate() {
     let seconds = std::time::Duration::from_secs;
     let end = 15 * 60;

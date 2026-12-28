@@ -2,6 +2,7 @@ use crate::Device;
 use std::time::Duration;
 
 const MAX_GAP: u64 = 15 * 60;
+const WINDOW: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Default)]
 pub struct Discharge([Trend; 2]);
@@ -21,7 +22,7 @@ impl Discharge {
             .iter()
             .filter_map(|trend| {
                 trend.estimate(now)?;
-                Some(trend.latest?.0 + Duration::from_secs(MAX_GAP + 1))
+                Some(trend.samples.back()?.0 + Duration::from_secs(MAX_GAP + 1))
             })
             .min()
     }
@@ -34,14 +35,12 @@ impl Discharge {
 
 #[derive(Default)]
 struct Trend {
-    latest: Option<(Duration, u8)>,
-    previous_at: Option<Duration>,
     samples: std::collections::VecDeque<(Duration, u8)>,
 }
 
 impl Trend {
     fn interval(&self, now: Duration, level: u8) -> Option<Duration> {
-        let (time, previous) = self.latest?;
+        let &(time, previous) = self.samples.back()?;
         if level > previous {
             return None;
         }
@@ -54,35 +53,29 @@ impl Trend {
             return;
         };
         match self.interval(now, level) {
-            Some(Duration::ZERO) => {}
-            Some(gap) if gap.as_secs() <= MAX_GAP => {
-                self.previous_at = self.latest.map(|(at, _)| at);
+            Some(Duration::ZERO) => {
+                self.samples.pop_back();
             }
-            _ => {
-                self.samples.clear();
-                self.previous_at = None;
-            }
+            Some(gap) if gap.as_secs() <= MAX_GAP => {}
+            _ => self.samples.clear(),
         }
-        // Throttle the history window, but check every Reading for gaps and increases.
-        self.latest = Some((now, level));
-        self.samples
-            .retain(|(time, _)| now - *time <= Duration::from_secs(3600));
-        if self
+        // Any distinct Reading can become the oldest one in the next window.
+        while self
             .samples
-            .back()
-            .is_none_or(|(time, _)| (now - *time).as_secs() >= 60)
+            .front()
+            .is_some_and(|(time, _)| now - *time > WINDOW)
         {
-            self.samples.push_back((now, level));
+            self.samples.pop_front();
         }
+        self.samples.push_back((now, level));
     }
 
     fn estimate(&self, now: Duration) -> Option<(u64, u64)> {
-        let (end, level) = self.latest?;
-        let &(start, initial) = self.samples.front()?;
-        // A third Reading can fall between minute samples.
-        if self.previous_at? <= start || now.checked_sub(end)?.as_secs() > MAX_GAP {
+        let &(end, level) = self.samples.back()?;
+        if self.samples.len() < 3 || now.checked_sub(end)?.as_secs() > MAX_GAP {
             return None;
         }
+        let &(start, initial) = self.samples.front()?;
         let elapsed = (end - start).as_secs();
         let drop = u64::from(initial - level);
         if elapsed < 900 || drop < 3 {
