@@ -35,6 +35,7 @@ impl Discharge {
 #[derive(Default)]
 struct Trend {
     latest: Option<(Duration, u8)>,
+    previous_at: Option<Duration>,
     samples: std::collections::VecDeque<(Duration, u8)>,
 }
 
@@ -52,8 +53,15 @@ impl Trend {
             *self = Self::default();
             return;
         };
-        if !matches!(self.interval(now, level), Some(gap) if gap.as_secs() <= MAX_GAP) {
-            self.samples.clear();
+        match self.interval(now, level) {
+            Some(Duration::ZERO) => {}
+            Some(gap) if gap.as_secs() <= MAX_GAP => {
+                self.previous_at = self.latest.map(|(at, _)| at);
+            }
+            _ => {
+                self.samples.clear();
+                self.previous_at = None;
+            }
         }
         // Throttle the history window, but check every Reading for gaps and increases.
         self.latest = Some((now, level));
@@ -70,10 +78,11 @@ impl Trend {
 
     fn estimate(&self, now: Duration) -> Option<(u64, u64)> {
         let (end, level) = self.latest?;
-        if self.samples.len() < 3 || now.checked_sub(end)?.as_secs() > MAX_GAP {
+        let &(start, initial) = self.samples.front()?;
+        // A third Reading can fall between minute samples.
+        if self.previous_at? <= start || now.checked_sub(end)?.as_secs() > MAX_GAP {
             return None;
         }
-        let &(start, initial) = self.samples.front()?;
         let elapsed = (end - start).as_secs();
         let drop = u64::from(initial - level);
         if elapsed < 900 || drop < 3 {

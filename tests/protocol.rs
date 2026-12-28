@@ -472,3 +472,40 @@ fn discharge_tracks_fresh_readings_between_samples() {
     discharge.record(&device, seconds(960));
     assert_eq!(discharge.estimate(0, seconds(960)), None);
 }
+
+#[test]
+fn three_battery_readings_over_fifteen_minutes_give_an_estimate() {
+    let seconds = std::time::Duration::from_secs;
+    let end = 15 * 60;
+    // Both buds lose five points. Only the left reports between the endpoints.
+    let both = |level| [4, 0, 4, 0, 4, 0, 2, 4, 1, level, 2, 0, 2, 1, level, 2, 0];
+    let left = [4, 0, 4, 0, 4, 0, 1, 4, 1, 82, 2, 0];
+    for middle in 1..end {
+        let mut device = Device::default();
+        let mut discharge = Discharge::default();
+        for (time, frame) in [(0, &both(85)[..]), (middle, &left), (end, &both(80))] {
+            assert!(device.receive(frame));
+            discharge.record(&device, seconds(time));
+        }
+        let estimates = [0, 1].map(|slot| discharge.estimate(slot, seconds(end)));
+        assert_eq!(estimates, [Some((20, 240)), None], "middle at {middle}s");
+        // A duplicate at the same instant cannot supply the missing Reading.
+        discharge.record(&device, seconds(end));
+        assert_eq!(discharge.estimate(1, seconds(end)), None);
+    }
+}
+
+#[test]
+fn fresh_readings_still_need_fifteen_minutes_and_a_three_point_drop() {
+    let seconds = std::time::Duration::from_secs;
+    // The third Reading falls one second or one percentage point short.
+    for third in [(899, 82), (900, 83)] {
+        let mut device = Device::default();
+        let mut discharge = Discharge::default();
+        for (time, level) in [(0, 85), (30, 84), third, (901, 82)] {
+            assert!(device.receive(&[4, 0, 4, 0, 4, 0, 1, 4, 1, level, 2, 0]));
+            discharge.record(&device, seconds(time));
+            assert_eq!(discharge.estimate(0, seconds(time)).is_some(), time == 901);
+        }
+    }
+}
