@@ -136,7 +136,7 @@ impl App<'_> {
             "select" => self.show_demo(req.text.as_deref()).await,
             "connect" => {
                 self.show_demo(req.target.as_deref()).await?;
-                self.unannounced = true;
+                self.pair_restore().unannounced = true;
                 Ok(())
             }
             _ if self.state.session.status != "ready" => anyhow::bail!("AirPods disconnected"),
