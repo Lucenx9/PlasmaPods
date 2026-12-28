@@ -287,6 +287,16 @@ impl Preferences {
 
     // Reloading the file must preserve HD opt-outs whose save failed.
     fn preserve_hd_opt_outs(&self, next: &mut Self) {
+        let defaults = next.defaults;
+        let pending = self
+            .pending_hd_opt_outs
+            .iter()
+            .chain(&self.pending_keep_off)
+            .chain(&self.pending_default_off)
+            .chain(&self.pending_dictation_off);
+        for id in pending {
+            next.devices.entry(id.clone()).or_insert(defaults);
+        }
         for (id, device) in &mut next.devices {
             if self.pending_hd_opt_outs.contains(id) {
                 device.remembered_hd = None;
