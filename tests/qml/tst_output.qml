@@ -292,6 +292,24 @@ TestCase {
         compare(commands.length, 0)
     }
 
+    function test_mute_press_cancels_when_mute_changes_externally_data() {
+        return [{tag: "mouse", mouse: true}, {tag: "keyboard"}]
+    }
+
+    function test_mute_press_cancels_when_mute_changes_externally(data) {
+        mute.forceActiveFocus(Qt.TabFocusReason)
+        if (data.mouse) mousePress(mute)
+        else keyPress(Qt.Key_Space)
+        verify(mute.pressed)
+        snapshot(11, 50, true)
+        if (data.mouse) mouseRelease(mute)
+        else keyRelease(Qt.Key_Space)
+        compare(commands.length, 0)
+        // A new click now unmutes normally.
+        mouseClick(mute)
+        compare(commands[0].args, ["demo-0", "mute", "0"])
+    }
+
     function test_held_arrow_data() {
         return [{tag: "switch"}, {tag: "reconnect"}, {tag: "restart"}, {tag: "refresh"}]
     }

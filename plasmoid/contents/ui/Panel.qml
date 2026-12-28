@@ -325,7 +325,7 @@ Flickable {
                 enabled: available
                 QQC.ToolButton {
                     id: muteButton
-                    PairPressGuard { api: panel.api; button: muteButton; target: String(output.session) }
+                    PairPressGuard { api: panel.api; button: muteButton; target: output.session + ":" + mute.value }
                     objectName: "mute"
                     enabled: panel.state.muted != null
                     ChoiceDraft {
