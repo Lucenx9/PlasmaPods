@@ -82,13 +82,17 @@ async fn record(
             .unwrap_or(Ok(false))?;
         let mut unworn = capture.unworn.clone();
         let mut speech = Speech::new(capture);
-        let retry = accepted
-            && tokio::select! {
+        let retry = if accepted {
+            tokio::select! {
                 biased;
-                _=unworn.changed()=>false,
-                result=speech.stream(output,events,&service)=>result.unwrap_or(false),
-            };
+                _=unworn.changed()=>Ok(false),
+                result=speech.stream(output,events,&service)=>result,
+            }
+        } else {
+            Ok(false)
+        };
         demand.send_replace(None);
+        let retry = retry?;
         events.send(ready).await?;
         if !retry {
             return Ok(speech.heard);
@@ -116,9 +120,12 @@ impl Speech {
         events: &Events,
         service: &Service,
     ) -> Result<bool> {
-        feed_silence(output, timeout(Duration::from_secs(1), service.begin()))
+        let started = feed_silence(output, timeout(Duration::from_secs(1), service.begin()))
             .await?
-            .inspect_err(|_| self.voice.stats.timeout(true))??;
+            .inspect_err(|_| self.voice.stats.timeout(true));
+        if !matches!(started, Ok(Ok(()))) {
+            return Ok(false);
+        }
         let mut admitted = Instant::now();
         let mut tick = tokio::time::interval(CADENCE);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
