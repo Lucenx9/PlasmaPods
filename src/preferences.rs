@@ -57,7 +57,7 @@ pub struct DevicePrefs {
     pub hd_default: bool,
     #[serde(default)]
     pub hd_dictation: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_microphone_side")]
     pub microphone_side: Option<u8>,
 }
 
@@ -190,6 +190,13 @@ impl Default for DevicePrefs {
 
 pub type Controls = BTreeMap<String, u8>;
 type RawControls = BTreeMap<String, serde_json::Value>;
+
+fn saved_microphone_side<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<u8>, D::Error> {
+    let side = serde_json::Value::deserialize(input)?.as_u64();
+    Ok(side.filter(|&side| side <= 2).map(|side| side as u8))
+}
 
 fn validated_controls(raw: RawControls) -> Controls {
     let mut settings = raw
@@ -693,6 +700,28 @@ mod tests {
         assert!(enabled.proximity && !enabled.auto_connect && !enabled.lid_popup);
         let other = prefs.get(Some("on"));
         assert!(other.proximity && other.auto_connect && other.lid_popup);
+    }
+
+    #[test]
+    fn invalid_microphone_sides_do_not_block_other_choices() -> Result<()> {
+        let mut prefs = Preferences::parse(
+            br#"{"pause":true,"popup":false,"language":2,"devices":{
+                "buds":{"pause":false,"popup":false,"microphone_side":256},
+                "unknown":{"pause":true,"popup":false,"microphone_side":3},
+                "text":{"pause":true,"popup":false,"microphone_side":"1"},
+                "other":{"pause":true,"popup":false,"microphone_side":0}
+            }}"#,
+        )?;
+        assert_eq!(prefs.language, 2);
+        assert!(!prefs.get(Some("buds")).pause);
+        for pair in ["buds", "unknown", "text"] {
+            assert_eq!(prefs.get(Some(pair)).microphone_side, None);
+        }
+        prefs.set_microphone_side("buds".into(), 2);
+        let prefs = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
+        assert_eq!(prefs.get(Some("buds")).microphone_side, Some(2));
+        assert_eq!(prefs.get(Some("other")).microphone_side, Some(0));
+        Ok(())
     }
 
     #[test]
