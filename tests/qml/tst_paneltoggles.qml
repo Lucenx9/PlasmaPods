@@ -325,4 +325,27 @@ TestCase {
         verify(button.enabledValue)
         compare(commands.length, 2)
     }
+
+    function test_reverse_conversation_from_widget_default_before_wait() {
+        report({device: {settings: {}}})
+        const button = findChild(panel, "conversation")
+        conversation.trigger()
+        compare(commands, [["demo-0", "remember.conversation", "1"]])
+        replies[0]({value: String(bridge.revision + 2)})
+        button.Accessible.toggleAction()
+        verify(!findChild(button, "toggleOptions").visible)
+        compare(commands, [["demo-0", "remember.conversation", "1"],
+                           ["demo-0", "remember.conversation", "0"]])
+    }
+
+    function test_held_default_conversation_cancels_when_off_reading_arrives() {
+        report({device: {settings: {}}})
+        const button = findChild(panel, "conversation")
+        verify(bridge.isDefault("conversation") && !button.enabledValue)
+        mousePress(button)
+        verify(button.pressed)
+        report({device: {settings: {conversation: 0}}})
+        mouseRelease(button)
+        compare(commands, [])
+    }
 }

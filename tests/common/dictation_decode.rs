@@ -874,3 +874,103 @@ async fn hd_diagnostics_count_only_expired_dictation_starts() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn dictation_propagates_pipewire_failure_instead_of_falling_back() -> Result<()> {
+    let pair: bluer::Address = "00:11:22:33:44:55".parse()?;
+
+    // Bug case: PipeWire closes while Speech::stream is running.
+    let (mut mic, _packets) = armed();
+    let mut capture = reusable_input(&mut mic);
+    capture.dictation = Some((pair, "dictation".into()));
+    let (service, peer) = Service::simulated()?;
+    let radio = Radio::default();
+    let (events, mut phases) = mpsc::channel(2);
+    let (mut input, reader) = super::super::Input::pipe()?;
+    let worker = async {
+        let result = handle_service(
+            &mut input,
+            (&events, Phase::Ready),
+            &mut capture,
+            Ok(Some(service)),
+        )
+        .await;
+        drop(events);
+        result
+    };
+    let session = async {
+        let mut seen = Vec::new();
+        while let Some(phase) = phases.recv().await {
+            seen.push(phase);
+            mic.advance(phase, &radio).await;
+        }
+        seen
+    };
+    let headset = async {
+        let mut command = [0u8; 32];
+        let n = peer.recv(&mut command).await?;
+        assert_eq!(&command[..n], &[82, 27, 1, 1, 0]);
+        // Close the PipeWire read end once Speech::stream is active, then send
+        // one frame so the next write hits the closed pipe.
+        drop(reader);
+        peer.send(&packet(0, 1)).await?;
+        Ok::<_, anyhow::Error>(())
+    };
+    let (result, seen, sent) = timeout(Duration::from_secs(3), async {
+        tokio::join!(worker, session, headset)
+    })
+    .await?;
+    sent?;
+    let error = result.expect_err("PipeWire failure was swallowed during dictation");
+    assert!(
+        error.to_string().contains("PipeWire input closed"),
+        "unexpected error: {error:#}"
+    );
+    assert!(
+        capture.dictation.is_some(),
+        "PipeWire failure disabled dictation"
+    );
+    assert_eq!(seen, vec![Phase::Starting, Phase::Active]);
+    assert!(capture.demand.as_ref().unwrap().borrow().is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_falls_back_when_doap_start_fails() -> Result<()> {
+    let pair: bluer::Address = "00:11:22:33:44:55".parse()?;
+    let (mut mic, _packets) = armed();
+    let mut capture = reusable_input(&mut mic);
+    capture.dictation = Some((pair, "dictation".into()));
+    let (service, peer) = Service::simulated()?;
+    drop(peer);
+    let radio = Radio::default();
+    let (events, mut phases) = mpsc::channel(2);
+    let (mut input, _reader) = recording_pipe()?;
+    let worker = async {
+        let result = handle_service(
+            &mut input,
+            (&events, Phase::Ready),
+            &mut capture,
+            Ok(Some(service)),
+        )
+        .await;
+        drop(events);
+        result
+    };
+    let session = async {
+        let mut seen = Vec::new();
+        while let Some(phase) = phases.recv().await {
+            seen.push(phase);
+            mic.advance(phase, &radio).await;
+        }
+        seen
+    };
+    let (result, seen) = timeout(Duration::from_secs(3), async {
+        tokio::join!(worker, session)
+    })
+    .await?;
+    result?;
+    assert!(capture.dictation.is_none());
+    assert_eq!(seen, vec![Phase::Starting, Phase::Ready]);
+    Ok(())
+}

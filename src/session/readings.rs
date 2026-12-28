@@ -107,8 +107,12 @@ impl App<'_> {
             let sent = link.send(crate::proximity::REQUEST).await;
             self.pair_restore().keys_failed = sent.is_err();
         }
-        if self.connection_notice_due(link.device.address()) {
-            self.unannounced = true;
+        self.note_connection(link.device.address());
+    }
+
+    fn note_connection(&mut self, address: bluer::Address) {
+        if self.connection_notice_due(address) {
+            self.pair_restore().unannounced = true;
         }
     }
 
@@ -116,7 +120,9 @@ impl App<'_> {
     /// settings can delay that by seconds. A widget that is missing or older than this field does
     /// not answer, and one that loads late ignores a connection older than a second.
     pub(super) fn announce_connection(&mut self) {
-        if self.state.session.status != "ready" || !std::mem::take(&mut self.unannounced) {
+        if self.state.session.status != "ready"
+            || !std::mem::take(&mut self.pair_restore().unannounced)
+        {
             return;
         }
         // The pair due for an announcement may have left before it went out.
@@ -185,7 +191,7 @@ mod tests {
         let (_daemon, bus) = private_bus().await;
         let mut app = app(&bus);
         ready_pair(&mut app, Model::lookup("A3048").unwrap());
-        app.unannounced = true;
+        app.pair_restore().unannounced = true;
         // Bluetooth can restart before the connection goes out.
         app.state.session.status = "radio";
         app.publish().unwrap();
@@ -204,10 +210,68 @@ mod tests {
 
         // The next pair can have the notification off.
         app.state.connected_at = None;
-        app.unannounced = true;
+        app.pair_restore().unannounced = true;
         app.state.popup = false;
         app.publish().unwrap();
         assert!(app.state.connected_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn unannounced_connection_does_not_leak_to_another_pair() -> anyhow::Result<()> {
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        let model = Model::lookup("A3048").unwrap();
+        let first = super::super::Pair::simulated(0, model);
+        let second = super::super::Pair::simulated(1, model);
+        let (addr_first, addr_second) = (bluer::Address([1; 6]), bluer::Address([2; 6]));
+        app.state.pairs = vec![first.clone(), second.clone()];
+
+        // Second pair connects, announces once, and settles.
+        app.state.current = Some(second.id.clone());
+        app.state.session.status = "ready";
+        app.note_connection(addr_second);
+        app.publish()?;
+        assert!(app.state.connected_at.is_some());
+
+        // First pair becomes ready and queues an announcement, then resets before publish.
+        app.reset("unavailable");
+        app.state.current = Some(first.id.clone());
+        app.state.session.status = "ready";
+        app.note_connection(addr_first);
+        app.reset("unavailable");
+        app.publish()?;
+        assert!(app.state.connected_at.is_none());
+
+        // Switching back to the already-noticed second pair must not trigger a new notice.
+        app.state.current = Some(second.id.clone());
+        app.state.session.status = "ready";
+        app.note_connection(addr_second);
+        app.publish()?;
+        assert!(
+            app.state.connected_at.is_none(),
+            "stale announcement leaked onto already-noticed pair"
+        );
+
+        // Retrying AACP on the first pair still delivers its one-time notice.
+        app.reset("unavailable");
+        app.state.current = Some(first.id.clone());
+        app.state.session.status = "ready";
+        app.note_connection(addr_first);
+        app.publish()?;
+        assert!(app.state.connected_at.is_some());
+
+        // A Bluetooth radio reset discards any unannounced notice.
+        app.reset("unavailable");
+        app.last_notice = None;
+        app.pair_restore().noticed = false;
+        app.note_connection(addr_first);
+        app.reset("radio");
+        app.state.pairs = vec![first.clone()];
+        app.state.current = Some(first.id.clone());
+        app.state.session.status = "ready";
+        app.publish()?;
+        assert!(app.state.connected_at.is_none());
+        Ok(())
     }
 
     #[tokio::test]
@@ -223,7 +287,7 @@ mod tests {
         let mut app = app(&bus);
         ready_pair(&mut app, Model::lookup("A3048").unwrap());
         app.state.demo = false;
-        app.unannounced = true;
+        app.pair_restore().unannounced = true;
         app.publish()?;
         assert!(app.state.connected_at.is_some());
 

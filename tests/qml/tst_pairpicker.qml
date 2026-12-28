@@ -228,4 +228,37 @@ TestCase {
         }
         compare(commands, [["one", "select", data.ids[1]]])
     }
+
+    function test_held_option_stays_with_its_session_data() {
+        return [
+            {tag: "same", commands: [["one", "select", "two"]]},
+            {tag: "switch", current: "three", commands: []},
+            {tag: "restart", revision: 1, commands: []},
+            {tag: "list", ids: ["one", "three", "two"], commands: []}
+        ]
+    }
+    function test_held_option_stays_with_its_session(data) {
+        commands = []
+        report(["one", "two", "three"], 90)
+        bridge.state = Object.assign({}, bridge.state, {revision: 50})
+        waitForRendering(picker, 150)
+        mouseClick(picker)
+        tryVerify(() => picker.popup.opened)
+        const content = picker.popup.contentItem
+        const list = content instanceof ListView ? content : content.contentItem
+        tryVerify(() => !!list.itemAtIndex(1))
+        const option = list.itemAtIndex(1)
+        const point = option.mapToItem(test, option.width / 2, option.height / 2)
+        mousePress(option)
+        verify(option.pressed)
+        if (data.ids) report(data.ids, 90)
+        else bridge.state = Object.assign({}, bridge.state, {
+            current: data.current ?? "one",
+            revision: data.revision ?? 51
+        })
+        if (!data.commands.length) tryCompare(picker.popup, "visible", false)
+        mouseRelease(test, point.x, point.y)
+        tryCompare(picker.popup, "visible", false)
+        compare(commands, data.commands)
+    }
 }
