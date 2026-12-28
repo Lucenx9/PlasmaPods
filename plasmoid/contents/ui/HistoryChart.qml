@@ -58,10 +58,10 @@ QQC.Control {
         select(value)
         value = selected
     }
-    function select(i) {
+    function select(i, followLatest = i >= maximumValue) {
         previewing = false
         const index = Math.max(0, i)
-        pin = index >= maximumValue ? null : {index, at: samples[index].at, levels: samples[index].levels}
+        pin = followLatest ? null : {index, at: samples[index].at, levels: samples[index].levels}
     }
     Connections {
         target: chart.api
@@ -245,7 +245,7 @@ QQC.Control {
                     onReleased: {
                         if (start < 0) return
                         const end = nearest()
-                        chart.select(end === start && end === chart.pinned ? chart.maximumValue : end)
+                        chart.select(end, end === start && end === chart.pinned)
                         start = -1
                     }
                 }
