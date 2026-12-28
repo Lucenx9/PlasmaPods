@@ -15,7 +15,27 @@ TestCase {
     }
     Pods.Charge { id: ring; api: bridge; device: bridge.state.device; slot: 2; width: 100 }
     Pods.Charge { id: compact; api: bridge; device: bridge.state.device; slot: 2; compact: true; y: 160; width: parent.width }
-    Pods.NearbyLevels { id: nearby; api: bridge; reading: bridge.state.device; y: 225; width: parent.width }
+    // The case and connection cards have 264 px for all three readings.
+    Pods.NearbyLevels { id: nearby; api: bridge; reading: bridge.state.device; y: 225; width: 264 }
+
+    function test_charging_keeps_nearby_percentages_in_place() {
+        const levels = [0, 90, 100]
+        function centers(charging) {
+            bridge.state = {device: {levels, charging}}
+            verify(waitForPolish(nearby.Window.window))
+            return levels.map((_, index) => {
+                const label = findChild(nearby, "bleLevel" + index)
+                return label.mapToItem(nearby, label.width / 2, 0).x
+            })
+        }
+
+        const resting = centers([])
+        for (const charging of [[false, true, false], [true, true, true], []]) {
+            const current = centers(charging)
+            for (let i = 0; i < levels.length; i++)
+                fuzzyCompare(current[i], resting[i], 1, levels[i] + "%")
+        }
+    }
 
     function test_indicators_data() {
         return [{tag: "ring", view: ring}, {tag: "compact", view: compact}, {tag: "nearby", view: nearby}]
