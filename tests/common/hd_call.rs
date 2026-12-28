@@ -180,6 +180,47 @@ async fn forgetting_another_pair_preserves_an_unsaved_hd_opt_out() -> Result<()>
 }
 
 #[tokio::test]
+async fn forgetting_another_pair_preserves_an_unsaved_standby_opt_out_for_a_new_pair() -> Result<()>
+{
+    use std::fs;
+    let Some(store) = control_saving::private_store().await? else {
+        return Ok(());
+    };
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let first = ready_pair(&mut app, Model::lookup("A3048").unwrap()).preference_key();
+    app.state.demo = false;
+    app.state.microphone.demo(true);
+    app.apply_preferences();
+
+    // Block the first write for this pair, which has no entry in the settings file yet.
+    let settings = store.join("preferences.json");
+    fs::create_dir_all(&settings)?;
+    assert!(app.keep_microphone_on(0).is_err());
+    assert_eq!(app.prefs.get(Some(&first)).hd_keep_on, Some(false));
+    assert!(!app.state.hd_offer_standby);
+    fs::remove_dir(&settings)?;
+
+    let other = "00:11:22:33:44:55";
+    app.state.pairs[0].id = other.into();
+    app.state.current = Some(other.into());
+    app.apply_preferences();
+    let mut forget = request("forgetPair", 0).0;
+    forget.text = Some(other.into());
+    app.erase_pair(&forget, None).await?;
+
+    let saved = Preferences::load();
+    saved.ensure_loaded()?;
+    assert_eq!(saved.get(Some(&first)).hd_keep_on, Some(false));
+    app.prefs = saved;
+    app.state.pairs[0].id = first.clone();
+    app.state.current = Some(first);
+    app.apply_preferences();
+    assert!(!app.state.hd_offer_standby);
+    Ok(())
+}
+
+#[tokio::test]
 async fn removing_proximity_keys_saves_outstanding_hd_opt_outs() -> Result<()> {
     let Some(store) = control_saving::private_store().await? else {
         return Ok(());
