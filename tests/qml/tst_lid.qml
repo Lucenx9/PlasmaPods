@@ -35,7 +35,7 @@ TestCase {
         try {
             bridge.send("popup", 0)
             tryVerify(() => !bridge.state.popup)
-            popup.dismiss()
+            compare(popup.visible, false)
             bridge.send("disconnect", 1)
             tryCompare(bridge, "ready", false)
             bridge.send("connect", 1)
@@ -53,6 +53,7 @@ TestCase {
             {tag: "new", shown: true},
             {tag: "headphones", shown: true, headphones: true},
             {tag: "old", age: 2000},
+            {tag: "turned off before Wait", popup: false},
             {tag: "widget just loaded", first: true},
             {tag: "older service", field: false},
             {tag: "not ready", status: "sync"}
@@ -67,7 +68,8 @@ TestCase {
         function report(connectedAt, levels, current = "one", session = 1, revision = 1) {
             bridge.state = {
                 status: connectedAt === null ? "offline" : data.status ?? "ready",
-                current, pairs, sessionRevision: session, revision, connectedAt: data.field === false ? undefined : connectedAt,
+                current, pairs, popup: data.popup, sessionRevision: session, revision,
+                connectedAt: data.field === false ? undefined : connectedAt,
                 device: {model, headphones: !!model && !!data.headphones, levels, charging: [false, false, false]}
             }
         }
