@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Battery history keeps showing the time left after an hour of use when the oldest valid readings were less than a minute apart ([#508](https://github.com/Lucenx9/PlasmaPods/pull/508)).
 - Battery history now counts readings less than a minute apart toward the three needed to estimate time left ([#505](https://github.com/Lucenx9/PlasmaPods/pull/505)).
 - A pending connection notice from an interrupted session no longer leaks onto another already-connected pair ([#504](https://github.com/Lucenx9/PlasmaPods/pull/504)).
 - Releasing a held pointer press on the AirPods picker after a pair switch or service restart closes its menu no longer selects the old pair ([#502](https://github.com/Lucenx9/PlasmaPods/pull/502)).
