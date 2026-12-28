@@ -43,13 +43,13 @@ PlasmaCore.Dialog {
     onStateChanged: {
         const last = previousState
         previousState = state
-        const ready = state.status === "ready"
+        const canShow = state.status === "ready" && state.popup !== false
         // A long poll can skip a disconnect or a restart between two ready sessions.
-        const same = ready && state.current === pairId && state.sessionRevision === last?.sessionRevision &&
+        const same = canShow && state.current === pairId && state.sessionRevision === last?.sessionRevision &&
             (state.revision ?? 0) >= (last?.revision ?? 0)
         if (connected && !same) dismiss()
         // A newly loaded widget leaves an earlier connection to the service's own notification.
-        if (!last?.status || !ready || !state.connectedAt || state.connectedAt === last.connectedAt) return
+        if (!last?.status || !canShow || !state.connectedAt || state.connectedAt === last.connectedAt) return
         const age = Date.now() - state.connectedAt
         if (age < 0 || age >= 1000) return
         reveal(state.current, true)

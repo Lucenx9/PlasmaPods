@@ -126,7 +126,10 @@ impl App<'_> {
         let at = crate::proximity::now_ms();
         self.state.connected_at = Some(at);
         if !self.state.demo {
-            tokio::spawn(unless_shown(at, audio::notify(self.state.language, None)));
+            let notice = audio::notify(self.state.language, None);
+            self.pair_restore()
+                .connection_notice
+                .spawn(unless_shown(at, notice));
         }
     }
 
@@ -205,6 +208,35 @@ mod tests {
         app.state.popup = false;
         app.publish().unwrap();
         assert!(app.state.connected_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn disabling_connection_notices_cancels_the_pending_notification() -> anyhow::Result<()> {
+        use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+
+        let Some((bus, _session)) = super::super::isolated_bluez().await? else {
+            return Ok(());
+        };
+        // The isolated service has only its temporary directory on PATH.
+        fs::write("notify-send", "#!/bin/sh\necho sent >> notices\n")?;
+        fs::set_permissions("notify-send", fs::Permissions::from_mode(0o700))?;
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        app.state.demo = false;
+        app.unannounced = true;
+        app.publish()?;
+        assert!(app.state.connected_at.is_some());
+
+        tokio::time::sleep(super::CARD_WAIT / 2).await;
+        app.preference("popup", 0)?;
+        app.publish()?;
+        tokio::time::sleep(super::CARD_WAIT).await;
+        assert!(
+            !Path::new("notices").exists(),
+            "sent a disabled connection notice"
+        );
+        assert!(app.state.connected_at.is_none());
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]

@@ -159,7 +159,7 @@ With **Connection Notification** on, a card shows the pair's name and battery le
 
 ![Connection cards for AirPods Pro 2 and AirPods Max with simulated battery levels](images/connection-card-en.png)
 
-The widget tells the service that it showed the card. Without that answer within 1.5 seconds, the service sends a desktop notification instead, for example if the widget is not in the panel or tray. The card is on screen like a volume change, so **Do Not Disturb** does not hide it. Turn off **Connection Notification** to hide both.
+The widget tells the service that it showed the card. Without that answer within 1.5 seconds, the service sends a desktop notification instead, for example if the widget is not in the panel or tray. The card is on screen like a volume change, so **Do Not Disturb** does not hide it. Turning off **Connection Notification** closes the card and cancels any desktop notification still waiting to go out for that pair.
 
 ## Forget a pair
 

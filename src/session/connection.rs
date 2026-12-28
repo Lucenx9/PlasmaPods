@@ -138,6 +138,8 @@ pub(super) struct PairRestore {
     /// Consent for stem presses is local. No Reading returns it after an AACP retry.
     pub(super) stem: bool,
     pub(super) noticed: bool,
+    /// Dropping the Bluetooth connection also cancels its pending desktop notification.
+    pub(super) connection_notice: tokio::task::JoinSet<()>,
     /// The app rule and the manual choice that overrides it. It is not a restore.
     pub(super) trigger: Trigger,
     /// The low battery notices already shown.

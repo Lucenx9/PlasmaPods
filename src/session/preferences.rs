@@ -8,12 +8,7 @@ impl App<'_> {
         self.state.resume = prefs.resume;
         self.state.duck = prefs.duck;
         self.state.history_enabled = prefs.history && self.state.current.is_some();
-        self.state.popup = prefs.popup;
-        self.state.session.alerts = prefs.alerts;
-        // Notices start over once they are turned on again.
-        if !prefs.alerts {
-            self.pair_restore().alerts = Default::default();
-        }
+        self.apply_notifications(&prefs);
         self.state.restore = prefs.preset.is_some();
         self.state.remembered_hd = prefs.remembered_hd;
         self.state.hd_offer_standby = prefs.hd_keep_on.is_none()
@@ -44,6 +39,20 @@ impl App<'_> {
             self.playback.cancel_resume()
         }
     }
+
+    fn apply_notifications(&mut self, prefs: &crate::preferences::DevicePrefs) {
+        self.state.popup = prefs.popup;
+        if !prefs.popup {
+            self.state.connected_at = None;
+            self.pair_restore().connection_notice.abort_all();
+        }
+        self.state.session.alerts = prefs.alerts;
+        // Low battery alerts start over once they are turned on again.
+        if !prefs.alerts {
+            self.pair_restore().alerts = Default::default();
+        }
+    }
+
     pub(super) fn record_battery(&mut self) -> Result<()> {
         if self.state.history_enabled {
             let key = self.preference_key().context("Device unavailable")?;

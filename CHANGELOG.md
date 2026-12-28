@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Turning off **Connection Notification** now closes the connection card and cancels any pending desktop notification for that pair ([#497](https://github.com/Lucenx9/PlasmaPods/pull/497)).
 - Clicking or tapping the newest battery reading now keeps it selected when another reading arrives. Select it again to follow new readings ([#496](https://github.com/Lucenx9/PlasmaPods/pull/496)).
 - Auto Pause keeps working when several unrelated media players fail to respond ([#493](https://github.com/Lucenx9/PlasmaPods/pull/493)).
 - Long settings titles now wrap beside the microphone and Back buttons in narrow panels ([#491](https://github.com/Lucenx9/PlasmaPods/pull/491)).
