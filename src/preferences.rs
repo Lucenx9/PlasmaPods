@@ -33,7 +33,7 @@ pub struct DevicePrefs {
     pub lid_popup: bool,
     #[serde(default)]
     pub pause_last: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_number")]
     pub duck_mode: u8,
     #[serde(default)]
     pub duck_resume: bool,
@@ -43,7 +43,7 @@ pub struct DevicePrefs {
     pub export_battery: bool,
     #[serde(default)]
     pub resume: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_number")]
     pub duck: u8,
     #[serde(default, deserialize_with = "Preset::saved")]
     pub preset: Option<Preset>,
@@ -191,6 +191,13 @@ impl Default for DevicePrefs {
 pub type Controls = BTreeMap<String, u8>;
 type RawControls = BTreeMap<String, serde_json::Value>;
 
+fn saved_number<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u8, D::Error> {
+    let value = serde_json::Value::deserialize(input)?;
+    // Let each field's validator reject MAX. Defaulting an invalid mode to zero
+    // here would turn a saved percentage into a volume cap.
+    Ok(u8::deserialize(value).unwrap_or(u8::MAX))
+}
+
 fn saved_microphone_side<'de, D: serde::Deserializer<'de>>(
     input: D,
 ) -> Result<Option<u8>, D::Error> {
@@ -234,7 +241,7 @@ pub struct Preferences {
     pending_dictation_off: BTreeSet<String>,
     #[serde(flatten)]
     pub defaults: DevicePrefs,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_number")]
     pub language: u8,
     #[serde(default)]
     pub indicator: bool,
@@ -700,6 +707,46 @@ mod tests {
         assert!(enabled.proximity && !enabled.auto_connect && !enabled.lid_popup);
         let other = prefs.get(Some("on"));
         assert!(other.proximity && other.auto_connect && other.lid_popup);
+    }
+
+    #[test]
+    fn invalid_saved_conversation_mode_cannot_enable_a_volume_cap() -> Result<()> {
+        let prefs = Preferences::parse(
+            br#"{"pause":true,"popup":false,"language":2,"devices":{
+                "buds":{"pause":true,"popup":false,"duck_mode":256,"duck":25,"duck_resume":true},
+                "other":{"pause":true,"popup":false,"duck_mode":1,"duck":50}
+            }}"#,
+        )?;
+        let buds = prefs.get(Some("buds"));
+        assert_eq!((buds.duck_mode, buds.duck, buds.duck_resume), (0, 0, false));
+        let other = prefs.get(Some("other"));
+        assert_eq!((other.duck_mode, other.duck), (1, 50));
+        assert_eq!(prefs.language, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_saved_volume_keeps_pause_and_resume() -> Result<()> {
+        let prefs = Preferences::parse(
+            br#"{"pause":true,"popup":false,"devices":{
+                "buds":{"pause":true,"popup":true,"duck_mode":2,"duck":-1,"duck_resume":true}
+            }}"#,
+        )?;
+        let buds = prefs.get(Some("buds"));
+        assert_eq!((buds.duck_mode, buds.duck, buds.duck_resume), (2, 0, true));
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_saved_language_can_be_replaced_without_losing_legacy_volume() -> Result<()> {
+        let mut prefs =
+            Preferences::parse(br#"{"pause":true,"popup":false,"language":"2","duck":25}"#)?;
+        assert_eq!(prefs.language, 0);
+        prefs.update(None, "language", 1)?;
+        let saved = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
+        assert_eq!(saved.language, 1);
+        assert_eq!(saved.get(Some("buds")).duck, 25);
+        Ok(())
     }
 
     #[test]
