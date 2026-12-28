@@ -65,6 +65,8 @@ Picker {
         required property int index
         required property var modelData
         width: picker.width
+        // A press held while the popup closes would still activate the option on release.
+        enabled: picker.popup.visible && !picker.closing
         highlighted: picker.highlightedIndex === index
         text: picker.api.pairName(index)
         Accessible.name: text

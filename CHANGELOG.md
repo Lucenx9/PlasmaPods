@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Releasing a held pointer press on the AirPods picker after a pair switch or service restart closes its menu no longer selects the old pair ([#502](https://github.com/Lucenx9/PlasmaPods/pull/502)).
 - Holding the panel mute button while output mute changes externally now cancels the press instead of undoing the external change ([#503](https://github.com/Lucenx9/PlasmaPods/pull/503)).
 - Hardware switches starting from a widget default now reverse immediately before the next status update arrives, and cancel a held press if an Off reading arrives mid-press ([#501](https://github.com/Lucenx9/PlasmaPods/pull/501)).
 - Superwhisper dictation now stops cleanly if the PipeWire input stalls or closes, instead of disabling dictation and falling back to regular HD ([#499](https://github.com/Lucenx9/PlasmaPods/pull/499)).
