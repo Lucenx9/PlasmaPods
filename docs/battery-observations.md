@@ -44,6 +44,8 @@ In **AirPods Settings → Battery history**, turn on **Save battery history** to
 
 Move the pointer over the chart or use the arrow keys to inspect a snapshot. Click or tap to keep it selected. Select it again or press **End** to return to the newest snapshot. Consumption and estimated time left always refer to the current Session.
 
+For each earbud, the estimate needs three fresh readings at distinct times spanning at least 15 minutes and a drop of at least three percentage points. Readings less than a minute apart count even when the chart has no separate snapshot for them.
+
 A missing level leaves a gap and shows **—**. A measured zero shows **0%**. The chart normally spaces snapshots by elapsed time. If the clock goes backwards or readings are more than 15 minutes apart, the chart breaks the lines there and spaces snapshots evenly in recording order. This display rule uses the same interval as [discharge estimates](../src/battery/discharge.rs). The snapshots contain no connection events.
 
 Compare the simulated readings [before](images/history-before-it.png) and [after](images/history-after-it.png) in the narrow widget.

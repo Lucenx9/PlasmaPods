@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Battery history now counts readings less than a minute apart toward the three needed to estimate time left ([#505](https://github.com/Lucenx9/PlasmaPods/pull/505)).
 - A pending connection notice from an interrupted session no longer leaks onto another already-connected pair ([#504](https://github.com/Lucenx9/PlasmaPods/pull/504)).
 - Releasing a held pointer press on the AirPods picker after a pair switch or service restart closes its menu no longer selects the old pair ([#502](https://github.com/Lucenx9/PlasmaPods/pull/502)).
 - Holding the panel mute button while output mute changes externally now cancels the press instead of undoing the external change ([#503](https://github.com/Lucenx9/PlasmaPods/pull/503)).
