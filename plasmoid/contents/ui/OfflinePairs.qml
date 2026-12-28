@@ -13,12 +13,17 @@ ColumnLayout {
     function connectPair(command, id) {
         const request = {id}
         pending = request
-        api.send(command, command === "select" ? id : 1, () => {
-            if (pending === request) pending = null
+        api.send(command, command === "select" ? id : 1, (ok, published) => {
+            if (pending !== request) return
+            // Wait can still be showing the list from before the connection.
+            pending = ok && published > api.revision ? {id, revision: published} : null
         })
     }
     Connections {
         target: list.api
+        function onRevisionChanged() {
+            if (list.pending?.revision && list.api.revision >= list.pending.revision) list.pending = null
+        }
         function onPickerSessionChanged() { list.pending = null }
         function onCurrentChanged() { list.pending = null }
     }

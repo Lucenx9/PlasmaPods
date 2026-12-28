@@ -17,7 +17,7 @@ TestCase {
         function call(method, args, callback) {
             test.commands.push([method, args])
             if (test.delayed) test.delayed.push(callback)
-            else callback({isError:false})
+            else callback({isError:false, value:"ok"})
         }
     }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
@@ -201,6 +201,54 @@ TestCase {
         verify(!dialog.visible)
         if (!data.restart && !data.reorder) tryVerify(() => more.visualFocus)
         compare(commands, data.forget ? [["Set", ["forgetPair", "two"]]] : [])
+    }
+
+    function test_menu_after_skipped_session() {
+        const pairs = [{id:"one",name:"Buds"}, {id:"two",name:"Pro"}]
+        bridge.state = {status:"multiple", pairs, nearby_ids:["one"], revision:42, sessionRevision:10}
+        const more = findChild(row(), "pairOptions")
+        more.Accessible.pressAction()
+        const menu = findChild(more, "pairMenu")
+        tryCompare(menu, "opened", true)
+        verify(waitForPolish(panel.Window.window))
+        const disable = menu.itemAt(0)
+        const point = disable.mapToItem(test, disable.width / 2, disable.height / 2)
+        mousePress(disable)
+        verify(disable.pressed)
+        // Wait skipped a connection and disconnection between identical lists.
+        bridge.state = Object.assign({}, bridge.state, {revision:45, sessionRevision:44})
+        mouseRelease(test, point.x, point.y)
+        compare(commands, [])
+        tryCompare(menu, "visible", false)
+    }
+
+    function test_connect_revision_data() {
+        return [{tag:"reply-first"}, {tag:"state-first", stateFirst:true}, {tag:"restart", restart:true}]
+    }
+    function test_connect_revision(data) {
+        delayed = []
+        const pairs = [{id:"one",name:"A"}, {id:"two",name:"B"}]
+        function reportRevision(revision) {
+            bridge.state = {status:"multiple", pairs, revision}
+        }
+        reportRevision(42)
+        const first = findChild(row(), "connectPair")
+        const second = findChild(row(1), "connectPair")
+        first.Accessible.pressAction()
+        if (data.stateFirst) reportRevision(44)
+        else delayed[0]({isError:false, value:"44"})
+        compare(findChild(first, "pairAction").text, bridge.translate("Connecting…"))
+        verify(!second.enabled)
+        if (data.stateFirst) delayed[0]({isError:false, value:"44"})
+        else {
+            reportRevision(43)
+            second.Accessible.pressAction()
+            compare(commands, [["Set", ["select","one"]]])
+            reportRevision(data.restart ? 1 : 45)
+        }
+        verify(second.enabled)
+        second.Accessible.pressAction()
+        compare(commands, [["Set", ["select","one"]], ["Set", ["select","two"]]])
     }
 
     function test_connect_retry_data() {
