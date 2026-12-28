@@ -7,7 +7,8 @@ ColumnLayout {
     required property Bridge api
     required property string pairId
     required property string pairName
-    property bool showName: false
+    property bool showButton: true
+    readonly property bool confirming: confirm.visible
     property int requestId: 0
     readonly property string removal: api.state.keyRemovals?.[pairId] ?? ""
     Timer { id: success; interval: 5000 }
@@ -27,18 +28,19 @@ ColumnLayout {
         function onPickerSessionChanged() { view.reset() }
     }
 
+    function ask() {
+        confirm.targetPair = pairId
+        confirm.open()
+    }
     SettingsButton {
+        visible: view.showButton
         objectName: "forgetPair"
         api: view.api
         target: view.pairId
-        enabled: !!view.pairId && view.removal !== "pending"
+        enabled: visible && !!view.pairId && view.removal !== "pending"
         icon.name: "edit-delete"
         title: view.api.translate("Forget pair…")
-        pairName: view.showName ? view.pairName : ""
-        onClicked: {
-            confirm.targetPair = view.pairId
-            confirm.open()
-        }
+        onClicked: view.ask()
     }
     QQC.Label {
         objectName: "forgetStatus"

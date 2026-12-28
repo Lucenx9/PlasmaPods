@@ -40,6 +40,8 @@ Prefer to install without a terminal? [Get PlasmaPods on the KDE Store](https://
 
 Then pair your AirPods in Plasma, close other apps using the AirPods control channel, and add **PlasmaPods** in **System Tray Settings** or **Add Widgets**.
 
+When disconnected, click a pair’s name to connect. Open the three-dot menu beside it to disable proximity or choose **Forget pair…**. Forgetting a pair deletes its local data and leaves Bluetooth pairing intact.
+
 On a new setup, the panel offers [**Set up**](docs/images/setup-en.png) when your AirPods connect. The page gathers a few options that start off, such as auto-connect. You can skip it and change them later in **AirPods Settings**.
 
 ## Install or update

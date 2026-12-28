@@ -72,10 +72,10 @@ TestCase {
                 after: {revision: 1, device: {model: null}}},
             {tag: "retryKeys", page: "Diagnostics", before: {keyRemovals: {one: "failed"}},
                 after: {keyRemovals: {one: "pending"}}},
-            {tag: "offlinePicker", offline: true, key: Qt.Key_Down, after: {status: "sync"}},
+            {tag: "connectPair", offline: true, after: {status: "sync"}},
             {tag: "languagePicker", offline: true, key: Qt.Key_Down, after: {status: "sync"}},
-            {tag: "reconnect", offline: true, after: {status: "sync"}},
-            {tag: "forgetPair", offline: true, after: {current: "two"}}
+            {tag: "reconnect", offline: true, before: {pairs:[]}, after: {status: "sync"}},
+            {tag: "pairOptions", offline: true, after: {current: "two"}}
         ]
     }
 
@@ -92,7 +92,7 @@ TestCase {
         bridge.state = original
         panel.preferences = !!(data.page || data.preferences)
         if (data.page) findChild(panel, "open" + data.page).clicked()
-        const root = data.offline ? findChild(panel, "offlinePicker").parent : panel
+        const root = data.offline ? findChild(panel, "offlinePage") : panel
         const action = findChild(root, data.control ?? data.tag)
         verify(action.visible && action.enabled)
         action.forceActiveFocus(Qt.TabFocusReason)
@@ -108,9 +108,10 @@ TestCase {
         compare(commands.length, 0)
         compare(panel.preferences, !!(data.page || data.preferences))
         if (data.preferences) verify(findChild(panel, "openAudio").visible, "A hidden entry opened its settings page")
-        if (data.tag === "forgetPair") verify(!findChild(action.parent, "confirmForget").visible)
+        if (data.tag === "pairOptions") verify(!findChild(action, "pairMenu").visible)
         verify(!action.activeFocus)
         bridge.state = original
-        verify(action.visible && action.enabled)
+        const restored = findChild(root, data.control ?? data.tag)
+        verify(restored.visible && restored.enabled)
     }
 }
