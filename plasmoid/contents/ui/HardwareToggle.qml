@@ -10,6 +10,7 @@ Toggle {
     enabled: visible
     text: choice.label
     known: choice.value !== undefined
+    fallback: choice.fallback
     enabledValue: !!choice.value
     onChange: value => choice.select(Number(value))
 
