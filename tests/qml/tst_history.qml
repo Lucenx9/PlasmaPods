@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import org.kde.kirigami as K
 import "../../plasmoid/contents/ui" as Pods
 
 TestCase {
@@ -52,6 +53,41 @@ TestCase {
         waitForRendering(panel, 250)
         verify(panel.contentHeight <= panel.height, "48 readings take " + panel.contentHeight + " pixels")
         compare(findChild(panel, "historyLevel0").text, "51%")
+    }
+
+    function test_trace_repaints() {
+        const chart = open(samples)
+        const plot = findChild(chart, "historyPlot")
+        const traces = plot.children.find(child => child instanceof Canvas)
+        let paints = 0
+        traces.paint.connect(() => ++paints)
+        // The panel can finish rendering before the first Canvas paint.
+        traces.requestPaint()
+        tryVerify(() => paints > 0)
+        verify(waitForPolish(panel.Window.window))
+        function check(change, expected, reason) {
+            paints = 0
+            change()
+            verify(waitForPolish(panel.Window.window))
+            compare(paints > 0, expected, reason)
+        }
+
+        const rows = JSON.parse(JSON.stringify(samples))
+        check(() => publish(rows, {volume: 60}), false, "Unrelated snapshot")
+        check(() => publish(rows, {device: {headphones: true}}), true, "Single trace")
+        const changed = [rows[0], {at: rows[1].at, levels: [85, 82, 0]}, rows[2]]
+        check(() => publish(changed, {device: {headphones: true}}), false, "Hidden case level")
+        check(() => publish(rows), true, "All three traces")
+        check(() => publish(changed), true, "Missing case level becomes zero")
+        const gap = [rows[0], {at: rows[1].at - 1, levels: changed[1].levels}, rows[2]]
+        check(() => publish(gap), true, "Pause longer than 15 minutes")
+        check(() => publish(gap.slice(0, 2)), true, "Fewer samples")
+        check(() => plot.width += 10, true, "Width")
+        check(() => plot.height += 10, true, "Height")
+        chart.K.Theme.inherit = false
+        chart.K.Theme.backgroundColor = "white"
+        verify(waitForPolish(panel.Window.window))
+        check(() => chart.K.Theme.backgroundColor = "black", true, "Dark theme")
     }
 
     function test_fits_until_estimates_arrive() {
@@ -288,7 +324,11 @@ TestCase {
     function test_missing_levels_and_pauses() {
         const rows = [...samples, {at: 1700100000, levels: [20, 40, 50]},
                       {at: 1700099000, levels: [15, 35, 40]}]
-        const chart = open(rows)
+        open(rows)
+        bridge.state = {status: "offline", revision: 6}
+        verify(!findChild(panel, "historyChart")?.visible)
+        // The same samples must paint again after reconnecting.
+        const chart = open(rows, {revision: 7})
         const plot = findChild(chart, "historyPlot")
         // A missing component, a long pause and a clock correction all break the trace.
         let image
