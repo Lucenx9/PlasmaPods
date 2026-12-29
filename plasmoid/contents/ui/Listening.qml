@@ -21,16 +21,34 @@ ColumnLayout {
             && (pending !== undefined || api.state.device?.settings?.[key] === undefined)
     }
 
-    QQC.Label {
+    RowLayout {
+        id: heading
         Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        font.bold: true
-        text: {
-            const title = root.api.translate("Noise Control")
-            const saved = root.api.state.savedControls?.mode
-            if (!saved || root.api.listeningMode !== undefined) return title
-            const names = ["", "Off", "Noise Cancellation", "Transparency", "Adaptive"]
-            return title + " · " + root.api.translate(names[saved]) + " · " + root.api.translate("saved")
+        spacing: 8
+        QQC.Label {
+            id: titleLabel
+            Layout.fillWidth: true
+            // At large font sizes give the waiting message the whole line.
+            visible: !waiting.visible ||
+                Math.ceil(implicitWidth) + heading.spacing + Math.ceil(waiting.implicitWidth) <= heading.width
+            wrapMode: Text.Wrap
+            font.bold: true
+            text: {
+                const title = root.api.translate("Noise Control")
+                const saved = root.api.state.savedControls?.mode
+                if (!saved || root.api.listeningMode !== undefined) return title
+                const names = ["", "Off", "Noise Cancellation", "Transparency", "Adaptive"]
+                return title + " · " + root.api.translate(names[saved]) + " · " + root.api.translate("saved")
+            }
+        }
+        QQC.Label {
+            id: waiting
+            objectName: "modeStatus"
+            visible: root.api.modePending && !feedback.alreadyWaiting
+            Layout.fillWidth: !titleLabel.visible
+            wrapMode: Text.Wrap
+            text: root.api.translate("Waiting for AirPods…")
+            Accessible.name: titleLabel.visible ? text : titleLabel.text + " · " + text
         }
     }
     RowLayout {
@@ -164,16 +182,28 @@ ColumnLayout {
         QQC.Label { text: root.api.translate("More noise"); font.pixelSize: 12 }
     }
     QQC.Label {
+        id: feedback
         objectName: "listeningFeedback"
         visible: text.length > 0
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: root.api.modePending ? root.api.translate("Waiting for AirPods…") :
-              root.api.state.device?.worn === 1 && root.unconfirmedPermission("one") ?
-                  (root.api.state.device?.pendingEdits?.one?.state !== "unconfirmed" ?
-                      root.api.translate("AirPods haven’t confirmed noise cancellation with one AirPod.") :
-                   root.api.state.canRefreshOne ? root.api.translate("Choose Refresh controls in Audio and playback to check noise cancellation with one AirPod.")
-                      : root.api.oneRefreshUnavailable) :
+        readonly property bool oneUnconfirmed: root.api.state.device?.worn === 1 && root.unconfirmedPermission("one")
+        readonly property bool needsRefresh: oneUnconfirmed && root.api.state.device?.pendingEdits?.one?.state === "unconfirmed"
+        // A different pending control may already show the same wait below the buttons.
+        readonly property bool alreadyWaiting: needsRefresh && root.api.state.canRefreshOne === false &&
+            Object.entries(root.api.state.device?.pendingEdits ?? {}).some(([key, edit]) => key !== "mode" && edit.state === "sent")
+        readonly property bool modeBlocksRefresh: needsRefresh && root.api.modePending &&
+            root.api.state.canRefreshOne === false && !alreadyWaiting
+        // Refresh disappears during a write. Keep the previous hint's space only for that wait.
+        onModeBlocksRefreshChanged: Layout.minimumHeight = modeBlocksRefresh ? height : 0
+        Connections {
+            target: root.api
+            function onPickerSessionChanged() { feedback.Layout.minimumHeight = 0 }
+        }
+        text: needsRefresh && root.api.state.canRefreshOne ?
+                  root.api.translate("Choose Refresh controls in Audio and playback to check noise cancellation with one AirPod.") :
+              needsRefresh && !modeBlocksRefresh ? root.api.oneRefreshUnavailable :
+              oneUnconfirmed ? root.api.translate("AirPods haven’t confirmed noise cancellation with one AirPod.") :
               root.unconfirmedPermission("allowOff") ?
                   root.api.translate("AirPods haven’t confirmed that Off mode is available.") :
               root.api.ready && root.api.supports("one") && !(root.api.state.modes ?? []).includes(2) ?

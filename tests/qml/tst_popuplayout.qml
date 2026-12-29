@@ -85,6 +85,63 @@ TestCase {
         verify(mode.width >= label.paintedWidth + 8, label.text + " " + label.paintedWidth + " in " + mode.width)
     }
 
+    function test_mode_wait_keeps_controls_in_place_data() {
+        return [{tag: "transparency", mode: 3}, {tag: "adaptive", mode: 4}, {tag: "off", mode: 1},
+                {tag: "older service", mode: 3, legacy: true}]
+    }
+
+    function test_mode_wait_keeps_controls_in_place(data) {
+        const model = Object.assign({}, bridge.state.device.model, {controls: ["mode", "level", "allowOff", "conversation"]})
+        const y = name => findChild(panel, name).mapToItem(panel, 0, 0).y
+        function layout(mode, waiting = false) {
+            const settings = {mode, level: 50, allowOff: 1, conversation: 1}
+            const pendingEdits = waiting && !data.legacy ? {mode: {value: 2, state: "sent"}} : {}
+            const device = Object.assign({}, bridge.state.device, {model, settings, pendingEdits})
+            bridge.state = Object.assign({}, bridge.state, {device, pending: waiting && data.legacy ? 2 : null})
+            verify(waitForPolish(panel.Window.window))
+            compare(findChild(panel, "modeStatus").visible, waiting)
+            return [panel.contentHeight, y("mode2"), y("conversation"), y("volume")]
+        }
+        const before = layout(data.mode)
+        compare(layout(data.mode, true), before)
+        // Only a new Reading can remove the Adaptive slider or the Off warning.
+        const confirmed = layout(2)
+        if (data.mode === 3) compare(confirmed, before)
+        else verify(confirmed[0] < before[0])
+    }
+
+    function test_mode_wait_with_one_airpod_data() {
+        return [{tag: "refresh available", refresh: true}, {tag: "refresh unavailable", refresh: false},
+                {tag: "already waiting", refresh: false, other: true}]
+    }
+
+    function test_mode_wait_with_one_airpod(data) {
+        const model = Object.assign({}, bridge.state.device.model, {controls: ["mode", "one", "allowOff", "personal"]})
+        function layout(waiting) {
+            const settings = {mode: 3, one: 0, allowOff: 1}
+            const pendingEdits = {one: {value: 1, state: "unconfirmed"}}
+            if (data.other) pendingEdits.personal = {value: 1, state: "sent"}
+            if (waiting) pendingEdits.mode = {value: 1, state: "sent"}
+            const device = Object.assign({}, bridge.state.device, {model, worn: 1, settings, pendingEdits})
+            bridge.state = Object.assign({}, bridge.state, {device, modes: [1, 3], canRefreshOne: data.refresh && !waiting})
+            verify(waitForPolish(panel.Window.window))
+            return findChild(panel, "volume").mapToItem(panel, 0, 0).y
+        }
+        const before = layout(false)
+        const hint = findChild(panel, "listeningFeedback")
+        compare(hint.height, hint.implicitHeight)
+        compare(layout(true), before)
+        const status = findChild(panel, "modeStatus")
+        compare(status.visible, !data.other)
+        if (data.other) compare(hint.text, bridge.translate("Waiting for AirPods…"))
+        compare(layout(false), before)
+        // A restart on the same pair must drop the previous hint's reserved height.
+        layout(true)
+        bridge.state = Object.assign({}, bridge.state, {sessionRevision: 10})
+        verify(waitForPolish(panel.Window.window))
+        compare(hint.height, hint.implicitHeight)
+    }
+
     function test_mode_buttons_share_width_data() {
         return [{tag: "earbuds 402", width: 402, modes: [1, 2, 3, 4], controls: ["mode", "level"], count: 4},
                 {tag: "earbuds 335", width: 335, modes: [1, 2, 3, 4], controls: ["mode", "level"], count: 4},
