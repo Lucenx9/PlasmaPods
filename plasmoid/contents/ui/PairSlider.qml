@@ -1,7 +1,9 @@
 import QtQuick
 import QtQuick.Controls as QQC
+import org.kde.kirigami as K
 
 QQC.Slider {
+    id: slider
     required property Bridge api
     required property real targetValue
     property bool known: true
@@ -19,13 +21,42 @@ QQC.Slider {
     from: 0
     to: 100
     stepSize: 0
-    // KDE handles the wheel in a separate MouseArea even with wheelEnabled off.
     // Let the surrounding Flickable scroll over the slider.
     wheelEnabled: false
-    Component.onCompleted: {
-        for (const item of background?.children ?? []) {
-            if (item instanceof MouseArea && item.acceptedButtons === Qt.NoButton && !item.hoverEnabled)
-                item.enabled = false
+    padding: 4
+    implicitHeight: 24
+    background: Rectangle {
+        K.Theme.inherit: false
+        K.Theme.colorSet: K.Theme.Button
+        implicitWidth: 100
+        x: slider.leftPadding + slider.handle.width / 2
+        y: Math.round((slider.height - height) / 2)
+        width: Math.max(0, slider.availableWidth - slider.handle.width)
+        height: 4
+        radius: 2
+        color: Qt.alpha(slider.K.Theme.textColor, 0.2)
+        Rectangle {
+            x: slider.mirrored ? parent.width - width : 0
+            width: parent.width * slider.position
+            height: parent.height
+            radius: parent.radius
+            color: K.Theme.highlightColor
+        }
+    }
+    handle: Rectangle {
+        x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
+        y: Math.round((slider.height - height) / 2)
+        implicitWidth: 16
+        implicitHeight: 16
+        radius: 8
+        color: slider.K.Theme.textColor
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -4
+            radius: width / 2
+            color: "transparent"
+            border.width: 2
+            border.color: Qt.alpha(parent.color, slider.visualFocus ? 1 : slider.pressed ? 0.5 : slider.hovered ? 0.25 : 0)
         }
     }
     // Releasing at the original value can otherwise leave the handle at the last touch move.
