@@ -3,7 +3,7 @@ use serde_json::Value;
 
 use tokio::{
     process::Command,
-    time::{Duration, timeout},
+    time::{Duration, Instant, sleep_until, timeout},
 };
 
 const AUDIO_UNAVAILABLE: &str = "Audio output unavailable";
@@ -477,6 +477,8 @@ pub async fn active_app(bus: &zbus::Connection, address: bluer::Address) -> Resu
     Ok(active.map(str::to_owned))
 }
 
+mod card;
+pub use card::missing as card_missing;
 mod conversation;
 pub use conversation::{Conversation, ConversationPolicy, Fade};
 mod playback;
@@ -525,9 +527,19 @@ use tokio::{
 pub struct Output {
     pub sink: Option<Sink>,
     pub stereo_losses: u64,
+    /// Only a readable card list can start this interval, even when there is no sink.
+    pub card_missing_since: Option<Instant>,
 }
 
 impl Output {
+    fn observe_card(&mut self, missing: bool) -> bool {
+        let changed = missing != self.card_missing_since.is_some();
+        if changed {
+            self.card_missing_since = missing.then(Instant::now);
+        }
+        changed
+    }
+
     pub fn stereo(&self) -> bool {
         self.sink.as_ref().is_some_and(|s| s.stereo_a2dp)
     }
@@ -557,7 +569,10 @@ pub fn monitor(address: bluer::Address) -> watch::Receiver<Output> {
                 _=tx.closed()=>return,
                 _=listen(address,&tx)=>{}
             }
-            tx.send_if_modified(|output| output.update(None));
+            tx.send_if_modified(|output| {
+                let was_missing = output.observe_card(false);
+                output.update(None) || was_missing
+            });
             tokio::select! {
                 _=tx.closed()=>return,
                 _=tokio::time::sleep(Duration::from_secs(8))=>{}
@@ -576,28 +591,45 @@ async fn listen(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<(
         .spawn()?;
     let output = child.stdout.take().context("No output from pactl")?;
     let mut events = BufReader::new(output).lines();
-    refresh(address, tx).await?;
-    while let Some(event) = events.next_line().await? {
-        if ["on sink #", "on card #", "on server"]
-            .iter()
-            .any(|kind| event.contains(kind))
-        {
-            refresh(address, tx).await?;
+    let mut retry = refresh(address, tx).await?;
+    loop {
+        tokio::select! {
+            line = events.next_line() => {
+                let Some(event) = line? else { return Ok(()) };
+                if !["on sink #", "on card #", "on server"].iter().any(|kind| event.contains(kind)) {
+                    continue;
+                }
+            }
+            () = sleep_until(retry.unwrap_or_else(Instant::now)), if retry.is_some() => {}
         }
+        retry = refresh(address, tx).await?;
     }
-    Ok(())
 }
 
 // Reporting a failed read as a missing output would end an HD microphone call,
 // and no later event is guaranteed to correct it. If retries fail too, the
 // monitor reports the output missing, then restarts and reads it again.
-async fn refresh(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<()> {
+async fn refresh(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<Option<Instant>> {
     let (sink, retried) =
         read_output(|| Sink::monitored(address), |s| s.default_output.is_some()).await?;
     // The session may have read back a command's result during the retries. If the
     // output has since changed back, it equals the last one sent here.
-    tx.send_if_modified(|output| output.update(sink) || retried);
-    Ok(())
+    let has_sink = sink.is_some();
+    tx.send_if_modified(|output| {
+        if has_sink || retried {
+            output.observe_card(false);
+        }
+        output.update(sink) || retried
+    });
+    // Never delay an output loss (and HD teardown) for the extra card query.
+    if has_sink {
+        return Ok(None);
+    }
+    let missing = card_missing(address).await;
+    tx.send_if_modified(|output| output.observe_card(matches!(missing, Ok(true))));
+    Ok(missing
+        .is_err()
+        .then(|| Instant::now() + Duration::from_secs(8)))
 }
 
 // Reads can fail while the computer is busy. Also returns whether one was retried.

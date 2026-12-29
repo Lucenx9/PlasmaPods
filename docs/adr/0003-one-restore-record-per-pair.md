@@ -12,6 +12,7 @@ That progress used to be split between maps kept for the Bluetooth connection an
 - **`mode_done`** covers the saved mode. The mode waits for its Reading and permissions and for a short settling interval, so it is not in `waiting`. It is done once the write goes out, the Reading already matches or an explicit choice replaces it. A failed write leaves it due, and `mode_unsent` keeps its warning until it is done.
 - **`save_pending_mode`** is a mode the user chose that is saved only when a Reading confirms it. It says nothing about what to restore, but it lasts as long. A Reading from a new AACP session on the same Bluetooth connection can still confirm the choice.
 - **`keys_failed`** says that the last request for proximity keys did not go out. It restores nothing either, but the next AACP session asks again, so its warning lasts across the retry.
+- **`audio_done`** records that the service asked BlueZ to connect missing profiles or the user asked to disconnect. Even a failed request prevents another attempt on this Bluetooth connection. The check for a missing audio card belongs to the live Session.
 - **`trigger`** follows the playing application: its rule and the manual choice that overrides it. **`alerts`** holds the low battery notices already shown. Neither is a restore, but both end with the connection at the latest. They used to belong to the active pair and were copied in and out of the record at every switch.
 
 `Startup` keeps only what ends with the AACP session: its timers, the subscription and the HD microphone restore.
