@@ -58,12 +58,15 @@ ColumnLayout {
         onWaitingChanged: if (!waiting) mic.choosing = false
     }
     property bool advanced: false
+    // Keep the switch in place if the user turns automatic selection off during setup.
+    property bool showDefaultInput: false
     onChoosingChanged: {
         rememberChoice = null
         tryDictation = false
         // Reopening before Wait catches up must keep the submitted choice.
         standbyChoice = keepOn.pending ? keepOn.enabledValue : true
         advanced = false
+        showDefaultInput = choosing && defaultInput.enabledValue
     }
     // Wait for the expanded layout before measuring how far the panel can scroll.
     onHeightChanged: if (choosing) Qt.callLater(revealSetup)
@@ -249,10 +252,21 @@ ColumnLayout {
             : K.Theme.textColor
         text: {
             switch (mic.phase) {
-            case "off": return mic.trial && !result.visible ? mic.api.translate("HD compatibility is unknown for these AirPods.") : ""
+            case "off":
+                if (mic.recording && mic.rememberedHD)
+                    return mic.api.translate("Automatic HD is enabled for these AirPods.")
+                return mic.trial && !result.visible ? mic.api.translate("HD compatibility is unknown for these AirPods.") : ""
             case "": return mic.showHD ? mic.api.translate("HD needs stereo (A2DP). Close apps using the Bluetooth microphone, then try again.") : ""
-            case "unmanaged": return mic.api.translate("Select PlasmaPods HD in your app. Automatic headset switching is managed by the system.")
-            case "ready": return mic.api.translate("Select PlasmaPods HD as the input in your app.")
+            case "unmanaged":
+            case "ready": {
+                const unmanaged = mic.phase === "unmanaged"
+                if (!mic.trial && mic.api.state.hdMicDefault && !mic.api.state.hdMicDefaultFailed) {
+                    const routing = mic.api.translate("Apps using the system default may record from HD. Turn off HD to change this setting.")
+                    return unmanaged ? routing + " " + mic.api.translate("The system manages automatic switching to hands-free mode.") : routing
+                }
+                return unmanaged ? mic.api.translate("Select PlasmaPods HD in your app. Automatic headset switching is managed by the system.")
+                                 : mic.api.translate("Select PlasmaPods HD as the input in your app.")
+            }
             case "failed":
                 if (mic.noAudio)
                     return mic.api.translate("HD timed out waiting for audio. Retry HD or select the standard Bluetooth microphone in your app.")
@@ -356,7 +370,7 @@ ColumnLayout {
         SetupButton {
             id: advancedButton
             objectName: "advancedHD"
-            visible: defaultInput.available || dictation.available
+            visible: (defaultInput.available && !mic.showDefaultInput) || dictation.available
             flat: true
             icon.name: mic.advanced ? "arrow-up" : "arrow-down"
             title: mic.advanced ? mic.api.translate("Hide advanced options") : mic.api.translate("Advanced options")
@@ -367,7 +381,7 @@ ColumnLayout {
             api: mic.api
             setting: "hdMicDefault"
             available: !mic.trial && mic.phase !== "" && !mic.enabledHD && mic.api.state.hdMicDefault !== undefined
-            visible: available && mic.advanced
+            visible: available && (mic.showDefaultInput || mic.advanced)
             symbol: "audio-input-microphone"
             text: mic.api.translate("Make HD the default input when enabled")
             explanation: mic.api.translate("Saved immediately for these AirPods. Apps using the system default may record from HD.")
@@ -401,6 +415,7 @@ ColumnLayout {
             enabled: !mic.trialPending && !keepOn.pending && !defaultInput.sending && !dictation.sending
             title: mic.api.translate(mic.trial ? "Try HD for this connection" : "Enable HD microphone")
             Accessible.description: switching.text + " " + availability.text
+                + (defaultInput.available && defaultInput.enabledValue ? " " + defaultInput.explanation : "")
                 + (mic.trial ? (mic.tryDictation ? " " + trialDictation.explanation : "")
                     : keepOn.enabledValue || (mic.offerStandby && mic.standbyChoice) ? " " + standby.explanation : "")
             target: mic.trial ? "trial" + String(mic.tryDictation)

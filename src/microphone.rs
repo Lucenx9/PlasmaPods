@@ -1,5 +1,5 @@
 //! Experimental 0x58 uplink. The selected ear (command 0x01) is independent
-//! of the transport. Only an explicit per-pair choice survives a reconnect.
+//! of the transport. HD activation, routing and standby are per-pair choices.
 mod autoswitch;
 mod doap;
 mod framing;
@@ -194,6 +194,7 @@ impl Serialize for Microphone {
 struct Worker {
     task: JoinHandle<()>,
     events: mpsc::Receiver<Phase>,
+    event_sender: mpsc::WeakSender<Phase>,
     input: mpsc::Sender<Packet>,
     demand: Option<watch::Receiver<Demand>>,
 }
@@ -214,6 +215,7 @@ impl Worker {
         let (input, packets) = mpsc::channel(8);
         // The previous idle transition must be received before another START.
         let (tx, events) = mpsc::channel(1);
+        let event_sender = tx.downgrade();
         let (notify, demand) = reusable.then(|| watch::channel(None)).unzip();
         let capture = pipewire::Capture::new(pair, notify, microphone);
         let task = tokio::spawn(async move {
@@ -231,6 +233,7 @@ impl Worker {
         Self {
             task,
             events,
+            event_sender,
             input,
             demand,
         }
@@ -239,6 +242,22 @@ impl Worker {
     fn has_consumer(&self) -> bool {
         let reading = self.demand.as_ref().is_none_or(|d| d.borrow().is_some());
         reading && !self.input.is_closed()
+    }
+
+    // Both recording paths reserve the only phase slot before publishing demand.
+    // Keep it through close so a new START cannot race the final demand check.
+    fn close_if_idle(&mut self) -> bool {
+        let Some(tx) = self.event_sender.upgrade() else {
+            return false;
+        };
+        let Ok(_slot) = tx.try_reserve() else {
+            return false;
+        };
+        if self.has_consumer() {
+            return false;
+        }
+        self.events.close();
+        true
     }
 }
 
@@ -275,6 +294,14 @@ impl Microphone {
         self.phase = Some(Phase::Off);
     }
 
+    // Restoring an input simulates an idle source. Manual starts simulate a call.
+    pub fn demo_restore(&mut self, mode: Option<Mode>) {
+        if mode.is_some() && self.can_enable() {
+            self.session_mode = mode;
+            self.phase = Some(Phase::Ready);
+        }
+    }
+
     pub async fn available(&mut self, link: &impl Transport, available: bool) -> Result<()> {
         if available {
             if self.phase.is_none()
@@ -308,6 +335,24 @@ impl Microphone {
 
     pub fn idle(&self) -> bool {
         self.phase.is_none_or(Phase::terminal)
+    }
+
+    // A new control session can recreate a remembered input between calls.
+    // It would interrupt a recording or lose an input enabled for this session only.
+    pub fn can_refresh_controls(&self, remembered: Option<Mode>) -> bool {
+        if self.worker.as_ref().is_some_and(Worker::has_consumer) {
+            return false;
+        }
+        match self.phase {
+            Some(Phase::Ready | Phase::Unmanaged) => {
+                remembered.is_some() && self.session_mode == remembered
+            }
+            _ => self.idle(),
+        }
+    }
+
+    pub fn begin_control_refresh(&mut self) -> bool {
+        self.worker.as_mut().is_none_or(Worker::close_if_idle)
     }
 
     pub fn can_enable(&self) -> bool {
@@ -870,6 +915,36 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    #[test]
+    fn refresh_controls_preserves_calls_and_session_only_inputs() {
+        let saved = Some(Mode::Plain);
+        let mut mic = Microphone {
+            session_mode: saved,
+            ..Default::default()
+        };
+        assert!(mic.can_refresh_controls(saved)); // No stereo output.
+        for phase in [
+            Phase::Off,
+            Phase::Failed,
+            Phase::NoAudio,
+            Phase::Ready,
+            Phase::Unmanaged,
+        ] {
+            mic.phase = Some(phase);
+            assert!(mic.can_refresh_controls(saved), "{phase:?}");
+        }
+        assert!(!mic.can_refresh_controls(None));
+        for phase in [
+            Phase::Opening,
+            Phase::Starting,
+            Phase::Active,
+            Phase::Standby,
+        ] {
+            mic.phase = Some(phase);
+            assert!(!mic.can_refresh_controls(saved), "{phase:?}");
+        }
+    }
+
     #[derive(Default)]
     pub(super) struct Radio {
         pub(super) sent: RefCell<Vec<Vec<u8>>>,
@@ -886,10 +961,11 @@ mod tests {
 
     pub(super) fn armed() -> (Microphone, mpsc::Receiver<Packet>) {
         let (input, packets) = mpsc::channel(1);
-        let (_, events) = mpsc::channel(1);
+        let (tx, events) = mpsc::channel(1);
         let worker = Worker {
             task: tokio::spawn(std::future::pending()),
             events,
+            event_sender: tx.downgrade(),
             input,
             demand: None,
         };
@@ -901,6 +977,41 @@ mod tests {
             },
             packets,
         )
+    }
+
+    #[tokio::test]
+    async fn refresh_cannot_interrupt_a_start_queued_before_the_session_reads_it() -> Result<()> {
+        let (mut mic, _packets) = armed();
+        let (tx, events) = mpsc::channel(1);
+        let (demand, requested) = watch::channel(None);
+        let worker = mic.worker.as_mut().unwrap();
+        worker.events = events;
+        worker.event_sender = tx.downgrade();
+        worker.demand = Some(requested);
+        let saved = Some(Mode::Plain);
+        mic.session_mode = saved;
+        assert!(mic.can_refresh_controls(saved));
+
+        let slot = tx.try_reserve()?;
+        assert!(!mic.begin_control_refresh(), "the worker reserved Starting");
+        demand.send_replace(Some(Arc::default()));
+        slot.send(Phase::Starting);
+        assert!(!mic.can_refresh_controls(saved));
+        assert!(!tx.is_closed());
+
+        let phase = mic.changed().await;
+        assert_eq!(phase, Phase::Starting);
+        assert!(!mic.begin_control_refresh(), "the reader is still waiting");
+        let radio = Radio::default();
+        mic.advance(phase, &radio).await;
+        assert_eq!(*radio.sent.borrow(), [START]);
+
+        demand.send_replace(None);
+        mic.advance(Phase::Ready, &radio).await;
+        assert!(mic.can_refresh_controls(saved));
+        assert!(mic.begin_control_refresh());
+        assert!(tx.is_closed());
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]

@@ -119,7 +119,7 @@ impl App<'_> {
     }
 
     // The AirPods confirm most changes only when a control session opens. A fresh
-    // one must leave HD alone and keep the Bluetooth connection's replay history.
+    // one must protect recordings and keep the Bluetooth connection's replay history.
     // Recheck when handling the button press.
     pub(super) fn can_refresh(&self) -> bool {
         let state = &self.state;
@@ -128,8 +128,7 @@ impl App<'_> {
             && session.status == "ready"
             && self.refresh_can_confirm()
             && session.edit_deadline().is_none()
-            && state.remembered_hd.is_none()
-            && state.microphone.idle()
+            && state.microphone.can_refresh_controls(state.remembered_hd)
             && state
                 .current
                 .as_ref()

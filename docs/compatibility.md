@@ -90,7 +90,7 @@ The [0x34 permission and 0x0D mode](https://github.com/librepods-org/librepods/b
 
 **Saved**, **sent** and **unconfirmed** describe a choice that the AirPods have yet to confirm in this session. Without a report or a choice, the switch defaults to off in the widget, matching the [demo](../src/session.rs). Apple’s guide does not specify a macOS default.
 
-If the switch stays **unconfirmed**, choose [**Refresh controls**](images/one-airpod-refresh.png) in **Audio and playback**. This opens a fresh AACP session for the connected pair. It clears live Readings and Pending edits, keeps your saved choices and leaves the Bluetooth connection in place. The button waits for outstanding writes to time out and stays hidden while HD microphone mode is enabled or remembered. With an older service, reconnect the AirPods to check the switch.
+If the switch stays **unconfirmed**, choose [**Refresh controls**](images/one-airpod-refresh.png) in **Audio and playback**. This opens a fresh AACP session for the connected pair. It clears live Readings and Pending edits, keeps your saved choices and leaves the Bluetooth connection in place. The button waits for outstanding writes to time out. Refreshing briefly removes a ready automatic HD input and restores it when stereo returns. The button stays hidden during capture, standby and session-only HD. With an older service, reconnect the AirPods to check the switch.
 
 On AirPods Pro 2 (A3047, BlueZ 5.88, 2026-12-20), requesting notifications after enabling the switch produced a wear Reading and no [0x1B Reading](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md#L111-L113) in 22 seconds. Repeating the [opening exchange](https://github.com/madeitdisfar/podsd/blob/e4325ab6c85187e7d7bb37e3d56d2ba695c9467c/src/bluetooth/aacp.rs#L471-L481) on the same channel also failed to elicit a Reading. On reconnect the AirPods reported the enabled setting 319 ms before the service restored it. PlasmaPods now gives that initial Reading up to 350 ms after model identification and skips a matching write.
 
@@ -100,7 +100,7 @@ Removing one AirPod switched Adaptive to Transparency even with the setting enab
 
 ## HD microphone evidence
 
-The [HD input](microphone.md) is experimental. [Supported models](microphone.md#compatibility-and-transport) see the option when stereo A2DP is available. It cannot establish that the firmware will send microphone audio.
+The [HD input](microphone.md) is experimental. New [supported pairs](microphone.md#compatibility-and-transport) offer it automatically with stereo A2DP. Model recognition cannot establish that the firmware will send microphone audio.
 
 | Evidence | What it covers |
 |---|---|
@@ -181,7 +181,7 @@ The widget tells the service that it showed the card. Without that answer within
 
 ## Forget a pair
 
-Open **AirPods Settings → Device and diagnostics → Forget pair…** or, when disconnected, open the [three-dot menu beside the pair](images/disconnected-menu-it.png) and choose **Forget pair…**. Check the name before confirming **Delete data**. This permanently deletes the pair’s saved controls, preferences, listening profiles, app assignments and battery history. It stops HD capture for that pair, clears nearby readings and requests deletion of its proximity keys from KWallet. Bluetooth pairing, global widget settings and other pairs stay intact.
+Open **AirPods Settings → Device and diagnostics → Forget pair…** or, when disconnected, open the [three-dot menu beside the pair](images/disconnected-menu-it.png) and choose **Forget pair…**. Check the name before confirming **Delete data**. This permanently deletes the pair’s saved controls, preferences, listening profiles, app assignments and battery history. It stops HD capture for that pair, clears nearby readings and requests deletion of its proximity keys from KWallet. Bluetooth pairing, global widget settings and other pairs stay intact. The next time PlasmaPods identifies the pair, [new-pair microphone defaults](microphone.md) apply again, including automatic input selection. To keep HD disabled, use **Turn off HD** instead of forgetting the pair.
 
 KWallet may ask you to unlock it even if proximity is off. If KWallet cannot confirm deletion, unlock the wallet and choose **Retry key removal**. If proximity was enabled, the private preferences file retains the pair address until deletion is confirmed so that the retry remains available after a service restart. Restarting does not unlock the wallet or retry deletion automatically. If the wallet cannot distinguish an absent entry from a failed deletion, PlasmaPods writes an empty value to that pair’s entry and asks the wallet to remove it again. It requires confirmation of both operations. To remove the keys while keeping the pair’s other settings, disable proximity instead.
 

@@ -15,6 +15,18 @@ TestCase {
     function test_reveal_hd_setup() {
         tryCompare(bridge, "ready", true)
         verify(bridge.state.demo)
+        // A pair with the legacy first-time setup still offers standby.
+        const original = bridge.state
+        bridge.state = Object.assign({}, original, {hdMic: "off", rememberedHD: null,
+            hdMicKeepOn: false, hdMicDefault: false, hdMicOfferStandby: true})
+        try {
+            checkSetupLayout()
+        } finally {
+            bridge.state = original
+        }
+    }
+
+    function checkSetupLayout() {
         const entry = findChild(panel, "openAudio")
         if (entry.visible) mouseClick(entry)
         const hd = findChild(panel, "hdMic")
@@ -75,6 +87,10 @@ TestCase {
         const hd = findChild(panel, "hdMic")
         tryVerify(() => hd.visualFocus)
         keyClick(Qt.Key_Tab)
+        if (bridge.micEnabled || bridge.state.hdMicKeepOn) {
+            tryVerify(() => findChild(panel, "hdMicKeepOn").visualFocus)
+            keyClick(Qt.Key_Tab)
+        }
         tryVerify(() => findChild(panel, "pauseLast").visualFocus)
     }
 }

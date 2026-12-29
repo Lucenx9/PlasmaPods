@@ -47,6 +47,20 @@ impl App<'_> {
         }
     }
 
+    // The pair is selected before its model is known. Only a recording model
+    // gets an automatic input. Other models still require a manual trial.
+    pub(super) fn initialize_hd(&mut self) {
+        if !self.state.session.device.model.is_some_and(|m| m.recording) {
+            return;
+        }
+        if let Some(key) = self.preference_key()
+            && self.prefs.initialize_hd(key)
+        {
+            self.apply_preferences();
+            self.state.wait_for_ear_report();
+        }
+    }
+
     pub(super) async fn restore_hd(&mut self, link: &Link, pending: &mut bool) -> Result<()> {
         if let Some(mode) = self.state.due_hd(pending) {
             self.state
@@ -57,14 +71,17 @@ impl App<'_> {
         Ok(())
     }
 
-    // The file can still allow HD after an opt-out that could not be saved.
-    fn hd_opt_out_unsaved(&self) -> bool {
-        self.preference_key()
-            .is_some_and(|key| self.prefs.hd_opt_out_unsaved(&key))
+    // An absent record (e.g. just after Forget pair) would enable HD next time.
+    // A failed opt-out also needs a retry, even if HD is already off in memory.
+    fn needs_hd_opt_out(&self) -> bool {
+        self.preference_key().is_some_and(|key| {
+            self.prefs.hd_opt_out_unsaved(&key)
+                || (self.state.microphone.offers_setup() && self.prefs.is_new_pair(&key))
+        })
     }
 
     pub(super) fn remember_hd(&mut self, mode: Option<Mode>) -> Result<()> {
-        if mode == self.state.remembered_hd && !self.hd_opt_out_unsaved() {
+        if mode == self.state.remembered_hd && !self.needs_hd_opt_out() {
             return Ok(());
         }
         let address = self.preference_key().context("Device unavailable")?;
@@ -133,7 +150,7 @@ impl App<'_> {
     // On older models, stopping a trial and forgetting an old choice are separate actions.
     fn should_forget_hd(&self) -> bool {
         !self.state.microphone.trial_active()
-            && (self.state.remembered_hd.is_some() || self.hd_opt_out_unsaved())
+            && (self.state.remembered_hd.is_some() || self.needs_hd_opt_out())
     }
 
     // Always shut down capture, even if saving the opt-out fails.
