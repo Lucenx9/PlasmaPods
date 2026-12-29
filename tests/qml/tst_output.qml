@@ -47,24 +47,181 @@ TestCase {
 
     function test_default_output_follows_the_selected_pair() {
         const pairs = [{id:"one", name:"Buds", connected:true}, {id:"two", name:"Buds", connected:true}]
-        const selected = {status:"ready", current:"two", pairs, language:1, codec:"AAC", volume:0}
+        const selected = {status:"ready", current:"two", pairs, language:1, codec:"AAC", volume:0, muted:true}
         bridge.state = selected
-        compare(panel.sub, "Connected · AAC")
-        bridge.state = Object.assign({}, selected, {default_output:true})
-        compare(panel.sub, "Connected · Default output · AAC")
-        bridge.state = Object.assign({}, selected, {current:"one", default_output:false})
-        compare(panel.sub, "Connected · AAC")
-        bridge.state = Object.assign({}, selected, {language:2, default_output:true})
-        compare(panel.sub, "Connesse · Uscita predefinita · AAC")
+        const title = findChild(panel, "outputStatus")
+        const action = findChild(panel, "setDefaultOutput")
+        verify(!!title && !!action, "Show the output next to volume")
+        verify(!title.visible && !action.visible, "An older service can omit the default")
+        for (const language of [1, 2]) {
+            for (const list of [pairs, [pairs[1]]]) {
+                bridge.state = Object.assign({}, selected, {language, pairs:list, default_output:true})
+                compare(panel.sub, language === 1 ? "Connected · AAC" : "Connesse · AAC")
+                verify(title.visible && !action.visible)
+                compare(title.Accessible.name, bridge.translate("Default audio output"))
+                check(0, true)
+                bridge.state = Object.assign({}, selected, {language, pairs:list, default_output:false})
+                verify(!title.visible && action.visible && action.enabled)
+                compare(action.Accessible.name, bridge.translate("Use as default audio output"))
+            }
+        }
+        bridge.state = Object.assign({}, selected, {current:"one", default_output:true})
+        verify(title.visible && !action.visible)
         bridge.state = Object.assign({}, selected, {volume:null, default_output:true})
-        compare(panel.sub, "Connected · AAC")
+        verify(!title.visible && !action.visible)
         snapshot(11, null, false, "two", "offline")
         verify(!findChild(panel, "connectionStatus").visible)
-        bridge.state = selected
-        compare(panel.sub, "Connected · AAC")
-        bridge.state = Object.assign({}, selected, {pairs:[pairs[1]], default_output:true})
-        compare(panel.sub, "Connected · AAC")
+        verify(!title.visible && !action.visible)
         compare(commands, [])
+    }
+
+    function test_no_output_replaces_disabled_controls() {
+        snapshot(11, null)
+        verify(!slider.visible && !mute.visible)
+        verify(percentage.visible && percentage.enabled)
+        compare(percentage.text, bridge.translate("Output unavailable"))
+        snapshot(12, 0)
+        verify(slider.visible && mute.visible)
+        check(0, false)
+        compare(commands, [])
+    }
+
+    function route(revision, selected = false, changes = {}) {
+        bridge.state = Object.assign({}, bridge.state, {revision, default_output:selected}, changes)
+        verify(waitForPolish(panel.Window.window))
+    }
+
+    function test_make_default_data() {
+        return [{tag:"reply first"}, {tag:"snapshot first"}, {tag:"unchanged"}, {tag:"legacy"}]
+    }
+    function test_make_default(data) {
+        route(11)
+        const button = findChild(panel, "setDefaultOutput")
+        const title = findChild(panel, "outputStatus")
+        verify(!!button && button.visible)
+        compare(button.Accessible.role, Accessible.Button)
+        button.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        compare(commands.map(c => [c.method, ...c.args]), [["SetFor", "demo-0", "output", "1"]])
+        verify(slider.visualFocus)
+        verify(!button.enabled && !title.visible)
+        button.accessiblePressAction()
+        compare(commands.length, 1)
+        if (data.tag === "snapshot first") route(13, true)
+        else route(12)
+        compare(title.visible, data.tag === "snapshot first")
+        accept(0, data.tag === "legacy" ? "ok" : 13)
+        if (data.tag === "legacy") {
+            verify(!title.visible && button.enabled)
+        } else {
+            verify(!button.enabled)
+            route(13, data.tag !== "unchanged")
+            compare(title.visible, data.tag !== "unchanged")
+            compare(button.enabled, data.tag === "unchanged")
+        }
+        compare(commands.length, 1)
+    }
+
+    function test_switching_label_fits() {
+        width = 335
+        try {
+            route(11)
+            const title = findChild(panel, "outputTitle")
+            const status = findChild(panel, "switchingOutput")
+            const position = slider.mapToItem(panel, 0, 0)
+            mouseClick(findChild(panel, "setDefaultOutput"))
+            verify(waitForPolish(panel.Window.window))
+            verify(title.visible && status.visible)
+            verify(title.contentWidth <= title.width + 1, title.text + " must fit beside the pending status")
+            verify(status.contentWidth <= status.width + 1)
+            compare(slider.mapToItem(panel, 0, 0), position)
+        } finally {
+            width = 402
+        }
+    }
+
+    function test_output_keyboard_in_settings() {
+        route(11, false, {pause:true})
+        panel.preferences = true
+        try {
+            findChild(panel, "openAudio").clicked()
+            const settings = findChild(panel, "output")
+            settings.forceActiveFocus(Qt.TabFocusReason)
+            const next = settings.nextItemInFocusChain()
+            keyClick(Qt.Key_Space)
+            verify(!settings.enabled)
+            verify(next.visualFocus)
+            compare(commands.length, 1)
+        } finally {
+            panel.preferences = false
+        }
+    }
+
+    function test_default_rejection_and_retry_in_settings() {
+        route(11)
+        const button = findChild(panel, "setDefaultOutput")
+        verify(!!button && button.visible)
+        button.accessiblePressAction()
+        compare(commands.length, 1)
+        panel.preferences = true
+        try {
+            findChild(panel, "openAudio").clicked()
+            const settings = findChild(panel, "output")
+            verify(settings.visible && !settings.enabled)
+            reject(0)
+            compare(bridge.lastError, "Command failed")
+            verify(settings.enabled)
+            settings.accessiblePressAction()
+            compare(commands.length, 2)
+            compare(bridge.lastError, "")
+        } finally {
+            panel.preferences = false
+        }
+        verify(!button.enabled)
+        accept(1, 12)
+        route(12, true)
+        verify(findChild(panel, "outputStatus").visible)
+        compare(commands.map(c => c.args), [["demo-0", "output", "1"], ["demo-0", "output", "1"]])
+    }
+
+    function test_route_change_data() {
+        return [{tag:"restart", revision:1}, {tag:"switch", changes:{current:"demo-1"}},
+                {tag:"output loss", changes:{volume:null}}]
+    }
+    function test_route_change(data) {
+        route(11)
+        const button = findChild(panel, "setDefaultOutput")
+        verify(!!button && button.visible)
+        mousePress(button)
+        verify(button.pressed)
+        route(data.revision ?? 12, false, data.changes)
+        mouseRelease(button)
+        compare(commands, [])
+        route(13, false, {current:"demo-0", volume:50})
+        mouseClick(button)
+        compare(commands.length, 1)
+        route(data.revision ?? 14, false, data.changes)
+        route(15, false, {volume:50})
+        accept(0, 100)
+        verify(button.visible && button.enabled)
+        verify(!findChild(panel, "outputStatus").visible)
+    }
+
+    function test_default_error_data() {
+        return [{tag:"recovered"}, {tag:"late rejection"}, {tag:"lost output"}, {tag:"other command"}]
+    }
+    function test_default_error(data) {
+        route(11)
+        const other = data.tag === "other command"
+        mouseClick(other ? mute : findChild(panel, "setDefaultOutput"))
+        if (data.tag === "late rejection") route(12, true)
+        if (data.tag === "lost output") route(12, false, {volume:null})
+        reject(0)
+        if (data.tag === "recovered" || other) {
+            compare(bridge.lastError, "Command failed")
+            route(13, true)
+        }
+        compare(bridge.lastError, other ? "Command failed" : "")
     }
 
     function test_reply_first() {
@@ -355,13 +512,13 @@ TestCase {
         compare(commands[0].args, ["demo-0", "volume", "0"])
         reject(0)
         compare(slider.value, 50)
-        slider.enabled = false
+        panel.enabled = false
         slider.value = 25
         compare(slider.value, 50)
-        slider.visible = false
-        slider.enabled = true
+        panel.visible = false
+        panel.enabled = true
         slider.value = 75
-        slider.visible = true
+        panel.visible = true
         snapshot(11, null)
         slider.value = 30
         snapshot(12, 80, null)

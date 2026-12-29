@@ -16,7 +16,6 @@ Item {
     readonly property string title: state.name || "PlasmaPods"
     readonly property string sub: [
         state.demo ? "Demo" : "", placement(),
-        api.multiple && output.available && state.default_output ? api.translate("Default output") : "",
         state.codec
     ].filter(Boolean).join(" · ")
     function placement() {
@@ -337,13 +336,12 @@ Item {
             visible: panel.ready && !panel.preferences
             enabled: visible
             Layout.fillHeight: true
-            spacing: 13
+            spacing: 7
             RowLayout {
                 Layout.fillWidth: true
                 visible: panel.api.batteryCount > 0
                 Layout.fillHeight: true
-                Layout.topMargin: 7
-                Layout.bottomMargin: 8
+                Layout.bottomMargin: 2
                 Repeater {
                     model: panel.api.batteryCount
                     Item {
@@ -400,60 +398,11 @@ Item {
                 }
             }
             K.Separator { Layout.fillWidth: true }
-            RowLayout {
-                id: output
+            AudioOutput {
+                api: panel.api
+                Layout.fillWidth: true
                 Layout.fillHeight: false
-                // The output can disappear while the same pair stays connected.
-                readonly property bool available: panel.state.volume != null
-                readonly property int session: available ? panel.api.pickerSession : -1
-                enabled: available
-                QQC.ToolButton {
-                    id: muteButton
-                    PairPressGuard { api: panel.api; button: muteButton; target: output.session + ":" + mute.value }
-                    objectName: "mute"
-                    enabled: panel.state.muted != null
-                    ChoiceDraft {
-                        id: mute
-                        api: panel.api
-                        setting: "mute"
-                        session: output.session
-                        readonly property bool value: draft ?? panel.state.muted ?? false
-                    }
-                    icon.name: mute.value ? "audio-volume-muted" : "audio-volume-high"
-                    Accessible.name: mute.value ? panel.api.translate("Unmute") : panel.api.translate("Mute")
-                    QQC.ToolTip.text: Accessible.name
-                    QQC.ToolTip.delay: K.Units.toolTipDelay
-                    QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus) && QQC.ToolTip.text.length > 0
-                    onClicked: mute.select(Number(!mute.value))
-                }
-                ChoiceDraft {
-                    id: volume
-                    api: panel.api
-                    setting: "volume"
-                    session: output.session
-                }
-                PairSlider {
-                    id: volumeSlider
-                    objectName: "volume"
-                    Layout.fillWidth: true
-                    api: panel.api
-                    targetValue: volume.draft ?? panel.state.volume ?? 0
-                    Accessible.name: panel.api.translate("AirPods volume")
-                    available: output.available
-                    inputSession: output.session
-                    inFlight: volume.inFlight.length
-                    onSelected: amount => volume.select(amount)
-                }
-                QQC.Label {
-                    id: volumeLabel
-                    objectName: "volumeLabel"
-                    // Reserve the widest reading so the slider keeps its length as the volume changes.
-                    Layout.minimumWidth: Math.ceil(widestVolume.advanceWidth)
-                    horizontalAlignment: Text.AlignRight
-                    text: !output.available ? panel.api.translate("Output unavailable")
-                        : Math.round(volumeSlider.canceled ? volumeSlider.targetValue : volumeSlider.value) + "%"
-                    TextMetrics { id: widestVolume; font: volumeLabel.font; text: "100%" }
-                }
+                Layout.rightMargin: panel.contentHeight > panel.height ? Math.max(0, scrollBar.implicitWidth - 10) : 0
             }
         }
         Preferences {
