@@ -31,6 +31,7 @@ pub(super) type States = mpsc::Receiver<State>;
 
 pub(super) struct Input {
     pub reader: File,
+    pub capacity: u64,
     opened: AtomicU64,
     requested: AtomicU64,
     padding: AtomicUsize,
@@ -42,10 +43,12 @@ impl Input {
         // A 4096-frame cycle at 48 kHz takes about 11 KiB. Leave room for
         // partial pages too. Linux can deny growth under per-user limits.
         const ROOM: usize = 32 * 1024;
-        if rustix::pipe::fcntl_getpipe_size(&output)? < ROOM {
-            let _ = rustix::pipe::fcntl_setpipe_size(&output, ROOM);
+        let mut capacity = rustix::pipe::fcntl_getpipe_size(&output)?;
+        if capacity < ROOM {
+            capacity = rustix::pipe::fcntl_setpipe_size(&output, ROOM).unwrap_or(capacity);
         }
         let input = Self {
+            capacity: capacity as u64,
             reader: reader.into_nonblocking_fd()?.into(),
             opened: AtomicU64::new(0),
             requested: AtomicU64::new(0),
@@ -602,7 +605,7 @@ mod tests {
         // A 4096/48000 cycle can catch the first voice blocks at
         // 90 ms or much later. Both need room for every decoded block.
         for offset in 0..=85 {
-            delayed_packets((4096, offset), 300, 42, false)?;
+            delayed_packets((4096, offset, 48_000), 300, 42, false)?;
         }
         Ok(())
     }
@@ -610,8 +613,15 @@ mod tests {
     #[tokio::test]
     async fn late_packets_stay_audible_after_thirty_seconds_of_regular_voice() -> Result<()> {
         // Let clock correction settle before introducing the first delay.
-        for frames in [512, 1024] {
-            delayed_packets((frames, 0), 30_000, 55, false)?;
+        for (rate, frames) in [
+            (44_100, 512u64),
+            (44_100, 1024),
+            (48_000, 512),
+            (48_000, 1024),
+        ] {
+            for offset in 0..(1000 * frames).div_ceil(rate) {
+                delayed_packets((frames, offset, rate), 30_000, 55, false)?;
+            }
         }
         Ok(())
     }
@@ -620,10 +630,87 @@ mod tests {
     async fn standby_reopens_cover_a_late_packet_at_every_graph_offset() -> Result<()> {
         for frames in [512u64, 1024] {
             for offset in 0..frames.div_ceil(48) {
-                delayed_packets((frames, offset), 300, 42, true)?;
+                delayed_packets((frames, offset, 48_000), 300, 42, true)?;
             }
         }
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn standby_voice_reaches_the_last_read_before_the_third_packet() -> Result<()> {
+        let (_pipe, input) = Input::pipe()?;
+        let (start, mut audio) = playout(&input, true);
+        // Packet one can beat the first callback or see its larger request.
+        for _ in 0..4 {
+            audio.push(&[1; BLOCK], 0, start + Duration::from_millis(29));
+        }
+        let mut tick = tokio::time::interval(super::super::CADENCE);
+        audio.schedule_standby(&mut tick);
+        let now = tick.deadline().into_std();
+        input.requested.store(1366, Ordering::Relaxed);
+        for _ in 0..4 {
+            audio.push(&[1; BLOCK], 2, start + Duration::from_millis(59));
+        }
+        // At 512/48000, missing the read at 85.3 ms puts the first tone
+        // at 108 ms in the recording. Schedule the refill by 82.5 ms.
+        assert!(audio.next(2, start + Duration::from_millis(75)).is_none());
+        assert!(now <= start + Duration::from_micros(82_500));
+        // The callback can run immediately after the first write.
+        let first = audio.next(2, now).expect("no voice ready");
+        assert!(
+            first.len() >= 1366,
+            "first write only {} bytes",
+            first.len()
+        );
+        let waiting = refill(&mut audio, 2 + first.len() as u64, now, true);
+        // Five reads can arrive if the third packet is 42 ms late.
+        assert!(waiting >= 5 * 1366, "only {waiting} bytes ready");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn first_voice_write_covers_a_read_on_cold_start_and_after_a_stall() -> Result<()> {
+        for request in [1366, 2732, 2974] {
+            let (_pipe, input) = Input::pipe()?;
+            input.requested.store(request, Ordering::Relaxed);
+            let start = Instant::now();
+            let mut audio = Playout::new(start).with_input(Some(input));
+            // The late worker can see the next packet before it sees a
+            // tick (120 ms), or prime again on the tick first (240 ms).
+            for (ms, blocks) in [(0, 13), (120, 4), (240, 12)] {
+                let now = start + Duration::from_millis(ms);
+                if ms > 0 {
+                    after_padding(&audio);
+                }
+                if ms == 240 {
+                    refill(&mut audio, 0, now, false);
+                }
+                for _ in 0..blocks {
+                    audio.push(&[1; BLOCK], 0, now);
+                }
+                let first = audio.next(0, now).unwrap();
+                assert_eq!(first.last(), Some(&1));
+                assert!(
+                    (first.len() as u64) >= request,
+                    "{ms} ms: {}/{} bytes",
+                    first.len(),
+                    request
+                );
+                assert!(first.len() <= rustix::pipe::PIPE_BUF);
+                while audio.next(0, now).is_some() {}
+            }
+        }
+        Ok(())
+    }
+
+    fn playout(input: &Arc<Input>, reused: bool) -> (Instant, Playout) {
+        let mic = crate::microphone::Microphone::default();
+        let mut capture = super::super::Capture::new("Test".into(), None, &mic);
+        capture.reused = reused;
+        capture.input = Some(input.clone());
+        capture.opened();
+        let start = capture.reader.0;
+        (start, Playout::new(start).with_capture(&capture))
     }
 
     // Every tenth packet after warmup arrives late with its successor.
@@ -637,20 +724,14 @@ mod tests {
     }
 
     fn delayed_packets(
-        (frames, offset): (u64, u64),
+        (frames, offset, rate): (u64, u64, u64),
         warmup: u64,
         delay: u64,
         reused: bool,
     ) -> Result<()> {
         use super::super::{Block, Tag};
         let (_pipe, input) = Input::pipe()?;
-        let mic = crate::microphone::Microphone::default();
-        let mut capture = super::super::Capture::new("Test".into(), None, &mic);
-        capture.reused = reused;
-        capture.input = Some(input.clone());
-        capture.opened();
-        let start = capture.reader.0;
-        let mut audio = Playout::new(start).with_capture(&capture);
+        let (start, mut audio) = playout(&input, reused);
         let mut waiting = 0;
         let mut cycle = 0;
         for ms in 0..warmup + 1350 {
@@ -670,16 +751,19 @@ mod tests {
             if blocks > 0 || matches!(ms % 15, 0 | 8) {
                 waiting = refill(&mut audio, waiting, now, ms >= warmup);
             }
-            if ms != offset + cycle * frames / 48 {
+            if ms != offset + cycle * frames * 1000 / rate {
                 continue;
             }
-            // Convert cumulative 48 kHz frames to 64 kHz mono samples.
-            let samples = |n| n * frames * 4 / 3;
+            // Convert cumulative graph frames to 64 kHz mono samples.
+            let samples = |n| n * frames * 64_000 / rate;
             let request =
                 (samples(cycle + 1) - samples(cycle)) * 2 + if cycle == 0 { 80 } else { 0 };
             input.requested.store(request, Ordering::Relaxed);
             if ms >= 90 {
-                assert!(waiting >= request, "{ms} ms: {waiting} of {request} bytes");
+                assert!(
+                    waiting >= request,
+                    "{frames}/{rate} offset {offset} at {ms} ms: {waiting} of {request} bytes"
+                );
             }
             waiting = waiting.saturating_sub(request);
             cycle += 1;
@@ -717,11 +801,42 @@ mod tests {
         input.padding.store(546, Ordering::Relaxed);
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn refilling_a_small_pipe_does_not_wait_for_another_read() -> Result<()> {
+        let (mut output, mut input) = Input::pipe()?;
+        // Simulate Linux declining to grow a two-page pipe.
+        let room = rustix::pipe::fcntl_setpipe_size(&output, 8192)?;
+        Arc::get_mut(&mut input).unwrap().capacity = room as u64;
+        input.requested.store(1366, Ordering::Relaxed);
+        let mut now = Instant::now();
+        let mut audio = Playout::new(now).with_input(Some(input.clone()));
+        for _ in 0..13 {
+            audio.push(&[1; BLOCK], 0, now);
+        }
+        // The last two bytes of a page keep it occupied.
+        let reader = &input.reader;
+        assert_eq!(rustix::io::write(&output, &vec![0; room])?, room);
+        assert_eq!(rustix::io::read(reader, &mut [0; 4094])?, 4094);
+        super::super::drain(&mut output, &mut audio, &mut now).await?;
+        rustix::io::read(reader, &mut vec![0; room][..])?;
+        super::super::drain(&mut output, &mut audio, &mut now).await?;
+        let queued = super::super::queued(&output)?;
+        assert!((1366..=room as u64).contains(&queued));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn graph_reads_survive_a_late_refill() -> Result<()> {
-        // A 42 ms delay plus one missed 7.5 ms refill can span five
-        // 512-frame reads at 48 kHz, or two 1024-frame reads at 44.1 kHz.
-        for (request, cycles) in [(1366, 5), (2974, 2)] {
+        // A late packet and a busy worker left the native loop on its own
+        // for 72 ms. Include a read immediately after the last write.
+        for (request, cycles) in [
+            (1488, 7),
+            (2974, 4), // 512 and 1024 frames at 44.1 kHz
+            (1366, 7),
+            (2732, 4), // 512 and 1024 frames at 48 kHz
+            (1280, 8),
+            (2048, 5), // 10 ms and 16 ms reads
+        ] {
             let (_, waiting) = primed(request, Instant::now())?;
             assert!(
                 waiting >= cycles * request,

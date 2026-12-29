@@ -17,6 +17,11 @@ const CAPACITY: u64 = 24 * BLOCK as u64 + PRIMING_SILENCE;
 const PRIME: usize = 13;
 const RESUME_BLOCKS: usize = 12;
 const HOLD: Duration = Duration::from_millis(90);
+// Two fresh packets hold 60 ms of voice. A wait of 53 ms from the first
+// block leaves 42 ms for jitter after a read of up to 11 ms.
+const STANDBY_HOLD: Duration = Duration::from_millis(53);
+const BYTES_PER_MS: u64 = 128; // 64 kHz mono, 16 bits per sample
+const SHORT_READ: u64 = 11 * BYTES_PER_MS;
 // Four 512-frame reads at 48 kHz can arrive while the producer is late
 // by 42 ms. Move voice already in the queue into the pipe ahead of time.
 const PIPE: u64 = 6 * BLOCK as u64;
@@ -303,13 +308,22 @@ impl Playout {
     }
 
     fn refill_target(&self) -> u64 {
-        // Keep two packets within reach of the native reader if the
-        // producer misses a refill. Move queued voice, never add silence.
-        let mut target = self.pipe_target();
-        if self.input.is_some() && !self.dictation {
-            target = target.max(8 * BLOCK as u64);
+        let Some(input) = &self.input else {
+            return PIPE;
+        };
+        if self.dictation {
+            return self.pipe_target();
         }
-        target
+        // A packet arriving 42 ms late can leave the native reader on
+        // its own for 72 ms. Count a read just after the last write. The
+        // resampler can ask for one sample less or more on the next cycle.
+        let request = input.requested();
+        let reads = 72 * BYTES_PER_MS / request.saturating_sub(2).max(2) + 1;
+        // Allow for a partially consumed head page and the final stretched
+        // block. On a single-page pipe write only when empty.
+        let spare = rustix::pipe::PIPE_BUF as u64 + BLOCK as u64 + 2;
+        let limit = input.capacity.saturating_sub(spare).max(1);
+        (reads * (request + 2)).min(MAX_PIPE).min(limit)
     }
 
     pub(super) fn next(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
@@ -332,9 +346,41 @@ impl Playout {
             return Some(silence);
         }
         if let Some(frame) = self.pending.pop_front() {
-            return Some(self.play(frame, waiting, now));
+            return Some(self.voice_chunk(frame, waiting, now));
         }
         self.pad(waiting, now)
+    }
+
+    fn voice_chunk(&mut self, frame: Frame, waiting: u64, now: Instant) -> Pcm {
+        // Only collect padding between writes. No part of a chunk being
+        // assembled has reached the callback yet.
+        self.collect_padding();
+        // A late worker can receive the next packet before a timer tick
+        // notices the stall. Cover the shortfall even while playing.
+        let held = if self.playing { waiting } else { 0 };
+        if !self.playing {
+            self.silent_bytes = 0;
+            if let Some((opened, stats)) = &self.metrics {
+                stats.playing(now.saturating_duration_since(*opened));
+            }
+        }
+        let pcm = self.render(frame, waiting);
+        let needed = self.regular_read().unwrap_or(0).saturating_sub(held);
+        if pcm.len() as u64 >= needed || self.pending.is_empty() {
+            return pcm;
+        }
+        // Cover the first read in one atomic write. Even the largest
+        // supported request plus one stretched block fits in PIPE_BUF.
+        let mut read = Zeroizing::new(Vec::with_capacity(rustix::pipe::PIPE_BUF));
+        read.extend_from_slice(&pcm);
+        while (read.len() as u64) < needed {
+            let Some(next) = self.pending.pop_front() else {
+                break;
+            };
+            let block = self.render(next, waiting + read.len() as u64);
+            read.extend_from_slice(&block);
+        }
+        read
     }
 
     fn pad(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
@@ -342,16 +388,7 @@ impl Playout {
             .inspect(|pcm| self.count_padding(pcm.len()))
     }
 
-    fn play(&mut self, frame: Frame, waiting: u64, now: Instant) -> Pcm {
-        // A tick can refill the pipe before the next packet arrives. Account
-        // for the short read before replacing the tail with newer voice.
-        self.collect_padding();
-        if !self.playing {
-            self.silent_bytes = 0;
-            if let Some((opened, stats)) = &self.metrics {
-                stats.playing(now.saturating_duration_since(*opened));
-            }
-        }
+    fn render(&mut self, frame: Frame, waiting: u64) -> Pcm {
         let depth = waiting as f64 / BLOCK as f64 + self.pending.len() as f64 + 1.0;
         let mut pcm = self.clock.adjust(frame.pcm, depth);
         self.blend(&mut pcm, frame.join || !self.playing);
@@ -359,12 +396,16 @@ impl Playout {
         pcm
     }
 
+    fn regular_read(&self) -> Option<u64> {
+        let bytes = self.input.as_ref()?.requested();
+        (!self.dictation && (1..=READ_RESERVE).contains(&bytes)).then_some(bytes)
+    }
+
     fn standby_read(&self) -> Option<u64> {
         if !self.reused || self.resume_left.is_some() {
             return None;
         }
-        let bytes = self.input.as_ref()?.requested();
-        (1..=READ_RESERVE).contains(&bytes).then_some(bytes)
+        self.regular_read()
     }
 
     fn priming_silence(&self) -> u64 {
@@ -466,20 +507,29 @@ impl Playout {
         Some(silence)
     }
 
+    // Packet one can beat the first callback or see an unusually large
+    // resampler request. Decide which threshold applies at the tick.
+    pub(super) fn schedule_standby(&self, tick: &mut tokio::time::Interval) {
+        if self.reused
+            && let Some(first) = self.first
+        {
+            tick.reset_at((first + STANDBY_HOLD).into());
+        }
+    }
+
     // A short utterance must drain even if it never fills the buffer.
     fn ready(&self, now: Instant) -> bool {
-        let prime = if self.resume_left.is_some() {
-            10
-        } else if self.standby_read().is_some() {
-            // Three fresh AAC packets hold 90 ms. On a running stream
-            // this saves a full packet interval without using old samples.
-            12
-        } else {
-            PRIME
+        let age = self.first.map_or(Duration::ZERO, |start| now - start);
+        if self.playing || age >= HOLD {
+            return true;
+        }
+        let prime = match self.standby_read() {
+            Some(..=SHORT_READ) if age >= STANDBY_HOLD => 8,
+            Some(_) => 12,
+            None if self.resume_left.is_some() => 10,
+            None => PRIME,
         };
-        self.playing
-            || self.pending.len() >= prime
-            || self.first.is_some_and(|start| now - start >= HOLD)
+        self.pending.len() >= prime
     }
 
     // Continue the preceding tail backwards under a short linear crossfade.
@@ -513,12 +563,18 @@ struct Clock {
 }
 
 impl Clock {
-    // AAC packets span 30 ms, versus 20 ms for dictation. Keep one
-    // extra 7.5 ms block on AAC even after long stretches without jitter.
+    // Moving more AAC blocks into the pipe samples the queue earlier in
+    // each burst. Protect the reserve at 44.1 kHz as well as 48 kHz from
+    // clock correction during long stretches of regular voice.
     fn observe(&mut self, interval: f64, dictation: bool) {
+        let (min, max, offset) = if dictation {
+            (0.0, 2.0, 8.0)
+        } else {
+            (2.5, 3.0, 7.0)
+        };
         self.cushion = (self.cushion - 1.0 / 512.0)
-            .max(interval - 8.0)
-            .clamp(if dictation { 0.0 } else { 1.0 }, 2.0);
+            .max(interval - offset)
+            .clamp(min, max);
     }
 
     fn correction(&mut self, depth: f64) -> f64 {
@@ -570,12 +626,12 @@ mod tests {
     #[test]
     fn late_packets_grow_the_reserve_then_regular_arrivals_release_it() {
         let mut clock = Clock::default();
-        // Hold the AAC queue at 82.5 ms so only the arrival pattern changes.
+        // Hold the AAC queue at 93.75 ms so only the arrival pattern changes.
         let mut produced = |interval, blocks| {
             let mut bytes = 0;
             for i in 0..blocks {
                 clock.observe(if i % 40 == 0 { interval } else { 1.0 }, false);
-                bytes += clock.adjust(Zeroizing::new(vec![0; BLOCK]), 11.0).len();
+                bytes += clock.adjust(Zeroizing::new(vec![0; BLOCK]), 12.5).len();
             }
             bytes
         };
