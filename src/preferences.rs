@@ -47,15 +47,19 @@ pub struct DevicePrefs {
     pub duck: u8,
     #[serde(default, deserialize_with = "Preset::saved")]
     pub preset: Option<Preset>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_hd_mode")]
     pub remembered_hd: Option<crate::microphone::Mode>,
     // Missing means the first HD setup can offer standby. Older versions
     // read a missing field as off and cannot read a JSON null.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "saved_standby",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub hd_keep_on: Option<bool>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_hd_permission")]
     pub hd_default: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_hd_permission")]
     pub hd_dictation: bool,
     #[serde(default, deserialize_with = "saved_microphone_side")]
     pub microphone_side: Option<u8>,
@@ -196,6 +200,27 @@ fn saved_number<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u8, D::Err
     // Let each field's validator reject MAX. Defaulting an invalid mode to zero
     // here would turn a saved percentage into a volume cap.
     Ok(u8::deserialize(value).unwrap_or(u8::MAX))
+}
+
+fn saved_hd_mode<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<crate::microphone::Mode>, D::Error> {
+    // Only the strings we save can authorize capture on reconnect. Serde
+    // also accepts an object such as {"stereo":null} for a unit variant.
+    let value = serde_json::Value::deserialize(input)?;
+    if !value.is_string() {
+        return Ok(None);
+    }
+    Ok(crate::microphone::Mode::deserialize(value).ok())
+}
+
+fn saved_hd_permission<'de, D: serde::Deserializer<'de>>(input: D) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(input)?.as_bool() == Some(true))
+}
+
+fn saved_standby<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<bool>, D::Error> {
+    // Only an absent field should offer standby on first setup.
+    saved_hd_permission(input).map(Some)
 }
 
 fn saved_microphone_side<'de, D: serde::Deserializer<'de>>(
@@ -586,6 +611,55 @@ impl DevicePrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_hd_mode_cannot_enable_automatic_capture() -> Result<()> {
+        use serde_json::json;
+        for mode in [json!({"stereo":null}), json!(1), json!(null)] {
+            let data = json!({"pause":true,"popup":false,"devices":{
+                "buds":{"pause":true,"popup":false,"remembered_hd":mode}
+            }});
+            let prefs = Preferences::parse(&serde_json::to_vec(&data)?)?;
+            assert_eq!(prefs.get(Some("buds")).remembered_hd, None, "{mode}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_hd_choices_do_not_block_other_pairs() -> Result<()> {
+        use crate::microphone::Mode;
+        let mut prefs = Preferences::parse(
+            br#"{"pause":true,"popup":false,"language":2,"devices":{
+                "buds":{"pause":false,"popup":true,"remembered_hd":"unknown"},
+                "other":{"pause":true,"popup":false,"remembered_hd":"plain","hd_default":true}
+            }}"#,
+        )?;
+        let buds = prefs.get(Some("buds"));
+        assert_eq!(buds.remembered_hd, None);
+        assert!(!buds.pause);
+        prefs.remember_hd("buds".into(), Some(Mode::Stereo));
+        let saved = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
+        assert_eq!(saved.language, 2);
+        assert_eq!(saved.get(Some("buds")).remembered_hd, Some(Mode::Stereo));
+        assert_eq!(saved.get(Some("other")).remembered_hd, Some(Mode::Plain));
+        assert!(saved.get(Some("other")).hd_default);
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_hd_permissions_stay_off() -> Result<()> {
+        let prefs = Preferences::parse(
+            br#"{"pause":true,"popup":false,"devices":{
+                "buds":{"pause":true,"popup":false,"hd_default":1,
+                    "hd_dictation":"true","hd_keep_on":"false"}
+            }}"#,
+        )?;
+        let buds = prefs.get(Some("buds"));
+        assert!(!buds.hd_default && !buds.hd_dictation);
+        assert_eq!(buds.hd_keep_on, Some(false));
+        assert_eq!(prefs.get(Some("new")).hd_keep_on, None);
+        Ok(())
+    }
 
     #[test]
     fn dictation_is_per_pair_and_requires_a_separate_opt_in() -> Result<()> {
