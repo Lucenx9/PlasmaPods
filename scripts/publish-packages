@@ -30,22 +30,15 @@ if [[ ${1:-} == --publish ]]; then check_promotion; fi
 
 stage_packages() {
     local output=$1 tag=$2 digest=$3 archive=$4
-    local version name deb rpm arch_pkg file
-    version=${tag#v}
-    local patterns=(--pattern "$archive")
-    local packages=()
-    for name in plasmapods plasmapods-service; do
-        deb="${name}_${version/-/.}-1_${deb_arch}.deb"
-        rpm="$name-${version/-/.}-1.$machine.rpm"
-        arch_pkg="$name-${version/-/}-1-$machine.pkg.tar.zst"
-        patterns+=(--pattern "$deb" --pattern "$rpm" --pattern "$arch_pkg")
-        packages+=("$deb" "$rpm" "$arch_pkg")
-    done
+    local file
+    local patterns=(--pattern "$archive") native_files
+    set_package_names "${tag#v}"
+    for file in "${native_files[@]}"; do patterns+=(--pattern "$file"); done
     gh release download "$tag" --repo Lucenx9/PlasmaPods --dir "$work" "${patterns[@]}"
     printf '%s  %s\n' "$digest" "$work/$archive" | sha256sum --check
     tar -xOzf "$work/$archive" plasmapods/packaging/repository.asc | cmp "$key" -
     tar -xOzf "$work/$archive" plasmapods/target/native.sha256 > "$work/checksums"
-    for file in "${packages[@]}"; do
+    for file in "${native_files[@]}"; do
         grep -Fxq "$(cd "$work" && sha256sum "$file")" "$work/checksums" ||
             { echo "Unverified package: $file" >&2; exit 1; }
         case $file in

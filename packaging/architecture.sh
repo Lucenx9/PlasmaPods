@@ -14,3 +14,14 @@ set_architecture() {
 detect_architecture() {
     [[ $(uname -s) == Linux && $(getconf LONG_BIT) == 64 ]] && set_architecture "$(uname -m)"
 }
+
+# The release assembler and the signed repository publisher require the same six files.
+set_package_names() {
+    local version=$1 name
+    native_files=()
+    for name in plasmapods plasmapods-service; do
+        native_files+=("${name}_${version/-/.}-1_$deb_arch.deb"
+                   "$name-${version/-/.}-1.$machine.rpm"
+                   "$name-${version/-/}-1-$machine.pkg.tar.zst")
+    done
+}

@@ -65,10 +65,17 @@ jobs:
         run: ./scripts/codescene "$BASE" HEAD
 
   check:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {machine: x86_64, runner: ubuntu-latest}
+          - {machine: aarch64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
     container: rust:1.94.0-trixie
     timeout-minutes: 35
     env:
+      MACHINE: ${{ matrix.machine }}
       DEBIAN_FRONTEND: noninteractive
       LANG: C.UTF-8
     steps:
@@ -77,6 +84,7 @@ jobs:
           persist-credentials: false
       - name: Install build, packaging and offscreen Qt dependencies
         run: |
+          test "$(uname -m)" = "$MACHINE"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           apt-get update
           apt-get install -y --no-install-recommends build-essential pkg-config libdbus-1-dev \
@@ -96,18 +104,44 @@ jobs:
         run: ./scripts/distribute
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: plasmapods-linux-x86_64
+          name: plasmapods-linux-${{ matrix.machine }}
+          path: target/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  assemble:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: plasmapods-linux-*
+          path: target
+          merge-multiple: false
+      - name: Verify both native distributions and combine their manifests
+        run: |
+          bash tests/assemble-release.sh
+          ./scripts/assemble-release target target/dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plasmapods-release
           path: target/dist/
           if-no-files-found: error
           retention-days: 14
 
   smoke:
     needs: check
-    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        distro: [fedora, arch]
+        include:
+          - {machine: x86_64, runner: ubuntu-latest}
+          - {machine: aarch64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,27 +149,47 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: plasmapods-linux-x86_64
+          name: plasmapods-linux-${{ matrix.machine }}
           path: target
-      - run: ./scripts/distro-check "${{ matrix.distro }}"
+      - name: Run the packaged service and CLI on Fedora
+        run: ./scripts/distro-check fedora
 
   repositories:
-    needs: check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    needs: assemble
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {machine: x86_64, runner: ubuntu-24.04}
+          - {machine: aarch64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: plasmapods-linux-x86_64
+          name: plasmapods-release
           path: target/dist
-      - name: Test signed APT, DNF and Pacman upgrades and withdrawal with disposable keys
+      - name: Verify the release and install repository tools
+        env:
+          MACHINE: ${{ matrix.machine }}
         run: |
+          test "$(uname -m)" = "$MACHINE"
+          (cd target/dist && sha256sum --strict --check SHA256SUMS)
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends apt-utils createrepo-c gnupg2 rpm makepkg pacman-package-manager libarchive-tools zstd
-          bash tests/repositories.sh
+      # Reuse the same verified Arch Linux ARM image for the CLI and Pacman.
+      - name: Import the signed Arch Linux ARM root filesystem
+        if: matrix.machine == 'aarch64'
+        run: |
+          ./scripts/archlinux-arm-image
+          echo 'ARCHLINUX_ARM_IMAGE=archlinuxarm:verified' >> "$GITHUB_ENV"
+      - name: Run the packaged service and CLI on Arch
+        run: ./scripts/distro-check arch "target/dist/plasmapods-linux-$(uname -m).tar.gz"
+      - name: Test signed APT, DNF and Pacman upgrades and withdrawal with disposable keys
+        run: bash tests/repositories.sh
 
   codeql:
     runs-on: ubuntu-latest
@@ -188,7 +242,7 @@ jobs:
   gate:
     name: PlasmaPods gate
     if: always()
-    needs: [policy, check, smoke, repositories, codeql]
+    needs: [policy, check, assemble, smoke, repositories, codeql]
     timeout-minutes: 2
     runs-on: ubuntu-latest
     permissions: {}
@@ -210,9 +264,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: plasmapods-linux-x86_64
+          name: plasmapods-release
           path: dist
-      - run: cd dist && sha256sum --check SHA256SUMS
+      - run: cd dist && test "$(wc -l < SHA256SUMS)" = 16 && sha256sum --strict --check SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: 'dist/*'

@@ -140,30 +140,24 @@ Tests extract the tarball into a temporary home and exercise updates, removal an
 
 ### Assemble one release
 
-Build the same commit on both architectures. Each native run produces one archive, six packages, the standalone widget, the Arch Git recipe and its own checksum manifest. Check both manifests before combining the files. Keep one copy of the shared widget and recipe. The release workflow must attest the combined manifest and all assets.
+The [PlasmaPods workflow](../.github/workflows/check.yml) runs `./scripts/check` and `./scripts/distribute` on native x86-64 and ARM64 runners. Each produces a tarball, six packages, the standalone widget, the Arch Git recipe and a checksum manifest. The `assemble` job verifies the exact files for each architecture and checks that the two widgets and recipes are byte-identical. It uploads one `plasmapods-release` artifact containing 16 files and their combined `SHA256SUMS`.
 
-The current workflow builds x86-64 only. Before tagging the first release with ARM64 support, a maintainer must add a native ARM64 build and gather both verified distributions before attestation.
+Both architectures must pass the release gate. On a version tag the release job verifies the combined manifest, attests it and all 16 files, then publishes those same files. No rebuild takes place during publication.
 
-- Run `./scripts/check`, `./scripts/distribute` and the checksum check above on each architecture.
-- Run `./scripts/distro-check fedora` and `./scripts/distro-check arch` on each architecture. On ARM64, set `ARCHLINUX_ARM_IMAGE` to a trusted Arch Linux ARM container image with Bash and `dbus-run-session`. The default `archlinux:base` image is x86-64 only.
-- Run [the signed repository tests](#publish-the-signed-repositories) on x86-64. Before promotion, verify a fresh install and an upgrade from a signed test repository on native ARM64 Debian, Ubuntu, Fedora and Arch Linux ARM. Check both the full package and the service-only package for the Store.
-
-With the two `target/dist` directories named `x86_64` and `aarch64`, assemble a fresh release directory as follows.
+To reproduce assembly, download the two native artifacts from the same workflow run into `target/plasmapods-linux-x86_64` and `target/plasmapods-linux-aarch64`. From the matching checkout, choose a new output directory.
 
 ```sh
-set -eu
-for arch in x86_64 aarch64; do
-    (cd "$arch" && sha256sum --check SHA256SUMS)
-done
-cmp x86_64/plasmapods.plasmoid aarch64/plasmapods.plasmoid
-cmp x86_64/PKGBUILD aarch64/PKGBUILD
-mkdir dist
-cp x86_64/plasmapods.plasmoid x86_64/PKGBUILD dist/
-for arch in x86_64 aarch64; do
-    cp "$arch"/*.tar.gz "$arch"/*.deb "$arch"/*.rpm "$arch"/*.pkg.tar.zst dist/
-done
-sort -u x86_64/SHA256SUMS aarch64/SHA256SUMS > dist/SHA256SUMS
-(cd dist && test "$(wc -l < SHA256SUMS)" = 16 && sha256sum --check SHA256SUMS)
+./scripts/assemble-release target target/release-files
+(cd target/release-files && sha256sum --strict --check SHA256SUMS)
+```
+
+To test the release on each native host, install Docker and the repository tools listed below. On ARM64, first run `./scripts/archlinux-arm-image` and `export ARCHLINUX_ARM_IMAGE=archlinuxarm:verified`. This [imports](https://docs.docker.com/reference/cli/docker/image/import/) the generic [Arch Linux ARM root filesystem](https://archlinuxarm.org/about/downloads) after verifying its signature against the distribution’s release key. The default `archlinux:base` image runs on x86-64 only.
+
+```sh
+archive=target/release-files/plasmapods-linux-$(uname -m).tar.gz
+./scripts/distro-check fedora "$archive"
+./scripts/distro-check arch "$archive"
+bash tests/repositories.sh target/release-files
 ```
 
 ## Publish the signed repositories
@@ -187,4 +181,4 @@ The `package-publishing` GitHub environment allows deployments only from the `ma
 
 For a local rehearsal with the matching signing key, GitHub CLI, GnuPG, `apt-utils`, `createrepo-c`, `rpmsign` and `repo-add`, run `./scripts/publish-packages`. This writes signed indexes to `target/packages`. The `--publish` option also pushes to the live website and requires SSH write access.
 
-The x86-64 release gate tests signed upgrades on Debian 13, Ubuntu 26.04, Fedora 45, Fedora 44 and Arch Linux. It also checks fresh Fedora 45 and Arch installations, rejection of an invalid Pacman index signature and package withdrawal. The tests use temporary keys, simulated desktop dependencies and isolated package databases. To reproduce these tests locally, run `bash tests/repositories.sh` after `./scripts/distribute` with the five Docker images available. The ARM64 checks in this suite verify publication and withdrawal using metadata-only packages. They do not install ARM64 binaries.
+The release gate tests signed upgrades on Debian 13, Ubuntu 26.04, Fedora 45, Fedora 44 and Arch Linux (Arch Linux ARM on AArch64). It also checks fresh Fedora 45 and Arch installations, rejection of an invalid Pacman index signature and package withdrawal. Both runners use the [combined release](#assemble-one-release) with temporary keys, simulated desktop dependencies and isolated package databases. The tests cover the existing x86-64 promotion with ARM64 paused, both architectures live and both withdrawn.
