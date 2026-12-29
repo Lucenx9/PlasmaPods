@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- When your AirPods are disconnected, the list loads faster after you reopen the panel or return from **About and updates** ([#547](https://github.com/Lucenx9/PlasmaPods/pull/547)).
 - For new compatible AirPods, PlasmaPods enables the HD microphone automatically, asks to make it the default input and keeps it on for 60 seconds after recording and while playback continues. Saved choices stay unchanged. The main panel shows the microphone only during use and standby ([#533](https://github.com/Lucenx9/PlasmaPods/pull/533)).
 - Settings and audio controls use clearer icons, and switches are easier to distinguish when off. Listening mode checkboxes move to one column when larger text needs more room ([#531](https://github.com/Lucenx9/PlasmaPods/pull/531)).
 - Listening modes share one control and buttons show keyboard focus more clearly. Menus mark the current choice as you browse, and the microphone menu opens above its button when space is tight ([#530](https://github.com/Lucenx9/PlasmaPods/pull/530)).
