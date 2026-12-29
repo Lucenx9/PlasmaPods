@@ -4,6 +4,7 @@ use tokio::time::{Duration, sleep, timeout};
 
 const PACTL: &str = r#"#!/bin/sh
 set -eu
+if test -f burst; then printf '%s\n' "$*" >>calls; fi
 # Block at a step until the test removes its hold file.
 hold() {
     test -f "hold-$1" || return 0
@@ -48,6 +49,7 @@ case "$1" in
     if test -f name; then read -r name <name; fi
     if test -f headset; then
         read -r level <headset
+        if test -f recover-stereo; then /bin/rm headset; fi
         printf '[{"index":%s,"state":"%s","name":"%s","properties":{"api.bluez5.profile":"headset-head-unit"},"channel_map":"mono","volume":{"mono":{"value":%s}},"mute":%s}]' "$index" "$state" "$name" "$level" "$muted"
         exit 0
     fi
@@ -59,6 +61,7 @@ subscribe)
             if test -f stop; then exit 0; fi
             /bin/sleep 0.01
         done
+        if test -f burst; then exec /bin/cat burst; fi
         printf "Event 'change' on sink #42\n"
     done
     exec /bin/sleep 30;;
