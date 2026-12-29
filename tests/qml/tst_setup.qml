@@ -70,10 +70,11 @@ TestCase {
 
     // The popup can be created after the service has already answered.
     function test_offer_in_a_new_popup_data() {
-        return [{tag: "offered", setup: true}, {tag: "answered", setup: false}]
+        return [{tag: "offered", setup: true}, {tag: "answered", setup: false},
+                {tag: "microphone", setup: true, hdMic: "active"}]
     }
     function test_offer_in_a_new_popup(data) {
-        report({setup: data.setup})
+        report({setup: data.setup, hdMic: data.hdMic})
         failOnWarning(/Binding loop/)
         const created = createTemporaryObject(popup, test)
         waitForRendering(created, 250)

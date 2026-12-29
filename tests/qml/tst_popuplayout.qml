@@ -136,6 +136,40 @@ TestCase {
         }
     }
 
+    function test_microphone_status_and_action() {
+        const stop = findChild(panel, "stopMic")
+        const status = findChild(panel, "panelMicStatus")
+        for (const [phase, flags, text] of [
+            ["opening", {}, "Preparing the microphone…"],
+            ["ready", {}, "Input ready"],
+            ["starting", {}, "Starting the microphone…"],
+            ["active", {}, "Microphone in use"],
+            ["active", {hdMicDictating: true}, "Dictation microphone in use"],
+            ["active", {hdMicMuted: true}, "Microphone muted"],
+            ["active", {hdMicStandby: true}, "Microphone still on between recordings"]
+        ]) {
+            bridge.state = Object.assign({status: "ready", device: bridge.state.device, hdMic: phase}, flags)
+            verify(waitForPolish(panel.Window.window))
+            verify(status.visible && stop.visible, text)
+            compare(status.text, bridge.translate(text))
+            verify(!status.truncated && status.paintedHeight <= status.height)
+            const corner = status.mapToItem(stop, status.paintedWidth, status.paintedHeight)
+            verify(corner.x <= 0 || corner.y <= 0, status.text)
+            compare(stop.text, bridge.translate("Turn off HD"))
+            verify(stop.Accessible.description.includes(status.text))
+        }
+        bridge.state = Object.assign({}, bridge.state, {hdMic: "off"})
+        verify(!status.visible && !stop.visible)
+    }
+
+    function test_standby_keeps_volume_in_view() {
+        const model = Object.assign({}, bridge.state.device.model, {controls: ["mode", "level", "conversation"]})
+        const device = Object.assign({}, bridge.state.device, {model, settings: {mode: 4, level: 50, conversation: 1}})
+        bridge.state = Object.assign({}, bridge.state, {device, hdMic: "active", hdMicStandby: true})
+        verify(waitForPolish(panel.Window.window))
+        verify(panel.contentHeight <= panel.height, panel.contentHeight + " in " + panel.height)
+    }
+
     function test_default_output_fits_with_wear_status_and_microphone() {
         const device = Object.assign({}, bridge.state.device, {positions:["inEar", "inCase"]})
         bridge.state = Object.assign({}, bridge.state, {

@@ -91,6 +91,29 @@ TestCase {
         compare(conversation.text, button.text)
     }
 
+    function test_accessible_turn_off_hd() {
+        report({hdMic: "active", hdMicMuted: true})
+        const stop = findChild(panel, "stopMic")
+        verify(stop.Accessible.name.includes(bridge.translate("Turn off HD")))
+        verify(stop.Accessible.description.endsWith(bridge.translate("Removes the HD input.")))
+        report({hdMic: "active", hdMicMuted: true, rememberedHD: "stereo"})
+        const effect = bridge.translate("Removes the HD input and turns off automatic activation for these AirPods.")
+        verify(stop.Accessible.description.endsWith(effect))
+        stop.Accessible.pressAction()
+        compare(commands, [["demo-0", "hdMic", "0"]])
+        replies[0]({isError: true, error: {message: "Service busy"}})
+        verify(stop.enabled && stop.visible)
+        compare(findChild(panel, "commandError").text, bridge.translate("Service busy"))
+        stop.Accessible.pressAction()
+        compare(commands.length, 2)
+        replies[1]({value: "5"})
+        verify(stop.visible)
+        report({hdMic: "off", revision: 5})
+        verify(!stop.visible && !findChild(panel, "commandError").visible)
+        stop.Accessible.pressAction()
+        compare(commands.length, 2)
+    }
+
     function test_accessible_toggle() {
         const button = findChild(panel, "pause")
         button.Accessible.toggleAction()
