@@ -377,12 +377,23 @@ Item {
                 Layout.fillHeight: false
                 spacing: 2
                 Toggle {
+                    id: conversationToggle
                     api: panel.api
                     symbol: Qt.resolvedUrl("../images/talk.svg")
                     objectName: "conversation"
                     visible: panel.api.supports("conversation")
                     enabled: visible
                     text: panel.api.conversation.label
+                    // The translated sent suffix can wrap onto another line at large text sizes.
+                    Layout.minimumHeight: sentTitle.implicitHeight + topPadding + bottomPadding
+                    Text {
+                        id: sentTitle
+                        visible: false
+                        width: conversationToggle.titleLabel.width || implicitWidth
+                        font: conversationToggle.titleLabel.font
+                        wrapMode: Text.Wrap
+                        text: panel.api.conversation.pendingLabel(panel.api.translate("sent"))
+                    }
                     known: panel.api.conversation.value !== undefined
                     fallback: panel.api.conversation.fallback
                     enabledValue: !!panel.api.conversation.value
