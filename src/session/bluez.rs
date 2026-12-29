@@ -98,7 +98,7 @@ impl App<'_> {
             // Keep the Device1 subscription alive while a read is retried.
             // A BlueZ owner change still cancels this watch and clears the link.
             let device = match catalog.refresh().await {
-                Ok(pairs) => self.select_link(pairs, &mut retry),
+                Ok(pairs) => self.select_link(pairs, &mut retry).await,
                 Err(error) => {
                     self.retry_bluez_read(error, &mut retry).await?;
                     continue;
