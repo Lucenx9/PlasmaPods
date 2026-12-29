@@ -90,14 +90,15 @@ TestCase {
             compare(quality.title, bridge.translate("Turn off HD"))
             mouseClick(picker)
             tryVerify(() => menu.opened)
-            // Max 1 has neither a side selector nor HD recording.
+            // Max 1 has only the explicit microphone trial.
             bridge.send("select", "demo-1")
             tryVerify(() => bridge.headphones)
             compare(bridge.state.hdMic, null)
             tryVerify(() => !menu.visible)
             mouseClick(findChild(panel, "openAudio"))
             waitForRendering(panel, 250)
-            tryVerify(() => !control.visible)
+            tryVerify(() => !picker.visible && quality.visible && quality.enabled)
+            verify(bridge.state.hdMicTrial && !bridge.state.hdMicTrial.aac)
             bridge.send("select", "demo-2")
             tryVerify(() => bridge.headphones && bridge.state.hdMic === "off")
             mouseClick(findChild(panel, "openAudio"))

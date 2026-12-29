@@ -205,6 +205,22 @@ async fn dictation_fades_out_when_the_stream_ends() -> Result<()> {
 }
 
 #[test]
+fn hd_trial_only_confirms_decoded_opus() -> Result<()> {
+    let mut voice = Voice::default();
+    assert!(voice.accept(&audio(0, 1, &[0xff]), 0, |_| {}).is_err());
+    voice.accept(&audio(0, 1, &[0xb8]), 0, |_| {})?;
+    assert!(
+        !voice.stats.opus_decoded.load(Relaxed),
+        "header without audio"
+    );
+    voice.accept(&audio(1, 1, TONE), 1, |_| {})?;
+    assert!(!voice.stats.opus_decoded.load(Relaxed));
+    voice.accept(&audio(2, 1, TONE), 2, |_| {})?;
+    assert!(voice.stats.opus_decoded.load(Relaxed));
+    Ok(())
+}
+
+#[test]
 fn hd_diagnostics_keep_opus_errors_across_mute_and_ignore_duplicates() -> Result<()> {
     let mut voice = Voice::default();
     let stats = voice.stats.clone();
@@ -274,6 +290,63 @@ use tokio::{
     sync::{mpsc, watch},
     time::{Duration, timeout},
 };
+
+#[tokio::test]
+async fn hd_trial_reports_opus_during_speech_after_an_empty_frame() -> Result<()> {
+    let (service, peer) = Service::simulated()?;
+    let (mut mic, _packets) = armed();
+    mic.offer_trial();
+    let radio = Radio::default();
+    let mut speech = Speech::new(&reusable_input(&mut mic));
+    let (events, mut phases) = mpsc::channel(1);
+    let (mut input, _reader) = recording_pipe()?;
+    let session = async {
+        peer.recv(&mut [0; 32]).await?;
+        for (seq, data) in [(0, &[0xb8][..]), (1, TONE)] {
+            peer.send(&[vec![0x1b, 33, 1], audio(seq, 1, data)].concat())
+                .await?;
+            let phase = timeout(Duration::from_secs(1), phases.recv())
+                .await?
+                .unwrap();
+            assert_eq!(phase, Phase::Active);
+            mic.advance(phase, &radio).await;
+            assert_eq!(serde_json::to_value(&mic)?["hdMicTrial"]["opus"], seq == 1);
+        }
+        Ok::<_, anyhow::Error>(())
+    };
+    tokio::select! {
+        result = session => result,
+        result = speech.stream(&mut input, &events, &service) => anyhow::bail!("early end {result:?}"),
+        () = tokio::time::sleep(Duration::from_secs(3)) => anyhow::bail!("missing dictation start"),
+    }
+}
+
+#[tokio::test]
+async fn hd_trial_keeps_decoding_while_the_first_notification_is_queued() -> Result<()> {
+    let (service, peer) = Service::simulated()?;
+    let (mut mic, _packets) = armed();
+    mic.offer_trial();
+    let mut speech = Speech::new(&reusable_input(&mut mic));
+    let (events, mut phases) = mpsc::channel(1);
+    let (mut input, _reader) = recording_pipe()?;
+    let send = async {
+        peer.recv(&mut [0; 32]).await?;
+        peer.send(&[vec![0x1b, 33, 1], audio(0, 1, &[0xb8])].concat())
+            .await?;
+        peer.send(&packet(1, 1)).await?;
+        peer.send(&packet(2, 1)).await?;
+        peer.send(&[0x1b, 36, 1, 1, 0, 3, 0]).await?;
+        Ok::<(), anyhow::Error>(())
+    };
+    timeout(Duration::from_secs(2), async {
+        tokio::try_join!(send, speech.stream(&mut input, &events, &service))
+    })
+    .await??;
+    assert_eq!(mic.stats.opus_frames.load(Relaxed), 3);
+    mic.advance(phases.try_recv()?, &Radio::default()).await;
+    assert_eq!(serde_json::to_value(&mic)?["hdMicTrial"]["opus"], true);
+    Ok(())
+}
 
 #[tokio::test]
 async fn dictation_sends_audio_and_hands_back_the_source_on_end() -> Result<()> {
@@ -355,6 +428,7 @@ async fn exercise_reader(behavior: Recording) -> Result<()> {
     let voice = behavior.has_voice();
     let (service, peer) = Service::simulated()?;
     let (mut mic, _packets) = armed();
+    mic.offer_trial();
     let radio = Radio::default();
     let mut capture = reusable_input(&mut mic);
     capture.dictation = Some(("00:11:22:33:44:55".parse()?, "this".into()));
@@ -383,6 +457,9 @@ async fn exercise_reader(behavior: Recording) -> Result<()> {
         "only a failed start should delay the next attempt"
     );
     reply?;
+    let state = serde_json::to_value(&mic)?;
+    assert_eq!(state["hdMicTrial"]["opus"], voice);
+    assert_eq!(state["hdMicTrial"]["aac"], false);
     let samples = reader.await?;
     let voiced = samples
         .chunks_exact(2)

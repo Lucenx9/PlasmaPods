@@ -152,7 +152,7 @@ Flickable {
                 Accessible.name: panel.api.translate("Stop microphone")
                 QQC.ToolTip.text: Accessible.name
                 QQC.ToolTip.visible: hovered || visualFocus
-                onClicked: panel.api.send("hdMic", 0)
+                onClicked: panel.api.stopMicrophone()
             }
             QQC.ToolButton {
                 id: backButton

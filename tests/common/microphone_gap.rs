@@ -3,6 +3,39 @@ mod recording;
 use super::*;
 use crate::microphone::{Microphone, Mode, START, STOP, Worker, tests::Radio};
 
+#[tokio::test]
+async fn hd_trial_ignores_saved_input_and_standby_settings() -> Result<()> {
+    let radio = Radio::default();
+    let mut mic = Microphone {
+        default_input: true,
+        dictation: true,
+        ..Default::default()
+    };
+    mic.keep_on(true);
+    mic.available(&radio, true).await?;
+    mic.offer_trial();
+    assert!(mic.input().recover);
+    mic.set(crate::microphone::Request::Trial { dictation: false }, None)
+        .await?;
+    let (demand, _) = watch::channel(None);
+    let mut capture = Capture::new("Test".into(), Some(demand), &mic);
+    capture.active = true;
+    assert!(capture.instance.is_none());
+    assert!(!capture.can_hold());
+    let state = serde_json::to_value(&mic)?;
+    for key in ["hdMicDefault", "hdMicKeepOn", "hdMicDictation"] {
+        assert!(state.get(key).is_none());
+    }
+    mic.advance(Phase::NoAudio, &radio).await;
+    assert_eq!(serde_json::to_value(&mic)?["hdMicError"], "noAudio");
+    mic.set(crate::microphone::Request::Trial { dictation: true }, None)
+        .await?;
+    assert!(serde_json::to_value(&mic)?.get("hdMicError").is_none());
+    mic.available(&radio, false).await?;
+    assert!(serde_json::to_value(&mic)?.get("hdMicTrial").is_none());
+    Ok(())
+}
+
 async fn expect_phase(mic: &mut Microphone, radio: &Radio, expected: Phase) -> Result<()> {
     let phase = timeout(Duration::from_secs(4), mic.changed()).await?;
     mic.advance(phase, radio).await;
@@ -196,6 +229,7 @@ async fn the_third_start_can_recover_on_the_same_input() -> Result<()> {
     let _bus = lab().await?;
     let radio = Radio::default();
     let mut mic = armed(&radio).await?;
+    mic.offer_trial();
     for recover in [true, false] {
         let mut reader = consumer(48000).await?;
         let mut out = reader.stdout.take().unwrap();
@@ -216,12 +250,16 @@ async fn the_third_start_can_recover_on_the_same_input() -> Result<()> {
             );
             if attempt < 3 {
                 expect_phase(&mut mic, &radio, Phase::Ready).await?;
+                assert_eq!(serde_json::to_value(&mic)?["hdMicTrial"]["aac"], !recover);
             }
         }
         if recover {
             let input = mic.worker.as_ref().unwrap().input.clone();
             send_tone(&input, 0, 0).await?;
             expect_phase(&mut mic, &radio, Phase::Active).await?;
+            let state = serde_json::to_value(&mic)?;
+            assert_eq!(state["hdMicTrial"]["aac"], true);
+            assert_eq!(state["hdMicTrial"]["opus"], false);
             // After a third-try success this same reader can recover again.
             expect_phase(&mut mic, &radio, Phase::Ready).await?;
             expect_phase(&mut mic, &radio, Phase::Starting).await?;

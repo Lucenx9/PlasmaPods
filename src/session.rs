@@ -528,6 +528,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn hd_trial_requires_a_known_older_model_and_stereo() -> Result<()> {
+        for number in [
+            "A1523", "A2031", "A2565", "A2084", "A2096", "A3184", "A3048", "?",
+        ] {
+            let mut state = State::default();
+            state.session.device.model = Model::lookup(number);
+            for (status, stereo) in [("sync", true), ("ready", true), ("ready", false)] {
+                state.session.status = status;
+                state.refresh_microphone(&SilentLink, stereo).await?;
+                let json = serde_json::to_value(&state.microphone)?;
+                let trial = status == "ready" && stereo && !matches!(number, "A3048" | "?");
+                assert_eq!(
+                    json.get("hdMicTrial").is_some(),
+                    trial,
+                    "{number} {status} {stereo}"
+                );
+                if trial {
+                    assert!(json["hdMic"].is_null());
+                    assert_eq!(
+                        json["hdMicTrial"],
+                        serde_json::json!({"aac":false,"opus":false,"dictation":false})
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn hd_microphone_is_offered_without_starting_capture() {
         let mut state = State::default();
         state.session.status = "ready";

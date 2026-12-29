@@ -370,7 +370,7 @@ TestCase {
         compare(bridge.commands.length, 2)
     }
 
-    // AirPods 2 and other models without studio recording never offer HD.
+    // Older services and links without stereo have no trial capability.
     function test_model_without_recording_data() {
         return [{tag: "sides", sides: true, saved: null, visible: true},
                 {tag: "no sides", sides: false, saved: null, visible: false},
@@ -396,6 +396,134 @@ TestCase {
         tryCompare(menu, "opened", true)
         compare(menu.count, 3)
         menu.close()
+    }
+
+    function trialState() {
+        return {revision: 2, status: "ready", current: "first", device: {model: {recording: false}},
+                hdMic: null, hdMicTrial: {aac: false, opus: false, dictation: false},
+                hdMicKeepOn: true, hdMicDefault: true, hdMicDictation: true, hdMicOfferStandby: true}
+    }
+
+    function test_hd_trial_requires_explicit_choices() {
+        const state = trialState()
+        bridge.publish(test, state)
+        const hint = findChild(mic, "micHint")
+        verify(hint.visible && hint.text.includes(bridge.translate("HD compatibility is unknown for these AirPods.")))
+        chooseHD()
+        for (const id of ["rememberHD", "standbyHD", "hdMicKeepOn", "advancedHD"]) {
+            verify(!findChild(mic, id).visible, id)
+        }
+        const dictation = findChild(mic, "trialDictation")
+        verify(dictation.visible && !dictation.Accessible.checked)
+        compare(dictation.Accessible.role, Accessible.CheckBox)
+        dictation.Accessible.toggleAction()
+        verify(dictation.Accessible.checked)
+        compare(bridge.commands, [])
+        const start = findChild(mic, "enableHD")
+        start.Accessible.pressAction()
+        compare(bridge.commands, [["first", "tryHD", "2"]])
+        bridge.publish(test, Object.assign({}, state, {revision: 3, hdMic: "ready"}))
+        bridge.replies[0]({value: "3"})
+        verify(hint.text.includes("PlasmaPods HD"))
+        bridge.publish(test, Object.assign({}, state, {revision: 4, hdMic: "failed", hdMicError: "noAudio"}))
+        verify(hint.text.includes("Bluetooth"))
+        chooseHD()
+        verify(!dictation.Accessible.checked)
+        start.Accessible.pressAction()
+        compare(bridge.commands[1], ["first", "tryHD", "1"])
+    }
+
+    function test_hd_trial_pending_data() {
+        return ["reply first", "snapshot first", "rejection", "restart", "switch", "stereo loss"].map(tag => ({tag}))
+    }
+
+    function test_hd_trial_pending(data) {
+        const state = trialState()
+        bridge.publish(test, state)
+        chooseHD()
+        const dictation = findChild(mic, "trialDictation")
+        const start = findChild(mic, "enableHD")
+        const action = findChild(mic, "hdMic")
+        dictation.Accessible.toggleAction()
+        start.Accessible.pressAction()
+        verify(dictation.visible && dictation.Accessible.checked)
+        verify(!dictation.enabled && !start.enabled && !action.enabled)
+        action.Accessible.pressAction()
+        start.Accessible.pressAction()
+        compare(bridge.commands.length, 1)
+        const reply = bridge.replies[0]
+        const ready = Object.assign({}, state, {revision: 4, hdMic: "ready"})
+        if (data.tag === "reply first") {
+            reply({value: "4"})
+            bridge.publish(test, Object.assign({}, state, {revision: 3}))
+            verify(dictation.Accessible.checked && !start.enabled)
+            bridge.publish(test, ready)
+        } else if (data.tag === "snapshot first") {
+            bridge.publish(test, ready)
+            verify(action.enabled)
+            reply({value: "4"})
+        } else if (data.tag === "rejection") {
+            reply(failure)
+            verify(dictation.visible && dictation.Accessible.checked && start.enabled)
+            dictation.Accessible.toggleAction()
+            start.Accessible.pressAction()
+            compare(bridge.commands[1], ["first", "tryHD", "1"])
+            return
+        } else {
+            const change = data.tag === "restart" ? {revision: 1}
+                : data.tag === "switch" ? {current: "other"} : {hdMicTrial: undefined}
+            bridge.publish(test, Object.assign({}, state, change))
+            reply({value: "4"})
+            bridge.publish(test, state)
+        }
+        verify(!mic.choosing && action.enabled)
+        verify(!dictation.Accessible.checked)
+    }
+
+    function test_hd_trial_retry_skips_intermediate_snapshots_data() {
+        return [{tag: "reply first", replyFirst: true}, {tag: "snapshot first", replyFirst: false}]
+    }
+
+    function test_hd_trial_retry_skips_intermediate_snapshots(data) {
+        const failed = Object.assign(trialState(), {hdMic: "failed", hdMicError: "noAudio"})
+        bridge.publish(test, failed)
+        chooseHD()
+        const dictation = findChild(mic, "trialDictation")
+        dictation.Accessible.toggleAction()
+        findChild(mic, "enableHD").Accessible.pressAction()
+        if (data.replyFirst) bridge.replies[0]({value: "3"})
+        bridge.publish(test, Object.assign({}, failed, {revision: 4}))
+        if (!data.replyFirst) bridge.replies[0]({value: "3"})
+        verify(!mic.choosing && findChild(mic, "micHint").visible)
+        chooseHD()
+        verify(!dictation.Accessible.checked)
+    }
+
+    function test_hd_trial_decoded_audio() {
+        const state = trialState()
+        for (const [aac, opus] of [[false, false], [true, false], [false, true], [true, true]]) {
+            bridge.publish(test, Object.assign({}, state, {hdMic: "active", hdMicTrial: {aac, opus, dictation: true}}))
+            const result = findChild(mic, "trialResult")
+            compare(result.visible, aac || opus)
+            compare(result.text.includes("AAC"), aac)
+            compare(result.text.includes("Opus"), opus)
+        }
+        findChild(mic, "hdMic").Accessible.pressAction()
+        compare(bridge.commands, [["first", "tryHD", "0"]])
+    }
+
+    function test_hd_trial_chooser_ends_with_the_session() {
+        const state = trialState()
+        for (const change of [{revision: 1}, {current: "other"}, {hdMicTrial: undefined}]) {
+            bridge.publish(test, state)
+            chooseHD()
+            const dictation = findChild(mic, "trialDictation")
+            dictation.Accessible.toggleAction()
+            bridge.publish(test, Object.assign({}, state, change))
+            verify(!mic.choosing)
+            verify(!dictation.Accessible.checked)
+            compare(bridge.commands, [])
+        }
     }
 
     function test_profiles_data() {

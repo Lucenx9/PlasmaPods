@@ -192,6 +192,44 @@ use std::sync::Arc;
 use tokio::sync::watch;
 
 #[tokio::test]
+async fn hd_trial_prepares_doap_only_with_fresh_consent() -> Result<()> {
+    use crate::{
+        bluetooth::Link,
+        microphone::{Microphone, Request, pipewire::Capture},
+    };
+    let Some((_bus, session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    let pair = bluer::Address([1; 6]);
+    let (link, _control) = Link::local(session.adapter("hci0")?.device(pair)?)?;
+    let mut peers = peers();
+    let mut mic = Microphone::default();
+    mic.demo(false);
+    mic.shutdown_link = Some(link);
+    for dictation in [false, true] {
+        mic.dictation = !dictation;
+        mic.set(Request::Trial { dictation }, None).await?;
+        let (demand, requests) = watch::channel(None);
+        let _capture = Capture::new("Test".into(), Some(demand), &mic);
+        if dictation {
+            let (address, peer) = timeout(Duration::from_secs(1), peers.recv())
+                .await?
+                .unwrap();
+            assert_eq!(address, pair);
+            table(&peer, 7).await;
+            subscriptions(&peer).await?;
+            assert_eq!(serde_json::to_value(&mic)?["hdMicTrial"]["opus"], false);
+        } else {
+            tokio::task::yield_now().await;
+            assert!(peers.try_recv().is_err());
+        }
+        assert!(requests.borrow().is_none());
+        mic.set(Request::Off, None).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn dictation_selects_opus_only_for_the_enabled_pair_before_any_reader() -> Result<()> {
     use crate::{bluetooth::Link, microphone::pipewire::Capture};
     let Some((_bus, session)) = crate::session::isolated_bluez().await? else {
