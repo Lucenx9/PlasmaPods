@@ -79,8 +79,10 @@ impl Preset {
     pub(crate) fn saved<'de, D: serde::Deserializer<'de>>(
         input: D,
     ) -> Result<Option<Self>, D::Error> {
-        let raw = Option::<RawControls>::deserialize(input)?;
-        let mut settings = validated_controls(raw.unwrap_or_default());
+        let serde_json::Value::Object(raw) = serde_json::Value::deserialize(input)? else {
+            return Ok(None);
+        };
+        let mut settings = validated_controls(raw);
         Ok(settings.remove("mode").map(|mode| Self {
             mode,
             level: settings.remove("level"),
@@ -225,7 +227,7 @@ fn saved_microphone_side<'de, D: serde::Deserializer<'de>>(
     Ok(side.filter(|&side| side <= 2).map(|side| side as u8))
 }
 
-fn validated_controls(raw: RawControls) -> Controls {
+fn validated_controls(raw: impl IntoIterator<Item = (String, serde_json::Value)>) -> Controls {
     let mut settings = raw
         .into_iter()
         .filter_map(|(key, value)| Some((key, u8::try_from(value.as_u64()?).ok()?)))
@@ -736,6 +738,47 @@ mod tests {
             assert!(prefs.get(Some("other")).preset.is_none());
             assert_eq!(prefs.controls(Some("other"))["mode"], 3);
         }
+    }
+
+    #[test]
+    fn malformed_pin_can_be_replaced_without_losing_other_choices() -> Result<()> {
+        let mut prefs = Preferences::parse(
+            br#"{"pause":true,"popup":false,"language":2,
+                "devices":{
+                    "buds":{"pause":false,"popup":true,"preset":[{"mode":4}]},
+                    "other":{"pause":true,"popup":false,"preset":{"mode":2,"level":0}}
+                },
+                "controls":{"buds":{"level":0}}
+            }"#,
+        )?;
+        assert!(prefs.get(Some("buds")).preset.is_none());
+        assert_eq!(prefs.controls(Some("buds"))["level"], 0);
+        prefs.set_preset("buds".into(), Some(Preset::capture(&listening_session())?));
+        let saved = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
+        assert_eq!(saved.language, 2);
+        assert!(!saved.get(Some("buds")).pause);
+        assert_eq!(saved.get(Some("buds")).preset.unwrap().mode, 3);
+        assert_eq!(saved.get(Some("other")).preset.unwrap().level, Some(0));
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_profile_settings_release_only_their_app() -> Result<()> {
+        let mut prefs = Preferences::parse(
+            br#"{"pause":true,"popup":false,"profiles":{"buds":[
+                {"settings":false,"app":"music"},
+                {"settings":{"mode":4,"level":0},"app":"work"},{},{}
+            ]}}"#,
+        )?;
+        let profiles = prefs.profiles.get_mut("buds").unwrap();
+        assert!(profiles.get(1).is_err());
+        profiles.save(1, &listening_session())?;
+        let saved = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
+        let profiles = &saved.profiles["buds"];
+        assert_eq!(profiles.get(1)?.mode, 3);
+        assert!(profiles.for_app("music").is_none());
+        assert_eq!(profiles.for_app("work").unwrap().level, Some(0));
+        Ok(())
     }
 
     #[test]
