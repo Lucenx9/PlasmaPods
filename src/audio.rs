@@ -345,11 +345,17 @@ impl Sink {
         }
         Ok(())
     }
+
+    /// Change the volume, mute state or default output.
+    ///
+    /// # Errors
+    /// Rejects invalid commands, mixer failures and volume changes that
+    /// cannot preserve the channel balance.
     pub async fn set(&self, key: &str, n: u8) -> Result<()> {
         match key {
-            "volume" if n <= 100 => match self.raw {
+            "volume" if n <= 100 => match self.raw.context(AUDIO_UNAVAILABLE)? {
                 // One percentage would reset a manual balance on both channels.
-                Some([left, right]) if left != right => {
+                [left, right] if left != right => {
                     let peak = u32::from(n) * 65536 / 100;
                     return self.set_levels(scaled([left, right], peak)).await;
                 }

@@ -83,27 +83,50 @@ fn conversation_restores_only_the_original_unchanged_output() {
     assert!(Fade::start(&sink(42, 70000), 25).is_none());
 }
 
+fn stereo_sink(map: Option<&str>, right: u32) -> Sink {
+    let data = json!({
+        "index":42, "name":"bluez_output.00_11_22_33_44_55.1", "mute":false,
+        "channel_map":map, "volume":{"front-left":{"value":16384},"front-right":{"value":right}}
+    });
+    Sink::select(&[data], "00:11:22:33:44:55").unwrap()
+}
+
+#[test]
+fn manual_volume_preserves_balance_when_channel_order_is_unknown() -> Result<()> {
+    pulse::isolated(manual_volume)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn manual_volume() -> Result<()> {
+    for map in [None, Some("front-left,front-left")] {
+        let result = stereo_sink(map, 32768).set("volume", 25).await;
+        assert!(!fs::exists("written")?, "unexpected write for {map:?}");
+        assert_eq!(result.unwrap_err().to_string(), "Audio output unavailable");
+    }
+
+    let sink = stereo_sink(Some("front-right,front-left"), 32768);
+    sink.set("volume", 25).await?;
+    assert_eq!(fs::read_to_string("volume")?, "16384 8192\n");
+
+    stereo_sink(None, 16384).set("volume", 50).await?;
+    assert_eq!(fs::read_to_string("volume")?, "50%\n");
+    Ok(())
+}
+
 #[test]
 fn stereo_fade_requires_a_known_unchanged_channel_order() {
     use plasmapods::audio::Fade;
-    let sink = |map, right| {
-        let data = json!({
-            "index":42, "name":"bluez_output.00_11_22_33_44_55.1", "mute":false,
-            "channel_map":map, "volume":{"front-left":{"value":16384},"front-right":{"value":right}}
-        });
-        Sink::select(&[data], "00:11:22:33:44:55").unwrap()
-    };
     let order = Some("front-left,front-right");
-    let original = sink(order, 32768);
+    let original = stereo_sink(order, 32768);
     assert_eq!(original.volume, 50);
     let mut fade = Fade::start(&original, 25).unwrap();
     assert_eq!(
-        fade.step(&sink(Some("front-right,front-left"), 32768)),
+        fade.step(&stereo_sink(Some("front-right,front-left"), 32768)),
         None
     );
-    assert!(Fade::start(&sink(None, 32768), 25).is_none());
-    assert!(Fade::start(&sink(Some("front-left,front-left"), 32768), 25).is_none());
-    assert!(Fade::start(&sink(order, 65537), 25).is_none());
+    assert!(Fade::start(&stereo_sink(None, 32768), 25).is_none());
+    assert!(Fade::start(&stereo_sink(Some("front-left,front-left"), 32768), 25).is_none());
+    assert!(Fade::start(&stereo_sink(order, 65537), 25).is_none());
 }
 
 #[test]
