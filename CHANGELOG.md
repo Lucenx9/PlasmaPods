@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Battery percentages stay centered when the charging icon appears or disappears on the case and connection cards and in nearby readings ([#511](https://github.com/Lucenx9/PlasmaPods/pull/511)).
 - An invalid saved language, conversation mode or volume no longer prevents PlasmaPods from loading and saving your other preferences ([#510](https://github.com/Lucenx9/PlasmaPods/pull/510)).
 - An invalid microphone side in the settings file no longer prevents PlasmaPods from loading your other preferences ([#509](https://github.com/Lucenx9/PlasmaPods/pull/509)).
 - Battery history keeps showing the time left after an hour of use when the oldest valid readings were less than a minute apart ([#508](https://github.com/Lucenx9/PlasmaPods/pull/508)).

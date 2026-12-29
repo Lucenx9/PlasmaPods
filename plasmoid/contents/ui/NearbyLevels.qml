@@ -24,16 +24,21 @@ RowLayout {
                 font.pixelSize: 12
                 opacity: 0.8
             }
-            RowLayout {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: 2
+            Item {
+                Layout.fillWidth: true
+                implicitHeight: percentage.implicitHeight
                 QQC.Label {
+                    id: percentage
                     objectName: "bleLevel" + slot.index
+                    anchors.centerIn: parent
                     text: slot.level === null ? "—" : slot.level + "%"
                     font.bold: true
                     font.pixelSize: 16
                 }
                 SymbolIcon {
+                    anchors.left: percentage.right
+                    anchors.leftMargin: 2
+                    anchors.verticalCenter: percentage.verticalCenter
                     visible: slot.level !== null && !!row.reading?.charging?.[slot.index]
                     symbol: Qt.resolvedUrl("../images/bolt.svg")
                     size: 16
