@@ -67,6 +67,7 @@ TestCase {
         const settings = {mode: 2, level: 40, personal: 0, conversation: 1}
         Object.assign(state, {
             canRefreshOne: true, proximity: true, duckMode: 2, rememberedHD: 2, hdMic: "failed", hdMicError: "noAudio",
+            hdMicDefault: variant === "chooser",
             history_enabled: true, history: {samples: [{at: 1700000000, levels: [81, 92, 63]}]},
             profiles: state.profiles.map(() => ({settings, app: "org.example.Player"}))
         })
@@ -112,7 +113,8 @@ TestCase {
         compare(settings.page, page)
         compare(findChild(panel, "rememberHD").visible, choosing)
         compare(findChild(panel, "standbyHD").visible, view.variant === "chooser")
-        compare(findChild(panel, "hdMicDefault").visible, view.variant === "advanced")
+        compare(findChild(panel, "hdMicDefault").visible, choosing)
+        compare(findChild(panel, "hdMicDictation").visible, view.variant === "advanced")
         verify(controls().some(item => item.objectName !== "preferences"), "The page has no controls of its own")
     }
     // The replacement service reports the same pair from a lower revision.

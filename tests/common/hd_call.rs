@@ -1,6 +1,59 @@
 use super::*;
 
 #[tokio::test]
+async fn unreadable_settings_must_not_look_like_a_new_hd_pair() -> Result<()> {
+    let Some(store) = control_saving::private_store().await? else {
+        return Ok(());
+    };
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    std::fs::create_dir_all(&store)?;
+    let file = store.join("preferences.json");
+    std::fs::write(&file, "{")?;
+    app.prefs = Preferences::load();
+    assert!(app.prefs.ensure_loaded().is_err());
+    app.initialize_hd();
+    let state = serde_json::to_value(&app.state)?;
+    assert!(state["rememberedHD"].is_null());
+    assert_eq!(state["hdMicDefault"], false);
+    assert_eq!(state["hdMicKeepOn"], false);
+
+    std::fs::remove_file(file)?;
+    app.prefs = Preferences::load();
+    app.initialize_hd();
+    app.state.microphone.demo(true);
+    let mut pending = true;
+    assert_eq!(app.state.due_hd(&mut pending), None);
+    app.state.hd_ear_deadline = None;
+    assert_eq!(
+        app.state.due_hd(&mut pending),
+        Some(crate::microphone::Mode::Plain)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_only_hd_after_forgetting_a_pair_stays_off_next_time() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    let pair = ready_pair(&mut app, model);
+    app.state.simulate(model);
+    app.initialize_hd();
+    let mut forget = request("forgetPair", 0).0;
+    forget.text = Some(pair.id);
+    app.erase_pair(&forget, None).await?;
+
+    // Older widgets can still ask for this session only, without saving standby.
+    app.hd_request(&request("sessionHD", 1).0, None).await?;
+    app.hd_request(&request("hdMic", 0).0, None).await?;
+    app.initialize_hd();
+    assert!(app.state.remembered_hd.is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn hd_trial_requires_fresh_permission_for_each_start() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
@@ -252,7 +305,7 @@ async fn forgetting_another_pair_preserves_an_unsaved_standby_opt_out_for_a_new_
     let first = ready_pair(&mut app, Model::lookup("A3048").unwrap()).preference_key();
     app.state.demo = false;
     app.state.microphone.demo(true);
-    app.apply_preferences();
+    app.initialize_hd();
 
     // Block the first write for this pair, which has no entry in the settings file yet.
     let settings = store.join("preferences.json");
@@ -272,7 +325,13 @@ async fn forgetting_another_pair_preserves_an_unsaved_standby_opt_out_for_a_new_
 
     let saved = Preferences::load();
     saved.ensure_loaded()?;
-    assert_eq!(saved.get(Some(&first)).hd_keep_on, Some(false));
+    let saved_pair = saved.get(Some(&first));
+    assert_eq!(saved_pair.hd_keep_on, Some(false));
+    assert_eq!(
+        saved_pair.remembered_hd,
+        Some(crate::microphone::Mode::Plain)
+    );
+    assert!(saved_pair.hd_default);
     app.prefs = saved;
     app.state.pairs[0].id = first.clone();
     app.state.current = Some(first);

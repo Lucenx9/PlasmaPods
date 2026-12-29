@@ -19,7 +19,7 @@ AirPods battery levels, noise control and volume in your KDE Plasma panel.
 - [Keyboard shortcuts](docs/compatibility.md#keyboard-shortcuts) for listening modes, Conversation Awareness and connecting.
 - [Device controls](docs/compatibility.md#hardware-controls) such as press actions, call controls and tone volume, depending on the model.
 - Optional [nearby auto-connect](docs/compatibility.md#nearby-auto-connect) when you open the case or put your AirPods on.
-- An experimental [HD microphone](docs/microphone.md) input designed to keep stereo playback. On AirPods 1–3, Pro 1 and Max 1 you can [test compatibility for one connection](docs/microphone.md#try-hd-on-older-airpods).
+- An experimental [HD microphone](docs/microphone.md) designed to keep stereo playback. For a new compatible pair, PlasmaPods offers HD automatically and asks to make it the default input. On AirPods 1–3, Pro 1 and Max 1 you can [test compatibility for one connection](docs/microphone.md#try-hd-on-older-airpods).
 - Verified updates from the widget or your package manager.
 
 <p align="center">

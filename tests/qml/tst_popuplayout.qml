@@ -248,8 +248,6 @@ TestCase {
         const stop = findChild(panel, "stopMic")
         const status = findChild(panel, "panelMicStatus")
         for (const [phase, flags, text] of [
-            ["opening", {}, "Preparing the microphone…"],
-            ["ready", {}, "Input ready"],
             ["starting", {}, "Starting the microphone…"],
             ["active", {}, "Microphone in use"],
             ["active", {hdMicDictating: true}, "Dictation microphone in use"],
@@ -266,8 +264,13 @@ TestCase {
             compare(stop.text, bridge.translate("Turn off HD"))
             verify(stop.Accessible.description.includes(status.text))
         }
-        bridge.state = Object.assign({}, bridge.state, {hdMic: "off"})
-        verify(!status.visible && !stop.visible)
+        for (const phase of ["ready", "opening", "unmanaged", "off"]) {
+            bridge.state = Object.assign({}, bridge.state, {hdMic: phase, hdMicStandby: false})
+            verify(!status.visible && !stop.visible && !stop.enabled, phase)
+            panel.preferences = true
+            compare(findChild(panel, "settingsStopMic").visible, phase !== "off")
+            panel.preferences = false
+        }
     }
 
     function test_standby_keeps_volume_in_view() {

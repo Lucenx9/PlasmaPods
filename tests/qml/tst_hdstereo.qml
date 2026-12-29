@@ -1388,16 +1388,16 @@ TestCase {
         bridge.replies[1]({value:"13"})
         verify(!mic.choosing)
         chooseHD()
-        showAdvanced()
-        verify(option.Accessible.checked)
+        if (key === "hdMicDictation") showAdvanced()
+        verify(option.visible && option.Accessible.checked)
         publish({revision: 2, current: "second", [key]: false})
         chooseHD()
         showAdvanced()
         verify(!option.Accessible.checked)
         publish({revision: 3, current: "first", [key]: true})
         chooseHD()
-        showAdvanced()
-        verify(option.Accessible.checked)
+        if (key === "hdMicDictation") showAdvanced()
+        verify(option.visible && option.Accessible.checked)
     }
 
     function test_default_warning_ends_with_the_input() {
@@ -1410,8 +1410,8 @@ TestCase {
         compare(findChild(mic, "micHint").text, bridge.translate("HD unavailable. Check PipeWire."))
         publish({revision: 5, hdMic: "off"})
         chooseHD()
-        showAdvanced()
-        verify(option.Accessible.checked)
+        verify(!findChild(mic, "advancedHD").visible)
+        verify(option.visible && option.Accessible.checked)
     }
 
     function test_between_recordings() {
@@ -1584,6 +1584,49 @@ TestCase {
         bridge.publish(test, {status: "offline"})
         bridge.publish(test, Object.assign({}, ready, {rememberedHD: null}))
         verify(remember.enabledValue)
+    }
+
+    function test_automatic_hd_before_and_after_a_reader() {
+        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
+        const hint = findChild(mic, "micHint")
+        const button = findChild(mic, "hdMic")
+        publish({revision: 2, rememberedHD: "plain", hdMicDefault: true, hdMicKeepOn: true})
+        compare(hint.text, bridge.translate("Automatic HD is enabled for these AirPods."))
+        verify(findChild(mic, "forgetHD").visible && !bridge.capturing)
+        publish({revision: 3, hdMic: "ready"})
+        const routing = bridge.translate("Apps using the system default may record from HD. Turn off HD to change this setting.")
+        compare(hint.text, routing)
+        verify(button.Accessible.description.includes(routing))
+        verify(bridge.micEnabled && !bridge.capturing)
+        publish({revision: 4, hdMic: "active"})
+        verify(bridge.capturing && !hint.visible)
+        publish({revision: 5, hdMic: "ready", hdMicDefaultFailed: true})
+        verify(findChild(mic, "hdDefaultWarning").visible)
+        compare(hint.text, bridge.translate("Select PlasmaPods HD as the input in your app."))
+        publish({revision: 6, hdMic: "unmanaged"})
+        verify(hint.text.includes("PlasmaPods HD"))
+        verify(findChild(mic, "hdDefaultWarning").visible)
+        publish({revision: 7, hdMicDefaultFailed: undefined})
+        verify(hint.text.includes(routing))
+        verify(hint.text.includes(bridge.translate("The system manages automatic switching to hands-free mode.")))
+        publish({revision: 8, hdMic: "ready"})
+        compare(hint.text, routing)
+        button.Accessible.pressAction()
+        compare(bridge.commands, [["first", "hdMic", "0"]])
+        publish({revision: 1, current: "second", rememberedHD: null, hdMic: "off", hdMicDefault: false})
+        verify(!hint.visible && !bridge.micEnabled)
+    }
+
+    function test_default_input_disclosed_before_reenabling() {
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 2, hdMicDefault: true}))
+        chooseHD()
+        const enable = findChild(mic, "enableHD")
+        const input = findChild(mic, "hdMicDefault")
+        verify(enable.Accessible.description.includes(input.explanation))
+        verify(input.visible && input.checked)
+        input.Accessible.toggleAction()
+        compare(bridge.commands, [["first", "hdMicDefault", "0"]])
+        verify(!enable.enabled)
     }
 
     function test_forget_when_stereo_unavailable() {

@@ -29,6 +29,9 @@ import contextlib, io, json, runpy, sys
 from unittest.mock import patch
 
 state = json.loads(sys.argv[1])
+assert state["hdMic"] == "ready" and state["rememberedHD"] == "plain"
+assert state["hdMicKeepOn"] and state["hdMicDefault"] and not state["hdMicDictation"]
+assert "hdMicMuted" not in state, "An idle input is not a call"
 state["hdMicStats"] = {"aacDrops": 3, "opusErrors": 0, "serial": "private",
                        "stalls": "private", "aacUnits": -1, "firstPcmMs": True, "opusFrames": 0.25}
 reply = json.dumps({"data": [json.dumps(state)]})
@@ -47,6 +50,8 @@ call Wait s "" | python3 -c 'import sys,json;s=json.load(sys.stdin); assert s["n
 if busctl --user call "$name" /PlasmaPods "$name" Set ss rename "   " 2>/dev/null; then exit 1; fi
 echo "$before" | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["demo"] and s["device"]["levels"]==[86,92,64]'
 call Set ss microphone 2
+call SetFor sss demo-0 hdMic 0
+call SetFor sss demo-0 hdMicDefault 0
 revision=$(call SetFor sss demo-0 hdMicDictation 1)
 call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["hdMicDictation"] and not s["hdMicDefault"] and s["hdMic"]=="off" and s["revision"]==int(sys.argv[1])' "$revision"
 call SetFor sss demo-0 hdMicDictation 0
@@ -115,7 +120,7 @@ assert "name" not in report and "device" not in report' "$model"
     # Older clients never activate a trial. A new client can try it explicitly.
     if [[ $model == A2096 ]]; then
         if busctl --user call "$name" /PlasmaPods "$name" Set ss hdMic 1 2>/dev/null; then exit 1; fi
-        call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["hdMic"] is None and not s["hdMicTrial"]["aac"]'
+        call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["rememberedHD"] is None and s["hdMic"] is None and not s["hdMicTrial"]["aac"]'
         revision=$(call SetFor sss demo-0 tryHD 2)
         call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["revision"]==int(sys.argv[1]) and s["hdMic"]=="active" and s["hdMicTrial"]=={"dictation":True,"aac":False,"opus":False}' "$revision"
     else
@@ -293,6 +298,7 @@ call Wait s '' | python3 -c 'import json,sys
 s=json.load(sys.stdin)
 assert not s["savedControls"] and not s["history_enabled"] and not s["proximity"]'
 # Forgetting another pair must keep the latest HD choices, even after an opt-out.
+call SetFor sss demo-0 hdMic 0
 for key in hdMicKeepOn hdMicDefault hdMicDictation; do
     call SetFor sss demo-0 "$key" 0
     call SetFor sss demo-0 "$key" 1

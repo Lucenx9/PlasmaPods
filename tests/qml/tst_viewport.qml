@@ -65,7 +65,7 @@ TestCase {
         tryVerify(() => restore.visible && panel.contentHeight > panel.height + back.height)
         const original = bridge.state
         try {
-            if (data.mic) bridge.state = Object.assign({}, original, {hdMic: "active"})
+            bridge.state = Object.assign({}, original, {hdMic: data.mic ? "active" : "off"})
             verify(waitForPolish(panel.Window.window))
             panel.contentY = panel.contentHeight - panel.height
             restore.forceActiveFocus(Qt.TabFocusReason)

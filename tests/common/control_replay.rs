@@ -378,9 +378,13 @@ async fn refresh_one_rechecks_the_pair_microphone_and_other_edits() -> Result<()
     app.state.microphone.set(HdRequest::Enable, None).await?;
     assert!(app.link_request(&req, None, None).await.is_err());
     app.state.microphone.set(HdRequest::Off, None).await?;
-    app.state.remembered_hd = Some(Mode::Stereo);
-    assert!(!app.can_refresh());
+    app.state.remembered_hd = Some(Mode::Plain);
+    assert!(app.can_refresh(), "HD is still waiting for wear");
+    app.state.microphone.demo_restore(app.state.remembered_hd);
+    assert!(app.can_refresh(), "a ready automatic input can be restored");
     app.state.remembered_hd = None;
+    assert!(!app.can_refresh(), "a session-only input would be lost");
+    app.state.microphone.set(HdRequest::Off, None).await?;
     assert!(app.can_refresh());
     app.control("level", 50, None).await?;
     assert!(app.link_request(&req, None, None).await.is_err());

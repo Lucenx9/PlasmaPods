@@ -108,7 +108,7 @@ TestCase {
         panel.preferences = data.name === "disconnectPair"
         if (data.name === "stopMic") {
             bridge.send("hdMic", 1)
-            tryVerify(() => bridge.micEnabled)
+            tryVerify(() => bridge.capturing)
         }
         const original = bridge.state
         const button = findChild(panel, data.name)

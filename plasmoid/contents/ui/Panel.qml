@@ -227,7 +227,7 @@ Item {
         }
         GridLayout {
             id: micRow
-            visible: !panel.preferences && panel.api.micEnabled
+            visible: !panel.preferences && panel.api.capturing
             enabled: visible
             Layout.fillWidth: true
             Layout.fillHeight: false

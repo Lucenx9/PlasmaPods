@@ -1,5 +1,5 @@
-//! One virtual input per explicit request and a silent player during capture.
-//! Routing the input requires separate permission for this pair.
+//! One virtual input per HD session and a silent player during capture.
+//! Automatic input selection follows the pair's routing preference.
 mod dictation;
 mod losses;
 mod native;

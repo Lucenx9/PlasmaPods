@@ -1,5 +1,5 @@
 //! Experimental 0x58 uplink. The selected ear (command 0x01) is independent
-//! of the transport. Only an explicit per-pair choice survives a reconnect.
+//! of the transport. HD activation, routing and standby are per-pair choices.
 mod autoswitch;
 mod doap;
 mod framing;
@@ -275,6 +275,14 @@ impl Microphone {
         self.phase = Some(Phase::Off);
     }
 
+    // Restoring an input simulates an idle source. Manual starts simulate a call.
+    pub fn demo_restore(&mut self, mode: Option<Mode>) {
+        if mode.is_some() && self.can_enable() {
+            self.session_mode = mode;
+            self.phase = Some(Phase::Ready);
+        }
+    }
+
     pub async fn available(&mut self, link: &impl Transport, available: bool) -> Result<()> {
         if available {
             if self.phase.is_none()
@@ -308,6 +316,17 @@ impl Microphone {
 
     pub fn idle(&self) -> bool {
         self.phase.is_none_or(Phase::terminal)
+    }
+
+    // A new control session can recreate a remembered input between calls.
+    // It would interrupt a recording or lose an input enabled for this session only.
+    pub fn can_refresh_controls(&self, remembered: Option<Mode>) -> bool {
+        match self.phase {
+            Some(Phase::Ready | Phase::Unmanaged) => {
+                remembered.is_some() && self.session_mode == remembered
+            }
+            _ => self.idle(),
+        }
     }
 
     pub fn can_enable(&self) -> bool {
@@ -869,6 +888,36 @@ impl Input {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn refresh_controls_preserves_calls_and_session_only_inputs() {
+        let saved = Some(Mode::Plain);
+        let mut mic = Microphone {
+            session_mode: saved,
+            ..Default::default()
+        };
+        assert!(mic.can_refresh_controls(saved)); // No stereo output.
+        for phase in [
+            Phase::Off,
+            Phase::Failed,
+            Phase::NoAudio,
+            Phase::Ready,
+            Phase::Unmanaged,
+        ] {
+            mic.phase = Some(phase);
+            assert!(mic.can_refresh_controls(saved), "{phase:?}");
+        }
+        assert!(!mic.can_refresh_controls(None));
+        for phase in [
+            Phase::Opening,
+            Phase::Starting,
+            Phase::Active,
+            Phase::Standby,
+        ] {
+            mic.phase = Some(phase);
+            assert!(!mic.can_refresh_controls(saved), "{phase:?}");
+        }
+    }
 
     #[derive(Default)]
     pub(super) struct Radio {

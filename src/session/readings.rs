@@ -44,6 +44,7 @@ impl App<'_> {
         // Until the model is known, every waiting control would look unsupported.
         if self.state.session.device.model.is_some() {
             if waiting_for_model {
+                self.initialize_hd();
                 self.replay_saved(Some(link), startup).await;
             } else {
                 self.retry_waiting(startup, Some(link)).await;

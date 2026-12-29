@@ -331,7 +331,15 @@ impl Preferences {
             .chain(&self.pending_default_off)
             .chain(&self.pending_dictation_off);
         for id in pending {
-            next.devices.entry(id.clone()).or_insert(defaults);
+            // The first save for a new pair can fail. Keep the other HD defaults
+            // without copying unrelated settings over a newer file.
+            let hd = self.get(Some(id));
+            next.devices.entry(id.clone()).or_insert(DevicePrefs {
+                remembered_hd: hd.remembered_hd,
+                hd_default: hd.hd_default,
+                hd_keep_on: hd.hd_keep_on,
+                ..defaults
+            });
         }
         for (id, device) in &mut next.devices {
             if self.pending_hd_opt_outs.contains(id) {
@@ -463,6 +471,32 @@ impl Preferences {
         }
         Ok(())
     }
+
+    /// Older versions could not distinguish a missing HD mode from an opt-out.
+    pub fn is_new_pair(&self, device: &str) -> bool {
+        if self.load_failed || self.devices.contains_key(device) {
+            return false;
+        }
+        !self.controls.contains_key(device) && !self.profiles.contains_key(device)
+    }
+
+    /// Seed the pair in memory so later edits keep all three defaults.
+    pub fn initialize_hd(&mut self, device: String) -> bool {
+        if !self.is_new_pair(&device) {
+            return false;
+        }
+        self.devices.insert(
+            device,
+            DevicePrefs {
+                remembered_hd: Some(crate::microphone::Mode::Plain),
+                hd_default: true,
+                hd_keep_on: Some(true),
+                ..self.defaults
+            },
+        );
+        true
+    }
+
     pub fn dictation(&mut self, device: String, value: u8) -> Result<()> {
         ensure!(value <= 1, "Invalid value");
         if value == 0 {
@@ -610,6 +644,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn automatic_hd_only_applies_to_pairs_without_saved_settings() -> Result<()> {
+        let mut prefs = Preferences::parse(
+            br#"{"pause":false,"popup":true,"devices":{
+                "legacy":{"pause":false,"popup":true},
+                "off":{"pause":true,"popup":false,"remembered_hd":null},
+                "saved":{"pause":true,"popup":true,"remembered_hd":"stereo","hd_keep_on":false},
+                "bad":{"pause":false,"popup":false,"remembered_hd":"invalid"}
+            },"controls":{"manual":{"level":0}}}"#,
+        )?;
+        prefs.profiles.insert("profile".into(), Default::default());
+        for pair in ["legacy", "off", "saved", "bad", "manual", "profile"] {
+            assert!(!prefs.initialize_hd(pair.into()), "{pair}");
+        }
+        assert!(prefs.initialize_hd("new".into()));
+        prefs.update(Some("new".into()), "popup", 0)?;
+        let saved = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
+        let new = saved.get(Some("new"));
+        assert_eq!(new.remembered_hd, Some(crate::microphone::Mode::Plain));
+        assert!(new.hd_default && !new.hd_dictation && !new.pause && !new.popup);
+        assert_eq!(new.hd_keep_on, Some(true));
+        let old = saved.get(Some("saved"));
+        assert_eq!(old.remembered_hd, Some(crate::microphone::Mode::Stereo));
+        assert!(!old.hd_default);
+        assert_eq!(old.hd_keep_on, Some(false));
+        Ok(())
+    }
+
+    #[test]
     fn invalid_hd_mode_cannot_enable_automatic_capture() -> Result<()> {
         use serde_json::json;
         for mode in [json!({"stereo":null}), json!(1), json!(null)] {
@@ -676,7 +738,7 @@ mod tests {
     }
 
     #[test]
-    fn default_input_is_per_pair_and_requires_a_separate_opt_in() -> Result<()> {
+    fn default_input_is_per_pair_and_ignores_legacy_defaults() -> Result<()> {
         let data = br#"{"pause":true,"popup":false,"hd_default":true}"#;
         let mut prefs = Preferences::parse(data)?;
         prefs.remember_hd("two".into(), Some(crate::microphone::Mode::Stereo));
@@ -693,7 +755,7 @@ mod tests {
     }
 
     #[test]
-    fn keeping_the_microphone_on_requires_this_pairs_permission() -> Result<()> {
+    fn standby_is_per_pair_and_ignores_legacy_defaults() -> Result<()> {
         let data = br#"{"pause":true,"popup":false,"hd_keep_on":true}"#;
         let mut prefs = Preferences::parse(data)?;
         assert!(prefs.keep_microphone_on("one".into(), 2).is_err());

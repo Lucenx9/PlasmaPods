@@ -272,6 +272,8 @@ const italian = {
     "Preparing the microphone…": "Preparazione del microfono…",
     "Select PlasmaPods HD in your app. Automatic headset switching is managed by the system.": "Seleziona PlasmaPods HD nell’app. Il sistema gestisce il passaggio automatico al vivavoce.",
     "Select PlasmaPods HD as the input in your app.": "Seleziona PlasmaPods HD come ingresso nell’app.",
+    "Automatic HD is enabled for these AirPods.": "L’HD automatico è attivo per queste AirPods.",
+    "Apps using the system default may record from HD. Turn off HD to change this setting.": "Le app che usano l’ingresso predefinito possono registrare in HD. Disattiva l’HD per cambiare questa impostazione.",
     "Starting the microphone…": "Attivazione del microfono…",
     "Demo · Microphone simulated": "Demo · Microfono simulato",
     "Microphone in use": "Microfono in uso",

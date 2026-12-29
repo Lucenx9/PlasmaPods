@@ -17,6 +17,7 @@ use std::fs;
 use tokio::{net::UnixDatagram, sync::oneshot};
 use zbus::{fdo::ObjectManager, object_server::SignalEmitter};
 
+mod automatic_hd;
 mod missing_card;
 mod resume_retry;
 
