@@ -167,6 +167,40 @@ TestCase {
         compare(findChild(chart, "historyLevel0").text, "72%")
     }
 
+    function test_pointer_reuses_sample_positions() {
+        let reads = 0
+        const rows = Array.from({length: 48}, (_, i) => ({
+            get at() { ++reads; return 1700000000 + i * 300 },
+            levels: [98 - i, 90 - i, 52]
+        }))
+        const chart = open(rows)
+        const plot = findChild(chart, "historyPlot")
+        mouseMove(plot, plot.width - 2, 45)
+        verify(chart.previewing)
+        reads = 0
+        mouseMove(plot, plot.width - 1, 45)
+        compare(chart.value, 47)
+        compare(reads, 0, "Motion within the same slot should reuse sample positions")
+        mouseMove(panel, 0, 0)
+    }
+
+    function test_pointer_midpoints_follow_spacing_changes() {
+        const chart = open(samples)
+        const plot = findChild(chart, "historyPlot")
+        plot.width = 240
+        mouseMove(plot, 29, 45)
+        compare(chart.value, 0)
+        mouseMove(plot, 30, 45)
+        compare(chart.value, 1, "An exact tie goes to the later sample")
+        publish([samples[0], samples[1], {at: 1700100000, levels: [30, 25, 0]}])
+        compare(chart.value, 0, "A pause switches to even spacing under the pointer")
+        mouseMove(plot, 60, 45)
+        compare(chart.value, 1)
+        publish([samples[0], {at: 1700000900, levels: [80, 77, 0]}, samples[2]])
+        compare(chart.value, 0, "The same number of samples can have different intervals")
+        mouseMove(panel, 0, 0)
+    }
+
     function test_pin_newest_reading_data() {
         return [{tag: "pin"}, {tag: "release", release: true}]
     }
