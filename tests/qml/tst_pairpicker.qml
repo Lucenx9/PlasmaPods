@@ -46,6 +46,24 @@ TestCase {
         keyClick(Qt.Key_Down)
         compare(picker.highlightedIndex, 1)
     }
+    function test_selection_stays_on_current_pair_while_browsing() {
+        commands = []
+        report(["one", "two"], 90)
+        highlightSecond()
+        const content = picker.popup.contentItem
+        const list = content instanceof ListView ? content : content.contentItem
+        tryVerify(() => !!list.itemAtIndex(1))
+        const current = list.itemAtIndex(0)
+        const next = list.itemAtIndex(1)
+        verify(current.Accessible.selected && !next.Accessible.selected)
+        verify(current.indicator?.visible && !next.indicator?.visible)
+        verify(next.highlighted && !current.highlighted)
+        keyClick(Qt.Key_Escape)
+        tryCompare(picker.popup, "visible", false)
+        compare(picker.currentIndex, 0)
+        compare(commands, [])
+    }
+
     function test_accessible_press() {
         commands = []
         report(["one", "two", "three"], 90)

@@ -51,106 +51,115 @@ ColumnLayout {
             Accessible.name: titleLabel.visible ? text : titleLabel.text + " · " + text
         }
     }
-    RowLayout {
-        id: modes
+    Rectangle {
         Layout.fillWidth: true
-        spacing: 3
-        readonly property var choices: [
-            [1, root.api.translate("Off"), "off"],
-            [3, root.api.translate("Transparency"), "trans"],
-            [4, root.api.translate("Adaptive"), "adaptive"],
-            [2, root.api.translate("ANC"), "anc"]
-        ]
-        function shown(mode) { return mode !== 4 || root.api.supports("level") }
-        // Equal buttons read as one control. A caption wider than the equal share keeps its own width.
-        readonly property real share: {
-            const minimums = []
-            for (let i = 0; i < buttons.count; i++) {
-                const button = buttons.itemAt(i)
-                if (button && shown(button.mode)) minimums.push(button.captionWidth)
+        implicitHeight: 67
+        radius: 11
+        color: Qt.alpha(K.Theme.textColor, 0.055)
+        RowLayout {
+            id: modes
+            anchors.fill: parent
+            spacing: 0
+            readonly property var choices: [
+                [1, root.api.translate("Off"), "off"],
+                [3, root.api.translate("Transparency"), "trans"],
+                [4, root.api.translate("Adaptive"), "adaptive"],
+                [2, root.api.translate("ANC"), "anc"]
+            ]
+            function shown(mode) { return mode !== 4 || root.api.supports("level") }
+            // Equal buttons read as one control. A caption wider than the equal share keeps its own width.
+            readonly property real share: {
+                const minimums = []
+                for (let i = 0; i < buttons.count; i++) {
+                    const button = buttons.itemAt(i)
+                    if (button && shown(button.mode)) minimums.push(button.captionWidth)
+                }
+                minimums.sort((a, b) => b - a)
+                let space = width - spacing * (minimums.length - 1)
+                let count = minimums.length
+                for (const width of minimums) {
+                    if (width <= space / count) break
+                    space -= width
+                    count--
+                }
+                return count ? space / count : 0
             }
-            minimums.sort((a, b) => b - a)
-            let space = width - spacing * (minimums.length - 1)
-            let count = minimums.length
-            for (const width of minimums) {
-                if (width <= space / count) break
-                space -= width
-                count--
-            }
-            return count ? space / count : 0
-        }
-        Repeater {
-            id: buttons
-            model: modes.choices
-            QQC.AbstractButton {
-                id: choice
-                required property var modelData
-                readonly property int mode: modelData[0]
-                readonly property bool selected: root.api.listeningMode === mode
-                visible: modes.shown(mode)
-                objectName: "mode"+mode
-                text: modelData[1]
-                Layout.fillWidth: true
-                // Reserve the selected caption's width even before the user switches modes.
-                QQC.Label {
-                    id: selectedCaption
-                    visible: false
-                    text: choice.text
-                    font.bold: true
-                    font.pixelSize: 12
-                }
-                readonly property int captionWidth: Math.ceil(selectedCaption.implicitWidth) + 8
-                Layout.minimumWidth: captionWidth
-                Layout.preferredWidth: Math.max(Layout.minimumWidth, modes.share)
-                Layout.preferredHeight: 67
-                enabled: !root.api.modePending && (root.api.state.modes ?? []).includes(mode)
-                opacity: enabled ? 1 : 0.65
-                // Screen readers never announce the checked state of a plain button.
-                Accessible.role: Accessible.RadioButton
-                Accessible.name: mode === 2 ? root.api.translate("Noise Cancellation") : text
-                Accessible.description: mode === 1 ? root.api.offModeWarning : ""
-                // Qt copies the native checked state when accessibility starts.
-                checked: selected
-                Accessible.checked: checked
-                // Qt's default accessible toggle marks a second mode without sending it.
-                Accessible.onToggleAction: if (choice.visible && choice.enabled) choice.clicked()
-                PairPressGuard { api: root.api; button: choice }
-                // Disabling the focused button while the edit is pending resets Qt's focus reason.
-                property int keyboardReason: Qt.OtherFocusReason
-                onClicked: root.api.modeChoice.select(mode)
-                onVisualFocusChanged: {
-                    if (enabled) keyboardReason = visualFocus ? focusReason : Qt.OtherFocusReason
-                }
-                onFocusChanged: if (!focus) keyboardReason = Qt.OtherFocusReason
-                onEnabledChanged: {
-                    if (!enabled) return
-                    if (!activeFocus) keyboardReason = Qt.OtherFocusReason
-                    else if (keyboardReason !== Qt.OtherFocusReason) focusReason = keyboardReason
-                }
-                background: Rectangle {
-                    radius: 8
-                    color: choice.down ? Qt.alpha(K.Theme.highlightColor, 0.32)
-                         : choice.selected ? Qt.alpha(K.Theme.highlightColor, 0.21)
-                         : Qt.alpha(K.Theme.textColor, choice.hovered ? 0.1 : 0.045)
-                    border.width: choice.visualFocus ? 2 : 1
-                    border.color: choice.visualFocus ? Qt.tint(K.Theme.textColor, Qt.alpha(K.Theme.highlightColor, 0.65))
-                                : choice.selected ? K.Theme.highlightColor : "transparent"
-                }
-                contentItem: ColumnLayout {
-                    spacing: 3
-                    SymbolIcon {
-                        Layout.alignment: Qt.AlignHCenter | Qt.AlignBottom
-                        symbol: Qt.resolvedUrl("../images/"+choice.modelData[2]+".svg")
-                        size: 23
-                        color: choice.selected ? root.K.Theme.linkColor : root.K.Theme.textColor
-                    }
+            Repeater {
+                id: buttons
+                model: modes.choices
+                QQC.AbstractButton {
+                    id: choice
+                    required property var modelData
+                    readonly property int mode: modelData[0]
+                    readonly property bool selected: root.api.listeningMode === mode
+                    visible: modes.shown(mode)
+                    objectName: "mode"+mode
+                    text: modelData[1]
+                    Layout.fillWidth: true
+                    // Reserve the selected caption's width even before the user switches modes.
                     QQC.Label {
-                        id: label
-                        Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
+                        id: selectedCaption
+                        visible: false
                         text: choice.text
-                        color: root.K.Theme.textColor
-                        font.bold: choice.selected
+                        font.bold: true
                         font.pixelSize: 12
+                    }
+                    // Keep four pixels on each side inside the mode's own frame.
+                    readonly property int captionWidth: Math.ceil(selectedCaption.implicitWidth) + 8 + leftInset + rightInset
+                    Layout.minimumWidth: captionWidth
+                    Layout.preferredWidth: Math.max(Layout.minimumWidth, modes.share)
+                    Layout.fillHeight: true
+                    leftInset: mode === 1 ? 3 : 1
+                    rightInset: mode === 2 ? 3 : 1
+                    topInset: 3
+                    bottomInset: 3
+                    enabled: !root.api.modePending && (root.api.state.modes ?? []).includes(mode)
+                    opacity: enabled ? 1 : 0.65
+                    // Screen readers never announce the checked state of a plain button.
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: mode === 2 ? root.api.translate("Noise Cancellation") : text
+                    Accessible.description: mode === 1 ? root.api.offModeWarning : ""
+                    // Qt copies the native checked state when accessibility starts.
+                    checked: selected
+                    Accessible.checked: checked
+                    // Qt's default accessible toggle marks a second mode without sending it.
+                    Accessible.onToggleAction: if (choice.visible && choice.enabled) choice.clicked()
+                    PairPressGuard { api: root.api; button: choice }
+                    // Disabling the focused button while the edit is pending resets Qt's focus reason.
+                    property int keyboardReason: Qt.OtherFocusReason
+                    onClicked: root.api.modeChoice.select(mode)
+                    onVisualFocusChanged: {
+                        if (enabled) keyboardReason = visualFocus ? focusReason : Qt.OtherFocusReason
+                    }
+                    onFocusChanged: if (!focus) keyboardReason = Qt.OtherFocusReason
+                    onEnabledChanged: {
+                        if (!enabled) return
+                        if (!activeFocus) keyboardReason = Qt.OtherFocusReason
+                        else if (keyboardReason !== Qt.OtherFocusReason) focusReason = keyboardReason
+                    }
+                    background: ControlSurface {
+                        control: choice
+                        radius: 8
+                        down: choice.down
+                        emphasized: choice.selected
+                        flat: !choice.selected
+                    }
+                    contentItem: ColumnLayout {
+                        spacing: 3
+                        SymbolIcon {
+                            Layout.alignment: Qt.AlignHCenter | Qt.AlignBottom
+                            symbol: Qt.resolvedUrl("../images/"+choice.modelData[2]+".svg")
+                            size: 23
+                            color: choice.selected ? root.K.Theme.linkColor : root.K.Theme.textColor
+                        }
+                        QQC.Label {
+                            id: label
+                            Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
+                            text: choice.text
+                            color: root.K.Theme.textColor
+                            font.bold: choice.selected
+                            font.pixelSize: 12
+                        }
                     }
                 }
             }

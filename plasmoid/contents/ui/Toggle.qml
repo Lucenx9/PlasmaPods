@@ -35,24 +35,13 @@ QQC.AbstractButton {
     PairPressGuard { api: root.api; button: root; target: root.asksChoice ? "menu" : String(root.enabledValue) }
     onClicked: {
         if (!asksChoice) return change(!enabledValue)
-        options.returnReason = focusReason
-        options.open()
+        options.showMenu()
     }
-    QQC.Menu {
+    SettingsMenu {
         id: options
-        onAboutToShow: contentItem.enabled = true
-        onAboutToHide: contentItem.enabled = false
+        trigger: root
         objectName: "toggleOptions"
-        property int returnReason: Qt.PopupFocusReason
-        x: root.width - width
         y: root.height
-        margins: K.Units.smallSpacing
-        onClosed: {
-            if (!root.visible) return
-            root.forceActiveFocus(returnReason)
-            // The popup may already have restored focus with a non-keyboard reason.
-            root.focusReason = returnReason
-        }
         SettingsMenuItem { text: root.api.translate("Enable"); onTriggered: root.change(true) }
         SettingsMenuItem { text: root.api.translate("Disable"); onTriggered: root.change(false) }
     }
