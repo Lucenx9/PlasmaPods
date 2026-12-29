@@ -29,8 +29,9 @@ TestCase {
         const item = findChild(panel, name)
         tryVerify(() => item.activeFocus && item.visible, 500, "Expected focus on " + name)
         tryVerify(() => {
-            const y = item.mapToItem(panel, 0, 0).y
-            return y >= 0 && y + item.height <= panel.height
+            const viewport = name === "preferences" ? panel : panel.contentItem.parent
+            const y = item.mapToItem(viewport, 0, 0).y
+            return y >= 0 && y + item.height <= viewport.height
         }, 500, name + " is outside the viewport")
     }
 
@@ -48,6 +49,19 @@ TestCase {
         panel.contentY = panel.contentHeight - panel.height
         keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
         checkFocus("openAudio")
+    }
+
+    function test_header_does_not_activate_a_section_scrolled_under_it() {
+        const back = findChild(panel, "preferences")
+        const audio = findChild(panel, "openAudio")
+        const center = back.mapToItem(panel, back.width / 2, back.height / 2)
+        const row = audio.mapToItem(panel, audio.width / 2, audio.height / 2)
+        panel.contentY = row.y - center.y
+        verify(waitForPolish(panel.Window.window))
+        mouseClick(panel, row.x, center.y)
+        verify(audio.visible, "A click on the title opened Audio")
+        mouseClick(panel, center.x, center.y)
+        verify(!panel.preferences)
     }
 
     function test_mouse_does_not_scroll_to_a_hidden_keyboard_target() {

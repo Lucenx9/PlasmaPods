@@ -40,7 +40,7 @@ TestCase {
         const top = item.mapToItem(panel.contentItem, 0, 0).y
         panel.contentY = Math.min(top - 100, panel.contentHeight - panel.height)
         verify(panel.contentY > 0)
-        verify(top >= panel.contentY && top + item.height <= panel.contentY + panel.height)
+        verify(top >= panel.contentY && top + item.height <= panel.contentY + panel.contentItem.parent.height)
         return item
     }
     function wheel(item, delta) {

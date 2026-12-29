@@ -19,24 +19,25 @@ TestCase {
         if (entry.visible) mouseClick(entry)
         const hd = findChild(panel, "hdMic")
         const enable = findChild(panel, "enableHD")
+        const viewport = panel.contentItem.parent
         tryVerify(() => hd.visible && hd.width > 0)
         panel.contentY = 0
         waitForRendering(panel, 250)
         mouseClick(hd)
         tryVerify(() => enable.visible && enable.mapToItem(hd, 0, 0).y > hd.height)
         waitForRendering(panel, 250)
-        tryVerify(() => hd.mapToItem(panel, 0, 0).y >= 0 &&
-            enable.mapToItem(panel, 0, enable.height).y <= panel.height, 500,
+        tryVerify(() => hd.mapToItem(viewport, 0, 0).y >= 0 &&
+            enable.mapToItem(viewport, 0, enable.height).y <= viewport.height, 500,
             "Keep both HD actions in view when the setup fits")
         const advanced = findChild(panel, "advancedHD")
         mouseClick(advanced)
         tryVerify(() => findChild(panel, "hdMicDictation").visible)
         waitForRendering(panel, 250)
-        tryVerify(() => advanced.mapToItem(panel, 0, 0).y >= 0 &&
-            enable.mapToItem(panel, 0, enable.height).y <= panel.height, 500,
+        tryVerify(() => advanced.mapToItem(viewport, 0, 0).y >= 0 &&
+            enable.mapToItem(viewport, 0, enable.height).y <= viewport.height, 500,
             "Show the advanced options and the confirmation together")
         mouseClick(advanced)
-        tryVerify(() => hd.mapToItem(panel, 0, 0).y >= 0)
+        tryVerify(() => hd.mapToItem(viewport, 0, 0).y >= 0)
         mouseClick(hd)
         verify(!enable.visible && !bridge.micEnabled)
         waitForRendering(panel, 250)
