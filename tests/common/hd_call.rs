@@ -1,6 +1,67 @@
 use super::*;
 
 #[tokio::test]
+async fn hd_trial_requires_fresh_permission_for_each_start() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A2031").unwrap();
+    ready_pair(&mut app, model);
+    app.state.simulate(model);
+    for (key, value) in [
+        ("tryHD", 3),
+        ("hdMic", 1),
+        ("sessionHD", 1),
+        ("rememberHD", 2),
+        ("hdMicDefault", 1),
+        ("hdMicKeepOn", 1),
+        ("hdMicDictation", 1),
+    ] {
+        assert!(
+            app.apply(&request(key, value).0, None, None).await.is_err(),
+            "{key}"
+        );
+    }
+    for choice in [2, 1] {
+        app.apply(&request("tryHD", choice).0, None, None).await?;
+        let state = serde_json::to_value(&app.state)?;
+        assert_eq!(state["hdMic"], "active");
+        assert_eq!(
+            state["hdMicTrial"],
+            serde_json::json!({"dictation": choice == 2, "aac": false, "opus": false})
+        );
+        assert!(state["rememberedHD"].is_null());
+        app.apply(&request("hdMicMute", 1).0, None, None).await?;
+        assert!(app.apply(&request("tryHD", 1).0, None, None).await.is_err());
+        app.apply(&request("hdMic", 0).0, None, None).await?;
+        let stopped = serde_json::to_value(&app.state)?;
+        assert!(stopped["hdMic"].is_null());
+        assert_eq!(stopped["hdMicTrial"]["dictation"], false);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn stopping_an_hd_trial_preserves_a_dormant_preference_until_forgotten() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let model = Model::lookup("A2031").unwrap();
+    ready_pair(&mut app, model);
+    app.state.simulate(model);
+    let saved = Some(crate::microphone::Mode::Stereo);
+    app.remember_hd(saved)?;
+    app.apply(&request("tryHD", 1).0, None, None).await?;
+    for _ in 0..2 {
+        app.apply(&request("tryHD", 0).0, None, None).await?;
+    }
+    app.apply_preferences();
+    assert_eq!(app.state.remembered_hd, saved);
+    assert!(app.state.due_hd(&mut true).is_none());
+    app.apply(&request("hdMic", 0).0, None, None).await?;
+    assert!(app.state.remembered_hd.is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn hd_setup_saves_both_choices_or_neither() -> Result<()> {
     use crate::microphone::Mode;
     use std::fs;

@@ -112,15 +112,22 @@ assert "name" not in report and "device" not in report' "$model"
     if [[ $model != A3454 ]]; then
         if busctl --user call "$name" /PlasmaPods "$name" Set ss conversation 1 2>/dev/null; then exit 1; fi
     fi
-    # Max 1 firmware has no HD recording.
+    # Older clients never activate a trial. A new client can try it explicitly.
     if [[ $model == A2096 ]]; then
         if busctl --user call "$name" /PlasmaPods "$name" Set ss hdMic 1 2>/dev/null; then exit 1; fi
+        call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["hdMic"] is None and not s["hdMicTrial"]["aac"]'
+        revision=$(call SetFor sss demo-0 tryHD 2)
+        call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["revision"]==int(sys.argv[1]) and s["hdMic"]=="active" and s["hdMicTrial"]=={"dictation":True,"aac":False,"opus":False}' "$revision"
     else
+        if busctl --user call "$name" /PlasmaPods "$name" Set ss tryHD 1 2>/dev/null; then exit 1; fi
         call Set ss hdMic 1
     fi
     call Set ss disconnect 1
     call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["device"]["model"] is None and s["hdMic"] is None'
     call Set ss connect 1
+    if [[ $model == A2096 ]]; then
+        call Wait s '' | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["hdMic"] is None and not s["hdMicTrial"]["dictation"]'
+    fi
     call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["device"]["model"]["number"]==sys.argv[1]' "$model"
 done
 kill "$pid"

@@ -17,6 +17,7 @@ use std::fs;
 use tokio::{net::UnixDatagram, sync::oneshot};
 use zbus::{fdo::ObjectManager, object_server::SignalEmitter};
 
+mod missing_card;
 mod resume_retry;
 
 const ADDRESS: &str = "00:11:22:33:44:55";
@@ -46,11 +47,22 @@ struct Headset {
     connected: bool,
 }
 
+const OFFLINE: Headset = Headset {
+    alias: "Other",
+    connected: false,
+};
+
 #[zbus::interface(name = "org.bluez.Device1")]
 impl Headset {
-    async fn connect(&mut self, #[zbus(signal_emitter)] signals: SignalEmitter<'_>) {
+    async fn connect(
+        &mut self,
+        #[zbus(signal_emitter)] signals: SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<()> {
+        if self.connected {
+            return missing_card::requested(self.alias);
+        }
         self.connected = true;
-        self.connected_changed(&signals).await.unwrap();
+        Ok(self.connected_changed(&signals).await?)
     }
 
     async fn disconnect(&mut self, #[zbus(signal_emitter)] signals: SignalEmitter<'_>) {
@@ -214,7 +226,7 @@ async fn run(
         state: app.tx.subscribe(),
     };
     tokio::select! {
-        result = app.live() => panic!("the session loop ended: {result:?}"),
+        result = Box::pin(app.live()) => panic!("the session loop ended: {result:?}"),
         result = script(&mut desktop) => result,
     }
 }
@@ -436,11 +448,7 @@ async fn leaving_a_pair_between_control_channels_replies_with_the_result() -> Re
         }
     };
     run(saved, async |desktop| {
-        let other = Headset {
-            alias: "Other",
-            connected: false,
-        };
-        desktop.bluez.object_server().at(OTHER, other).await?;
+        desktop.bluez.object_server().at(OTHER, OFFLINE).await?;
         for (key, name) in [("select", "Mine"), ("disconnect", "Other")] {
             let airpods = desktop.airpods().await?;
             desktop.shows("/name", json!(name)).await?;
@@ -493,11 +501,7 @@ async fn a_live_session_follows_the_catalog_and_the_audio_monitor() -> Result<()
         assert_eq!(airpods.written().await?, ("press", 1));
 
         let server = desktop.bluez.object_server().clone();
-        let other = Headset {
-            alias: "Other",
-            connected: false,
-        };
-        server.at(OTHER, other).await?;
+        server.at(OTHER, OFFLINE).await?;
         desktop.shows("/pairs/1/name", json!("Other")).await?;
         desktop.shows("/status", json!("ready")).await?;
 

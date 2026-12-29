@@ -7,6 +7,7 @@
 - **Connected** — BlueZ has connected the device. Hardware controls become available after a valid AACP response.
 - **AACP** — The protocol that carries AirPods notifications and settings over L2CAP.
 - **Listening mode** — Off, Noise Cancellation, Transparency or Adaptive.
+- **Audio card** — The device PulseAudio or PipeWire Pulse lists for a pair. It can have no **Output**, for example when its profile is Off.
 - **Output** — The audio sink that PulseAudio or PipeWire Pulse associates with the AirPods.
 - **Reading** — The latest value the AirPods or the **Output** report for a setting. A reading does not say which command it answers. _Avoid_: report, readback, device report.
 - **Pending edit** — An explicit choice sent for a setting that no matching **Reading** has settled yet. When the wait for a reading runs out it stays pending as unconfirmed. It ends when a reading settles it, the command is rejected, the session resets or, for the listening mode, a newer choice replaces it. _Avoid_: submission, sent hint, draft, request.

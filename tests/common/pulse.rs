@@ -12,6 +12,17 @@ hold() {
 }
 case "$1" in
 --format=json)
+    if test "$3" = cards; then
+        hold cards
+        if test -f cards; then
+            read -r cards <cards
+            printf '%s\n' "$cards"
+        else
+            printf '[]\n'
+        fi
+        : >observed-cards
+        exit 0
+    fi
     if test "$3" = sink-inputs; then
         read -r streams <streams
         printf '%s\n' "$streams"

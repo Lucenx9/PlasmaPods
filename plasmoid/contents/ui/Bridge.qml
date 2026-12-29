@@ -32,6 +32,9 @@ QtObject {
     }
     readonly property bool capturing: ready && ["starting","active"].includes(state.hdMic)
     readonly property bool micEnabled: ready && ["opening", "ready", "unmanaged", "starting", "active"].includes(state.hdMic)
+    function stopMicrophone() {
+        send(state.hdMicTrial ? "tryHD" : "hdMic", 0)
+    }
     // Older services cannot mute and omit the state.
     readonly property bool micMuted: capturing && state.hdMicMuted === true
     readonly property string micSymbol: micMuted ? "microphone-sensitivity-muted" : "audio-input-microphone"

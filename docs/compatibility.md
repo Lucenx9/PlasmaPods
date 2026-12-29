@@ -1,6 +1,6 @@
 # AirPods compatibility
 
-All profiles are **experimental**. The checks use synthetic packets, including examples based on the [LibrePods metadata format](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/AAP%20Definitions.md#metadata). No model has passed the full hardware checklist yet. The numbers follow [Apple’s identification guide](https://support.apple.com/en-us/109525). The controls below describe what PlasmaPods offers when it recognizes a model. Available settings can vary with firmware.
+All profiles are **experimental**. The checks use synthetic packets, including examples based on the [LibrePods metadata format](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/AAP%20Definitions.md#metadata). No model has passed the full hardware checklist yet. The controls below describe what PlasmaPods offers when it recognizes a model. Available settings can vary with firmware.
 
 | Profile | Model numbers for `./scripts/demo` | Listening controls | Test status |
 |---|---|---|---|
@@ -12,10 +12,12 @@ All profiles are **experimental**. The checks use synthetic packets, including e
 | AirPods 5 | A3531 A3532 A3533 | Adaptive | Simulated |
 | AirPods 5 with Wireless Charging Case | A3439 A3440 A3441 | Adaptive | Simulated |
 | AirPods Pro 1 | A2084 A2083 | ANC and Transparency | Simulated |
-| AirPods Pro 2 | A2931 A2699 A2698 A3047 A3048 A3049 | Adaptive | Simulated and [one-AirPod controls on A3047](#noise-cancellation-with-one-airpod) |
+| AirPods Pro 2 | A2931 A2699 A2698 A2618 A2619 A3047 A3048 A3049 | Adaptive | Simulated and [one-AirPod controls on A3047](#noise-cancellation-with-one-airpod) |
 | AirPods Pro 3 | A3063 A3064 A3065 | Adaptive | Simulated and [HD dictation](#hd-microphone-evidence) |
 | AirPods Max 1 | A2096 A3184 | ANC and Transparency | Simulated |
 | AirPods Max 2 | A3454 | Adaptive | Simulated |
+
+The numbers follow [Apple’s identification guide](https://support.apple.com/en-us/109525) with two exceptions. A [Pods user](https://github.com/superultrainc/pods/issues/116) saw A2618 in the AACP metadata of AirPods Pro 2 with a Lightning case. The earbuds were marked A2698 and A2699. Following [Pods v1.0.6](https://github.com/superultrainc/pods/releases/tag/v1.0.6), PlasmaPods recognizes both A2618 and A2619 as AirPods Pro 2 and keeps the reported number. We tested both numbers with synthetic packets only.
 
 PlasmaPods requests at least Medium L2CAP security before opening the AACP channel for every model. The model number arrives over that channel. [LibrePods #617](https://github.com/librepods-org/librepods/pull/617) reports that an A2096 started sending battery and model information after this change. Our test checks the local socket before connecting. Hardware behavior remains unverified here. If the kernel rejects the security request, the control session fails without changing the audio profile.
 
@@ -33,6 +35,14 @@ When several pairs are listed, **Default output** appears under the selected pai
 
 ![Default output on the second pair in the English demo](images/default-output-en.png)
 ![Uscita predefinita on the same pair in the Italian demo](images/default-output-it.png)
+
+### Connected with no audio output
+
+If the selected AirPods are connected and you are wearing at least one, PlasmaPods can ask [BlueZ 5.88](https://github.com/bluez/bluez/blob/5.88/doc/org.bluez.Device.rst#L25-L53) to connect missing profiles. The audio server must have reported the pair’s card missing for at least eight seconds. Putting an AirPod in later can also trigger the check. A card with its profile set to **Off** counts as present. PlasmaPods leaves the profile and default output choices to the system.
+
+An unreadable card list restarts the wait. PlasmaPods checks again on an audio event or after eight seconds. It makes one Bluetooth request per connection, even if BlueZ refuses or times out. **Disconnect** cancels a pending check. Reopening the controls does not grant another attempt. **Output unavailable** clears when the audio output returns.
+
+The timing follows [Pods 1.0.12](https://github.com/superultrainc/pods/blob/05439c2a0493b8d24775ae30a600dd4965772fd8/crates/core/src/policy/audio.rs#L150-L193). The tests simulate [PulseAudio 17 card lists](https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/utils/pactl.c#L1158-L1222) and [PipeWire 1.4.2 Bluetooth addresses](https://github.com/PipeWire/pipewire/blob/1.4.2/spa/plugins/bluez5/bluez5-dbus.c#L1725-L1742). A successful BlueZ request does not guarantee an output. Recovery on hardware remains unverified.
 
 ### Auto Pause
 
@@ -90,7 +100,7 @@ The [HD input](microphone.md) is experimental. [Supported models](microphone.md#
 
 | Evidence | What it covers |
 |---|---|
-| AirPods 2 A2031, firmware 6F21, Fedora 45, Discord | The [initial test](https://github.com/Lucenx9/PlasmaPods/issues/214#issuecomment-7844458703) and [three retries](https://github.com/Lucenx9/PlasmaPods/issues/214#issuecomment-7847807300) timed out without 0x58 audio, even with automatic headset switching disabled on one retry. The [4ac75b7 retest](https://github.com/Lucenx9/PlasmaPods/pull/216) confirmed a receive MTU of 2582 bytes. A2DP went from suspended to running. The counters identified one `0x0e/0x02` report, consistent with media playback. HD capture still timed out. Since then AirPods 2 no longer offer HD. |
+| AirPods 2 A2031, firmware 6F21, Fedora 45, Discord | The [initial test](https://github.com/Lucenx9/PlasmaPods/issues/214#issuecomment-7844458703) and [three retries](https://github.com/Lucenx9/PlasmaPods/issues/214#issuecomment-7847807300) timed out without 0x58 audio, even with automatic headset switching disabled on one retry. The [4ac75b7 retest](https://github.com/Lucenx9/PlasmaPods/pull/216) confirmed a receive MTU of 2582 bytes. A2DP went from suspended to running. The counters identified one `0x0e/0x02` report, consistent with media playback. HD capture still timed out. AirPods 2 offer only a [manual trial](microphone.md#try-hd-on-older-airpods). Dictation remains unverified. |
 | AirPods Pro 2 A3047, Fedora 45, Discord | One manual session with AAC stereo playback and HD capture after pausing automatic headset switching. Reuse across calls remains unverified. |
 | AirPods Pro 2 A3048, Arch/Omarchy | [LibrePods #926](https://github.com/librepods-org/librepods/pull/926) reports a similar approach with PipeWire 1.6.9 and WirePlumber 0.5.18. This is independent evidence from another implementation. |
 | AirPods Pro 3, Fedora, Superwhisper 1.5.1, December 2026 | With HD as the default input, PlasmaPods received Opus audio in [two short dictation tests](microphone.md#evidence-and-limits). The tests did not cover reconnecting or listening for the first words. |

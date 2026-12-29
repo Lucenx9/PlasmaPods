@@ -150,12 +150,14 @@ Flickable {
                 Layout.minimumHeight: 32
                 icon.name: panel.api.micSymbol
                 icon.color: panel.api.capturing ? K.Theme.negativeTextColor : K.Theme.textColor
+                Accessible.role: Accessible.Button
+                Accessible.onPressAction: if (visible && enabled) clicked()
                 Accessible.name: turnOffHD.Accessible.name
                 Accessible.description: turnOffHD.Accessible.description
                 QQC.ToolTip.text: turnOffHD.text
                 QQC.ToolTip.delay: K.Units.toolTipDelay
                 QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus)
-                onClicked: panel.api.send("hdMic", 0)
+                onClicked: panel.api.stopMicrophone()
             }
             QQC.ToolButton {
                 id: backButton
@@ -215,12 +217,12 @@ Flickable {
                 Accessible.name: panel.api.translate("HD microphone") + " · " + text
                 Accessible.description: panel.api.micStatus + "\n" + QQC.ToolTip.text
                 Accessible.onPressAction: if (visible && enabled) clicked()
-                QQC.ToolTip.text: panel.state.rememberedHD
+                QQC.ToolTip.text: panel.state.rememberedHD && !panel.state.hdMicTrial
                     ? panel.api.translate("Removes the HD input and turns off automatic activation for these AirPods.")
                     : panel.api.translate("Removes the HD input.")
                 QQC.ToolTip.delay: K.Units.toolTipDelay
                 QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus)
-                onClicked: panel.api.send("hdMic", 0)
+                onClicked: panel.api.stopMicrophone()
             }
         }
         QQC.Label {

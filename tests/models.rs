@@ -1,4 +1,4 @@
-use plasmapods::{Device, Session};
+use plasmapods::{Device, Model, Session};
 
 fn info(number: &str) -> Vec<u8> {
     let mut packet = vec![4, 0, 4, 0, 0x1d, 0, 2, 0xd5, 0, 4, 0];
@@ -13,6 +13,16 @@ fn identify_by_number_not_name_without_exposing_serials() {
     let json = serde_json::to_value(&d).unwrap();
     assert_eq!(json["model"]["name"], "AirPods 4");
     assert!(!json.to_string().contains("PRIVATE-SERIAL"));
+}
+
+#[test]
+fn pro_2_lightning_keeps_the_reported_hardware_number_and_all_capabilities() {
+    let pro2 = Model::lookup("A2698").expect("known Lightning model");
+    for number in ["A2618", "A2619"] {
+        let mut device = Device::default();
+        assert!(device.receive(&info(number)), "{number}");
+        assert_eq!(device.model, Some(Model { number, ..pro2 }), "{number}");
+    }
 }
 
 #[test]
@@ -77,7 +87,7 @@ fn profiles_enforce_listening_modes_and_accessories() {
             true,
         ),
         (
-            "A2931 A2699 A2698 A3047 A3048 A3049 A3063 A3064 A3065",
+            "A2931 A2699 A2698 A2618 A2619 A3047 A3048 A3049 A3063 A3064 A3065",
             4,
             true,
         ),
@@ -205,7 +215,7 @@ fn profiles_select_their_physical_design() {
         ("A2096 A3454", "max"),
     ] {
         for number in numbers.split_whitespace() {
-            let model = plasmapods::Model::lookup(number).unwrap();
+            let model = Model::lookup(number).unwrap();
             assert_eq!(
                 serde_json::to_value(model).unwrap()["design"],
                 design,

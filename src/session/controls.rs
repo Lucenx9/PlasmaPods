@@ -129,7 +129,7 @@ impl App<'_> {
             && self.refresh_can_confirm()
             && session.edit_deadline().is_none()
             && state.remembered_hd.is_none()
-            && (!state.microphone.offered() || state.microphone.can_enable())
+            && state.microphone.idle()
             && state
                 .current
                 .as_ref()

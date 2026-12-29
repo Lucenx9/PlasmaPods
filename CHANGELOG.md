@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- On AirPods 1–3, Pro 1 and Max 1, you can try the HD microphone for one connection and see whether PlasmaPods receives regular HD or dictation audio ([#522](https://github.com/Lucenx9/PlasmaPods/pull/522)).
+- The panel shows what the HD microphone is doing, including when it stays on between recordings, next to **Turn off HD** ([#517](https://github.com/Lucenx9/PlasmaPods/pull/517)).
 - With nearby auto-connect enabled, PlasmaPods can reconnect after a Bluetooth timeout while you are wearing your AirPods ([#515](https://github.com/Lucenx9/PlasmaPods/pull/515)).
 - With dictation enabled, the HD input advertises the name and Bluetooth card ID that Superwhisper looks for ([#472](https://github.com/Lucenx9/PlasmaPods/pull/472)).
 - You can try the AirPods dictation stream for Superwhisper with a separate opt-in for each pair. The HD input switches back to regular HD if dictation is unavailable ([#451](https://github.com/Lucenx9/PlasmaPods/pull/451)).
@@ -20,7 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The panel shows what the HD microphone is doing, including when it stays on between recordings, next to **Turn off HD** ([#517](https://github.com/Lucenx9/PlasmaPods/pull/517)).
 - Set up or turn off the HD microphone directly in **Audio and playback**. Its status now appears beside the control, separate from the microphone side menu ([#516](https://github.com/Lucenx9/PlasmaPods/pull/516)).
 - When disconnected, click a pair’s name to connect and use its three-dot menu to disable proximity or forget the pair ([#498](https://github.com/Lucenx9/PlasmaPods/pull/498)).
 - First HD setup suggests keeping the microphone on for 60 seconds between recordings and while playback continues. Default input and Superwhisper dictation are under **Advanced options** ([#482](https://github.com/Lucenx9/PlasmaPods/pull/482)).
@@ -34,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- PlasmaPods now shows the controls for AirPods Pro 2 (Lightning) that report A2618 or A2619 ([#520](https://github.com/Lucenx9/PlasmaPods/pull/520)).
+- If your AirPods are connected and in your ears but their audio card is missing, PlasmaPods asks Bluetooth to restore audio after eight seconds ([#518](https://github.com/Lucenx9/PlasmaPods/pull/518)).
 - Superwhisper dictation retries automatically on a later recording after a temporary startup failure. The current recording stays on regular HD ([#514](https://github.com/Lucenx9/PlasmaPods/pull/514)).
 - Invalid HD microphone preferences stay off without blocking settings for other AirPods ([#512](https://github.com/Lucenx9/PlasmaPods/pull/512)).
 - Battery percentages stay centered when the charging icon appears or disappears on the case and connection cards and in nearby readings ([#511](https://github.com/Lucenx9/PlasmaPods/pull/511)).

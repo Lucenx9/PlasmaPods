@@ -6,6 +6,7 @@ mod framing;
 mod mute;
 mod pipewire;
 mod stats;
+mod trial;
 use crate::bluetooth::Link;
 use anyhow::{Result, ensure};
 pub use mute::Mute;
@@ -121,6 +122,7 @@ pub enum Request {
     Enable,
     KeepStereo,
     Session(Mode),
+    Trial { dictation: bool },
 }
 
 #[derive(Clone, Copy, Default)]
@@ -132,6 +134,7 @@ struct Standby {
 #[derive(Default)]
 pub struct Microphone {
     phase: Option<Phase>,
+    trial: Option<trial::Trial>,
     stats: Arc<Stats>,
     snapshot: Option<serde_json::Value>,
     session_mode: Option<Mode>,
@@ -163,30 +166,24 @@ impl Serialize for Microphone {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
 
-        // Keep the generic failure visible to widgets that predate hdMicError.
         let mut state = serializer.serialize_map(None)?;
         if let Some(stats) = &self.snapshot {
             state.serialize_entry("hdMicStats", stats)?;
         }
-        state.serialize_entry("hdMicKeepOn", &self.standby.borrow().enabled)?;
-        state.serialize_entry("hdMicDefault", &self.default_input)?;
-        state.serialize_entry("hdMicDictation", &self.dictation)?;
+        if let Some(trial) = &self.trial {
+            state.serialize_entry("hdMicTrial", trial)?;
+        } else {
+            state.serialize_entry("hdMicKeepOn", &self.standby.borrow().enabled)?;
+            state.serialize_entry("hdMicDefault", &self.default_input)?;
+            state.serialize_entry("hdMicDictation", &self.dictation)?;
+        }
         if self.dictating.is_some() && self.phase == Some(Phase::Active) {
             state.serialize_entry("hdMicDictating", &true)?;
         }
         if self.default_failed {
             state.serialize_entry("hdMicDefaultFailed", &true)?;
         }
-        if self.phase == Some(Phase::Standby) {
-            // Older widgets must still show that the AirPods are transmitting.
-            state.serialize_entry("hdMic", &Phase::Active)?;
-            state.serialize_entry("hdMicStandby", &true)?;
-        } else if self.phase == Some(Phase::NoAudio) {
-            state.serialize_entry("hdMic", &Phase::Failed)?;
-            state.serialize_entry("hdMicError", "noAudio")?;
-        } else {
-            state.serialize_entry("hdMic", &self.phase)?;
-        }
+        self.serialize_phase(&mut state)?;
         if self.requested() {
             state.serialize_entry("hdMicMuted", &self.mute.get())?;
         }
@@ -246,6 +243,23 @@ impl Worker {
 }
 
 impl Microphone {
+    // Older widgets cannot start a trial. Keep transmission, stop and failure visible.
+    fn serialize_phase<S: serde::ser::SerializeMap>(&self, state: &mut S) -> Result<(), S::Error> {
+        let phase = match self.phase {
+            Some(Phase::Off) if self.trial.is_some() => None,
+            Some(Phase::Standby) => {
+                state.serialize_entry("hdMicStandby", &true)?;
+                Some(Phase::Active)
+            }
+            Some(Phase::NoAudio) => {
+                state.serialize_entry("hdMicError", "noAudio")?;
+                Some(Phase::Failed)
+            }
+            phase => phase,
+        };
+        state.serialize_entry("hdMic", &phase)
+    }
+
     pub fn keep_on(&self, enabled: bool) {
         self.standby
             .send_if_modified(|s| std::mem::replace(&mut s.enabled, enabled) != enabled);
@@ -256,8 +270,9 @@ impl Microphone {
             .send_if_modified(|s| std::mem::replace(&mut s.playing, playing) != playing);
     }
 
-    pub fn demo(&mut self, offered: bool) {
-        self.phase = offered.then_some(Phase::Off);
+    pub fn demo(&mut self, recording: bool) {
+        self.trial = (!recording).then(trial::Trial::default);
+        self.phase = Some(Phase::Off);
     }
 
     pub async fn available(&mut self, link: &impl Transport, available: bool) -> Result<()> {
@@ -274,6 +289,7 @@ impl Microphone {
         } else if self.phase.is_some() {
             self.stop(link).await;
             self.phase = None;
+            self.trial = None;
         }
         ensure!(!self.uncertain_stop, "Microphone stop not confirmed");
         Ok(())
@@ -286,17 +302,21 @@ impl Microphone {
             .send_if_modified(|last| std::mem::replace(last, unworn) != unworn);
     }
 
-    pub fn offered(&self) -> bool {
-        self.phase.is_some()
+    pub fn offers_setup(&self) -> bool {
+        self.phase.is_some() && self.trial.is_none()
+    }
+
+    pub fn idle(&self) -> bool {
+        self.phase.is_none_or(Phase::terminal)
     }
 
     pub fn can_enable(&self) -> bool {
-        self.phase.is_some_and(Phase::terminal)
+        self.offers_setup() && self.idle()
     }
 
     /// `pair` is the link and the name shown for its input. None if simulated.
     pub async fn set(&mut self, request: Request, pair: Option<(&Link, &str)>) -> Result<()> {
-        ensure!(self.phase.is_some(), "Command unavailable");
+        self.authorize(&request)?;
         if self.worker.is_none() {
             self.session_mode = match request {
                 Request::Session(mode) => Some(mode),
@@ -305,10 +325,10 @@ impl Microphone {
         }
         let Some((link, name)) = pair else {
             self.mute = Default::default();
-            self.phase = Some(match request {
-                Request::Enable | Request::Session(_) => Phase::Active,
-                _ => Phase::Off,
-            });
+            match request {
+                Request::Off | Request::KeepStereo => self.disarm(),
+                _ => self.phase = Some(Phase::Active),
+            }
             return Ok(());
         };
         if matches!(request, Request::Off) {
@@ -325,7 +345,7 @@ impl Microphone {
                     Request::KeepStereo | Request::Session(Mode::Stereo)
                 )
                 .then(|| link.device.address()),
-                self.session_mode.is_some(),
+                self.session_mode.is_some() || self.trial.is_some(),
                 self,
             ));
         }
@@ -408,13 +428,20 @@ impl Microphone {
         if let Some(mut worker) = self.worker.take() {
             worker.task.abort();
             let _ = (&mut worker.task).await;
-            self.snapshot = serde_json::to_value(self.stats.as_ref()).ok();
+            self.snapshot_stats();
             self.mute.closed();
         }
         if self.transmitting() {
             self.send_stop(link).await;
         }
         self.shutdown_link = None;
+        self.disarm();
+    }
+
+    fn disarm(&mut self) {
+        if let Some(trial) = &mut self.trial {
+            trial.dictation = false;
+        }
         self.phase = self.phase.map(|_| Phase::Off);
     }
 
@@ -644,7 +671,7 @@ impl Microphone {
             self.default_failed = next == Phase::DefaultFailed;
             return;
         }
-        self.snapshot = serde_json::to_value(self.stats.as_ref()).ok();
+        self.snapshot_stats();
         self.finish_startup(next);
         self.awaiting_stereo = false;
         self.awaiting_input = None;
