@@ -132,7 +132,9 @@ impl App<'_> {
             return;
         };
         trigger.blocked = None;
-        let preset = preset.without_pending(&self.state.session.device.pending_edits);
+        // App rules leave manual edits alone for both writes and matching Readings.
+        let edits = &self.state.session.device.pending_edits;
+        let preset = preset.filter_optional_controls(|key| edits.control(key).is_none());
         if self.apply_preset(preset, link).await.is_ok() {
             if let Some(startup) = startup {
                 self.consume_restore(startup);
@@ -145,9 +147,13 @@ impl App<'_> {
     fn rule_failed(&mut self, preset: crate::preferences::Preset) {
         // Never retry a failed write or a rule that met a pending manual mode.
         let blocked = self.state.session.pending_mode().is_none() && !self.mode_available(preset);
+        // A blocked rule can still apply controls whose first Reading arrives later.
+        let settings = &self.state.session.device.settings;
+        let failed =
+            (!blocked).then(|| preset.filter_optional_controls(|key| settings.contains_key(key)));
         let trigger = &mut self.pair_restore().trigger;
         trigger.blocked = blocked.then_some(preset);
-        trigger.failed = (!blocked).then_some(preset);
+        trigger.failed = failed;
     }
 }
 

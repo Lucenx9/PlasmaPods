@@ -69,6 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - If HD starts while you are pressing its menu item, releasing it no longer turns HD off and forgets the saved choice ([#455](https://github.com/Lucenx9/PlasmaPods/pull/455)).
 - When KWallet finishes removing proximity keys, PlasmaPods now saves any HD microphone options you turned off while settings could not be saved ([#495](https://github.com/Lucenx9/PlasmaPods/pull/495)).
 - Applying a profile that matches the current listening mode now clears the warning about an earlier mode change ([#480](https://github.com/Lucenx9/PlasmaPods/pull/480)).
+- The warning for a failed automatic listening profile now clears when the AirPods match the settings PlasmaPods could apply, even if other readings are missing ([#527](https://github.com/Lucenx9/PlasmaPods/pull/527)).
 - If a listening profile or its app rule changes while you hold a button, releasing it no longer acts on the changed profile ([#481](https://github.com/Lucenx9/PlasmaPods/pull/481)).
 - During an HD call, PlasmaPods starts recovery after one second without an audio packet ([#460](https://github.com/Lucenx9/PlasmaPods/pull/460)).
 - After HD audio resumes, speech keeps its timing if the next packet is lost or starts with a damaged block ([#513](https://github.com/Lucenx9/PlasmaPods/pull/513)).
