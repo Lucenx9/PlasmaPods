@@ -249,7 +249,9 @@ QtObject {
     readonly property DBus.DBusServiceWatcher serviceWatcher: DBus.DBusServiceWatcher {
         property int generation: 0
         watchedService: root.service
-        onRegisteredChanged: if (!registered) {
+        onRegisteredChanged: if (registered) {
+            root.retryNow()
+        } else {
             generation++
             root.previous = ""
             root.state = {}
@@ -326,6 +328,12 @@ QtObject {
         state = {}
         previous = ""
         retry.restart()
+    }
+    function retryNow() {
+        // Otherwise startup or the previous Wait already handles the next poll.
+        if (!retry?.running) return
+        retry.stop()
+        watch()
     }
     function watch() {
         const generation = serviceWatcher.generation
