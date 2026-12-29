@@ -34,6 +34,14 @@ When several pairs are listed, **Default output** appears under the selected pai
 ![Default output on the second pair in the English demo](images/default-output-en.png)
 ![Uscita predefinita on the same pair in the Italian demo](images/default-output-it.png)
 
+### Connected with no audio output
+
+If the selected AirPods are connected and you are wearing at least one, PlasmaPods can ask [BlueZ 5.88](https://github.com/bluez/bluez/blob/5.88/doc/org.bluez.Device.rst#L25-L53) to connect missing profiles. The audio server must have reported the pair’s card missing for at least eight seconds. Putting an AirPod in later can also trigger the check. A card with its profile set to **Off** counts as present. PlasmaPods leaves the profile and default output choices to the system.
+
+An unreadable card list restarts the wait. PlasmaPods checks again on an audio event or after eight seconds. It makes one Bluetooth request per connection, even if BlueZ refuses or times out. **Disconnect** cancels a pending check. Reopening the controls does not grant another attempt. **Output unavailable** clears when the audio output returns.
+
+The timing follows [Pods 1.0.12](https://github.com/superultrainc/pods/blob/05439c2a0493b8d24775ae30a600dd4965772fd8/crates/core/src/policy/audio.rs#L150-L193). The tests simulate [PulseAudio 17 card lists](https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/utils/pactl.c#L1158-L1222) and [PipeWire 1.4.2 Bluetooth addresses](https://github.com/PipeWire/pipewire/blob/1.4.2/spa/plugins/bluez5/bluez5-dbus.c#L1725-L1742). A successful BlueZ request does not guarantee an output. Recovery on hardware remains unverified.
+
 ### Auto Pause
 
 With **Auto Pause** on, removing an AirPod pauses one local player using the selected AirPods output. The first wear report after connecting establishes a baseline. To keep listening with one AirPod, choose **Audio and playback → Pause only when the last AirPod is removed**.

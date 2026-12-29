@@ -183,6 +183,8 @@ pub(super) struct PairRestore {
     pub(super) failed: BTreeSet<String>,
     /// The last request for proximity keys failed to send.
     pub(super) keys_failed: bool,
+    /// `BlueZ` was already asked for missing profiles, or the user asked to disconnect.
+    pub(super) audio_done: bool,
     /// Consent for stem presses is local. No Reading returns it after an AACP retry.
     pub(super) stem: bool,
     pub(super) noticed: bool,
@@ -440,6 +442,7 @@ impl App<'_> {
     }
 
     pub(super) async fn disconnect(&mut self, device: &bluer::Device) -> Result<()> {
+        self.pair_restore().audio_done = true;
         let result = timeout(Duration::from_secs(7), device.disconnect()).await;
         // BlueZ can still finish a request that timed out here.
         if !matches!(result, Ok(Err(_))) {
@@ -618,6 +621,7 @@ mod tests {
         assert_eq!(error.to_string(), "Disconnection timed out");
         // BlueZ can still finish the request, so auto-connect must stay held.
         assert!(app.nearby.inhibited.contains(&device.address()));
+        assert!(app.pair_restore().audio_done);
         Ok(())
     }
 

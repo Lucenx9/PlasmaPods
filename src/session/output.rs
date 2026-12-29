@@ -1,9 +1,107 @@
 use super::{App, Link, Request, Sink};
 use anyhow::Result;
+use bluer::Device;
+use futures_util::{FutureExt, future::BoxFuture};
 use plasmapods::audio;
-use tokio::time::{Duration, timeout};
+use tokio::{
+    sync::watch,
+    time::{Duration, Instant, sleep, sleep_until, timeout},
+};
+
+// Let BlueZ finish normal profile setup first, as in Pods 1.0.12.
+const PROFILE_GRACE: Duration = Duration::from_secs(8);
+
+#[derive(Default)]
+pub(super) struct CardRecovery {
+    since: Option<Instant>,
+    invalidated: Option<Instant>,
+    check: Option<BoxFuture<'static, bool>>,
+    request: Option<BoxFuture<'static, ()>>,
+}
+
+impl CardRecovery {
+    // Removing both buds or a change of interval cancels a pending check.
+    pub(super) fn observe(&mut self, since: Option<Instant>) {
+        if self.since != since {
+            self.since = since;
+            self.check = None;
+        }
+    }
+
+    pub(super) async fn request_profiles(
+        &mut self,
+        device: &Device,
+        output: &watch::Receiver<audio::Output>,
+    ) {
+        if let Some(request) = &mut self.request {
+            request.await;
+            self.request = None;
+        }
+        let Some(at) = self.since else {
+            return std::future::pending().await;
+        };
+        loop {
+            let check = self.check.get_or_insert_with(|| {
+                confirm(device.clone(), at, self.invalidated == self.since).boxed()
+            });
+            let ready = check.await;
+            self.check = None;
+            if output.borrow().card_missing_since != self.since {
+                return std::future::pending().await;
+            }
+            if ready {
+                break;
+            }
+            // A card can reappear without a monitor event. The old observation
+            // can no longer justify a request, even if wear changes twice.
+            self.invalidated = self.since;
+        }
+
+        // Start on this turn, before a later Disconnect can be processed.
+        let mut request = connect_profiles(device.clone()).boxed();
+        if futures_util::poll!(&mut request).is_pending() {
+            self.request = Some(request);
+        }
+    }
+}
+
+async fn confirm(device: Device, since: Instant, restart: bool) -> bool {
+    if restart {
+        while !matches!(audio::card_missing(device.address()).await, Ok(true)) {
+            sleep(PROFILE_GRACE).await;
+        }
+        sleep(PROFILE_GRACE).await;
+    } else {
+        sleep_until(since + PROFILE_GRACE).await;
+    }
+    matches!(audio::card_missing(device.address()).await, Ok(true))
+        && matches!(device.is_paired().await, Ok(true))
+        && matches!(device.is_connected().await, Ok(true))
+}
+
+async fn connect_profiles(device: Device) {
+    // Pair::connect would skip a device that already has a Bluetooth connection.
+    if !matches!(
+        timeout(Duration::from_secs(9), device.connect()).await,
+        Ok(Ok(()))
+    ) {
+        eprintln!("BlueZ could not connect missing audio profiles");
+    }
+}
 
 impl App<'_> {
+    pub(super) fn missing_card_since(
+        &self,
+        output: &watch::Receiver<audio::Output>,
+    ) -> Option<Instant> {
+        let pair = self.state.current.as_ref()?;
+        let done = self.restore.pairs.get(pair).is_some_and(|p| p.audio_done);
+        output
+            .borrow()
+            .card_missing_since
+            .filter(|_| !done && matches!(self.state.session.device.worn, Some(1 | 2)))
+    }
+
     pub(super) async fn restore_volume(&mut self) {
         self.playback.cancel_conversation();
         if let Some(worker) = &self.conversation {

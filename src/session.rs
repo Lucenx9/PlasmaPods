@@ -249,29 +249,29 @@ impl App<'_> {
     ) -> Result<()> {
         use futures_util::StreamExt;
         let updates = catalog.updates();
-        futures_util::pin_mut!(updates);
         let mut frame = [0; 4096];
         let mut stereo_losses = 0;
         self.state.wait_for_ear_report();
         self.start_conversation(link.device.address());
         let mut battery = crate::battery_provider::Provider::new(&link.device);
         let mut sink = audio::monitor(link.device.address());
+        let cards = sink.clone();
+        let mut recovery = output::CardRecovery::default();
         let applications = crate::profiles::applications(self.bus, link.device.address());
-        futures_util::pin_mut!(applications);
+        futures_util::pin_mut!(applications, updates);
         let sync_deadline = Instant::now() + Duration::from_secs(12);
         let mut startup = Startup {
             restore_hd: true,
             ..Startup::default()
         };
         loop {
+            recovery.observe(self.missing_card_since(&cards));
             tokio::select! {
-                n = self.state.microphone.input().control(link, &mut frame) => {
-                    match n {
-                        Ok(Some(size)) => self.handle_frame(link, &mut frame[..size], &mut startup).await?,
-                        Ok(None) => self.state.microphone.stop_stray_stream(link).await,
-                        Err(error) => return bluetooth::finish_after_read_error(error, &mut disconnected).await,
-                    }
-                }
+                n = self.state.microphone.input().control(link, &mut frame) => match n {
+                    Ok(Some(size)) => self.handle_frame(link, &mut frame[..size], &mut startup).await?,
+                    Ok(None) => self.state.microphone.stop_stray_stream(link).await,
+                    Err(error) => return bluetooth::finish_after_read_error(error, &mut disconnected).await,
+                },
                 _ = wait_until(self.state.readback_at), if self.state.session.pending_mode().is_none() => self.request_missing_reports(link).await,
                 _ = wait_until(self.state.hd_ear_deadline) => self.state.hd_ear_deadline = None,
                 _ = wait_until(self.edit_deadline()) => self.expire_edits(),
@@ -284,11 +284,9 @@ impl App<'_> {
                 }
                 change = self.state.microphone.changed() => self.state.advance_hd(change, link, &sink).await,
                 _ = &mut disconnected => return Ok(()),
-                Some(update) = updates.next() => {
-                    if !self.refresh_pairs(update) {
-                        return Ok(());
-                    }
-                }
+                Some(update) = updates.next() => if !self.refresh_pairs(update) {
+                    return Ok(());
+                },
                 Some(app) = applications.next(), if self.rules_enabled(&startup) => {
                     self.on_application(app, Some(link), Some(&mut startup)).await;
                 }
@@ -299,6 +297,7 @@ impl App<'_> {
                     result.context("Audio monitor stopped")?;
                     self.sync_audio(sink.borrow_and_update().sink.as_ref());
                 }
+                () = recovery.request_profiles(&link.device, &cards) => self.pair_restore().audio_done = true,
                 _ = tokio::time::sleep_until(sync_deadline), if self.state.session.status == "sync" => self.state.session.expire()?,
             }
             self.state

@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- If your AirPods are connected and in your ears but their audio card is missing, PlasmaPods asks Bluetooth to restore audio after eight seconds ([#518](https://github.com/Lucenx9/PlasmaPods/pull/518)).
 - Superwhisper dictation retries automatically on a later recording after a temporary startup failure. The current recording stays on regular HD ([#514](https://github.com/Lucenx9/PlasmaPods/pull/514)).
 - Invalid HD microphone preferences stay off without blocking settings for other AirPods ([#512](https://github.com/Lucenx9/PlasmaPods/pull/512)).
 - Battery percentages stay centered when the charging icon appears or disappears on the case and connection cards and in nearby readings ([#511](https://github.com/Lucenx9/PlasmaPods/pull/511)).
