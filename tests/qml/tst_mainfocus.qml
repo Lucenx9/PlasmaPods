@@ -28,6 +28,9 @@ TestCase {
         tryVerify(() => pause.visible && panel.contentHeight > height)
         pause.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Tab)
+        checkFocus(findChild(panel, "setDefaultOutput"), "setDefaultOutput")
+        keyClick(Qt.Key_Tab)
+        checkFocus(findChild(panel, "mute"), "mute")
         keyClick(Qt.Key_Tab)
         const volume = panel.Window.activeFocusItem
         verify(volume instanceof QQC.Slider)

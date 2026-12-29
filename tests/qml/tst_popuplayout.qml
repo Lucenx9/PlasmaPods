@@ -144,9 +144,20 @@ TestCase {
         })
         verify(waitForPolish(panel.Window.window))
         const status = findChild(panel, "connectionStatus")
-        compare(status.text, "Uno indossato, uno nella custodia · Uscita predefinita · AAC")
+        compare(status.text, "Uno indossato, uno nella custodia · AAC")
         verify(!status.truncated)
         verify(status.contentWidth <= status.width + 1)
+        const volume = findChild(panel, "volume")
+        const position = volume.mapToItem(panel, 0, 0)
+        const length = volume.width
+        const label = findChild(panel, "outputStatus")
+        verify(label.visible && !label.truncated && label.contentWidth <= label.width + 1)
+        bridge.state = Object.assign({}, bridge.state, {default_output:false})
+        verify(waitForPolish(panel.Window.window))
+        const action = findChild(panel, "setDefaultOutput")
+        verify(action.visible && action.mapToItem(panel, action.width, 0).x <= panel.width)
+        compare(volume.mapToItem(panel, 0, 0), position, "Changing the default must not move volume")
+        compare(volume.width, length)
     }
 
     function test_pair_title_aligns_with_sections() {

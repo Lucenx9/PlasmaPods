@@ -85,6 +85,21 @@ QtObject {
         api: root
         setting: "pause"
     }
+    // Both entry points wait for the service to report the default output.
+    readonly property ChoiceDraft outputChoice: ChoiceDraft {
+        api: root
+        setting: "output"
+        readonly property bool available: root.state.volume != null
+        readonly property bool isDefault: available && root.state.default_output === true
+        readonly property bool canSelect: available && !isDefault
+        readonly property bool pending: canSelect && draft !== undefined
+        session: available ? root.pickerSession : -1
+        // A late rejection cannot describe a recovered or vanished output.
+        onCanSelectChanged: if (!canSelect) {
+            root.latestCommands.delete(setting)
+            if (root.failedCommand === setting) root.lastError = ""
+        }
+    }
     // The panel and tray share one choice, including the wait for SetFor and Wait.
     readonly property HardwareChoice modeChoice: HardwareChoice {
         api: root

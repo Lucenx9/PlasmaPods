@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- See whether your AirPods are the system’s default audio output and set them as the default above the volume slider ([#528](https://github.com/Lucenx9/PlasmaPods/pull/528)).
 - On AirPods 1–3, Pro 1 and Max 1, you can try the HD microphone for one connection and see whether PlasmaPods receives regular HD or dictation audio ([#522](https://github.com/Lucenx9/PlasmaPods/pull/522)).
 - With nearby auto-connect enabled, PlasmaPods can reconnect after a Bluetooth timeout while you are wearing your AirPods ([#515](https://github.com/Lucenx9/PlasmaPods/pull/515)).
 - With dictation enabled, the HD input advertises the name and Bluetooth card ID that Superwhisper looks for ([#472](https://github.com/Lucenx9/PlasmaPods/pull/472)).

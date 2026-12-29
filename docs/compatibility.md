@@ -31,10 +31,14 @@ The model list and Adaptive features follow Apple’s [model guide](https://supp
 
 ### Choosing a pair and an audio output
 
-When several pairs are listed, **Default output** appears under the selected pair’s name if the system uses it as the default audio output. An app can still play through a different output. Choosing a pair in PlasmaPods selects its controls. To change the system default, choose **Audio and playback → Use as default audio output**.
+Choosing a pair in PlasmaPods selects its controls. To make that pair the system’s default audio output, click **Set as default** above the volume slider. **Switching output…** appears while PlasmaPods waits for the service. A check mark and **Default** show the last confirmed system default, even with one pair connected or the volume muted. An app can still play through a different output.
 
-![Default output on the second pair in the English demo](images/default-output-en.png)
-![Uscita predefinita on the same pair in the Italian demo](images/default-output-it.png)
+If an older service omits the default output status, use **Audio and playback → Use as default audio output**. If the pair has no audio output, **Output unavailable** replaces the volume controls until the output returns.
+
+| Set the default | Confirmed by the system |
+|---|---|
+| ![Set as default above the volume slider](images/output-after-en.png) | ![Default audio output in English](images/default-output-en.png) |
+| ![Rendi predefinita above the volume slider](images/output-after-it.png) | ![Default audio output in Italian](images/default-output-it.png) |
 
 ### Connected with no audio output
 

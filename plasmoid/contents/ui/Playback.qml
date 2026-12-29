@@ -12,11 +12,16 @@ ColumnLayout {
     SettingsButton {
         objectName: "output"
         api: view.api
-        title: view.api.state.volume == null ? view.api.translate("Output unavailable") :
-            view.api.translate(view.api.state.default_output ? "Default audio output" : "Use as default audio output")
-        icon.name: view.api.state.default_output ? "emblem-ok-symbolic" : "audio-headphones"
-        enabled: view.api.state.volume != null && !view.api.state.default_output
-        onClicked: view.api.send("output", 1)
+        readonly property var choice: api.outputChoice
+        session: choice.session
+        title: api.translate(!choice.available ? "Output unavailable" : choice.isDefault ? "Default audio output"
+            : choice.pending ? "Switching output…" : "Use as default audio output")
+        icon.name: choice.isDefault ? "emblem-ok-symbolic" : "audio-headphones"
+        enabled: choice.canSelect && !choice.pending
+        onClicked: {
+            if (visualFocus) nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason)
+            choice.select(1)
+        }
     }
     HardwareToggle {
         api: view.api
