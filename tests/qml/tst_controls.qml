@@ -102,7 +102,7 @@ TestCase {
             entry.clicked()
         }
         const choosing = view.variant === "chooser" || view.variant === "advanced"
-        if (choosing) findChild(panel, "retryHD").clicked()
+        if (choosing) findChild(panel, "hdMic").clicked()
         if (view.variant === "advanced") findChild(panel, "advancedHD").clicked()
         // Positions settle on polish. Rendering each frame would take most of the run.
         while (isPolishScheduled(panel.Window.window)) waitForPolish(panel.Window.window, 1000)

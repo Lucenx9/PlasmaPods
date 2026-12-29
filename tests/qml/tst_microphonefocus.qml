@@ -12,6 +12,38 @@ TestCase {
     Pods.Bridge { id: bridge }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent; preferences: true }
 
+    function test_reveal_hd_setup() {
+        tryCompare(bridge, "ready", true)
+        verify(bridge.state.demo)
+        const entry = findChild(panel, "openAudio")
+        if (entry.visible) mouseClick(entry)
+        const hd = findChild(panel, "hdMic")
+        const enable = findChild(panel, "enableHD")
+        tryVerify(() => hd.visible && hd.width > 0)
+        panel.contentY = 0
+        waitForRendering(panel, 250)
+        mouseClick(hd)
+        tryVerify(() => enable.visible && enable.mapToItem(hd, 0, 0).y > hd.height)
+        waitForRendering(panel, 250)
+        tryVerify(() => hd.mapToItem(panel, 0, 0).y >= 0 &&
+            enable.mapToItem(panel, 0, enable.height).y <= panel.height, 500,
+            "Keep both HD actions in view when the setup fits")
+        const advanced = findChild(panel, "advancedHD")
+        mouseClick(advanced)
+        tryVerify(() => findChild(panel, "hdMicDictation").visible)
+        waitForRendering(panel, 250)
+        tryVerify(() => advanced.mapToItem(panel, 0, 0).y >= 0 &&
+            enable.mapToItem(panel, 0, enable.height).y <= panel.height, 500,
+            "Show the advanced options and the confirmation together")
+        mouseClick(advanced)
+        tryVerify(() => hd.mapToItem(panel, 0, 0).y >= 0)
+        mouseClick(hd)
+        verify(!enable.visible && !bridge.micEnabled)
+        waitForRendering(panel, 250)
+        tryVerify(() => panel.contentY <= Math.max(0, panel.contentHeight - panel.height), 500,
+            "Cancelling setup should leave no empty space below the page")
+    }
+
     function test_return_to_microphone_data() {
         return [{tag: "keyboard", keyboard: true}, {tag: "pointer", keyboard: false}]
     }
@@ -38,6 +70,9 @@ TestCase {
         keyClick(Qt.Key_Escape)
         tryVerify(() => !menu.visible && picker.activeFocus)
         compare(picker.visualFocus, data.keyboard)
+        keyClick(Qt.Key_Tab)
+        const hd = findChild(panel, "hdMic")
+        tryVerify(() => hd.visualFocus)
         keyClick(Qt.Key_Tab)
         tryVerify(() => findChild(panel, "pauseLast").visualFocus)
     }

@@ -4,9 +4,10 @@ import QtQuick.Layouts
 CommandButton {
     id: button
     required property string title
+    property int minimumButtonHeight: 34
     implicitWidth: Math.ceil(titleMetrics.advanceWidth) + 48
     Layout.fillWidth: true
-    Layout.minimumHeight: Math.max(34, Math.ceil(metrics.height) * text.split("\n").length + 12)
+    Layout.minimumHeight: Math.max(minimumButtonHeight, Math.ceil(metrics.height) * text.split("\n").length + 12)
     Accessible.name: title
     FontMetrics { id: metrics; font: button.font }
     // Unlike a call to advanceWidth(), the property updates when the font changes.

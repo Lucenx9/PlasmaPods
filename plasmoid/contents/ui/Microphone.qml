@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
 import org.kde.kirigami as K
+import "batterytext.js" as BatteryText
 
 ColumnLayout {
     id: mic
@@ -12,6 +13,8 @@ ColumnLayout {
     // A pair is not identified until its model arrives.
     readonly property bool recording: !!api.state.device?.model && api.state.device.model.recording !== false
     readonly property string phase: api.state.hdMic ?? ""
+    // A null phase means stereo is unavailable. Older services may omit HD altogether.
+    readonly property bool showHD: phase !== "" || (recording && api.ready && api.state.hdMic === null)
     readonly property bool noAudio: phase === "failed" && api.state.hdMicError === "noAudio"
     readonly property bool enabledHD: api.micEnabled
     readonly property var choices: ["Automatic", "Right", "Left"].map(label => api.translate(label))
@@ -22,7 +25,7 @@ ColumnLayout {
         id: sideChoice
         api: mic.api
         setting: "microphone"
-        title: mic.api.translate("Microphone")
+        title: mic.api.translate("Microphone side")
     }
     property bool choosing: false
     // Beta 4 and earlier only accept hdMic. Beta 5 publishes rememberedHD even when null.
@@ -50,6 +53,19 @@ ColumnLayout {
         standbyChoice = keepOn.pending ? keepOn.enabledValue : true
         advanced = false
     }
+    // Wait for the expanded layout before measuring how far the panel can scroll.
+    onHeightChanged: if (choosing) Qt.callLater(revealSetup)
+    function revealSetup() {
+        if (!visible || !choosing) return
+        let view = parent
+        while (view && !(view instanceof Flickable)) view = view.parent
+        if (!view) return
+        const first = advanced ? advancedButton : hdHeader
+        const top = first.mapToItem(view.contentItem, 0, 0).y - K.Units.largeSpacing
+        const bottom = enableHD.mapToItem(view.contentItem, 0, enableHD.height).y + K.Units.largeSpacing
+        const limit = Math.min(top, view.contentHeight - view.height)
+        view.contentY = Math.max(0, Math.min(limit, Math.max(view.contentY, bottom - view.height)))
+    }
     property bool forgetting: false
     property int forgetId: 0
     property int clearedThrough: 0
@@ -74,9 +90,9 @@ ColumnLayout {
         // A mode saved after the opt-out, here or in another widget, ends it.
         else if (!forgetting && (api.state.revision ?? 0) >= forgetRevision) endOptOut()
     }
-    visible: sides || phase !== "" || !!rememberedHD
-        || (recording && api.ready && api.state.hdMic === null)
+    visible: sides || showHD || !!rememberedHD
     onPhaseChanged: choosing = false
+    onRecordingChanged: if (!recording) choosing = false
     Layout.fillWidth: true
     spacing: K.Units.smallSpacing
 
@@ -91,6 +107,7 @@ ColumnLayout {
     }
     onVisibleChanged: if (!visible) { choosing = false; options.close() }
     RowLayout {
+        visible: mic.sides
         Layout.fillWidth: true
         QQC.Label {
             id: label
@@ -98,7 +115,7 @@ ColumnLayout {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: {
-                if (!mic.sides || sideChoice.inFlight.length || sideChoice.pending || mic.api.settings.microphone !== undefined)
+                if (sideChoice.inFlight.length || sideChoice.pending || mic.api.settings.microphone !== undefined)
                     return sideChoice.label
                 return sideChoice.title + " · " + (mic.savedSide == null ? mic.api.translate("default") : mic.api.translate("saved"))
             }
@@ -107,7 +124,7 @@ ColumnLayout {
             id: picker
             objectName: "micPicker"
             PairPressGuard { api: mic.api; button: picker }
-            visible: mic.sides || mic.recording
+            onVisibleChanged: if (!visible) options.close()
             enabled: visible
             Layout.minimumHeight: 40
             Layout.preferredWidth: Math.max(150, implicitWidth)
@@ -115,8 +132,7 @@ ColumnLayout {
             Accessible.role: Accessible.ButtonMenu
             // Qt exposes Press for this role only with a handler.
             Accessible.onPressAction: if (picker.visible && picker.enabled) picker.clicked()
-            text: mic.sides ? mic.side + (mic.enabledHD ? " · HD" : "")
-                : mic.api.translate(mic.enabledHD ? "High quality" : "Standard")
+            text: mic.side
             Accessible.name: label.text + " · " + text
             onClicked: {
                 options.returnReason = focusReason
@@ -128,7 +144,7 @@ ColumnLayout {
                 onAboutToHide: contentItem.enabled = false
                 objectName: "micOptions"
                 property int returnReason: Qt.PopupFocusReason
-                width: Math.max(implicitWidth, hdOption.implicitWidth + leftPadding + rightPadding)
+                width: Math.max(implicitWidth, picker.width)
                 x: picker.width - width
                 y: picker.height
                 margins: K.Units.smallSpacing
@@ -159,31 +175,95 @@ ColumnLayout {
                         }
                     }
                 }
-                QQC.MenuSeparator {
-                    visible: mic.sides && mic.recording
-                    height: visible ? implicitHeight : 0
-                }
-                SettingsMenuItem {
-                    id: hdOption
-                    PairPressGuard { api: mic.api; button: hdOption; target: String(mic.enabledHD) }
-                    objectName: "hdMic"
-                    visible: mic.recording
-                    height: visible ? implicitHeight : 0
-                    text: mic.api.translate("HD microphone (Experimental)")
-                    enabled: mic.phase !== ""
-                    checkable: true
-                    checked: mic.enabledHD
-                    onTriggered: {
-                        checked = Qt.binding(() => mic.enabledHD)
-                        // Older demos accept only the single-call command.
-                        if (mic.enabledHD || (mic.api.state.demo && mic.api.state.hdMicOfferStandby === undefined))
-                            mic.api.send("hdMic", Number(!mic.enabledHD))
-                        else
-                            mic.choosing = !mic.choosing
-                    }
+            }
+        }
+    }
+    GridLayout {
+        id: hdHeader
+        visible: mic.showHD
+        Layout.fillWidth: true
+        columns: width < status.font.pixelSize * 20 ? 2 : 3
+        columnSpacing: 10
+        SymbolIcon {
+            Layout.leftMargin: 6
+            symbol: mic.api.micSymbol
+            size: 22
+            color: mic.api.capturing ? K.Theme.negativeTextColor : K.Theme.textColor
+            Accessible.ignored: true
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 1
+            QQC.Label {
+                id: hdTitle
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font.bold: true
+                text: mic.api.translate("HD microphone")
+            }
+            QQC.Label {
+                id: status
+                objectName: "micStatus"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                opacity: mic.api.capturing ? 1 : 0.8
+                text: {
+                    if (mic.api.capturing) return mic.api.captureStatus
+                    if (mic.phase === "opening") return mic.api.translate("Preparing the microphone…")
+                    return mic.api.translate(mic.enabledHD ? "Input ready" : "Experimental")
                 }
             }
         }
+        SetupButton {
+            id: hdAction
+            objectName: "hdMic"
+            Layout.columnSpan: hdHeader.columns === 2 ? 2 : 1
+            Layout.fillWidth: hdHeader.columns === 2
+            Layout.preferredWidth: Math.max(120, implicitWidth)
+            enabled: visible && mic.phase !== "" && (mic.recording || mic.enabledHD)
+            // Earlier demos only accept the single-call command.
+            readonly property bool demoCall: mic.api.state.demo === true && mic.api.state.hdMicOfferStandby === undefined
+            title: mic.api.translate(mic.enabledHD ? "Turn off HD" : mic.choosing ? "Cancel"
+                : demoCall ? "Enable HD" : mic.noAudio ? "Retry HD…" : "Set up…")
+            target: title
+            Accessible.name: hdTitle.text + " · " + title
+            Accessible.description: status.text + (hint.visible ? ". " + hint.text : "")
+            onClicked: {
+                if (mic.enabledHD || demoCall) mic.api.send("hdMic", Number(!mic.enabledHD))
+                else mic.choosing = !mic.choosing
+            }
+        }
+    }
+    QQC.Label {
+        id: hint
+        objectName: "micHint"
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        visible: !mic.choosing && text.length > 0
+        color: mic.phase === "failed"
+            ? BatteryText.readable(K.Theme.negativeTextColor, K.Theme.backgroundColor, K.Theme.textColor)
+            : K.Theme.textColor
+        text: {
+            switch (mic.phase) {
+            case "": return mic.showHD ? mic.api.translate("HD needs stereo (A2DP). Close apps using the Bluetooth microphone, then try again.") : ""
+            case "unmanaged": return mic.api.translate("Select PlasmaPods HD in your app. Automatic headset switching is managed by the system.")
+            case "ready": return mic.api.translate("Select PlasmaPods HD as the input in your app.")
+            case "failed":
+                if (mic.noAudio)
+                    return mic.api.translate("HD timed out waiting for audio. Retry HD or select the standard Bluetooth microphone in your app.")
+                if (mic.api.state.hdMicKeepOn === undefined && mic.api.state.hdMicDefault === undefined)
+                    return mic.api.translate("HD unavailable. Check PipeWire. Older services may also need FFmpeg.")
+                return mic.api.translate("HD unavailable. Check PipeWire.")
+            default: return ""
+            }
+        }
+    }
+    QQC.Label {
+        objectName: "hdDefaultWarning"
+        Layout.fillWidth: true
+        visible: mic.enabledHD && mic.api.state.hdMicDefaultFailed === true
+        wrapMode: Text.Wrap
+        text: mic.api.translate("Could not confirm HD as the default input. If you want HD as the default, select it in Sound settings.")
     }
     SettingToggle {
         api: mic.api
@@ -201,11 +281,12 @@ ColumnLayout {
         available: mic.phase !== "" && mic.api.state.hdMicKeepOn !== undefined
         visible: available && (mic.enabledHD || mic.api.state.hdMicKeepOn === true)
         symbol: "chronometer"
-        text: mic.api.translate("Keep the microphone on between recordings")
+        text: mic.api.translate("Keep HD on between recordings")
         explanation: standby.explanation
     }
     component SetupButton: SettingsButton {
         api: mic.api
+        minimumButtonHeight: 40
         Accessible.role: Accessible.Button
         Accessible.onPressAction: if (visible && enabled) clicked()
     }
@@ -213,6 +294,7 @@ ColumnLayout {
         visible: mic.choosing
         enabled: visible
         Layout.fillWidth: true
+        spacing: K.Units.smallSpacing
         QQC.Label {
             id: switching
             Layout.fillWidth: true
@@ -227,7 +309,7 @@ ColumnLayout {
             wrapMode: Text.Wrap
             text: mic.singleCall
                 ? mic.api.translate("Apps can record from HD for one call. Enable it again for the next call.")
-                : mic.api.translate("HD stays available between calls. Apps can start capture whenever they use this input. Turn off HD to remove it and forget your choice.")
+                : mic.api.translate("Apps using this input can record even between calls. Turning off HD removes the input and stops automatic activation.")
         }
         Toggle {
             objectName: "rememberHD"
@@ -235,7 +317,7 @@ ColumnLayout {
             visible: !mic.singleCall
             enabled: visible && !keepOn.pending
             enabledValue: mic.remember
-            text: mic.api.translate("Remember this choice when these AirPods reconnect")
+            text: mic.api.translate("Enable HD on reconnect")
             symbol: "view-refresh"
             onChange: value => mic.rememberChoice = value
         }
@@ -248,10 +330,11 @@ ColumnLayout {
             enabledValue: mic.standbyChoice
             symbol: keepOn.symbol
             text: keepOn.text
-            explanation: mic.api.translate("For these AirPods, HD keeps transmitting for 60 seconds and while playback continues. Audio is discarded while no app listens. Uses more battery.")
+            explanation: mic.api.translate("HD transmits for 60 seconds and while playback continues. With no app listening, audio is discarded. Uses more battery.")
             onChange: value => mic.standbyChoice = value
         }
         SetupButton {
+            id: advancedButton
             objectName: "advancedHD"
             visible: defaultInput.available || dictation.available
             flat: true
@@ -289,12 +372,12 @@ ColumnLayout {
                 + (keepOn.enabledValue || (mic.offerStandby && mic.standbyChoice) ? " " + standby.explanation : "")
             target: String(mic.singleCall) + String(mic.keepStereo) + String(mic.remember) + String(defaultInput.enabledValue) + String(dictation.enabledValue)
                 + String(mic.offerStandby) + String(mic.standbyChoice) + String(keepOn.enabledValue)
-            onClicked: mic.start()
-        }
-        SetupButton {
-            objectName: "cancelHD"
-            title: mic.api.translate("Cancel")
-            onClicked: mic.choosing = false
+            icon.name: "audio-input-microphone"
+            onClicked: {
+                const keyboard = visualFocus
+                mic.start()
+                if (keyboard && hdAction.enabled) hdAction.forceActiveFocus(Qt.BacktabFocusReason)
+            }
         }
     }
     function start() {
@@ -388,44 +471,5 @@ ColumnLayout {
         enabled: visible
         title: mic.api.translate("Forget automatic HD for these AirPods")
         onClicked: mic.forget("hdMic", 0)
-    }
-    QQC.Label {
-        objectName: "micStatus"
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        visible: !mic.choosing && text.length > 0
-        color: mic.phase === "failed" ? K.Theme.negativeTextColor : K.Theme.textColor
-        text: {
-            switch (mic.phase) {
-            case "": return mic.recording ? mic.api.translate("HD needs stereo (A2DP). Close apps using the Bluetooth microphone, then try again.") : ""
-            case "opening": return mic.api.translate("Preparing the microphone…")
-            case "unmanaged": return mic.api.translate("Select PlasmaPods HD in your app. Automatic headset switching is managed by the system.")
-            case "ready": return mic.api.translate("Select PlasmaPods HD as the input in your app.")
-            case "starting":
-            case "active": return mic.api.captureStatus
-            case "failed":
-                if (mic.noAudio)
-                    return mic.api.translate("HD timed out waiting for audio. Retry HD or select the standard Bluetooth microphone in your app.")
-                if (mic.api.state.hdMicKeepOn === undefined && mic.api.state.hdMicDefault === undefined)
-                    return mic.api.translate("HD unavailable. Check PipeWire. Older services may also need FFmpeg.")
-                return mic.api.translate("HD unavailable. Check PipeWire.")
-            default: return ""
-            }
-        }
-    }
-    QQC.Label {
-        objectName: "hdDefaultWarning"
-        Layout.fillWidth: true
-        visible: mic.enabledHD && mic.api.state.hdMicDefaultFailed === true
-        wrapMode: Text.Wrap
-        text: mic.api.translate("Could not confirm HD as the default input. If you want HD as the default, select it in Sound settings.")
-    }
-    SettingsButton {
-        objectName: "retryHD"
-        api: mic.api
-        visible: mic.noAudio && !mic.choosing
-        enabled: visible
-        title: mic.api.translate("Retry HD")
-        onClicked: mic.choosing = true
     }
 }

@@ -27,7 +27,7 @@ TestCase {
     }
 
     function test_hidden_action_data() {
-        const basic = {name: "AirPods 2", number: "A2031", controls: ["microphone"]}
+        const basic = {name: "AirPods 2", number: "A2031", recording: false, controls: ["microphone"]}
         const max = {name: "AirPods Max 1", number: "A2096", controls: ["mode", "press"]}
         return [
             {tag: "preferences", after: {status: "offline"}},
@@ -53,7 +53,7 @@ TestCase {
             {tag: "chime", page: "Hardware", key: Qt.Key_Right, before: {revision: 42},
                 after: {revision: 1, device: {model: null, settings: {}, levels: [], charging: []}}},
             {tag: "forgetHD", page: "Audio", before: {rememberedHD: "plain", hdMic: "off"}, after: {hdMic: "ready"}},
-            {tag: "retryHD", page: "Audio", before: {hdMic: "failed", hdMicError: "noAudio"}, after: {hdMic: "opening"}},
+            {tag: "hdMic", page: "Audio", before: {hdMic: "failed", hdMicError: "noAudio"}, after: {hdMic: null, device: {model: basic}}},
             {tag: "pauseLast", page: "Audio", before: {pause: true}, after: {pause: false}},
             {tag: "duck", page: "Audio", key: Qt.Key_Down, before: {duckMode: 1}, after: {duckMode: 2}},
             {tag: "duckMode", page: "Audio", key: Qt.Key_Down, before: {revision: 42, duckMode: 0},

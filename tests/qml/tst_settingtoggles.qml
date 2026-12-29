@@ -553,14 +553,15 @@ TestCase {
         return [{tag: "keyboard"}, {tag: "pointer", mouse: true}]
     }
     function test_restart_cancels_held_mic_picker(data) {
-        report({revision: 42, hdMic: "off"})
+        const device = {model: {number: "A3063", controls: ["microphone"]}}
+        report({revision: 42, hdMic: "off", device})
         const picker = open("Audio", "micPicker")
         const menu = findChild(panel, "micOptions")
         picker.forceActiveFocus(Qt.TabFocusReason)
         if (data.mouse) mousePress(picker)
         else keyPress(Qt.Key_Space)
         verify(picker.pressed)
-        report({revision: 1, hdMic: "off"})
+        report({revision: 1, hdMic: "off", device})
         if (data.mouse) mouseRelease(picker)
         else keyRelease(Qt.Key_Space)
         verify(!menu.visible)
