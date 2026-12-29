@@ -9,14 +9,14 @@ ColumnLayout {
     spacing: 5
     property string page: ""
     readonly property var pages: [
-        ["Audio", "Audio and playback", "audio-volume-high"],
-        ["Profiles", "Listening profiles", "view-media-playlist"],
-        ["Hardware", "AirPods controls", "audio-headphones"],
-        ["Desktop", "Panel and notifications", "notifications-symbolic"],
-        ["Nearby", "Proximity and connection", "network-bluetooth"],
-        ["History", "Battery history", "office-chart-line"],
-        ["Diagnostics", "Device and diagnostics", "help-about"],
-        ["Updates", "About and updates", "system-software-update"]
+        ["Audio", "Audio and playback", "volume"],
+        ["Profiles", "Listening profiles", "playlist"],
+        ["Hardware", "AirPods controls", "headphones"],
+        ["Desktop", "Panel and notifications", "bell"],
+        ["Nearby", "Proximity and connection", "bluetooth"],
+        ["History", "Battery history", "chart"],
+        ["Diagnostics", "Device and diagnostics", "info"],
+        ["Updates", "About and updates", "update"]
     ]
     // Setup reuses the pages below, so a choice stays on screen if the same switch is opened there.
     readonly property bool setup: page === "Setup"
@@ -115,15 +115,14 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.minimumHeight: 40
                 implicitHeight: Math.max(40, implicitContentHeight + topPadding + bottomPadding)
-                leftPadding: 8
-                rightPadding: 8
+                leftPadding: 6
+                rightPadding: 6
                 topPadding: 5
                 bottomPadding: 5
                 visible: (modelData[0] !== "Profiles" || settings.api.supports("mode")) &&
                          (modelData[0] !== "Hardware" || settings.api.supports("press")) &&
                          (modelData[0] !== "Nearby" || (settings.api.state.device?.model != null && !settings.api.headphones))
                 enabled: visible
-                icon.name: modelData[2]
                 text: settings.api.translate(modelData[1])
                 background: Rectangle {
                     radius: 5
@@ -133,10 +132,10 @@ ColumnLayout {
                 }
                 contentItem: RowLayout {
                     spacing: 10
-                    K.Icon {
-                        source: entry.icon.name
-                        implicitWidth: 22
-                        implicitHeight: 22
+                    SymbolIcon {
+                        symbol: Qt.resolvedUrl("../images/" + entry.modelData[2] + ".svg")
+                        size: 22
+                        color: K.Theme.textColor
                         Accessible.ignored: true
                     }
                     QQC.Label {
@@ -144,10 +143,12 @@ ColumnLayout {
                         text: entry.text
                         wrapMode: Text.Wrap
                     }
-                    K.Icon {
-                        source: "go-next-symbolic"
-                        implicitWidth: 16
-                        implicitHeight: 16
+                    SymbolIcon {
+                        symbol: Qt.resolvedUrl("../images/chevron.svg")
+                        size: 16
+                        color: K.Theme.textColor
+                        opacity: 0.72
+                        rotation: entry.mirrored ? 90 : -90
                         Accessible.ignored: true
                     }
                 }

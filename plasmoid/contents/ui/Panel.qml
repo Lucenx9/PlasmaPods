@@ -140,6 +140,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: 3
                 PairPicker {
+                    id: titlePicker
                     api: panel.api
                     visible: panel.api.multiple && !panel.preferences
                     Layout.fillWidth: true
@@ -147,6 +148,7 @@ Item {
                     Layout.leftMargin: -title.anchors.leftMargin
                 }
                 QQC.Label {
+                    id: heading
                     visible: panel.preferences || !panel.api.multiple
                     Layout.fillWidth: true
                     font.pixelSize: 17; font.bold: true
@@ -171,15 +173,13 @@ Item {
                     }
                 }
             }
-            QQC.ToolButton {
+            IconButton {
                 id: stopButton
                 PairPressGuard { api: panel.api; button: stopButton }
                 objectName: "settingsStopMic"
                 visible: panel.preferences && panel.api.micEnabled
                 enabled: visible
                 onVisualFocusChanged: if (visualFocus && !panel.preferences) panel.contentY = 0
-                Layout.minimumWidth: 32
-                Layout.minimumHeight: 32
                 icon.name: panel.api.micSymbol
                 icon.color: panel.api.capturing ? K.Theme.negativeTextColor : K.Theme.textColor
                 Accessible.role: Accessible.Button
@@ -191,13 +191,17 @@ Item {
                 QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus)
                 onClicked: panel.api.stopMicrophone()
             }
-            QQC.ToolButton {
+            IconButton {
                 id: backButton
                 objectName: "preferences"
                 onVisualFocusChanged: if (visualFocus && !panel.preferences) panel.contentY = 0
-                Layout.minimumWidth: 32
-                Layout.minimumHeight: 32
-                icon.name: panel.preferences ? "go-previous" : "configure"
+                Layout.alignment: panel.preferences ? Qt.AlignVCenter : Qt.AlignTop
+                // Align with the title even when the status below it spans two lines.
+                Layout.topMargin: panel.preferences ? 0 :
+                    Math.round(((titlePicker.visible ? titlePicker : heading).implicitHeight - implicitHeight) / 2)
+                icon.source: panel.preferences ? "../images/chevron.svg" : "../images/adjust.svg"
+                iconSize: panel.preferences ? 18 : 22
+                contentItem.rotation: !panel.preferences ? 0 : mirrored ? -90 : 90
                 Accessible.name: panel.preferences ? panel.api.translate("Back") : panel.api.translate("AirPods Settings")
                 QQC.ToolTip.text: Accessible.name
                 QQC.ToolTip.delay: K.Units.toolTipDelay
@@ -315,7 +319,7 @@ Item {
                     objectName: "openSetup"
                     api: panel.api
                     text: panel.api.translate("Set up")
-                    icon.name: "configure"
+                    icon.source: "../images/adjust.svg"
                     onClicked: {
                         const keyboard = visualFocus
                         settingsView.page = "Setup"
@@ -521,7 +525,7 @@ Item {
                 Layout.maximumWidth: implicitWidth
                 flat: panel.showOfflinePairs
                 title: panel.api.translate("About and updates")
-                icon.name: "system-software-update"
+                icon.source: "../images/update.svg"
                 onClicked: {
                     const keyboard = visualFocus
                     settingsView.page = "Updates"

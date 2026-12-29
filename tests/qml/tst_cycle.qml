@@ -61,6 +61,27 @@ TestCase {
                 (status ? " · " + bridge.translate(status) : ""))
     }
 
+    function test_large_labels_in_narrow_panel() {
+        snapshot(41, 6, {mask: 15})
+        const options = [2, 4, 8, 1].map(bit => findChild(page, "cycle" + bit))
+        const normal = options[0].font
+        const wide = width
+        try {
+            width = 290
+            for (const option of options) option.font.pixelSize = 22
+            verify(waitForPolish(page.Window.window))
+            for (const option of options) {
+                const label = option.contentItem
+                verify(!label.truncated && label.lineCount === 1, option.text)
+                verify(label.paintedWidth <= label.width - label.leftPadding - label.rightPadding + 1, option.text)
+                verify(option.x >= 0 && option.x + option.width <= page.width, option.text)
+            }
+        } finally {
+            width = wide
+            for (const option of options) option.font = normal
+        }
+    }
+
     function test_reply_before_snapshot() {
         toggle(8)
         apply()

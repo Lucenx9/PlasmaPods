@@ -16,7 +16,7 @@ ColumnLayout {
         session: choice.session
         title: api.translate(!choice.available ? "Output unavailable" : choice.isDefault ? "Default audio output"
             : choice.pending ? "Switching output…" : "Use as default audio output")
-        icon.name: choice.isDefault ? "emblem-ok-symbolic" : "audio-headphones"
+        icon.source: choice.isDefault ? "../images/check.svg" : "../images/headphones.svg"
         enabled: choice.canSelect && !choice.pending
         onClicked: {
             if (visualFocus) nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason)
@@ -30,7 +30,7 @@ ColumnLayout {
         explanation: !unconfirmed ? api.translate("To use it, select ANC under Noise Control.") :
             api.state.canRefreshOne ? api.translate("Refresh the controls to check this setting.") :
             api.oneRefreshUnavailable
-        symbol: "audio-headphones"
+        symbol: Qt.resolvedUrl("../images/headphones.svg")
     }
     RefreshButton { api: view.api }
     HardwareToggle {
@@ -38,13 +38,13 @@ ColumnLayout {
         setting: "allowOff"
         title: api.translate("Allow Off Mode")
         explanation: api.offModeWarning
-        symbol: "audio-volume-muted"
+        symbol: Qt.resolvedUrl("../images/off.svg")
     }
     HardwareToggle {
         api: view.api
         setting: "personal"
         title: api.translate("Personalized Volume")
-        symbol: "audio-volume-high"
+        symbol: Qt.resolvedUrl("../images/volume.svg")
     }
     Microphone { id: microphone; objectName: "microphone"; api: view.api }
     K.Separator { Layout.fillWidth: true; visible: microphone.visible }

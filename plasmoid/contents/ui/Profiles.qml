@@ -137,11 +137,12 @@ ColumnLayout {
             text: root.api.translate("Apply")
             onClicked: root.api.send("profileApply", root.slot)
         }
-        QQC.ToolButton {
+        IconButton {
             id: deleteProfile
             objectName: "deleteProfile"
             enabled: !!root.saved
             icon.name: "edit-delete"
+            icon.color: enabled ? K.Theme.negativeTextColor : ink
             Accessible.name: root.api.translate("Delete profile")
             QQC.ToolTip.text: Accessible.name
             QQC.ToolTip.delay: K.Units.toolTipDelay
@@ -165,7 +166,7 @@ ColumnLayout {
         api: root.api
         target: root.profileTarget
         title: root.api.translate("Assign the playing app")
-        icon.name: "audio-volume-high"
+        icon.source: "../images/volume.svg"
         enabled: !!root.saved
         onClicked: root.submitRule("profileDetect", root.slot, {detect: true})
     }

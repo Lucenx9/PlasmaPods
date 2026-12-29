@@ -34,7 +34,7 @@ ColumnLayout {
             Layout.minimumHeight: Math.max(32, makeDefault.implicitHeight)
             SymbolIcon {
                 visible: sound.choice.isDefault
-                symbol: "emblem-ok-symbolic"
+                symbol: Qt.resolvedUrl("../images/check.svg")
                 size: 16
                 color: K.Theme.positiveTextColor
                 Accessible.ignored: true
@@ -77,12 +77,12 @@ ColumnLayout {
         Layout.minimumHeight: 32
         SymbolIcon {
             visible: !sound.choice.available
-            symbol: "audio-headphones"
+            symbol: Qt.resolvedUrl("../images/headphones.svg")
             size: 22
             color: K.Theme.textColor
             Accessible.ignored: true
         }
-        QQC.ToolButton {
+        IconButton {
             id: muteButton
             PairPressGuard { api: sound.api; button: muteButton; target: sound.choice.session + ":" + mute.value }
             objectName: "mute"
@@ -95,7 +95,7 @@ ColumnLayout {
                 session: sound.choice.session
                 readonly property bool value: draft ?? sound.api.state.muted ?? false
             }
-            icon.name: mute.value ? "audio-volume-muted" : "audio-volume-high"
+            icon.source: mute.value ? "../images/muted.svg" : "../images/volume.svg"
             Accessible.name: mute.value ? sound.api.translate("Unmute") : sound.api.translate("Mute")
             QQC.ToolTip.text: Accessible.name
             QQC.ToolTip.delay: K.Units.toolTipDelay
