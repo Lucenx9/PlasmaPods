@@ -1,0 +1,26 @@
+#!/bin/bash
+# The official archlinux:base image is amd64-only. Import the signed generic ARMv8 rootfs.
+set -euo pipefail
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+cd "$tmp"
+fetch=(curl -qfsSL --proto '=https' --connect-timeout 15)
+"${fetch[@]}" --retry 2 --max-time 30 -o keyring.asc \
+    https://raw.githubusercontent.com/archlinuxarm/archlinuxarm-keyring/91e6b11698f8df66042d56aaa56fbe9c9263847d/archlinuxarm.gpg
+echo '50a08f82ce3cd524a552da4bfa37f3e04b2c9da468e2fce5783474b58a34c518  keyring.asc' | sha256sum --check
+gpg --batch --dearmor < keyring.asc > keyring.gpg
+
+# Release key published at https://archlinuxarm.org/about/downloads
+signer=68B3537F39A313B3E574D06777193F152BDBE6A6
+for mirror in fl.us ca.us de3; do
+    url="https://$mirror.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
+    "${fetch[@]}" --max-time 30 -o rootfs.sig "$url.sig" || continue
+    # Switch mirrors early if the transfer is too slow for the five-minute limit.
+    "${fetch[@]}" --max-time 300 --speed-limit 3000000 --speed-time 30 -o rootfs.tar.gz "$url" || continue
+    gpgv --keyring "$tmp/keyring.gpg" --status-fd 1 rootfs.sig rootfs.tar.gz |
+        grep -F "[GNUPG:] VALIDSIG $signer " || continue
+    docker image import --platform linux/arm64 rootfs.tar.gz archlinuxarm:verified
+    exit 0
+done
+echo 'Could not verify the Arch Linux ARM root filesystem.' >&2
+exit 1

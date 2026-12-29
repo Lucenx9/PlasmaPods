@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add Linux ARM64 support to the terminal and KDE Store installers, with signed updates for your account or through APT, DNF and Pacman ([#529](https://github.com/Lucenx9/PlasmaPods/pull/529)).
 - See whether your AirPods are the system’s default audio output and set them as the default above the volume slider ([#528](https://github.com/Lucenx9/PlasmaPods/pull/528)).
 - On AirPods 1–3, Pro 1 and Max 1, you can try the HD microphone for one connection and see whether PlasmaPods receives regular HD or dictation audio ([#522](https://github.com/Lucenx9/PlasmaPods/pull/522)).
 - The panel shows what the HD microphone is doing, including when it stays on between recordings, next to **Turn off HD** ([#517](https://github.com/Lucenx9/PlasmaPods/pull/517)).

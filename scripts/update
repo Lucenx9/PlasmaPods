@@ -13,7 +13,11 @@ import tempfile
 import time
 
 REPO = "Lucenx9/PlasmaPods"
-ARCHIVE = "plasmapods-linux-x86_64.tar.gz"
+HOST = os.uname()
+if HOST.sysname != "Linux" or HOST.machine not in ("x86_64", "aarch64") or sys.maxsize <= 2**32:
+    sys.exit("The service requires Linux x86-64 or ARM64.")
+PREFIX = "aarch64/" if HOST.machine == "aarch64" else ""
+ARCHIVE = f"plasmapods-linux-{HOST.machine}.tar.gz"
 ID = "io.github.Lucenx9.PlasmaPods"
 
 
@@ -53,8 +57,8 @@ def download(url, output, limit):
 def verified_list(tmp, key):
     feed = tmp / "releases"
     signature = tmp / "releases.sig"
-    download(f"https://raw.githubusercontent.com/{REPO}/main/packaging/releases.sha256", feed, 16384)
-    download("https://plasmapods.github.io/packages/releases.sha256.sig", signature, 4096)
+    download(f"https://raw.githubusercontent.com/{REPO}/main/packaging/{PREFIX}releases.sha256", feed, 16384)
+    download(f"https://plasmapods.github.io/packages/{PREFIX}releases.sha256.sig", signature, 4096)
     if shutil.which("gpgv"):
         verifier = ["gpgv", "--keyring", key, signature, feed]
     else:

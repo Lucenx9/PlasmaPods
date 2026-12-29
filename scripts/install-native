@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-auto}
+source packaging/architecture.sh
+detect_architecture
 source packaging/select-manager.sh
 native=
 if [[ $mode == auto && -s target/native.sha256 ]] && command -v sudo >/dev/null; then
@@ -36,7 +38,8 @@ if [[ -z $native ]]; then exec ./scripts/install --prebuilt; fi
 tag=$2
 # Pages deploys separately from the release. Never enroll a machine in an absent repository.
 fetch=(curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180)
-if ! published=$("${fetch[@]}" --max-filesize 128 https://plasmapods.github.io/packages/version) ||
+packages=https://plasmapods.github.io/packages/$repo_prefix
+if ! published=$("${fetch[@]}" --max-filesize 128 "${packages}version") ||
     [[ $published != "$tag" ]]; then
     echo "The package repositories for $tag are unavailable. Retry later or use bash -s -- --user." >&2
     exit 1
@@ -50,12 +53,12 @@ download_package() {
 
 version=${tag#v}
 if [[ $native == apt ]]; then
-    file="plasmapods_${version/-/.}-1_amd64.deb"
+    file="plasmapods_${version/-/.}-1_$deb_arch.deb"
     download_package "https://github.com/Lucenx9/PlasmaPods/releases/download/$tag" "$file"
     sudo apt-get update <&3
     sudo apt-get install "./$file" <&3
 elif [[ $native == pacman ]]; then
-    base=https://plasmapods.github.io/packages/arch
+    base=${packages}arch
     repos=$(pacman-conf --repo-list)
     if grep -Fxq plasmapods <<< "$repos"; then
         if [[ $(pacman-conf -r plasmapods Server) != "$base/" ||
@@ -65,7 +68,7 @@ elif [[ $native == pacman ]]; then
         fi
     fi
     # Installing a local package avoids a partial database refresh or a full system upgrade.
-    file="plasmapods-${version/-/}-1-x86_64.pkg.tar.zst"
+    file="plasmapods-${version/-/}-1-$machine.pkg.tar.zst"
     download_package "$base" "$file"
     "${fetch[@]}" --max-filesize 65536 "$base/$file.sig" > "$file.sig"
     gpgv --keyring "$key" "$file.sig" "$file"
@@ -83,12 +86,11 @@ elif [[ $native == pacman ]]; then
     fi
 else
     # The release asset is unsigned. Only the repository copy has an RPM signature.
-    baseurl=$(sed -n 's/^baseurl=//p' packaging/plasmapods.repo)
-    sudo dnf --repofrompath="plasmapods-install,$baseurl" \
+    sudo dnf --repofrompath="plasmapods-install,${packages}rpm/" \
         --setopt="plasmapods-install.gpgkey=file://$PWD/packaging/repository.asc" \
         --setopt=plasmapods-install.gpgcheck=1 --setopt=plasmapods-install.repo_gpgcheck=1 \
         --setopt=plasmapods-install.includepkgs=plasmapods --refresh \
-        install --from-repo=plasmapods-install "plasmapods-${version/-/\~}-1.x86_64" <&3
+        install --from-repo=plasmapods-install "plasmapods-${version/-/\~}-1.$machine" <&3
 fi
 systemctl --user daemon-reload
 systemctl --user enable plasmapods.service

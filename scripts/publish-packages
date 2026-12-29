@@ -14,40 +14,31 @@ gpg --batch --list-secret-keys "$fingerprint" >/dev/null
 mkdir -p target
 work=$(mktemp -d "$PWD/target/repository.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
+source packaging/architecture.sh
 output=$work/packages
-mkdir -p "$output"/{apt,rpm,arch}
-cp packaging/releases.sha256 "$work/releases"
+mkdir -p "$work/lists/aarch64"
+cp packaging/releases.sha256 "$work/lists/"
+cp packaging/aarch64/releases.sha256 "$work/lists/aarch64/"
 check_promotion() {
-    gh api 'repos/Lucenx9/PlasmaPods/contents/packaging/releases.sha256?ref=main' \
-        -H 'Accept: application/vnd.github.raw+json' | cmp "$work/releases" -
+    local list
+    for list in releases.sha256 aarch64/releases.sha256; do
+        gh api "repos/Lucenx9/PlasmaPods/contents/packaging/$list?ref=main" \
+            -H 'Accept: application/vnd.github.raw+json' | cmp "$work/lists/$list" -
+    done
 }
 if [[ ${1:-} == --publish ]]; then check_promotion; fi
 
-# An empty approved list withdraws all packages while keeping all indexes valid.
-tag=paused
-if [[ -s $work/releases ]]; then
-    archive=plasmapods-linux-x86_64.tar.gz
-    if ! read -r digest path < "$work/releases" ||
-        [[ ! $digest =~ ^[0-9a-f]{64}$ || ! ${path%/*} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ || ${path#*/} != "$archive" ]]; then
-        echo "No verified release selected." >&2
-        exit 1
-    fi
-    tag=${path%/*}
-    version=${tag#v}
-    patterns=(--pattern "$archive")
-    packages=()
-    for name in plasmapods plasmapods-service; do
-        deb="${name}_${version/-/.}-1_amd64.deb"
-        rpm="$name-${version/-/.}-1.x86_64.rpm"
-        arch_pkg="$name-${version/-/}-1-x86_64.pkg.tar.zst"
-        patterns+=(--pattern "$deb" --pattern "$rpm" --pattern "$arch_pkg")
-        packages+=("$deb" "$rpm" "$arch_pkg")
-    done
+stage_packages() {
+    local output=$1 tag=$2 digest=$3 archive=$4
+    local file
+    local patterns=(--pattern "$archive") native_files
+    set_package_names "${tag#v}"
+    for file in "${native_files[@]}"; do patterns+=(--pattern "$file"); done
     gh release download "$tag" --repo Lucenx9/PlasmaPods --dir "$work" "${patterns[@]}"
     printf '%s  %s\n' "$digest" "$work/$archive" | sha256sum --check
     tar -xOzf "$work/$archive" plasmapods/packaging/repository.asc | cmp "$key" -
     tar -xOzf "$work/$archive" plasmapods/target/native.sha256 > "$work/checksums"
-    for file in "${packages[@]}"; do
+    for file in "${native_files[@]}"; do
         grep -Fxq "$(cd "$work" && sha256sum "$file")" "$work/checksums" ||
             { echo "Unverified package: $file" >&2; exit 1; }
         case $file in
@@ -57,57 +48,86 @@ if [[ -s $work/releases ]]; then
         esac
     done
     rpmsign --define "_gpg_name $fingerprint" --addsign "$output/rpm/"*.rpm
-fi
-(
-    cd "$output/apt"
-    apt-ftparchive packages . > Packages
-    gzip -nk Packages
-    apt-ftparchive -o APT::FTPArchive::Release::Origin=PlasmaPods \
-        -o APT::FTPArchive::Release::Suite=plasmapods release . > ../Release
-    gpg --local-user "$fingerprint" --clearsign --output InRelease ../Release
-    rm ../Release
-)
-(
-    cd "$output/rpm"
-    createrepo_c .
-    gpg --local-user "$fingerprint" --armor --detach-sign repodata/repomd.xml
-)
-(
-    cd "$output/arch"
-    if [[ $tag != paused ]]; then
-        for package in *.pkg.tar.zst; do
-            gpg --local-user "$fingerprint" --no-armor --detach-sign "$package"
-        done
-        repo-add plasmapods.db.tar.gz *.pkg.tar.zst
-    else
-        tar -czf plasmapods.db.tar.gz --files-from /dev/null
-        cp plasmapods.db.tar.gz plasmapods.files.tar.gz
-    fi
-    # Pages needs regular files at the exact names Pacman requests.
-    for index in plasmapods.db plasmapods.files; do
-        mv -Tf "$index.tar.gz" "$index"
-        gpg --local-user "$fingerprint" --no-armor --detach-sign "$index"
-    done
-)
-gpg --local-user "$fingerprint" --detach-sign --output "$output/releases.sha256.sig" "$work/releases"
-echo "$tag" > "$output/version"
+}
 
+build_repository() {
+    local tag=paused archive digest path list output machine deb_arch repo_prefix
+    set_architecture "$1"
+    output=$work/packages${repo_prefix:+/$machine}
+    mkdir -p "$output"/{apt,rpm,arch}
+    list=$work/lists/${repo_prefix}releases.sha256
+    # Until the first ARM64 release, only the x86-64 list has an entry.
+    if [[ -s $list ]]; then
+        archive=plasmapods-linux-$machine.tar.gz
+        if ! read -r digest path < "$list" ||
+            [[ ! $digest =~ ^[0-9a-f]{64}$ || ! ${path%/*} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ || ${path#*/} != "$archive" ]] ||
+            ! printf '%s  %s\n' "$digest" "$path" | cmp -s "$list" -; then
+            echo "No verified release selected for $machine." >&2
+            exit 1
+        fi
+        tag=${path%/*}
+        if [[ $machine == aarch64 && $tag != "$(<"$work/packages/version")" ]]; then
+            echo "The ARM64 release must match the x86-64 release." >&2
+            exit 1
+        fi
+        stage_packages "$output" "$tag" "$digest" "$archive"
+    fi
+    # An empty list withdraws the packages but keeps every index signed and valid.
+    (
+        cd "$output/apt"
+        apt-ftparchive packages . > Packages
+        gzip -nk Packages
+        apt-ftparchive -o APT::FTPArchive::Release::Origin=PlasmaPods \
+            -o APT::FTPArchive::Release::Suite=plasmapods release . > ../Release
+        gpg --local-user "$fingerprint" --clearsign --output InRelease ../Release
+        rm ../Release
+    )
+    (
+        cd "$output/rpm"
+        createrepo_c .
+        gpg --local-user "$fingerprint" --armor --detach-sign repodata/repomd.xml
+    )
+    (
+        cd "$output/arch"
+        if [[ $tag != paused ]]; then
+            for package in *.pkg.tar.zst; do
+                gpg --local-user "$fingerprint" --no-armor --detach-sign "$package"
+            done
+            repo-add plasmapods.db.tar.gz *.pkg.tar.zst
+        else
+            tar -czf plasmapods.db.tar.gz --files-from /dev/null
+            cp plasmapods.db.tar.gz plasmapods.files.tar.gz
+        fi
+        # Pages needs regular files at the exact names Pacman requests.
+        for index in plasmapods.db plasmapods.files; do
+            mv -Tf "$index.tar.gz" "$index"
+            gpg --local-user "$fingerprint" --no-armor --detach-sign "$index"
+        done
+    )
+    gpg --local-user "$fingerprint" --detach-sign --output "$output/releases.sha256.sig" "$list"
+    echo "$tag" > "$output/version"
+}
+
+build_repository x86_64
+build_repository aarch64
+tag=$(<"$output/version")
 if [[ ${1:-} == --publish ]]; then
     (
         cd "$output"
         # Check the version and signed indexes before downloading the larger packages.
         shopt -s nullglob
-        sha256sum version releases.sha256.sig apt/InRelease apt/Packages apt/Packages.gz rpm/repodata/* apt/*.deb rpm/*.rpm arch/*
+        sha256sum {,aarch64/}{version,releases.sha256.sig,apt/InRelease,apt/Packages,apt/Packages.gz,rpm/repodata/*} \
+            {,aarch64/}{apt/*.deb,rpm/*.rpm,arch/*}
     ) > target/published.sha256
     git clone --single-branch --depth 1 --branch gh-pages \
         git@github.com:PlasmaPods/plasmapods.github.io.git "$work/site"
     cd "$work/site"
     test -f docs/.nojekyll && test -f docs/index.html || exit 1
     test ! -L docs && test ! -L docs/packages || exit 1
-    files=(docs/packages/{apt,rpm,arch,version,releases.sha256.sig})
+    files=(docs/packages/{apt,rpm,arch,version,releases.sha256.sig,aarch64})
     git rm -rq --ignore-unmatch -- "${files[@]}"
     mkdir -p docs/packages
-    mv "$output"/{apt,rpm,arch,version,releases.sha256.sig} docs/packages/
+    mv "$output"/{apt,rpm,arch,version,releases.sha256.sig,aarch64} docs/packages/
     git add -- "${files[@]}"
     git commit -m "Publish PlasmaPods $tag for APT, DNF and Pacman" -- docs/packages
     check_promotion

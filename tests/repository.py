@@ -52,11 +52,20 @@ with tempfile.TemporaryDirectory() as tmp:
     scan(True)
 print("CodeQL completeness and severity guards passed")
 
-# scripts/get and the package repositories read the first line. The updater rejects the whole list
-# over any other line, so the promoted list holds at most one entry.
-releases = Path("packaging/releases.sha256").read_bytes()
-entry = rb"[0-9a-f]{64}  v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?/plasmapods-linux-x86_64\.tar\.gz\n"
-assert releases == b"" or re.fullmatch(entry, releases), "Invalid packaging/releases.sha256"
+# Existing x86-64 updaters reject the entire list if any line names another architecture.
+def promoted_tag(path, machine):
+    releases = Path(path).read_bytes()
+    if not releases:
+        return None
+    entry = rb"[0-9a-f]{64}  (v[0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[0-9]+)?)/plasmapods-linux-" + machine + rb"\.tar\.gz\n"
+    match = re.fullmatch(entry, releases)
+    assert match, f"Invalid {path}"
+    return match[1]
+
+
+x86 = promoted_tag("packaging/releases.sha256", b"x86_64")
+arm = promoted_tag("packaging/aarch64/releases.sha256", b"aarch64")
+assert arm is None or arm == x86, "The ARM64 release must match the x86-64 release"
 print("Promoted release list format passed")
 
 # A button that sends a command needs the press guard. CommandButton and SettingsButton have it built in.

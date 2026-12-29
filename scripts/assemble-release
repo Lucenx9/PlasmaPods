@@ -1,0 +1,34 @@
+#!/bin/bash
+# Combine the two verified build artifacts without letting one overwrite the other.
+set -euo pipefail
+if (( $# != 2 )); then
+    echo "Usage: scripts/assemble-release INPUT_DIRECTORY NEW_OUTPUT_DIRECTORY" >&2
+    exit 2
+fi
+root=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=packaging/architecture.sh
+source "$root/packaging/architecture.sh"
+version=$(cd "$root" && ./scripts/version check)
+work=$(mktemp -d "$2.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+export LC_ALL=C
+for arch in x86_64 aarch64; do
+    set_architecture "$arch"
+    set_package_names "$version"
+    input=$1/plasmapods-linux-$machine
+    files=("plasmapods-linux-$machine.tar.gz" "${native_files[@]}")
+    # Recompute the exact expected set, without trusting paths in the downloaded manifest.
+    (cd "$input" && sha256sum "${files[@]}" plasmapods.plasmoid PKGBUILD) |
+        sort | diff -u <(sort "$input/SHA256SUMS") -
+    for file in "${files[@]}"; do cp "$input/$file" "$work/"; done
+    for shared in plasmapods.plasmoid PKGBUILD; do
+        if [[ $arch == x86_64 ]]; then
+            cp "$input/$shared" "$work/"
+        else
+            cmp "$input/$shared" "$work/$shared"
+        fi
+    done
+done
+sort -u "$1"/plasmapods-linux-{x86_64,aarch64}/SHA256SUMS > "$work/SHA256SUMS"
+(cd "$work" && sha256sum --strict --check SHA256SUMS)
+mv -T "$work" "$2"
