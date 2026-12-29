@@ -27,8 +27,14 @@ ART
         echo "Run this command as your Plasma desktop user, without sudo." >&2
         exit 1
     fi
-    if [[ $(uname -sm) != "Linux x86_64" ]]; then
-        echo "The PlasmaPods prebuilt archive requires Linux x86-64." >&2
+    # This script also runs from stdin, before any project files are available.
+    case $(uname -sm) in
+        "Linux x86_64") machine=x86_64; prefix= ;;
+        "Linux aarch64") machine=aarch64; prefix=aarch64/ ;;
+        *) machine= ;;
+    esac
+    if [[ -z $machine || $(getconf LONG_BIT) != 64 ]]; then
+        echo "The service requires Linux x86-64 or ARM64." >&2
         exit 1
     fi
     if [[ -f /usr/lib/systemd/user/plasmapods.service ]]; then
@@ -74,14 +80,14 @@ ART
     fi
 
     repo=Lucenx9/PlasmaPods
-    file=plasmapods-linux-x86_64.tar.gz
+    file=plasmapods-linux-$machine.tar.gz
     # The verified archive runs its installer and checks ELF binaries here.
     tmp=$(mktemp -d "$HOME/.plasmapods-install.XXXXXXXX")
     trap 'rm -rf -- "$tmp"' EXIT
     cd "$tmp"
     if [[ $mode == repair ]]; then cp "$metadata" previous.json; fi
     fetch=(curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180)
-    "${fetch[@]}" --max-filesize 16384 "https://raw.githubusercontent.com/$repo/main/packaging/releases.sha256" > releases
+    "${fetch[@]}" --max-filesize 16384 "https://raw.githubusercontent.com/$repo/main/packaging/${prefix}releases.sha256" > releases
     # The first entry is the recommended release for a new installation.
     if ! read -r digest path < releases ||
         [[ ! $digest =~ ^[0-9a-f]{64}$ || ! ${path%/*} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ || ${path#*/} != "$file" ]]; then
@@ -91,7 +97,7 @@ ART
     "${fetch[@]}" --max-filesize 134217728 "https://github.com/$repo/releases/download/$path" > "$file"
     printf '%s  %s\n' "$digest" "$file" | sha256sum --check -
     # Only the exact, already published Beta 4 archive predates signed release lists.
-    if [[ $digest != e8e406a9afa1b3026fe6cc7d56b5938a3736308f5bc1b98110588a3408c68921 ]]; then
+    if [[ $machine != x86_64 || $digest != e8e406a9afa1b3026fe6cc7d56b5938a3736308f5bc1b98110588a3408c68921 ]]; then
         key_digest=2cabc8b8ec96bb66ff9e23c1bd396e9b8cbca7bcdbab00806285529b52237980
         tar -xOzf "$file" plasmapods/target/repository.gpg > key.gpg
         printf '%s  key.gpg\n' "$key_digest" | sha256sum --check -
@@ -103,7 +109,7 @@ ART
             echo "Install gpgv or sqv to verify PlasmaPods releases." >&2
             exit 1
         fi
-        if ! "${fetch[@]}" --max-filesize 4096 https://plasmapods.github.io/packages/releases.sha256.sig > releases.sig ||
+        if ! "${fetch[@]}" --max-filesize 4096 https://plasmapods.github.io/packages/${prefix}releases.sha256.sig > releases.sig ||
             ! "${verify[@]}"; then
             echo "Could not verify the release list. If a release is deploying, retry later." >&2
             exit 1

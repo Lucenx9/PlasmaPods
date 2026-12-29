@@ -6,11 +6,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export GNUPGHOME=$tmp/gnupg HOME=$tmp/home
 mkdir -m700 "$GNUPGHOME" "$HOME" "$tmp/issuer"
-mkdir "$tmp"/{scripts,packaging,bin,release}
+mkdir -p "$tmp"/{scripts,packaging/aarch64,bin,release}
 cp scripts/{install-native,publish-packages,check-published-packages} "$tmp/scripts"
-cp packaging/select-manager.sh packaging/plasmapods.{sources,pref,repo} "$tmp/packaging/"
+cp packaging/{select-manager,architecture}.sh packaging/plasmapods.{sources,pref,repo} "$tmp/packaging/"
 cp packaging/store/system "$tmp/system"
-cp target/dist/*.{deb,rpm,pkg.tar.zst} "$tmp/release"
+cp target/dist/*{_amd64.deb,.x86_64.rpm,-x86_64.pkg.tar.zst} "$tmp/release"
 tag=v$(./scripts/version check)
 cd "$tmp"
 # Match Actions. The signing environment never receives the primary private key.
@@ -25,13 +25,33 @@ mkdir target
 archive=plasmapods-linux-x86_64.tar.gz
 tar --transform='s,^,plasmapods/,' -czf "release/$archive" packaging/repository.asc target/native.sha256
 echo "$(sha256sum "release/$archive" | cut -d' ' -f1)  $tag/$archive" > packaging/releases.sha256
+: > packaging/aarch64/releases.sha256
 cat > bin/gh <<'MOCK'
 #!/bin/bash
 set -eu
-if [[ $1 == api ]]; then cat "$FIXTURE/packaging/releases.sha256"; exit; fi
+if [[ $1 == api ]]; then
+    case $2 in
+        */packaging/releases.sha256?ref=main) cat "$FIXTURE/packaging/releases.sha256" ;;
+        */packaging/aarch64/releases.sha256?ref=main)
+            if [[ -f "$FIXTURE/withdraw" ]]; then
+                cat "$FIXTURE/withdraw"
+                : > "$FIXTURE/withdraw"
+            else
+                cat "$FIXTURE/packaging/aarch64/releases.sha256"
+            fi ;;
+        *) exit 1 ;;
+    esac
+    exit
+fi
 while [[ $1 != --dir ]]; do shift; done
-cp release/* "$2/"
-if [[ -f corrupt ]]; then echo broken >> "$(find "$2" -name "*.$(cat corrupt)" -print -quit)"; fi
+dest=$2
+shift 2
+while (( $# )); do
+    [[ $1 == --pattern ]]
+    cp "release/$2" "$dest/"
+    if [[ -f corrupt && $2 == *."$(cat corrupt)" ]]; then echo broken >> "$dest/$2"; fi
+    shift 2
+done
 MOCK
 chmod +x bin/gh
 export PATH="$tmp/bin:$PATH" FIXTURE="$tmp"
@@ -42,9 +62,11 @@ for suffix in rpm pkg.tar.zst; do
 done
 rm corrupt
 scripts/publish-packages
-cp packaging/* scripts/install-native target/native.sha256 target/packages/
+grep -Fx paused target/packages/aarch64/version
+cp packaging/*.* scripts/install-native target/native.sha256 target/packages/
 gpg --export > target/packages/key.gpg
 gpgv --keyring "$tmp/target/packages/key.gpg" target/packages/releases.sha256.sig packaging/releases.sha256
+gpgv --keyring "$tmp/target/packages/key.gpg" target/packages/aarch64/releases.sha256.sig packaging/aarch64/releases.sha256
 verify_arch_indexes() {
     local index
     for index in "$1/arch/plasmapods.db" "$1/arch/plasmapods.files"; do
@@ -60,7 +82,7 @@ sed -e "s|@CERTIFICATE@|$(base64 -w0 packaging/repository.asc)|" -e "s|@FINGERPR
 docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$tag" -e KEY="$fingerprint" archlinux:base bash -euc '
     cd /tmp
     mkdir scripts target packaging
-    cp /packages/select-manager.sh packaging/
+    cp /packages/{select-manager,architecture}.sh packaging/
     sed "s@/dev/tty@/tmp/answer@g; s@>\\&3@>\\&2@g; s@https://plasmapods.github.io/packages@file:///packages@g" \
         /packages/install-native > scripts/install-native
     cp /packages/key.gpg target/repository.gpg
@@ -187,8 +209,8 @@ docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$t
     rpmkeys --delete "$KEY"
     cd /tmp
     mkdir scripts packaging target
-    cp /packages/select-manager.sh packaging/
-    sed "s@/dev/tty@/tmp/answer@g; s@>\&3@>\&2@g" /packages/install-native > scripts/install-native
+    cp /packages/{select-manager,architecture}.sh packaging/
+    sed "s@/dev/tty@/tmp/answer@g; s@>\&3@>\&2@g; s@https://plasmapods.github.io/packages@file:///packages@g" /packages/install-native > scripts/install-native
     sed "s@https://plasmapods.github.io/packages/@file:///packages/@" /packages/plasmapods.repo > packaging/plasmapods.repo
     cp /packages/repository.asc packaging/
     cp /packages/key.gpg target/repository.gpg
@@ -271,10 +293,83 @@ url=${!#}
 cat "pages/docs/${url#https://plasmapods.github.io/}"
 MOCK
 chmod +x bin/curl
+# Current x86-64 clients must keep working before the first ARM64 release.
 scripts/publish-packages --publish
 git clone -q site.git pages
-grep -Fx "$tag" pages/docs/packages/version
 scripts/check-published-packages
+grep -Fx "$tag" pages/docs/packages/version
+arm=pages/docs/packages/aarch64
+key="$tmp/target/packages/key.gpg"
+grep -Fx paused "$arm/version"
+gpgv --keyring "$key" "$arm/apt/InRelease"
+gpgv --keyring "$key" "$arm/rpm/repodata/repomd.xml.asc" "$arm/rpm/repodata/repomd.xml"
+verify_arch_indexes "$arm"
+test ! -s "$arm/apt/Packages"
+test -z "$(tar -tzf "$arm/arch/plasmapods.db")"
+
+# Exercise both trees on the x86-64 publisher with metadata-only ARM packages.
+version=${tag#v}
+mkdir -m755 fixture fixture/DEBIAN
+for name in plasmapods plasmapods-service; do
+    cat > fixture/DEBIAN/control <<DEB
+Package: $name
+Version: ${version/-/\~}-1
+Architecture: arm64
+Maintainer: Test <test@example.org>
+Description: ARM fixture
+DEB
+    dpkg-deb --root-owner-group --build fixture "release/${name}_${version/-/.}-1_arm64.deb"
+    cat > arm.spec <<RPM
+Name: $name
+Version: ${version/-/\~}
+Release: 1
+Summary: ARM fixture
+License: AGPL-3.0-only
+%description
+ARM fixture
+%files
+RPM
+    rpmbuild -bb --quiet --target aarch64 --define "_topdir $tmp" --define "_dbpath $tmp/db" arm.spec
+    cp "RPMS/aarch64/$name-${version/-/\~}-1.aarch64.rpm" "release/$name-${version/-/.}-1.aarch64.rpm"
+    printf 'pkgname = %s\npkgver = %s-1\narch = aarch64\n' "$name" "${version/-/}" > .PKGINFO
+    tar --zstd -cf "release/$name-${version/-/}-1-aarch64.pkg.tar.zst" .PKGINFO
+done
+(cd release && sha256sum *_arm64.deb *.aarch64.rpm *-aarch64.pkg.tar.zst) > target/native.sha256
+archive=plasmapods-linux-aarch64.tar.gz
+tar --transform='s,^,plasmapods/,' -czf "release/$archive" packaging/repository.asc target/native.sha256
+digest=$(sha256sum "release/$archive" | cut -d' ' -f1)
+echo "$digest  v0.0.0/$archive" > packaging/aarch64/releases.sha256
+if scripts/publish-packages > log 2>&1; then exit 1; fi
+grep -q 'ARM64 release must match' log || { cat log; exit 1; }
+echo "$digest  $tag/$archive" > packaging/aarch64/releases.sha256
+echo aarch64.rpm > corrupt
+if scripts/publish-packages > log 2>&1; then exit 1; fi
+grep -q 'Unverified package' log || { cat log; exit 1; }
+rm corrupt
+
+# Main withdraws ARM after the first read. Neither architecture can be pushed.
+cp packaging/aarch64/releases.sha256 withdraw
+if scripts/publish-packages --publish > log 2>&1; then exit 1; fi
+test "$(git -C site.git rev-parse HEAD)" = "$(git -C pages rev-parse HEAD)"
+rm withdraw
+scripts/publish-packages --publish
+git -C pages pull -q --ff-only
+grep -Fx "$tag" pages/docs/packages/version
+grep -Fx "$tag" "$arm/version"
+gpgv --keyring "$key" "$arm/releases.sha256.sig" packaging/aarch64/releases.sha256
+gpgv --keyring "$key" "$arm/apt/InRelease"
+test "$(grep -c '^Architecture: arm64$' "$arm/apt/Packages")" = 2
+gpgv --keyring "$key" "$arm/rpm/repodata/repomd.xml.asc" "$arm/rpm/repodata/repomd.xml"
+test "$(zstdcat "$arm"/rpm/repodata/*-primary.xml.* | grep -c '<arch>aarch64</arch>')" = 2
+verify_arch_indexes "$arm"
+test "$(tar -xOzf "$arm/arch/plasmapods.db" --wildcards '*/desc' | grep -cx aarch64)" = 2
+for file in "$arm"/arch/*.pkg.tar.zst; do
+    gpgv --keyring "$key" "$file.sig" "$file"
+done
+scripts/check-published-packages
+rm "$arm"/arch/*.pkg.tar.zst
+if scripts/check-published-packages; then exit 1; fi
+git -C pages restore docs
 rm pages/docs/packages/apt/*.deb
 if scripts/check-published-packages; then exit 1; fi
 git -C pages restore docs
@@ -282,11 +377,18 @@ echo broken >> pages/docs/packages/rpm/plasmapods-service-*.rpm
 if scripts/check-published-packages; then exit 1; fi
 git -C pages restore docs
 : > packaging/releases.sha256
+if scripts/publish-packages > log 2>&1; then exit 1; fi
+grep -q 'ARM64 release must match' log || { cat log; exit 1; }
+: > packaging/aarch64/releases.sha256
 scripts/publish-packages --publish
 if scripts/check-published-packages; then exit 1; fi
 git -C pages pull -q --ff-only
 scripts/check-published-packages
 gpgv --keyring "$tmp/target/packages/key.gpg" pages/docs/packages/releases.sha256.sig packaging/releases.sha256
+grep -Fx paused "$arm/version"
+gpgv --keyring "$key" "$arm/releases.sha256.sig" packaging/aarch64/releases.sha256
+verify_arch_indexes "$arm"
+test -z "$(tar -tzf "$arm/arch/plasmapods.db")"
 test -f pages/docs/index.html
 cd pages/docs/packages
 test ! -s apt/Packages

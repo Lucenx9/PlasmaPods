@@ -45,7 +45,7 @@ ColumnLayout {
             case "existing": return root.api.translate("An existing PlasmaPods installation needs attention. Check the installation guide.")
             case "systemd": return root.api.translate("Setup requires a systemd user session with systemctl and busctl.")
             case "missing": return root.api.translate("Install curl, Python 3 and either gpgv or sqv, then try again.")
-            case "unsupported": return root.api.translate("The service requires Linux x86-64.")
+            case "unsupported": return root.api.translate("The service requires Linux x86-64 or ARM64.")
             default: return root.api.translate("Setup is unavailable. Check the installation guide.")
             }
         }

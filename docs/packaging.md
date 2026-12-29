@@ -6,7 +6,7 @@ Choose one installation method. A copy in your home directory can shadow the sys
 
 ## KDE Store widget
 
-The [Beta 8 release](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.8) includes a standalone widget and separate service packages. Setup requires Plasma 6.3 or later on Linux x86-64, the Plasma5Support executable engine, a systemd user session, curl, Python 3 and either gpgv or sqv.
+The [Beta 8 release](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.8) includes a standalone widget and separate service packages. Beta 8 runs on x86-64. For ARM64, use a widget released with ARM64 support and check the [ARM64 release list](../packaging/aarch64/releases.sha256) for an available service. Setup requires Plasma 6.3 or later on 64-bit Linux, the Plasma5Support executable engine, a systemd user session, curl, Python 3 and either gpgv or sqv.
 
 ![PlasmaPods setup with APT selected and a per-user alternative](images/store-setup.png)
 
@@ -43,7 +43,7 @@ The first prebuilt install normally starts the service and enables a [daily time
 
 **Check for updates** in the widget starts the same service. The updater keeps the last successful result and time in `$XDG_RUNTIME_DIR/plasmapods-update.json` for the user session, even with the timer disabled. A manual check leaves your timer setting unchanged. If an update is killed before it has replaced every file, the next check installs it again. If the widget folder itself went missing at that moment, run the installer again. A later update, or removing PlasmaPods, deletes the hidden folders left behind. A successful update can show a notification with release notes if `notify-send` is installed.
 
-The [updater](../scripts/update) verifies the approved list on protected `main` against its signature on Pages, using the installed public key and `gpgv` or `sqv`. It checks the archive digest and widget version before installation. If an active service fails its startup check, the installer restores the previous files and restarts the previous service. A stopped service stays stopped.
+The [updater](../scripts/update) verifies the approved list for the local architecture on protected `main` against its signature on Pages, using the installed public key and `gpgv` or `sqv`. It checks the archive digest and widget version before installation. If an active service fails its startup check, the installer restores the previous files and restarts the previous service. A stopped service stays stopped.
 
 ### Upgrading from an older beta
 
@@ -59,10 +59,10 @@ Installing a repository-enabled DEB or RPM directly also enables its update repo
 
 The repository tracks one recommended release, including prereleases. A refresh discovers new versions. Automatic installation depends on your system’s policy for third-party repositories. System packages do not enable the per-user update timer.
 
-| System (x86-64) | Check and apply updates | Remove |
+| System (x86-64 or ARM64) | Check and apply updates | Remove |
 | --- | --- | --- |
 | Debian 13 / Ubuntu 26.04 | `sudo apt update && sudo apt install --only-upgrade plasmapods` | `sudo apt purge plasmapods` |
-| Fedora 45 / 44 | `sudo dnf upgrade --refresh plasmapods` | `sudo dnf remove plasmapods` |
+| Fedora 45 / 44 (including Fedora Asahi Remix) | `sudo dnf upgrade --refresh plasmapods` | `sudo dnf remove plasmapods` |
 | Arch and supported derivatives | `sudo pacman -Syu` | `sudo pacman -R plasmapods` |
 | Arch (Git build) | `makepkg -si` in `packaging/arch` | `sudo pacman -R plasmapods-git` |
 
@@ -70,7 +70,7 @@ The repository tracks one recommended release, including prereleases. A refresh 
 
 ### Verify the signing key
 
-The DEB and RPM include the public key and one repository under `https://plasmapods.github.io/packages/`. APT verifies the signed index and package checksums. DNF verifies the metadata and the RPM signature separately.
+The DEB and RPM include the public key and one repository under `https://plasmapods.github.io/packages/` on x86-64 or `https://plasmapods.github.io/packages/aarch64/` on ARM64. APT verifies the signed index and package checksums. DNF verifies the metadata and the RPM signature separately.
 
 With the terminal installer on Fedora, compare each PlasmaPods key prompt with the fingerprint below. The installer also prints it when `gpg` is available. DNF can ask separately for the temporary repository, the RPM and the permanent repository. Type **y** at each matching key prompt and confirm the transaction. Pressing Enter at a DNF `[y/N]` prompt declines it. The fingerprint identifies the primary key. Its signing subkey is included in the same certificate.
 
@@ -80,9 +80,9 @@ With the terminal installer on Fedora, compare each PlasmaPods key prompt with t
 
 ### Arch Linux and derivatives
 
-On Arch Linux, CachyOS, EndeavourOS, Garuda and Manjaro, the installer checks for Plasma 6.3 and glibc 2.39 or newer. It verifies the package checksum and detached signature before using `sudo`. Confirming with **Enter** or **Y** lets the installer locally sign the key above in Pacman’s system keyring. Pacman will trust that key for packages from any repository. Choose **n** for a per-user installation if you prefer to avoid this.
+On Arch Linux, Arch Linux ARM, CachyOS, EndeavourOS, Garuda, Manjaro and Manjaro ARM, the installer checks for Plasma 6.3 and glibc 2.39 or newer. It verifies the package checksum and detached signature before using `sudo`. Confirming with **Enter** or **Y** lets the installer locally sign the key above in Pacman’s system keyring. Pacman will trust that key for packages from any repository. Choose **n** for a per-user installation if you prefer to avoid this.
 
-The first install uses `pacman -U` without refreshing the system databases. The installer appends the following entry to the end of `/etc/pacman.conf`, so existing repositories keep priority. Pacman requires signatures for the database and packages. Your next full upgrade with `sudo pacman -Syu`, `paru -Syu` or `yay -Syu` includes the new repository.
+The first install uses `pacman -U` without refreshing the system databases. The installer appends the following entry to the end of `/etc/pacman.conf`, so existing repositories keep priority. On ARM64 the server URL ends in `/packages/aarch64/arch/`. Pacman requires signatures for the database and packages. Your next full upgrade with `sudo pacman -Syu`, `paru -Syu` or `yay -Syu` includes the new repository.
 
 ```ini
 [plasmapods]
@@ -116,7 +116,7 @@ After removing the Pacman package, remove the three-line entry above from `/etc/
 
 | Symptom | What to do |
 | --- | --- |
-| No package prompt | Check the selected [release](../packaging/releases.sha256), your Plasma version and whether you already have a per-user install. Beta 4 always uses the per-user path. |
+| No package prompt | Check the selected release for [x86-64](../packaging/releases.sha256) or [ARM64](../packaging/aarch64/releases.sha256), your Plasma version and whether you already have a per-user install. Beta 4 always uses the per-user path. |
 | No manual check button | System packages update through the package manager. Source builds require a rebuild. Older widgets may need a new release or a fresh login. |
 | No check recorded | The widget reports the current systemd user session. Start a manual check or inspect the [user service log](#per-user-updates). |
 | A per-user command, widget entry point (`main.qml`) or keyboard shortcut file is missing or empty, or a service unit or update certificate is missing | Rerun the [installer](../README.md#install-or-update). It restores these files from a verified release even when the version is current. For a Store installation it repairs the service and shortcuts. Reinstall the widget itself through the Store. |
@@ -127,7 +127,7 @@ After removing the Pacman package, remove the three-line entry above from `/etc/
 
 ## Build and verify the release files
 
-Use a clean x86-64 Debian 13 Git checkout with the [build and test dependencies](../README.md#requirements), Python 3.11+, GNU tar, `gpg`, `gpg-agent`, `gpgv`, `dpkg-dev`, `binutils`, `rpm`, `rpm2cpio`, `cpio`, `makepkg`, `pacman-package-manager`, `libarchive-tools` and `zstd`. Run from the repository root without elevated privileges.
+Use a clean Debian 13 Git checkout on each native architecture (x86-64 and ARM64) with the [build and test dependencies](../README.md#requirements), Python 3.11+, GNU tar, `gpg`, `gpg-agent`, `gpgv`, `dpkg-dev`, `binutils`, `rpm`, `rpm2cpio`, `cpio`, `makepkg`, `pacman-package-manager`, `libarchive-tools` and `zstd`. Run from the repository root without elevated privileges.
 
 ```sh
 ./scripts/distribute &&
@@ -138,15 +138,45 @@ The tarball includes both binaries, tracked source, lockfile, build scripts, lic
 
 Tests extract the tarball into a temporary home and exercise updates, removal and the demo on a private bus. Native tests inspect both variants of each package and stage the Arch Git recipe in separate temporary directories. The Arch packaging test uses the local binaries. Run `makepkg` on Arch to verify the full source build.
 
+### Assemble one release
+
+Build the same commit on both architectures. Each native run produces one archive, six packages, the standalone widget, the Arch Git recipe and its own checksum manifest. Check both manifests before combining the files. Keep one copy of the shared widget and recipe. The release workflow must attest the combined manifest and all assets.
+
+The current workflow builds x86-64 only. Before tagging the first release with ARM64 support, a maintainer must add a native ARM64 build and gather both verified distributions before attestation.
+
+- Run `./scripts/check`, `./scripts/distribute` and the checksum check above on each architecture.
+- Run `./scripts/distro-check fedora` and `./scripts/distro-check arch` on each architecture. On ARM64, set `ARCHLINUX_ARM_IMAGE` to a trusted Arch Linux ARM container image with Bash and `dbus-run-session`. The default `archlinux:base` image is x86-64 only.
+- Run [the signed repository tests](#publish-the-signed-repositories) on x86-64. Before promotion, verify a fresh install and an upgrade from a signed test repository on native ARM64 Debian, Ubuntu, Fedora and Arch Linux ARM. Check both the full package and the service-only package for the Store.
+
+With the two `target/dist` directories named `x86_64` and `aarch64`, assemble a fresh release directory as follows.
+
+```sh
+set -eu
+for arch in x86_64 aarch64; do
+    (cd "$arch" && sha256sum --check SHA256SUMS)
+done
+cmp x86_64/plasmapods.plasmoid aarch64/plasmapods.plasmoid
+cmp x86_64/PKGBUILD aarch64/PKGBUILD
+mkdir dist
+cp x86_64/plasmapods.plasmoid x86_64/PKGBUILD dist/
+for arch in x86_64 aarch64; do
+    cp "$arch"/*.tar.gz "$arch"/*.deb "$arch"/*.rpm "$arch"/*.pkg.tar.zst dist/
+done
+sort -u x86_64/SHA256SUMS aarch64/SHA256SUMS > dist/SHA256SUMS
+(cd dist && test "$(wc -l < SHA256SUMS)" = 16 && sha256sum --check SHA256SUMS)
+```
+
 ## Publish the signed repositories
 
-Merging a change to [the approved release list](../packaging/releases.sha256) on `main` triggers [Publish package repositories](../.github/workflows/publish-packages.yml). The first entry selects one release for APT, DNF and Pacman. Creating a tag alone does not publish packages. Releases through Beta 4 lack the embedded checksums.
+Merge the [x86-64](../packaging/releases.sha256) and [ARM64](../packaging/aarch64/releases.sha256) promotions together on `main`. Older x86-64 updaters reject any additional architecture in their list. Both lists select the same release for APT, DNF and Pacman. ARM64 can stay empty until the first dual release.
 
-The workflow checks the list against `main` before signing and again before pushing. It signs the exact list, including an empty one, and publishes `packages/releases.sha256.sig` with the repositories. It verifies the archive digest, the public key and all six package checksums. The publisher signs both Arch packages and both Pacman indexes with detached signatures. Signing changes the repository RPM digest. The GitHub release assets stay unchanged.
+A change to the x86-64 list triggers [Publish package repositories](../.github/workflows/publish-packages.yml). For an ARM64-only change, run that workflow manually on `main`. Creating a tag alone does not publish packages.
+
+The publisher checks both lists against `main` before signing and again before pushing. For each architecture it verifies the archive digest, public key and all six package checksums. It publishes the signed list's detached signature beside the repositories as `releases.sha256.sig`, even for an empty list. It also signs both Arch packages and both Pacman indexes. Signing changes the repository RPM digest. The GitHub release assets stay unchanged.
 
 After the push, the workflow downloads the version, indexes, signatures and packages from Pages and compares them with the files it just published. Allow up to 15 minutes for this step. If it fails, check the website’s Pages deployment and the last path in the log. The push may already be live. To retry, run **Publish package repositories** from the Actions tab on `main`.
 
-To withdraw all packages, merge an empty list. The workflow publishes signed empty indexes and sets the version to `paused`. Already installed packages stay in place. Signed indexes have no expiry, so a stale mirror can keep offering an older signed version.
+To withdraw all packages, empty both lists in the same PR. The workflow publishes signed empty indexes and sets the version to `paused`. Already installed packages stay in place. Signed indexes have no expiry, so a stale mirror can keep offering an older signed version.
 
 ### Signing and site access
 
@@ -157,4 +187,4 @@ The `package-publishing` GitHub environment allows deployments only from the `ma
 
 For a local rehearsal with the matching signing key, GitHub CLI, GnuPG, `apt-utils`, `createrepo-c`, `rpmsign` and `repo-add`, run `./scripts/publish-packages`. This writes signed indexes to `target/packages`. The `--publish` option also pushes to the live website and requires SSH write access.
 
-The release gate tests signed upgrades on Debian 13, Ubuntu 26.04, Fedora 45, Fedora 44 and Arch Linux. It also checks fresh Fedora 45 and Arch installations, rejection of an invalid Pacman index signature and package withdrawal. The tests use temporary keys, simulated desktop dependencies and isolated package databases. To reproduce them locally, run `bash tests/repositories.sh` after `./scripts/distribute` with the five Docker images available.
+The x86-64 release gate tests signed upgrades on Debian 13, Ubuntu 26.04, Fedora 45, Fedora 44 and Arch Linux. It also checks fresh Fedora 45 and Arch installations, rejection of an invalid Pacman index signature and package withdrawal. The tests use temporary keys, simulated desktop dependencies and isolated package databases. To reproduce these tests locally, run `bash tests/repositories.sh` after `./scripts/distribute` with the five Docker images available. The ARM64 checks in this suite verify publication and withdrawal using metadata-only packages. They do not install ARM64 binaries.

@@ -5,6 +5,15 @@ export PATH=/usr/bin:/usr/sbin:/bin:/sbin
 umask 022
 [[ $EUID == 0 && $2 =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || exit 1
 [[ ! -e /usr/lib/systemd/user/plasmapods.service ]] || exit 1
+# Resolve the repository again here, without trusting the caller's architecture.
+[[ $(uname -s) == Linux && $(getconf LONG_BIT) == 64 ]] || exit 1
+machine=$(uname -m)
+packages=https://plasmapods.github.io/packages/
+case $machine in
+    x86_64) ;;
+    aarch64) packages+=aarch64/ ;;
+    *) exit 1 ;;
+esac
 work=$(mktemp -d /var/tmp/plasmapods.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -24,14 +33,14 @@ case $1 in
         apt-get -o DPkg::Lock::Timeout=60 -y --no-remove install ./plasmapods-service.deb ;;
     dnf)
         dnf -y \
-            --repofrompath=plasmapods-install,https://plasmapods.github.io/packages/rpm/ \
+            --repofrompath="plasmapods-install,${packages}rpm/" \
             --setopt="plasmapods-install.gpgkey=file://$work/key.asc" \
             --setopt=plasmapods-install.gpgcheck=1 --setopt=plasmapods-install.repo_gpgcheck=1 \
             --setopt=plasmapods-install.includepkgs=plasmapods-service --refresh \
-            install --from-repo=plasmapods-install "plasmapods-service-${2/-/\~}-1.x86_64"
+            install --from-repo=plasmapods-install "plasmapods-service-${2/-/\~}-1.$machine"
         dnf -y --repo=plasmapods --refresh --setopt=plasmapods.skip_if_unavailable=0 makecache || exit 78 ;;
     pacman)
-        base=https://plasmapods.github.io/packages/arch/
+        base=${packages}arch/
         repos=$(pacman-conf --repo-list)
         if grep -Fxq plasmapods <<< "$repos"; then
             [[ $(pacman-conf -r plasmapods Server) == "$base" &&

@@ -3,6 +3,8 @@
 set -euo pipefail
 export PATH=/usr/bin:/bin
 cd "$(dirname "$0")"
+# shellcheck source=packaging/architecture.sh
+source architecture.sh
 # shellcheck source=packaging/select-manager.sh
 source select-manager.sh
 probe() {
@@ -12,7 +14,7 @@ probe() {
         echo start
     elif [[ -e $widget || -e $HOME/.local/bin/plasmapods || -e $config/plasmapods-update.service ]]; then
         echo existing
-    elif [[ $(uname -sm) != "Linux x86_64" ]]; then
+    elif ! detect_architecture; then
         echo unsupported
     elif ! command -v curl >/dev/null || [[ ! -x /usr/bin/python3 ]] ||
         ! { command -v gpgv || command -v sqv; } >/dev/null; then

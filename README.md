@@ -34,7 +34,9 @@ AirPods battery levels, noise control and volume in your KDE Plasma panel.
 curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
 ```
 
-Run the [installer](scripts/get) as your desktop user on **Linux x86-64 with KDE Plasma 6.3 or later**. Start without `sudo`. You need `curl`, Python 3 and either `gpgv` or `sqv`.
+Run the [installer](scripts/get) as your desktop user on **64-bit Linux with KDE Plasma 6.3 or later**. Start without `sudo`. You need `curl`, Python 3 and either `gpgv` or `sqv`.
+
+The same command detects x86-64 and ARM64 (AArch64). Beta 8 downloads are x86-64 only. ARM64 downloads become available when the [ARM64 release list](packaging/aarch64/releases.sha256) has an entry. Until then, [build from source](docs/packaging.md#user-installation) on ARM64.
 
 Prefer to install without a terminal? [Get PlasmaPods on the KDE Store](https://store.kde.org/p/2384657/) and [finish setup in Plasma](#install-from-plasma).
 
@@ -55,7 +57,7 @@ On a fresh install, if the installer asks `[Y/n]`, choose how to receive updates
 | **Enter** or **Y** | Install a system package with `sudo` and add a signed repository. Your package manager handles updates according to your system settings. |
 | **n** | Install for your account without `sudo`. A systemd user timer checks daily and installs verified updates. |
 
-The installer offers APT on Debian and Ubuntu, DNF on Fedora and Pacman on [supported Arch systems](docs/packaging.md#arch-linux-and-derivatives). On Fedora, verify the [key fingerprint](docs/packaging.md#verify-the-signing-key) and answer **y** at DNF’s confirmation prompts. Pacman trusts the signing key system-wide. Other distributions and Fedora Atomic use the per-user installer. To choose it explicitly, replace `| bash` with `| bash -s -- --user`. Existing per-user installations keep their update method.
+The installer offers APT on Debian and Ubuntu, DNF on Fedora and Pacman on [Arch Linux, Arch Linux ARM and supported derivatives](docs/packaging.md#arch-linux-and-derivatives). On Fedora, verify the [key fingerprint](docs/packaging.md#verify-the-signing-key) and answer **y** at DNF’s confirmation prompts. Pacman trusts the signing key system-wide. Other distributions and Fedora Atomic use the per-user installer. To choose it explicitly, replace `| bash` with `| bash -s -- --user`. Existing per-user installations keep their update method.
 
 ### Install from Plasma
 

@@ -31,8 +31,8 @@ with zipfile.ZipFile(sys.argv[1], "w") as archive:
     files = subprocess.check_output(["git", "ls-files", "-z", "plasmoid/contents"]).decode()
     for path in filter(None, files.split("\0")):
         write_file(Path(path).relative_to(widget), Path(path).read_bytes())
-    for script in ("scripts/get", "packaging/select-manager.sh", "packaging/store/setup",
-                   "packaging/store/native", "packaging/store/system"):
+    for script in ("scripts/get", "packaging/architecture.sh", "packaging/select-manager.sh",
+                   "packaging/store/setup", "packaging/store/native", "packaging/store/system"):
         content = Path(script).read_text(encoding="utf-8").replace("@FINGERPRINT@", fingerprint)
         content = content.replace("@CERTIFICATE@", base64.b64encode(key.read_bytes()).decode())
         write_file("contents/setup/" + Path(script).name, content)

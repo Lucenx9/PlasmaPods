@@ -15,7 +15,7 @@ const italian = {
     "The service is installed. Start it now and at login.": "Il servizio è installato. Avvialo ora e a ogni accesso.",
     "An existing PlasmaPods installation needs attention. Check the installation guide.": "È già presente una copia di PlasmaPods. Consulta la guida all’installazione.",
     "Install curl, Python 3 and either gpgv or sqv, then try again.": "Installa curl, Python 3 e uno tra gpgv e sqv, poi riprova.",
-    "The service requires Linux x86-64.": "Il servizio richiede Linux x86-64.",
+    "The service requires Linux x86-64 or ARM64.": "Il servizio richiede Linux x86-64 o ARM64.",
     "Setup is unavailable. Check the installation guide.": "Configurazione non disponibile. Consulta la guida all’installazione.",
     "System package (%1)": "Pacchetto di sistema (%1)",
     "Install with %1": "Installa con %1",

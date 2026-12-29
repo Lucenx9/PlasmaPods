@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export HOME=$tmp XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data
 mkdir "$tmp"/{scripts,packaging,target,bin}
-cp packaging/plasmapods.repo "$tmp/packaging"
+cp packaging/architecture.sh "$tmp/packaging"
 cp scripts/install-native "$tmp/scripts/"
 sed -e 's@/etc/os-release@./os-release@g' -e 's@/run/ostree-booted@./ostree-booted@g' \
     packaging/select-manager.sh > "$tmp/packaging/select-manager.sh"
@@ -15,6 +15,7 @@ export PATH=$tmp/bin:$PATH
 cat > bin/mock <<'MOCK'
 #!/bin/bash
 case ${0##*/} in
+    uname) if [[ $1 == -m ]]; then echo "${TEST_MACHINE:-x86_64}"; else exec /usr/bin/uname "$@"; fi ;;
     rpm) echo 6.8.4 ;;
     dpkg-query) echo "${PLASMA:-installed 4:6.8.4}" ;;
     pacman) [[ $1 == -T && ${COMPATIBLE:-yes} == yes ]] ;;
@@ -27,12 +28,14 @@ case ${0##*/} in
         if [[ ${!#} == makecache && ${FAIL_CACHE:-no} == yes ]]; then exit 1; fi
         if [[ $1 == pacman-key && $2 == --list-keys ]]; then [[ ${KNOWN_KEY:-no} == yes ]]; exit; fi
         if [[ $1 == pacman && ${FAIL_PACMAN:-no} == yes ]]; then exit 1; fi ;;
-    curl) if [[ ${!#} == */version ]]; then echo "${PUBLISHED:-v1.2.3-beta.4}"; else echo package; fi ;;
+    curl)
+        echo "${!#}" >> downloads
+        if [[ ${!#} == */version ]]; then echo "${PUBLISHED:-v1.2.3-beta.4}"; else echo package; fi ;;
     *) echo "${0##*/} $*" >> calls ;;
 esac
 MOCK
 chmod +x bin/mock
-for cmd in sudo rpm dnf apt-get dpkg-query curl systemctl pacman pacman-key pacman-conf gpg gpgv; do ln -s mock "bin/$cmd"; done
+for cmd in uname sudo rpm dnf apt-get dpkg-query curl systemctl pacman pacman-key pacman-conf gpg gpgv; do ln -s mock "bin/$cmd"; done
 ln -s ../bin/mock scripts/install
 file=plasmapods_1.2.3.beta.4-1_amd64.deb
 echo package > "$file"
@@ -44,6 +47,7 @@ rm "$file" "$pkg"
 run_install() {
     echo "ID=$1" > os-release
     : > calls
+    : > downloads
     printf '%s\n' "${2-}" | script -qec "bash scripts/install-native ${3:-auto} v1.2.3-beta.4" /dev/null > transcript
 }
 for distro in debian ubuntu; do
@@ -54,6 +58,31 @@ for distro in debian ubuntu; do
     grep -Fx 'systemctl --user enable plasmapods.service' calls
     grep -Fx 'systemctl --user restart plasmapods.service' calls
 done
+arm_deb=plasmapods_1.2.3.beta.4-1_arm64.deb
+arm_pkg=plasmapods-1.2.3beta.4-1-aarch64.pkg.tar.zst
+echo package > "$arm_deb"
+echo package > "$arm_pkg"
+sha256sum "$arm_deb" "$arm_pkg" >> target/native.sha256
+rm "$arm_deb" "$arm_pkg"
+for distro in debian ubuntu; do
+    TEST_MACHINE=aarch64 run_install "$distro"
+    grep -Fx "sudo apt-get install ./$arm_deb" calls
+    grep -Fx 'https://plasmapods.github.io/packages/aarch64/version' downloads
+done
+for distro in fedora fedora-asahi-remix; do
+    TEST_MACHINE=aarch64 run_install "$distro"
+    grep -F -- '--repofrompath=plasmapods-install,https://plasmapods.github.io/packages/aarch64/rpm/' calls
+    grep -F 'install --from-repo=plasmapods-install plasmapods-1.2.3~beta.4-1.aarch64' calls
+done
+for distro in archarm manjaro-arm; do
+    TEST_MACHINE=aarch64 run_install "$distro"
+    grep -Fx "sudo pacman -U ./$arm_pkg" calls
+    grep -Fx 'Server = https://plasmapods.github.io/packages/aarch64/arch/' calls
+    grep -Fx "https://plasmapods.github.io/packages/aarch64/arch/$arm_pkg.sig" downloads
+done
+if TEST_MACHINE=armv7l run_install archarm; then exit 1; fi
+test ! -s calls
+test ! -s downloads
 run_install fedora
 grep -F '[Y/n]' transcript
 grep -F 'DNF may ask more than once' transcript
