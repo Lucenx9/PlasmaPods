@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
+import org.kde.kirigami as K
 
 ColumnLayout {
     id: view
@@ -39,6 +40,7 @@ ColumnLayout {
         target: view.pairId
         enabled: visible && !!view.pairId && view.removal !== "pending"
         icon.name: "edit-delete"
+        icon.color: enabled ? K.Theme.negativeTextColor : ink
         title: view.api.translate("Forget pair…")
         onClicked: view.ask()
     }
@@ -108,19 +110,23 @@ ColumnLayout {
             }
             GridLayout {
                 Layout.alignment: Qt.AlignRight
-                columns: cancel.implicitWidth + erase.implicitWidth + columnSpacing <= confirm.availableWidth ? 2 : 1
-                QQC.Button {
+                columns: cancel.implicitWidth + erase.Layout.minimumWidth + columnSpacing <= confirm.availableWidth ? 2 : 1
+                CommandButton {
+                    api: view.api
                     id: cancel
                     objectName: "cancelForget"
                     Layout.minimumHeight: 36
                     text: view.api.translate("Cancel")
                     onClicked: confirm.reject()
                 }
-                QQC.Button {
+                CommandButton {
+                    api: view.api
                     id: erase
                     objectName: "eraseData"
+                    Layout.minimumWidth: Math.max(96, implicitWidth)
                     Layout.minimumHeight: 36
                     icon.name: "edit-delete"
+                    icon.color: enabled ? K.Theme.negativeTextColor : ink
                     text: view.api.translate("Delete data")
                     onClicked: confirm.accept()
                 }

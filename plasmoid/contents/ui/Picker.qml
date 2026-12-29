@@ -1,8 +1,9 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as QQC
 
 QQC.ComboBox {
-    id: picker
+    id: field
     required property var inputSession
     readonly property var heldKeys: new Set()
     function isRepeat(event) { return event.isAutoRepeat }
@@ -37,17 +38,42 @@ QQC.ComboBox {
         forceActiveFocus()
         popup.open()
     }
-    delegate: QQC.ItemDelegate {
-        id: option
-        required property int index
-        required property string modelData
-        width: ListView.view?.width ?? 0
-        // A press held while the popup closes would still activate the option on release.
-        enabled: picker.popup.visible && !picker.closing
-        highlighted: picker.highlightedIndex === index
-        text: modelData
-        Accessible.onPressAction: if (picker.popup.opened && picker.enabled) option.clicked()
+    // Keep the style's text field and background for Qt's width measurements and KDE's
+    // cursor handling. The desktop style otherwise paints the value inside the background.
+    background.visible: false
+    contentItem.visible: false
+    indicator: null
+    leftPadding: flat ? 6 : 12
+    rightPadding: 36
+    implicitHeight: Math.max(flat ? 40 : 34, valueLabel.implicitHeight + 12)
+    implicitWidth: Math.max(164, implicitContentWidth + 52)
+    ControlSurface {
+        anchors.fill: parent
+        control: field
+        down: field.down
+        flat: field.flat
     }
+    readonly property alias title: valueLabel
+    PickerLabel {
+        id: valueLabel
+        anchors.fill: parent
+        anchors.leftMargin: field.leftPadding
+        anchors.rightMargin: 8
+        text: field.displayText
+        expanded: field.popup.visible
+        font: field.font
+    }
+    delegate: PickerOption {
+        required property string modelData
+        picker: field
+        closing: field.closing
+        text: modelData
+    }
+    popup.background: MenuSurface {}
+    popup.padding: 4
+    popup.y: height + 4
+    popup.height: Math.min(popup.contentItem.implicitHeight + popup.topPadding + popup.bottomPadding,
+                           Window.height - popup.topMargin - popup.bottomMargin)
     // Keep keyboard navigation on the ComboBox even with a KDE Menu popup.
     popup.focus: false
     // Qt can still activate the highlighted row while the popup fades out.

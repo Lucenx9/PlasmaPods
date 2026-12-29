@@ -176,6 +176,7 @@ ColumnLayout {
         Layout.maximumWidth: implicitWidth + 16
         title: page.api.translate("Clear history…")
         icon.name: "edit-delete"
+        icon.color: enabled ? K.Theme.negativeTextColor : ink
         onClicked: confirm.ask(null)
     }
 
@@ -273,6 +274,7 @@ ColumnLayout {
                     api: page.api
                     Layout.minimumHeight: 36
                     icon.name: "edit-delete"
+                    icon.color: enabled ? K.Theme.negativeTextColor : ink
                     text: page.api.translate(confirm.newSetting === null ? "Clear" :
                         confirm.newSetting ? "Start over" : "Turn off")
                     onClicked: confirm.accept()

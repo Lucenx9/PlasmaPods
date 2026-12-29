@@ -291,7 +291,7 @@ TestCase {
         const chart = open(rows)
         const plot = findChild(chart, "historyPlot")
         // A missing component, a long pause and a clock correction all break the trace.
-        const image = grabImage(panel)
+        let image
         const origin = plot.mapToItem(panel, 0, 0)
         function ink(start, end) {
             let count = 0
@@ -303,7 +303,11 @@ TestCase {
             }
             return count
         }
-        verify(ink(0.08, 0.2) > 0, "Connected readings")
+        // The controls can render a frame before the Canvas paints its traces.
+        tryVerify(() => {
+            image = grabImage(panel)
+            return ink(0.08, 0.2) > 0
+        }, 500, "Connected readings")
         compare(ink(0.55, 0.70), 0, "No line across the pause")
         verify(ink(0.73, 0.77) > 0, "Isolated readings remain visible")
         compare(ink(0.80, 0.90), 0, "No line backwards in time")

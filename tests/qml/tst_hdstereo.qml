@@ -220,6 +220,20 @@ TestCase {
         compare(bridge.batteryTooltip, offline)
     }
 
+    function test_side_menu_clears_its_button_near_bottom() {
+        const model = {controls: ["microphone"]}
+        bridge.publish(test, Object.assign({}, bridge.state, {device: {model}}))
+        const picker = findChild(mic, "micPicker")
+        try {
+            mic.y = height - picker.height - 8
+            openSides()
+            const menu = findChild(mic, "micOptions")
+            verify(menu.contentItem.mapToItem(picker, 0, menu.contentItem.height).y < 0)
+        } finally {
+            mic.y = 0
+        }
+    }
+
     function test_default_side() {
         bridge.publish(test, {status: "ready", current: "first", language: 2, hdMic: "ready", revision: 1,
                               device: {model: {controls: ["microphone"]}, pendingEdits: {}}})

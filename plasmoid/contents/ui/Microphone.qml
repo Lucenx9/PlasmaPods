@@ -133,40 +133,33 @@ ColumnLayout {
                 return sideChoice.title + " · " + (mic.savedSide == null ? mic.api.translate("default") : mic.api.translate("saved"))
             }
         }
-        QQC.Button {
+        CommandButton {
             id: picker
+            api: mic.api
+            rightPadding: 8
+            down: pressed || options.visible
+            contentItem: PickerLabel {
+                text: picker.caption
+                textFormat: Text.AutoText
+                font: picker.font
+                expanded: options.visible
+            }
             objectName: "micPicker"
-            PairPressGuard { api: mic.api; button: picker }
             onVisibleChanged: if (!visible) options.close()
             enabled: visible
             Layout.minimumHeight: 40
-            Layout.preferredWidth: Math.max(150, implicitWidth)
-            // The desktop style draws its own menu arrow for this role.
+            Layout.preferredWidth: Math.max(164, implicitWidth)
             Accessible.role: Accessible.ButtonMenu
             // Qt exposes Press for this role only with a handler.
             Accessible.onPressAction: if (picker.visible && picker.enabled) picker.clicked()
             text: mic.side
             Accessible.name: label.text + " · " + text
-            onClicked: {
-                options.returnReason = focusReason
-                options.open()
-            }
-            QQC.Menu {
+            onClicked: options.showMenu()
+            SettingsMenu {
                 id: options
-                onAboutToShow: contentItem.enabled = true
-                onAboutToHide: contentItem.enabled = false
+                trigger: picker
                 objectName: "micOptions"
-                property int returnReason: Qt.PopupFocusReason
                 width: Math.max(implicitWidth, picker.width)
-                x: picker.width - width
-                y: picker.height
-                margins: K.Units.smallSpacing
-                onClosed: {
-                    if (!picker.visible) return
-                    picker.forceActiveFocus(returnReason)
-                    // The popup may already have restored focus with a non-keyboard reason.
-                    picker.focusReason = returnReason
-                }
                 Instantiator {
                     onObjectAdded: (index, item) => options.insertItem(index, item)
                     onObjectRemoved: (index, item) => options.removeItem(item)

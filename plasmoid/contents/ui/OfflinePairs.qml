@@ -69,7 +69,8 @@ ColumnLayout {
                     QQC.ToolTip.visible: enabled && nameLabel.truncated && (hovered || visualFocus)
                     QQC.ToolTip.delay: K.Units.toolTipDelay
                     onClicked: list.connectPair(row.command, row.pairId)
-                    padding: 6
+                    leftPadding: 6
+                    rightPadding: 6
                     background: Rectangle {
                         radius: 5
                         color: Qt.alpha(K.Theme.highlightColor, connect.down ? 0.28 :
@@ -139,28 +140,12 @@ ColumnLayout {
                     QQC.ToolTip.text: Accessible.name
                     QQC.ToolTip.visible: !options.visible && (hovered || visualFocus)
                     QQC.ToolTip.delay: K.Units.toolTipDelay
-                    onClicked: {
-                        options.returnReason = focusReason
-                        // The menu only knows its full height after opening. Choose the roomier side.
-                        options.above = mapToItem(null, 0, height / 2).y > Window.window.height / 2
-                        options.open()
-                    }
-                    QQC.Menu {
+                    onClicked: options.showMenu()
+                    SettingsMenu {
                         id: options
+                        trigger: more
                         objectName: "pairMenu"
-                        property int returnReason: Qt.PopupFocusReason
-                        property bool above: false
-                        x: more.width - width
-                        y: above ? -height - margins : more.height + margins
-                        margins: K.Units.smallSpacing
-                        onAboutToShow: contentItem.enabled = true
-                        onAboutToHide: contentItem.enabled = false
-                        function restoreFocus() {
-                            if (!more.visible || forget.confirming) return
-                            more.forceActiveFocus(returnReason)
-                            more.focusReason = returnReason
-                        }
-                        onClosed: restoreFocus()
+                        returnFocus: !forget.confirming
                         SettingsMenuItem {
                             objectName: "disableProximity"
                             visible: row.proximity
@@ -178,6 +163,7 @@ ColumnLayout {
                             height: visible ? implicitHeight : 0
                             text: list.api.translate("Forget pair…")
                             icon.name: "edit-delete"
+                            icon.color: enabled ? K.Theme.negativeTextColor : ink
                             Accessible.name: text + " · " + row.pairName
                             onTriggered: forget.ask()
                         }

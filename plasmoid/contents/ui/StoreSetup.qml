@@ -116,7 +116,9 @@ ColumnLayout {
         indeterminate: visible
         Accessible.name: submit.text
     }
-    QQC.Button {
+    CommandButton {
+        api: root.api
+        session: root.api.serviceSession
         id: submit
         objectName: "installService"
         Layout.fillWidth: true
@@ -138,7 +140,9 @@ ColumnLayout {
             else root.controller.run(root.method === "start" ? "start" : "probe")
         }
     }
-    QQC.Button {
+    CommandButton {
+        api: root.api
+        session: root.api.serviceSession
         objectName: "installGuide"
         Layout.fillWidth: true
         Layout.minimumHeight: 40
