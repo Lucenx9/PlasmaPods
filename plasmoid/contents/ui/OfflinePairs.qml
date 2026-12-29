@@ -124,7 +124,7 @@ ColumnLayout {
                         }
                     }
                 }
-                QQC.ToolButton {
+                IconButton {
                     id: more
                     objectName: "pairOptions"
                     PairPressGuard { api: list.api; button: more; target: row.menuTarget }
@@ -132,7 +132,7 @@ ColumnLayout {
                     enabled: visible
                     Layout.minimumWidth: 40
                     Layout.minimumHeight: 40
-                    icon.name: "overflow-menu"
+                    icon.source: "../images/more.svg"
                     highlighted: options.visible
                     Accessible.role: Accessible.ButtonMenu
                     Accessible.name: list.api.translate("Pair options") + " · " + row.pairName
@@ -152,7 +152,7 @@ ColumnLayout {
                             enabled: visible
                             height: visible ? implicitHeight : 0
                             text: list.api.translate("Disable proximity")
-                            icon.name: "network-bluetooth"
+                            icon.source: "../images/bluetooth.svg"
                             Accessible.name: text + " · " + row.pairName
                             onTriggered: list.api.send("forget", row.pairId)
                         }

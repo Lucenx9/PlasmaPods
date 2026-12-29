@@ -53,7 +53,7 @@ QQC.AbstractButton {
     }
     contentItem: RowLayout {
         spacing: 10
-        SymbolIcon { symbol: root.symbol; size: 22; color: K.Theme.textColor }
+        SymbolIcon { symbol: root.symbol; size: 22; color: K.Theme.textColor; Accessible.ignored: true }
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 1
@@ -79,9 +79,11 @@ QQC.AbstractButton {
             visible: root.known
             opacity: root.enabled ? 1 : 0.55
             implicitWidth: 36
-            implicitHeight: 21
+            implicitHeight: 22
             radius: 11
-            color: root.enabledValue ? K.Theme.highlightColor : Qt.alpha(K.Theme.textColor,0.28)
+            color: root.enabledValue ? K.Theme.highlightColor : Qt.alpha(K.Theme.textColor, 0.12)
+            border.width: 1
+            border.color: Qt.alpha(K.Theme.textColor, root.enabledValue ? 0.08 : 0.24)
             Behavior on color {
                 enabled: knob.animated
                 ColorAnimation { duration: K.Units.shortDuration; easing.type: Easing.OutCubic }
@@ -89,9 +91,11 @@ QQC.AbstractButton {
             Rectangle {
                 id: knob
                 readonly property bool animated: root.visible && !root.visualFocus && K.Units.shortDuration > 0
-                width: 15; height: 15; radius: 8; y: 3
-                x: root.enabledValue ? 18 : 3
-                color: "white"
+                width: 16; height: 16; radius: 8; y: 3
+                x: root.enabledValue ? parent.width - width - 3 : 3
+                color: root.enabledValue ? "white" : Qt.alpha(K.Theme.textColor, 0.75)
+                border.width: root.enabledValue ? 1 : 0
+                border.color: Qt.alpha("black", 0.15)
                 Behavior on x {
                     enabled: knob.animated
                     NumberAnimation { duration: K.Units.shortDuration; easing.type: Easing.OutCubic }

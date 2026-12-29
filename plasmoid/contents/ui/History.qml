@@ -42,7 +42,7 @@ ColumnLayout {
         id: toggle
         objectName: "history"
         api: page.api
-        symbol: "office-chart-line"
+        symbol: Qt.resolvedUrl("../images/chart.svg")
         text: api.translate("Save battery history")
         enabledValue: save.value
         Accessible.description: privacy.text

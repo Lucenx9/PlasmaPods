@@ -16,7 +16,7 @@ ColumnLayout {
         id: proximity
         api: view.api
         setting: "proximity"
-        symbol: "network-bluetooth"
+        symbol: Qt.resolvedUrl("../images/bluetooth.svg")
         text: view.api.translate("Show nearby AirPods")
         onAccepted: (value, published) => {
             // Disabling proximity clears both options, even if Wait skips the off state.
@@ -41,7 +41,7 @@ ColumnLayout {
         id: lidPopup
         api: view.api
         setting: "lidPopup"
-        symbol: "notifications"
+        symbol: Qt.resolvedUrl("../images/bell.svg")
         text: view.api.translate("Show battery popup when the case opens")
         available: view.optionsAvailable
         enabled: view.optionsEnabled

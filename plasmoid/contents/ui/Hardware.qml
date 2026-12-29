@@ -60,12 +60,14 @@ ColumnLayout {
             text: appliedCycle.label
         }
         GridLayout {
-            columns: 2
             Layout.fillWidth: true
+            rowSpacing: 0
+            uniformCellWidths: true
+            columns: children.every(item => !item.visible || 2 * item.implicitWidth + columnSpacing <= width) ? 2 : 1
             Repeater {
                 model: [[2,"ANC"], [4,"Transparency"], [8,"Adaptive"], [1,"Off"]]
-                QQC.CheckBox {
-                    id: option
+                CycleOption {
+                    api: view.api
                     required property var modelData
                     readonly property int bit: modelData[0]
                     objectName: "cycle" + bit
@@ -73,10 +75,7 @@ ColumnLayout {
                     visible: (cycle.available & bit) !== 0
                     enabled: visible
                     text: view.api.translate(modelData[1])
-                    checked: (cycle.selection & bit) !== 0
-                    PairPressGuard { api: view.api; button: option; target: String(cycle.selection & option.bit) }
-                    // Qt's default accessible toggle changes checked without updating the draft.
-                    Accessible.onToggleAction: if (option.visible && option.enabled) option.clicked()
+                    selected: (cycle.selection & bit) !== 0
                     onClicked: {
                         cycle.draftRevision++
                         cycle.draft = cycle.selection ^ bit
@@ -105,7 +104,7 @@ ColumnLayout {
 
     Repeater {
         model: [
-            ["swipe", "Swipe for volume", "audio-volume-high"],
+            ["swipe", "Swipe for volume", Qt.resolvedUrl("../images/volume.svg")],
             ["crown", "Reverse Digital Crown direction", "object-rotate-right"]
         ]
         HardwareToggle {
