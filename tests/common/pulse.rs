@@ -32,6 +32,7 @@ case "$1" in
         : >failed
         exit 1
     fi
+    if test -f reads; then echo sink >>reads; fi
     hold read
     if test -f gone; then
         : >observed-missing
