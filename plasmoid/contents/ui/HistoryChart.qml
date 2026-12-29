@@ -11,7 +11,6 @@ QQC.Control {
     required property Bridge api
     required property var samples
     required property var parts
-    required property bool compact
     readonly property var colors: BatteryText.luminance(K.Theme.backgroundColor) < 0.3
         ? ["#58bdff", "#ffb254", "#c4a4f5"] : ["#006eac", "#ad4e00", "#7351a6"]
     readonly property string dateFormat: api.translate("MM/dd")
@@ -114,10 +113,49 @@ QQC.Control {
 
     contentItem: ColumnLayout {
         spacing: 9
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            ColumnLayout {
+                spacing: 2
+                QQC.Label { text: Qt.formatDate(chart.stamp, chart.dateFormat); font.pixelSize: 12 }
+                QQC.Label { text: Qt.formatTime(chart.stamp, "hh:mm"); font.pixelSize: 14; font.bold: true }
+            }
+            Repeater {
+                model: chart.parts
+                ColumnLayout {
+                    id: cell
+                    required property int index
+                    required property string modelData
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    spacing: 2
+                    QQC.Label {
+                        Layout.fillWidth: true
+                        text: cell.modelData
+                        font.pixelSize: 12
+                        horizontalAlignment: Text.AlignHCenter
+                        Marker {
+                            slot: cell.index
+                            x: (parent.width - parent.contentWidth) / 2 - 12
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+                    QQC.Label {
+                        objectName: "historyLevel" + cell.index
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: chart.reading(cell.index)
+                        font.pixelSize: 18
+                        font.bold: true
+                    }
+                }
+            }
+        }
         Item {
             visible: chart.maximumValue > 0
             Layout.fillWidth: true
-            implicitHeight: chart.compact ? 148 : 190
+            implicitHeight: 176
             Item {
                 id: plot
                 objectName: "historyPlot"
@@ -247,45 +285,6 @@ QQC.Control {
                         const end = nearest()
                         chart.select(end, end === start && end === chart.pinned)
                         start = -1
-                    }
-                }
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 6
-            ColumnLayout {
-                spacing: 2
-                QQC.Label { text: Qt.formatDate(chart.stamp, chart.dateFormat); font.pixelSize: 12 }
-                QQC.Label { text: Qt.formatTime(chart.stamp, "hh:mm"); font.pixelSize: 14; font.bold: true }
-            }
-            Repeater {
-                model: chart.parts
-                ColumnLayout {
-                    id: cell
-                    required property int index
-                    required property string modelData
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    spacing: 2
-                    QQC.Label {
-                        Layout.fillWidth: true
-                        text: cell.modelData
-                        font.pixelSize: 12
-                        horizontalAlignment: Text.AlignHCenter
-                        Marker {
-                            slot: cell.index
-                            x: (parent.width - parent.contentWidth) / 2 - 12
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                    }
-                    QQC.Label {
-                        objectName: "historyLevel" + cell.index
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        text: chart.reading(cell.index)
-                        font.pixelSize: 16
-                        font.bold: true
                     }
                 }
             }

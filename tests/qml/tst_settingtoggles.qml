@@ -598,6 +598,17 @@ TestCase {
         if (data.mouse) mouseRelease(button)
         else keyRelease(Qt.Key_Space)
         compare(commands.length, 0)
+        if (data.tag === "clearHistory") {
+            const dialog = findChild(panel, "confirmHistory")
+            verify(!dialog.visible)
+            mouseClick(button)
+            tryCompare(dialog, "opened", true)
+            compare(commands.length, 0)
+            mouseClick(findChild(dialog, "eraseHistory"))
+            tryCompare(dialog, "visible", false)
+            compare(commands, [["demo-0", "clearHistory", "1"]])
+            return
+        }
         mouseClick(button)
         compare(commands.length, 1)
     }

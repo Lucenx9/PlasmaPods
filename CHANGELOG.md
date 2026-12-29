@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Battery history shows time left in hours and minutes below the chart and asks before deleting saved readings for a pair ([#524](https://github.com/Lucenx9/PlasmaPods/pull/524)).
 - Set up or turn off the HD microphone directly in **Audio and playback**. Its status now appears beside the control, separate from the microphone side menu ([#516](https://github.com/Lucenx9/PlasmaPods/pull/516)).
 - When disconnected, click a pair’s name to connect and use its three-dot menu to disable proximity or forget the pair ([#498](https://github.com/Lucenx9/PlasmaPods/pull/498)).
 - First HD setup suggests keeping the microphone on for 60 seconds between recordings and while playback continues. Default input and Superwhisper dictation are under **Advanced options** ([#482](https://github.com/Lucenx9/PlasmaPods/pull/482)).

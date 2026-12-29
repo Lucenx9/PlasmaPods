@@ -43,13 +43,17 @@ The service [tracks which components arrived](../src/battery.rs#L40-L72) but [om
 
 In **AirPods Settings → Battery history**, turn on **Save battery history** to keep up to 48 snapshots for this pair on this computer. The first snapshot shows the exact levels. From the second snapshot, the [chart](../plasmoid/contents/ui/HistoryChart.qml) shows the earbuds and case together, or a single line for AirPods Max.
 
-Move the pointer over the chart or use the arrow keys to inspect a snapshot. Click or tap to keep it selected. Select it again or press **End** to return to the newest snapshot. Consumption and estimated time left always refer to the current Session.
+Move the pointer over the chart or use the arrow keys to inspect a snapshot. The date, time and battery levels above the chart follow the selection. Click or tap to keep a snapshot selected. Select it again or press **End** to return to the newest snapshot.
+
+The estimates below the chart always refer to the current Session. **Time left** is an estimate in hours and minutes. **Drain** is the drop in battery percentage points per hour. If only one earbud has an estimate, the other shows **—**.
 
 For each earbud, the estimate needs three fresh readings at distinct times spanning at least 15 minutes and a drop of at least three percentage points. It compares the latest reading with the oldest one in the preceding hour of continuous discharge. Readings less than a minute apart count even when the chart has no separate snapshot for them. The service keeps at most one reading per second in memory for this calculation.
 
 A missing level leaves a gap and shows **—**. A measured zero shows **0%**. The chart normally spaces snapshots by elapsed time. If the clock goes backwards or readings are more than 15 minutes apart, the chart breaks the lines there and spaces snapshots evenly in recording order. This display rule uses the same interval as [discharge estimates](../src/battery/discharge.rs). The snapshots contain no connection events.
 
-Compare the simulated readings [before](images/history-before-it.png) and [after](images/history-after-it.png) in the narrow widget.
+**Clear history…** deletes the saved readings for this pair and leaves the recording setting unchanged. Turning off **Save battery history** deletes the readings and stops recording. Both actions ask for confirmation when there is data to delete. If deletion fails, you can retry while recording is off. Starting again also asks before removing any remaining data.
+
+Compare the same simulated readings in the narrow widget in [English before](images/history-layout-before-en.png) and [after](images/history-layout-after-en.png), or [Italian before](images/history-layout-before-it.png) and [after](images/history-layout-after-it.png).
 
 ## Tray tooltip
 

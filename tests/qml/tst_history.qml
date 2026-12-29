@@ -58,6 +58,58 @@ TestCase {
         const chart = open(samples, {language: 2, history: {samples}})
         verify(panel.contentHeight <= panel.height, "The estimate hint hides the chart legend")
         verify(findChild(chart, "historyLevel2").visible)
+        verify(!findChild(panel, "runtime0").visible, "Hide the empty table while estimates are pending")
+    }
+
+    function test_current_estimates_data() {
+        return [
+            {tag: "minutes", minutes: [0, 59], times: ["≈ 0 min", "≈ 59 min"]},
+            {tag: "hours", minutes: [60, 202], times: ["≈ 1 h", "≈ 3 h 22 min"]},
+            {tag: "partial", minutes: [1940, null], times: ["≈ 32 h 20 min", "—"]}
+        ]
+    }
+    function test_current_estimates(data) {
+        const chart = open(samples, {history: {samples, minutes: data.minutes, consumption: [3, 400]}})
+        chart.value = 0
+        const bottom = chart.mapToItem(panel, 0, chart.height).y
+        const clear = findChild(panel, "clearHistory")
+        for (let i = 0; i < 2; ++i) {
+            const runtime = findChild(panel, "runtime" + i)
+            compare(runtime.text.replace(/\s/g, " "), data.times[i])
+            const usage = findChild(panel, "usage" + i)
+            const side = i ? bridge.translate("Right") : bridge.translate("Left")
+            for (const [label, title] of [[runtime, bridge.translate("Time left")], [usage, bridge.translate("Drain")]]) {
+                verify(label.Accessible.name.includes(side))
+                verify(label.Accessible.name.includes(title))
+                verify(label.Accessible.name.includes(label.text))
+            }
+            verify(runtime.mapToItem(panel, 0, 0).y >= bottom)
+            verify(runtime.mapToItem(clear, 0, runtime.height).y <= 0)
+            verify(runtime.mapToItem(panel, runtime.width, 0).x <= panel.width)
+        }
+    }
+
+    function test_large_estimates_fit() {
+        const chart = open(samples, {language: 2})
+        const usage = findChild(panel, "usage0")
+        const labels = usage.parent.children.filter(child => child.font)
+        const sizes = labels.map(label => label.font.pixelSize)
+        try {
+            for (const label of labels) label.font.pixelSize = 27
+            verify(waitForPolish(panel.Window.window))
+            verify(chart.mapToItem(panel, chart.width, 0).x <= panel.width, "Estimates must not widen the chart")
+            verify(!usage.visible)
+            for (let i = 0; i < 2; ++i) {
+                const estimate = findChild(panel, "estimate" + i)
+                verify(estimate.visible && estimate.text.includes(findChild(panel, "usage" + i).text))
+                const duration = findChild(panel, "runtime" + i).text.replace(/\s/g, " ")
+                verify(estimate.text.replace(/\s/g, " ").includes(duration))
+                verify(estimate.mapToItem(panel, estimate.width, 0).x <= panel.width, "Keep the drain rate visible")
+            }
+        } finally {
+            labels.forEach((label, index) => label.font.pixelSize = sizes[index])
+        }
+        tryCompare(usage, "visible", true)
     }
 
     function test_keyboard_and_accessible_actions() {
@@ -66,7 +118,7 @@ TestCase {
         compare(chart.Accessible.name, bridge.translate("Battery history"))
         compare(chart.value, 2)
         compare(findChild(chart, "historyLevel2").text, "0%")
-        findChild(panel, "clearHistory").forceActiveFocus(Qt.TabFocusReason)
+        findChild(panel, "history").forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Tab)
         verify(chart.activeFocus)
         keyClick(Qt.Key_Left)
@@ -88,6 +140,8 @@ TestCase {
         compare(escapes, 0)
         keyClick(Qt.Key_Escape)
         compare(escapes, 1, "Plasma can close the popup")
+        keyClick(Qt.Key_Tab)
+        verify(findChild(panel, "clearHistory").activeFocus)
     }
 
     function test_pointer_inspects_real_time_and_pins() {
@@ -190,9 +244,9 @@ TestCase {
         publish(samples.slice(0, 1))
         compare(chart.Accessible.role, Accessible.StaticText)
         verify(!chart.activeFocus)
-        findChild(panel, "clearHistory").forceActiveFocus(Qt.TabFocusReason)
+        findChild(panel, "history").forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Tab)
-        verify(!chart.activeFocus)
+        verify(findChild(panel, "clearHistory").activeFocus)
         publish(samples)
         verify(chart.activeFocusOnTab)
     }

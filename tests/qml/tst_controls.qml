@@ -187,6 +187,14 @@ TestCase {
             } else if (isToggle(item)) {
                 const checked = item.checked
                 item.Accessible.toggleAction()
+                if (item.objectName === "history" && checked) {
+                    compare(item.checked, true)
+                    compare(commands, [])
+                    const dialog = findChild(panel, "confirmHistory")
+                    tryCompare(dialog, "opened", true)
+                    findChild(dialog, "eraseHistory").accessiblePressAction()
+                    tryCompare(dialog, "visible", false)
+                }
                 compare(item.checked, item.Accessible.role === Accessible.RadioButton || !checked, name)
                 compare(commands.length, sent, name)
             } else if (item.Accessible.role === Accessible.ButtonMenu) {
