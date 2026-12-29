@@ -3,6 +3,10 @@ mod mpris;
 use anyhow::Result;
 use plasmapods::audio::{Sink, pause_routed};
 use serde_json::json;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use tokio::time::{Duration, timeout};
 
 fn route() -> (Sink, serde_json::Value) {
@@ -172,7 +176,6 @@ async fn manual_play_then_pause_invalidates_resume() -> Result<()> {
 }
 
 async fn manual_pause(before_confirmation: bool) -> Result<()> {
-    use std::sync::atomic::Ordering;
     let (mut daemon, server, bus, mut calls) = mpris::setup(true).await?;
     let transport = server
         .object_server()
@@ -437,29 +440,61 @@ async fn withdrawn_player_cannot_resume_after_its_status_reply() -> Result<()> {
     Ok(())
 }
 
-struct Slow;
+struct Slow(Arc<AtomicBool>);
 #[zbus::interface(name = "org.mpris.MediaPlayer2")]
 impl Slow {
     #[zbus(property)]
     async fn desktop_entry(&self) -> &str {
+        self.0.store(true, Ordering::Relaxed);
         tokio::time::sleep(Duration::from_millis(600)).await;
         "com.example.Music"
     }
 }
 
-#[tokio::test]
-async fn a_slow_second_instance_does_not_make_a_portal_stream_unique() -> Result<()> {
-    let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
+async fn slow_instance(client: &zbus::Connection) -> Result<Arc<AtomicBool>> {
+    let queried = Arc::new(AtomicBool::new(false));
     client
         .object_server()
-        .at("/org/mpris/MediaPlayer2", Slow)
+        .at("/org/mpris/MediaPlayer2", Slow(queried.clone()))
         .await?;
     client
         .request_name("org.mpris.MediaPlayer2.Example.instance2")
         .await?;
+    Ok(queried)
+}
+
+#[tokio::test]
+async fn stem_press_without_active_inputs_skips_player_discovery() -> Result<()> {
+    let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
+    let queried = slow_instance(&client).await?;
+    let (sink, stream) = route();
+    for inputs in [
+        vec![],
+        vec![
+            json!({"sink":42,"corked":true}),
+            json!({"sink":19,"corked":false}),
+        ],
+        vec![stream, json!({"sink":42})],
+    ] {
+        plasmapods::audio::skip_routed(&client, &sink, &inputs, plasmapods::Press::Double).await?;
+        assert!(
+            !queried.load(Ordering::Relaxed),
+            "queried a player for {inputs:?}"
+        );
+        assert!(calls.try_recv().is_err());
+    }
+    daemon.kill().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_slow_second_instance_does_not_make_a_portal_stream_unique() -> Result<()> {
+    let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
+    let queried = slow_instance(&client).await?;
     let (sink, stream) = route();
     let pause = pause_routed(&client, &sink, std::slice::from_ref(&stream));
     let ticket = timeout(Duration::from_secs(2), pause).await??;
+    assert!(queried.load(Ordering::Relaxed));
     assert!(ticket.is_none(), "multiple instances could own this stream");
     assert!(calls.try_recv().is_err());
     daemon.kill().await?;
