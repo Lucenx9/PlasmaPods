@@ -1,4 +1,4 @@
-use super::{Channel, Service, read, send};
+use super::{Channel, Service, Unsupported, read, send};
 use anyhow::{Context, Result, bail, ensure};
 use zeroize::Zeroizing;
 
@@ -93,7 +93,10 @@ impl Discovery {
                 from = handle + 1;
             }
         }
-        ensure!(table.iter().all(|c| c.value != 0), "No dictation service");
+        ensure!(
+            table.iter().all(|c| c.value != 0),
+            Unsupported("No dictation service")
+        );
         Ok(table)
     }
 
@@ -103,8 +106,13 @@ impl Discovery {
         while last < entry.end {
             let [lo, hi] = (last + 1).to_le_bytes();
             let reply = self.request(&[4, lo, hi, a, b]).await?;
+            // ATT §3.4.3.1 requires the starting handle. We have observed
+            // a later handle only for Read By Type, not Find Information.
+            if reply.as_slice() == [1, 4, lo, hi, 10] {
+                break;
+            }
             let [5, kind @ (1 | 2), data @ ..] = reply.as_slice() else {
-                bail!("Missing notification descriptor")
+                bail!("Invalid descriptor list")
             };
             for row in rows(data, if *kind == 1 { 4 } else { 18 })? {
                 let handle = number(row);
@@ -118,7 +126,7 @@ impl Discovery {
                 last = handle;
             }
         }
-        bail!("Missing notification descriptor")
+        bail!(Unsupported("Missing notification descriptor"))
     }
 }
 
@@ -166,7 +174,10 @@ pub(super) async fn discover(socket: Channel) -> Result<Service> {
     let handles = table.map(|c| c.value);
     let [lo, hi] = handles[0].to_le_bytes();
     let codecs = search.request(&[10, lo, hi]).await?;
-    ensure!(offers_opus(&codecs) == Some(true), "No dictation Opus");
+    ensure!(
+        offers_opus(&codecs).context("Invalid dictation codecs")?,
+        Unsupported("No dictation Opus")
+    );
     subscribe(search.socket, subscriptions, handles).await
 }
 

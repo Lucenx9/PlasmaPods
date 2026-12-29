@@ -1,5 +1,5 @@
 //! Reblock 20 ms of mono wideband Opus into the same 7.5 ms blocks as AAC.
-use crate::microphone::doap::{Notification, Preparation, Service};
+use crate::microphone::doap::{Notification, Preparation, Service, Unsupported};
 use anyhow::{Context, ensure};
 use opus_decoder::OpusDecoder;
 use zeroize::Zeroizing;
@@ -10,6 +10,9 @@ use super::{
     request_stream, timeout,
 };
 
+// Only a new reader can retry. A rapid reopen should get AAC immediately.
+const RETRY_DELAY: Duration = Duration::from_secs(3);
+
 pub(super) async fn try_record(
     output: &mut impl PcmWriter,
     events: &Events,
@@ -19,6 +22,9 @@ pub(super) async fn try_record(
     let Some((pair, instance)) = &capture.dictation else {
         return Ok(());
     };
+    if tokio::time::Instant::now() < capture.dictation_retry_at {
+        return Ok(());
+    }
     let prepare = async {
         if !audio::dictation_recorder(instance).await {
             return Ok(None);
@@ -43,16 +49,22 @@ async fn handle_service(
 ) -> Result<()> {
     let heard = match service {
         Ok(None) => return Ok(()),
-        Ok(Some(service)) => record(output, idle, capture, service).await?,
-        Err(_) => {
+        Ok(Some(service)) => {
+            // Entering dictation stops standby. AAC needs a fresh start.
+            capture.reused = false;
+            record(output, idle, capture, service).await?
+        }
+        Err(error) => {
             eprintln!("HD microphone: dictation service unavailable, using regular HD");
+            if error.is::<Unsupported>() && !capture.removed() {
+                capture.dictation = None;
+                return Ok(());
+            }
             false
         }
     };
-    // Cache a failed discovery or start, never an interruption after audio.
-    // The current reader continues with AAC in either case.
     if !heard && !capture.removed() {
-        capture.dictation = None;
+        capture.dictation_retry_at = tokio::time::Instant::now() + RETRY_DELAY;
     }
     Ok(())
 }

@@ -99,13 +99,16 @@ async fn dictation_discovers_the_current_handles_before_writing() -> Result<()> 
     Ok(())
 }
 
-async fn expect_discovery_to_stop(
+async fn discovery_error(
     task: tokio::task::JoinHandle<Result<Service>>,
     peer: &Channel,
-) -> Result<()> {
-    assert!(timeout(Duration::from_secs(1), task).await??.is_err());
+) -> Result<anyhow::Error> {
+    let error = timeout(Duration::from_secs(1), task)
+        .await??
+        .err()
+        .context("Discovery unexpectedly succeeded")?;
     assert!(peer.try_recv(&mut [0; 16]).is_err());
-    Ok(())
+    Ok(error)
 }
 
 #[tokio::test]
@@ -120,7 +123,7 @@ async fn dictation_rejects_unrelated_or_malformed_end_markers() -> Result<()> {
         let task = tokio::spawn(discover(client));
         declarations(&peer).await;
         peer.send(reply).await?;
-        expect_discovery_to_stop(task, &peer).await?;
+        assert!(!discovery_error(task, &peer).await?.is::<Unsupported>());
     }
     Ok(())
 }
@@ -135,7 +138,29 @@ async fn dictation_rejects_an_incomplete_table_before_looking_up_descriptors() -
     peer.send(&start_only).await?;
     expect(&peer, &[8, 21, 1, 255, 255, 3, 40]).await;
     peer.send(&[1, 8, 0, 2, 10]).await?;
-    expect_discovery_to_stop(task, &peer).await
+    assert!(discovery_error(task, &peer).await?.is::<Unsupported>());
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_distinguishes_a_missing_descriptor_from_a_failed_read() -> Result<()> {
+    for (reply, missing) in [
+        ([1, 4, 28, 1, 10], true), // Attribute Not Found
+        ([5, 1, 28, 1, 1], false), // truncated list
+        ([1, 4, 28, 1, 1], false), // Invalid Handle
+    ] {
+        let (client, peer) = Channel::pair()?;
+        let task = tokio::spawn(discover(client));
+        declarations(&peer).await;
+        peer.send(&[1, 8, 36, 1, 10]).await?;
+        expect(&peer, &[4, 28, 1, 28, 1]).await;
+        peer.send(&reply).await?;
+        assert_eq!(
+            discovery_error(task, &peer).await?.is::<Unsupported>(),
+            missing
+        );
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -143,7 +168,20 @@ async fn dictation_declines_other_codecs_without_any_write() -> Result<()> {
     let (client, peer) = Channel::pair()?;
     let task = tokio::spawn(discover(client));
     table(&peer, 9).await;
-    expect_discovery_to_stop(task, &peer).await
+    assert!(discovery_error(task, &peer).await?.is::<Unsupported>());
+    Ok(())
+}
+
+#[tokio::test]
+async fn dictation_does_not_rule_out_opus_after_a_failed_or_truncated_read() -> Result<()> {
+    for reply in [&[1, 10, 21, 1, 1][..], &[11, 1, 1, 0, 2, 7]] {
+        let (client, peer) = Channel::pair()?;
+        let task = tokio::spawn(discover(client));
+        until_codec_read(&peer, 0x0124).await;
+        peer.send(reply).await?;
+        assert!(!discovery_error(task, &peer).await?.is::<Unsupported>());
+    }
+    Ok(())
 }
 
 use crate::microphone::{
