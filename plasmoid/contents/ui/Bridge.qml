@@ -155,15 +155,39 @@ QtObject {
         }
         return latest
     }
-    readonly property string currentPairName: {
-        const index = state.pairs?.findIndex(pair => pair.id === current) ?? -1
-        const label = pairName(index, state.name)
-        // A device report can match another pair's Bluetooth alias or numbered picker label.
-        if (index >= 0 && state.name !== state.pairs[index].name &&
-                state.pairs.some((pair, i) => i !== index && pairName(i) === label))
-            return pairName(index)
-        return label
+    // Publish the current name and picker labels together, even across a pair switch.
+    readonly property var pairNames: {
+        const pairs = state.pairs ?? []
+        const labels = []
+        const counts = Object.create(null)
+        for (let i = 0; i < pairs.length; ++i) {
+            const name = pairs[i].name
+            labels.push(name)
+            counts[name] = (counts[name] ?? 0) + 1
+        }
+        const currentId = state.current ?? ""
+        const index = pairs.findIndex(pair => pair.id === currentId)
+        let reported = state.name ?? labels[index] ?? ""
+        for (let i = 0; i < labels.length; ++i) {
+            const name = labels[i]
+            if (counts[name] === 1) continue
+            // Keep literal aliases like "Buds (1)" distinct from picker numbers.
+            let position = String(i + 1)
+            while (counts[name + " (" + position + ")"])
+                position = "#" + position
+            const suffix = " (" + position + ")"
+            labels[i] += suffix
+            if (i === index) reported += suffix
+        }
+        // A report can match another pair's Bluetooth alias or numbered picker label.
+        if (index >= 0 && reported !== labels[index] && labels.includes(reported))
+            reported = labels[index]
+        return {labels, current: reported}
     }
+    function pairName(index) {
+        return pairNames.labels[index] ?? ""
+    }
+    readonly property string currentPairName: pairNames.current
     readonly property string tooltipTitle: captureStatus || nearbyTooltip?.name ||
         (state.name ? currentPairName : "PlasmaPods")
     readonly property string batteryTooltip: {
@@ -187,17 +211,6 @@ QtObject {
                 device.charging?.[slot] ? translate("Charging") : ""
             return name + " " + level + "%" + (status ? " · " + status : "")
         }).join("\n")
-    }
-    function pairName(index, reportedName) {
-        const pair = state.pairs?.[index]
-        if (!pair) return reportedName ?? ""
-        const duplicate = state.pairs.some((other, i) => i !== index && other.name === pair.name)
-        if (!duplicate) return reportedName ?? pair.name
-        // Keep literal aliases like "Buds (1)" distinct from picker numbers.
-        let position = String(index + 1)
-        while (state.pairs.some(other => other.name === pair.name + " (" + position + ")"))
-            position = "#" + position
-        return (reportedName ?? pair.name) + " (" + position + ")"
     }
     function supports(key) {
         return state.device?.model?.controls?.includes(key) ?? false

@@ -44,6 +44,45 @@ TestCase {
         compare(bridge.batteryTooltip, "Open PlasmaPods")
     }
 
+    function test_pair_labels_scale_with_the_list() {
+        // Count alias reads so this guards the work per refresh on any CPU.
+        let reads = 0
+        const pairs = []
+        for (let i = 0; i < 600; ++i) {
+            const alias = "Buds " + i
+            pairs.push({id:String(i), get name() { ++reads; return alias }})
+        }
+        bridge.state = {status:"ready", current:"0", name:"Pods", pairs}
+        compare(bridge.tooltipTitle, "Pods")
+        for (let i = 0; i < pairs.length; ++i)
+            compare(bridge.pairName(i), "Buds " + i)
+        verify(reads < 10 * pairs.length, reads + " alias reads")
+    }
+
+    SignalSpy { id: nameChanges; target: bridge; signalName: "currentPairNameChanged" }
+
+    function test_aliases_change_across_restart_and_disconnect() {
+        const one = {id:"one", name:"__proto__"}
+        const two = {id:"two", name:"__proto__"}
+        const literal = {id:"three", name:"__proto__ (1)"}
+        const ready = {status:"ready", current:"one", name:"Buds", revision:8, pairs:[one, two, literal]}
+        bridge.state = ready
+        compare(bridge.tooltipTitle, "Buds (#1)")
+        compare(bridge.pairName(2), "__proto__ (1)")
+        const renamed = [one, two, {id:"three", name:"Buds (1)"}]
+        bridge.state = Object.assign({}, ready, {revision:1, pairs:renamed})
+        compare(bridge.tooltipTitle, "__proto__ (1)")
+        nameChanges.clear()
+        bridge.state = {status:"ready", revision:2, current:"two", name:"Work", pairs:[one, {id:"two", name:"Work"}]}
+        compare(bridge.currentPairName, "Work")
+        compare(nameChanges.count, 1)
+        bridge.state = {status:"offline", pairs:[two, one], nearby:{one:{seenAt:1, levels:[]}}}
+        compare(bridge.tooltipTitle, "__proto__ (2)")
+        bridge.state = {}
+        compare(bridge.pairName(0), "")
+        compare(bridge.currentPairName, "")
+    }
+
     function test_reconnect_keeps_the_numbered_pair_and_only_live_levels() {
         const pairs = [{id:"one", name:"Buds"}, {id:"two", name:"Buds"}]
         const nearby = {two:{seenAt:Date.now(), levels:[47,90,68]}}
