@@ -293,6 +293,21 @@ mod tests {
     }
 
     #[test]
+    fn lost_packet_keeps_its_time_after_the_opening_burst() {
+        // Three packets arrive together after a stall. Playback resumes,
+        // then the next packet goes missing.
+        let mut packets = arrivals(&[], 180..300);
+        for (at, packet) in &mut packets[9..] {
+            *at = 300 + u64::from(*packet - 8) * 30;
+        }
+        // Sound 41 begins packet 10.
+        let next = |packets: &[_]| play(packets, true).iter().position(|&sound| sound == 41);
+        let expected = next(&packets).unwrap();
+        packets.remove(9);
+        assert_eq!(next(&packets), Some(expected));
+    }
+
+    #[test]
     fn repeats_never_replace_voice_that_arrived() {
         let check = |arrivals: &[(u64, u32)]| {
             let heard = play(arrivals, true);
