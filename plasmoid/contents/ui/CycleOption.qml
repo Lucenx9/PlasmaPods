@@ -15,6 +15,7 @@ QQC.CheckBox {
     spacing: 8
     implicitHeight: Math.max(32, Math.max(implicitIndicatorHeight, implicitContentHeight) + topPadding + bottomPadding)
     background: ControlSurface {
+        id: surface
         control: option
         down: option.down
         flat: true
@@ -25,7 +26,7 @@ QQC.CheckBox {
         x: option.mirrored ? option.width - width - option.rightPadding : option.leftPadding
         y: Math.round((option.height - height) / 2)
         radius: 5
-        color: option.checked ? K.Theme.highlightColor : K.Theme.backgroundColor
+        color: option.checked ? surface.accent : K.Theme.backgroundColor
         border.width: option.checked ? 0 : 1
         border.color: Qt.alpha(K.Theme.textColor, option.hovered ? 0.8 : 0.55)
         SymbolIcon {
