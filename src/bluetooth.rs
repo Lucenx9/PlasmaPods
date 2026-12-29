@@ -171,8 +171,22 @@ async fn discover(session: &Session) -> Result<(Option<Vec<Pair>>, Changes)> {
     let mut pairs = Vec::new();
     let mut addresses = adapter.device_addresses().await?;
     addresses.sort();
-    for address in addresses {
-        match observe_pair(adapter.device(address)?, &mut changes).await {
+    // Bound outstanding BlueZ requests and yield pairs in address order even
+    // when later devices reply first. Each read owns its subscriptions until then.
+    let mut reads = futures_util::stream::iter(addresses)
+        .map(|address| {
+            let device = adapter.device(address);
+            async move {
+                let mut events = Changes::new();
+                let pair = observe_pair(device?, &mut events).await;
+                Ok::<_, bluer::Error>((pair, events))
+            }
+        })
+        .buffered(32);
+    while let Some(read) = reads.next().await {
+        let (pair, events) = read?;
+        changes.extend(events);
+        match pair {
             Ok(Some(pair)) => pairs.push(pair),
             Ok(None) => {}
             Err(e) if matches!(e.kind, ErrorKind::NotFound | ErrorKind::DoesNotExist) => {}

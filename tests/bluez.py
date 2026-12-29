@@ -124,6 +124,36 @@ def verify_power_cycle(root, radio):
     expect("offline")
 
 
+def verify_overlapping_reads(bus, radio, uuids):
+    radio.change(Powered=False)
+    expect("radio")
+    pending = []
+
+    class Nearby(Node):
+        @dbus.service.method(props, in_signature="ss", out_signature="v", async_callbacks=("reply", "error"))
+        def Get(self, interface, name, reply, error):
+            value = super().Get(interface, name)
+            if name != "Paired":
+                return reply(value)
+            if len(pending) < 32:
+                # A serial scan cannot fill the window. Reply in reverse order.
+                pending.append(reply)
+                if len(pending) == 32:
+                    for send in reversed(pending):
+                        send(False)
+                return
+            if self is nearby[-1] and not value:
+                # This device had to wait for a slot. Its first read races pairing.
+                self.change(Paired=True)
+            reply(value)
+
+    nearby = [Nearby(bus, f"/org/bluez/hci0/dev_02_00_00_00_00_{i:02X}", device,
+                     Paired=False, Connected=False, Alias=f"Nearby {i}", UUIDs=uuids) for i in range(33)]
+    radio.change(Powered=True)
+    snapshot = expect("multiple")
+    assert snapshot["pairs"][1]["name"] == "Nearby 32"
+
+
 def verify_retry(bus, command):
     # Make activation possible only now. An in-flight query during daemon
     # replacement must not race the mock owner or satisfy the Retry test.
@@ -205,6 +235,8 @@ def run(startup, vanish):
                 replacement.request_name("org.bluez")
                 expect("offline")
                 verify_power_cycle(root, radio)
+                if not vanish:
+                    verify_overlapping_reads(replacement, radio, buds[1].values["UUIDs"])
                 assert len(owners) == 1, owners
                 replacement.release_name("org.bluez")
                 expect("radio")
