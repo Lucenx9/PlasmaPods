@@ -12,7 +12,8 @@ ColumnLayout {
     // Older services omit the flag and decide through hdMic alone.
     // A pair is not identified until its model arrives.
     readonly property bool recording: !!api.state.device?.model && api.state.device.model.recording !== false
-    readonly property string phase: api.state.hdMic ?? ""
+    readonly property bool trial: api.ready && api.state.device?.model?.recording === false && !!api.state.hdMicTrial
+    readonly property string phase: api.state.hdMic ?? (trial ? "off" : "")
     // A null phase means stereo is unavailable. Older services may omit HD altogether.
     readonly property bool showHD: phase !== "" || (recording && api.ready && api.state.hdMic === null)
     readonly property bool noAudio: phase === "failed" && api.state.hdMicError === "noAudio"
@@ -32,7 +33,7 @@ ColumnLayout {
     readonly property bool singleCall: api.revision === 0 && rememberedHD === undefined
     // Keep an existing opt-out. Services without revisions lack the
     // WirePlumber version check, so leave switching to the system there.
-    readonly property bool keepStereo: api.revision > 0 && rememberedHD !== "plain"
+    readonly property bool keepStereo: !trial && api.revision > 0 && rememberedHD !== "plain"
     // A reply to Forget can arrive after the user edits the open chooser.
     property var rememberChoice: null
     // Like picking an input on a Mac, enabling HD holds for later connections.
@@ -46,9 +47,20 @@ ColumnLayout {
     readonly property bool offerStandby: keepStereo && !rememberedHD
         && api.state.hdMicOfferStandby === true && api.state.hdMicKeepOn === false
     property bool standbyChoice: true
+    property bool tryDictation: false
+    readonly property bool trialPending: trialRequest.draft !== undefined
+    ChoiceDraft {
+        id: trialRequest
+        api: mic.api
+        setting: "tryHD"
+        session: mic.trial ? mic.api.pickerSession : -1
+        // Wait can skip an entire attempt and report the same failure again.
+        onWaitingChanged: if (!waiting) mic.choosing = false
+    }
     property bool advanced: false
     onChoosingChanged: {
         rememberChoice = null
+        tryDictation = false
         // Reopening before Wait catches up must keep the submitted choice.
         standbyChoice = keepOn.pending ? keepOn.enabledValue : true
         advanced = false
@@ -92,6 +104,7 @@ ColumnLayout {
     }
     visible: sides || showHD || !!rememberedHD
     onPhaseChanged: choosing = false
+    onTrialChanged: choosing = false
     onRecordingChanged: if (!recording) choosing = false
     Layout.fillWidth: true
     spacing: K.Units.smallSpacing
@@ -209,7 +222,8 @@ ColumnLayout {
                 opacity: mic.api.capturing ? 1 : 0.8
                 text: {
                     if (mic.api.capturing) return mic.api.captureStatus
-                    if (mic.phase === "opening") return mic.api.translate("Preparing the microphone…")
+                    if (mic.phase === "opening" || (mic.trialPending && !mic.enabledHD))
+                        return mic.api.translate("Preparing the microphone…")
                     return mic.api.translate(mic.enabledHD ? "Input ready" : "Experimental")
                 }
             }
@@ -220,16 +234,18 @@ ColumnLayout {
             Layout.columnSpan: hdHeader.columns === 2 ? 2 : 1
             Layout.fillWidth: hdHeader.columns === 2
             Layout.preferredWidth: Math.max(120, implicitWidth)
-            enabled: visible && mic.phase !== "" && (mic.recording || mic.enabledHD)
+            enabled: visible && mic.phase !== "" && (mic.enabledHD || mic.recording || (mic.trial && !mic.trialPending))
             // Earlier demos only accept the single-call command.
-            readonly property bool demoCall: mic.api.state.demo === true && mic.api.state.hdMicOfferStandby === undefined
+            readonly property bool demoCall: !mic.trial && mic.api.state.demo === true && mic.api.state.hdMicOfferStandby === undefined
             title: mic.api.translate(mic.enabledHD ? "Turn off HD" : mic.choosing ? "Cancel"
-                : demoCall ? "Enable HD" : mic.noAudio ? "Retry HD…" : "Set up…")
+                : demoCall ? "Enable HD" : mic.noAudio ? "Retry HD…" : mic.trial ? "Try HD…" : "Set up…")
             target: title
             Accessible.name: hdTitle.text + " · " + title
             Accessible.description: status.text + (hint.visible ? ". " + hint.text : "")
+                + (result.visible ? ". " + result.text : "")
             onClicked: {
-                if (mic.enabledHD || demoCall) mic.api.send("hdMic", Number(!mic.enabledHD))
+                if (mic.enabledHD) mic.api.stopMicrophone()
+                else if (demoCall) mic.api.send("hdMic", 1)
                 else mic.choosing = !mic.choosing
             }
         }
@@ -245,17 +261,31 @@ ColumnLayout {
             : K.Theme.textColor
         text: {
             switch (mic.phase) {
+            case "off": return mic.trial && !result.visible ? mic.api.translate("HD compatibility is unknown for these AirPods.") : ""
             case "": return mic.showHD ? mic.api.translate("HD needs stereo (A2DP). Close apps using the Bluetooth microphone, then try again.") : ""
             case "unmanaged": return mic.api.translate("Select PlasmaPods HD in your app. Automatic headset switching is managed by the system.")
             case "ready": return mic.api.translate("Select PlasmaPods HD as the input in your app.")
             case "failed":
                 if (mic.noAudio)
                     return mic.api.translate("HD timed out waiting for audio. Retry HD or select the standard Bluetooth microphone in your app.")
-                if (mic.api.state.hdMicKeepOn === undefined && mic.api.state.hdMicDefault === undefined)
+                if (!mic.trial && mic.api.state.hdMicKeepOn === undefined && mic.api.state.hdMicDefault === undefined)
                     return mic.api.translate("HD unavailable. Check PipeWire. Older services may also need FFmpeg.")
                 return mic.api.translate("HD unavailable. Check PipeWire.")
             default: return ""
             }
+        }
+    }
+    QQC.Label {
+        id: result
+        objectName: "trialResult"
+        Layout.fillWidth: true
+        visible: text.length > 0 && !mic.choosing
+        wrapMode: Text.Wrap
+        text: {
+            if (!mic.trial) return ""
+            const audio = mic.api.state.hdMicTrial
+            return [audio.aac ? mic.api.translate("HD audio received (AAC).") : "",
+                    audio.opus ? mic.api.translate("Dictation audio received (Opus).") : ""].filter(Boolean).join(" ")
         }
     }
     QQC.Label {
@@ -278,7 +308,7 @@ ColumnLayout {
         id: keepOn
         api: mic.api
         setting: "hdMicKeepOn"
-        available: mic.phase !== "" && mic.api.state.hdMicKeepOn !== undefined
+        available: !mic.trial && mic.phase !== "" && mic.api.state.hdMicKeepOn !== undefined
         visible: available && (mic.enabledHD || mic.api.state.hdMicKeepOn === true)
         symbol: "chronometer"
         text: mic.api.translate("Keep HD on between recordings")
@@ -307,14 +337,16 @@ ColumnLayout {
             id: availability
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: mic.singleCall
+            text: mic.trial
+                ? mic.api.translate("Apps can record from this input until you turn HD off or disconnect. This trial won’t start automatically.")
+                : mic.singleCall
                 ? mic.api.translate("Apps can record from HD for one call. Enable it again for the next call.")
                 : mic.api.translate("Apps using this input can record even between calls. Turning off HD removes the input and stops automatic activation.")
         }
         Toggle {
             objectName: "rememberHD"
             api: mic.api
-            visible: !mic.singleCall
+            visible: !mic.trial && !mic.singleCall
             enabled: visible && !keepOn.pending
             enabledValue: mic.remember
             text: mic.api.translate("Enable HD on reconnect")
@@ -346,7 +378,7 @@ ColumnLayout {
             id: defaultInput
             api: mic.api
             setting: "hdMicDefault"
-            available: mic.phase !== "" && !mic.enabledHD && mic.api.state.hdMicDefault !== undefined
+            available: !mic.trial && mic.phase !== "" && !mic.enabledHD && mic.api.state.hdMicDefault !== undefined
             visible: available && mic.advanced
             symbol: "audio-input-microphone"
             text: mic.api.translate("Make HD the default input when enabled")
@@ -356,21 +388,35 @@ ColumnLayout {
             id: dictation
             api: mic.api
             setting: "hdMicDictation"
-            available: mic.phase !== "" && !mic.enabledHD && mic.api.state.hdMicDictation !== undefined
+            available: !mic.trial && mic.phase !== "" && !mic.enabledHD && mic.api.state.hdMicDictation !== undefined
             visible: available && mic.advanced
             symbol: "audio-input-microphone"
             text: mic.api.translate("Try dictation for Superwhisper")
             explanation: mic.api.translate("Experimental. Saved immediately for these AirPods. Dictation may include audio from just before recording. Uses regular HD if unavailable.")
         }
+        Toggle {
+            id: trialDictation
+            objectName: "trialDictation"
+            api: mic.api
+            visible: mic.trial
+            enabled: visible && !mic.trialPending
+            enabledValue: mic.tryDictation
+            text: dictation.text
+            symbol: dictation.symbol
+            explanation: mic.api.translate("Dictation may include audio from just before recording. Uses regular HD if unavailable.")
+            onChange: value => mic.tryDictation = value
+        }
         SetupButton {
             id: enableHD
             objectName: "enableHD"
             highlighted: true
-            enabled: !keepOn.pending && !defaultInput.sending && !dictation.sending
-            title: mic.api.translate("Enable HD microphone")
+            enabled: !mic.trialPending && !keepOn.pending && !defaultInput.sending && !dictation.sending
+            title: mic.api.translate(mic.trial ? "Try HD for this connection" : "Enable HD microphone")
             Accessible.description: switching.text + " " + availability.text
-                + (keepOn.enabledValue || (mic.offerStandby && mic.standbyChoice) ? " " + standby.explanation : "")
-            target: String(mic.singleCall) + String(mic.keepStereo) + String(mic.remember) + String(defaultInput.enabledValue) + String(dictation.enabledValue)
+                + (mic.trial ? (mic.tryDictation ? " " + trialDictation.explanation : "")
+                    : keepOn.enabledValue || (mic.offerStandby && mic.standbyChoice) ? " " + standby.explanation : "")
+            target: mic.trial ? "trial" + String(mic.tryDictation)
+                : String(mic.singleCall) + String(mic.keepStereo) + String(mic.remember) + String(defaultInput.enabledValue) + String(dictation.enabledValue)
                 + String(mic.offerStandby) + String(mic.standbyChoice) + String(keepOn.enabledValue)
             icon.name: "audio-input-microphone"
             onClicked: {
@@ -382,6 +428,13 @@ ColumnLayout {
     }
     function start() {
         if (!visible || !choosing || !phase || enabledHD || !enableHD.enabled) return
+        if (trial) {
+            const hdOnly = 1, withDictation = 2
+            trialRequest.select(tryDictation ? withDictation : hdOnly, accepted => {
+                if (accepted && !trialRequest.waiting) mic.choosing = false
+            })
+            return
+        }
         const stereoWithStandby = 4, stereoWithoutStandby = 3
         const mode = offerStandby ? (standbyChoice ? stereoWithStandby : stereoWithoutStandby) : (keepStereo ? 2 : 1)
         const finishStandby = offerStandby ? keepOn.track(standbyChoice) : null

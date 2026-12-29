@@ -167,7 +167,7 @@ impl App<'_> {
             ("hdMicKeepOn", _) => self.keep_microphone_on(req.value),
             ("hdMicDefault", _) => self.default_input(req.value),
             ("hdMicDictation", _) => self.dictation(req.value),
-            ("hdMic" | "hdMicStereo" | "hdMicMute" | "sessionHD" | "rememberHD", _) => {
+            ("hdMic" | "hdMicStereo" | "hdMicMute" | "sessionHD" | "rememberHD" | "tryHD", _) => {
                 self.hd_request(req, link).await
             }
             ("profileApply", _) => {

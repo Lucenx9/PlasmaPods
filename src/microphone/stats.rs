@@ -15,6 +15,8 @@ pub(super) struct Stats {
     pub(super) aac_errors: AtomicU64,
     pub(super) aac_drops: AtomicU64,
     pub(super) opus_frames: AtomicU64,
+    #[serde(skip)]
+    pub(super) opus_decoded: AtomicBool,
     pub(super) opus_missing: AtomicU64,
     pub(super) opus_errors: AtomicU64,
     pub(super) startup_timeouts: AtomicU64,

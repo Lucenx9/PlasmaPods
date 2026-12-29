@@ -142,6 +142,7 @@ impl Speech {
         let mut tick = tokio::time::interval(CADENCE);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut deadline = tokio::time::Instant::now() + Duration::from_millis(500);
+        let mut reported_opus = None;
         loop {
             let first = !self.heard;
             let packet = tokio::time::timeout_at(deadline, service.next());
@@ -165,12 +166,24 @@ impl Speech {
                 Err(_) => break,
             }
             self.play(output, &mut admitted).await?;
-            if first {
-                events.send(Phase::Active).await?;
-            }
+            self.report_activity(events, &mut reported_opus).await?;
         }
         self.finish(output, &mut admitted).await?;
         Ok(false)
+    }
+
+    // A muted or empty opening frame can precede the first decoded audio.
+    async fn report_activity(&self, events: &Events, reported: &mut Option<bool>) -> Result<()> {
+        let decoded = self.voice.stats.opus_decoded.load(Relaxed);
+        match reported.replace(decoded) {
+            None => events.send(Phase::Active).await?,
+            Some(false) if decoded => {
+                // A queued Active already snapshots the latest decoder counters.
+                let _ = events.try_send(Phase::Active);
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     // When the stream ends the app is still reading. Fade out the last voice
@@ -442,6 +455,10 @@ impl Voice {
             decoder.decode(opus, samples, false)? == 320,
             "Unexpected Opus duration"
         );
+        // A TOC byte without a frame produces synthetic silence (RFC 6716 §3.2.1).
+        if opus.len() > 1 {
+            self.stats.opus_decoded.store(true, Relaxed);
+        }
         Ok(())
     }
 

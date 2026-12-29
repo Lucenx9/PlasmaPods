@@ -75,7 +75,7 @@ impl App<'_> {
 
     pub(super) fn keep_microphone_on(&mut self, value: u8) -> Result<()> {
         ensure!(
-            value == 0 || self.state.microphone.offered(),
+            value == 0 || self.state.microphone.offers_setup(),
             "Command unavailable"
         );
         let mut next = self.prefs.clone();
@@ -130,25 +130,35 @@ impl App<'_> {
         Ok(mode)
     }
 
+    // On older models, stopping a trial and forgetting an old choice are separate actions.
+    fn should_forget_hd(&self) -> bool {
+        !self.state.microphone.trial_active()
+            && (self.state.remembered_hd.is_some() || self.hd_opt_out_unsaved())
+    }
+
+    // Always shut down capture, even if saving the opt-out fails.
+    async fn stop_and_forget_hd(&mut self, link: Option<&Link>) -> Result<()> {
+        if self.state.demo {
+            self.state.microphone.set(HdRequest::Off, None).await?;
+        } else {
+            self.state
+                .microphone
+                .stop(link.context("Device unavailable")?)
+                .await;
+        }
+        self.remember_hd(None)
+    }
+
     pub(super) async fn hd_request(&mut self, req: &Request, link: Option<&Link>) -> Result<()> {
+        let connected = link.is_some() || self.state.demo;
         let request = match (req.key.as_str(), req.value) {
-            ("hdMic", 0) if self.state.remembered_hd.is_some() || self.hd_opt_out_unsaved() => {
-                // Always shut down capture, even if saving the opt-out fails.
-                if self.state.demo {
-                    self.state.microphone.set(HdRequest::Off, None).await?;
-                } else {
-                    self.state
-                        .microphone
-                        .stop(link.context("Device unavailable")?)
-                        .await;
-                }
-                return self.remember_hd(None);
-            }
+            ("hdMic", 0) if self.should_forget_hd() => return self.stop_and_forget_hd(link).await,
             ("hdMic", 0) => HdRequest::Off,
+            ("tryHD", value) if connected => self.state.microphone.trial_request(value)?,
             // Older clients only granted permission for one call.
             ("hdMic", 1) => HdRequest::Enable,
             ("hdMicStereo", 1) if link.is_some() => HdRequest::KeepStereo,
-            ("sessionHD" | "rememberHD", value) if link.is_some() || self.state.demo => {
+            ("sessionHD" | "rememberHD", value) if connected => {
                 HdRequest::Session(self.confirm_hd(req.key == "rememberHD", value)?)
             }
             ("hdMicMute", value @ 0..=1) => {
@@ -213,15 +223,17 @@ impl super::State {
         link: &impl crate::microphone::Transport,
         stereo: bool,
     ) -> Result<()> {
-        let eligible = stereo
-            && self.session.status == "ready"
-            && self
-                .session
-                .device
-                .model
-                .is_some_and(|model| model.recording);
+        let model = self
+            .session
+            .device
+            .model
+            .filter(|_| stereo && self.session.status == "ready");
         self.microphone.report_worn(self.session.device.worn);
-        self.microphone.available(link, eligible).await
+        self.microphone.available(link, model.is_some()).await?;
+        if model.is_some_and(|model| !model.recording) {
+            self.microphone.offer_trial();
+        }
+        Ok(())
     }
 
     pub(super) fn wait_for_ear_report(&mut self) {
@@ -318,7 +330,7 @@ impl super::State {
     pub(super) fn due_hd(&mut self, pending: &mut bool) -> Option<Mode> {
         if !self.microphone.can_enable() {
             // A manual start consumes any restore still waiting for an ear report.
-            *pending = !self.microphone.offered();
+            *pending = !self.microphone.offers_setup();
             return None;
         }
         if !*pending {

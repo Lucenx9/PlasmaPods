@@ -320,11 +320,15 @@ impl Capture {
                 NEXT.fetch_add(1, Ordering::Relaxed)
             )
         };
-        let instance = (demand.is_some() && microphone.default_input).then(next_id);
+        // A trial never inherits routing, standby or dictation from saved settings.
+        let trial = microphone.trial.as_ref();
+        let instance =
+            (demand.is_some() && trial.is_none() && microphone.default_input).then(next_id);
+        let allow_dictation = trial.map_or(microphone.dictation, |t| t.dictation);
         let dictation = microphone
             .shutdown_link
             .as_ref()
-            .filter(|_| demand.is_some() && microphone.dictation)
+            .filter(|_| demand.is_some() && allow_dictation)
             .map(|link| (link.device.address(), next_id()));
         Self {
             pair,
@@ -344,7 +348,11 @@ impl Capture {
             retries: RETRIES,
             active: false,
             reused: false,
-            standby: microphone.standby.subscribe(),
+            standby: if trial.is_some() {
+                watch::channel(Standby::default()).1
+            } else {
+                microphone.standby.subscribe()
+            },
             input: None,
         }
     }

@@ -18,7 +18,7 @@ pub struct Model {
     pub controls: &'static [&'static str],
     pub headphones: bool,
     pub design: Design,
-    /// Whether to offer the HD microphone. docs/microphone.md lists the evidence.
+    /// Whether to offer regular HD setup. Older models can only run a manual trial.
     pub recording: bool,
 }
 
