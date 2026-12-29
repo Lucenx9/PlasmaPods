@@ -106,21 +106,53 @@ TestCase {
         tryVerify(() => picker.availableWidth >= needed, 500, "Call action clipped " + needed)
     }
 
+    function test_settings_fit_with_all_sections() {
+        const disconnect = findChild(panel, "disconnectPair")
+        verify(disconnect.visible)
+        // At standard size the last action must fit on opening. Large text may require scrolling.
+        if (panel.K.Theme.defaultFont.pointSize > 10)
+            disconnect.forceActiveFocus(Qt.TabFocusReason)
+        tryVerify(() => {
+            const top = disconnect.mapToItem(panel, 0, 0).y
+            return top >= 0 && top + disconnect.height <= panel.height
+        }, 500, "Disconnect is outside the settings viewport")
+    }
+
     function test_charging_keeps_percentages_aligned() {
         const labels = bridge.state.device.levels.map(n => visibleText(panel, n + "%"))
         verify(labels.every(label => !!label))
-        const edges = labels.map(label => label.mapToItem(panel, label.width, 0).x)
-        verify(Math.max(...edges) - Math.min(...edges) <= 1, "Right edges " + edges)
+        const edges = labels.map(label => label.mapToItem(panel, label.width, 0))
+        // Side-by-side readings share a baseline. Stacked readings share a right edge.
+        const aligned = axis => edges.every(point => Math.abs(point[axis] - edges[0][axis]) <= 1)
+        verify(aligned("y") || (panel.K.Theme.defaultFont.pointSize > 10 && aligned("x")),
+               "Misaligned readings " + edges)
+    }
+
+    function test_charging_headphones_label_fits() {
+        const original = bridge.state
+        try {
+            const device = {headphones: true, levels: [100], charging: [true], settings: {}}
+            bridge.state = Object.assign({}, original, {device, language: 1})
+            verify(waitForPolish(panel.Window.window))
+            compare(visibleText(panel, "Headphones").lineCount, 1)
+        } finally {
+            bridge.state = original
+        }
     }
 
     function test_sections_fit_large_type() {
         const row = findChild(panel, "openDiagnostics")
-        row.font.pixelSize = 22
-        tryVerify(() => {
-            const label = visibleText(row, row.text)
-            return label && !label.truncated && label.paintedWidth <= label.width + 1
-                && label.paintedHeight <= row.height
-        }, 500, "Large labels must fit without eliding section names")
+        const originalSize = row.font.pixelSize
+        try {
+            row.font.pixelSize = 22
+            tryVerify(() => {
+                const label = visibleText(row, row.text)
+                return label && !label.truncated && label.paintedWidth <= label.width + 1
+                    && label.paintedHeight <= row.height
+            }, 500, "Large labels must fit without eliding section names")
+        } finally {
+            row.font.pixelSize = originalSize
+        }
     }
 
     function test_updates_title_fits_beside_microphone() {

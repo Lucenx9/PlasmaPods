@@ -44,7 +44,10 @@ TestCase {
     function test_indicators(data) {
         failOnWarning(/TypeError/)
         const label = findChild(data.view, data.view === nearby ? "bleLevel2" : "reading")
-        const bolt = label.parent.children.find(item => item.Accessible.name === bridge.translate("Charging"))
+        const bolt = data.view === nearby
+            ? label.parent.children.find(item => item.Accessible.name === bridge.translate("Charging"))
+            : findChild(data.view, "chargingBolt")
+        compare(bolt.Accessible.name, bridge.translate("Charging"))
         const status = findChild(data.view, "optimizedStatus")
         function check(device, text, charging, optimized = false) {
             bridge.state = {device}

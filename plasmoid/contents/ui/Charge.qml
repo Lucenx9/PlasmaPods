@@ -17,7 +17,7 @@ ColumnLayout {
     readonly property bool optimized: level !== null && !!device?.optimized?.[slot]
     readonly property color ink: level !== null && level < 20 ? K.Theme.neutralTextColor : K.Theme.positiveTextColor
     readonly property string title: api.headphones ? api.translate("Headphones") : [root.api.translate("Left"), root.api.translate("Right"), root.api.translate("Case")][slot]
-    spacing: 3
+    spacing: compact ? 0 : 3
     Item {
         visible: !root.compact
         Layout.fillHeight: true
@@ -66,45 +66,59 @@ ColumnLayout {
             }
         }
     }
-    RowLayout {
+    GridLayout {
         Layout.alignment: Qt.AlignHCenter
         Layout.fillWidth: root.compact
         Layout.fillHeight: false
-        spacing: 3
-        QQC.Label { id: part; visible: root.compact; Layout.fillWidth: true; text: root.title; wrapMode: Text.Wrap }
+        // Stack the bar under its label only when the batteries are side by side.
+        columns: width < 2 * caption.Layout.preferredWidth ? 1 : 2
+        columnSpacing: 12
+        rowSpacing: 0
         RowLayout {
-            layoutDirection: root.compact ? Qt.RightToLeft : Qt.LeftToRight
+            id: caption
+            visible: root.compact
+            Layout.fillWidth: parent.columns === 1
+            Layout.preferredWidth: Math.max(part.font.pixelSize * 6, Math.ceil(part.implicitWidth) + spacing + bolt.size)
             spacing: 3
+            QQC.Label {
+                id: part
+                Layout.fillWidth: true
+                text: root.title
+                wrapMode: Text.Wrap
+                opacity: 0.85
+            }
+        }
+        RowLayout {
+            id: readout
+            Layout.fillWidth: root.compact
+            spacing: root.compact ? 6 : 3
+            LevelBar {
+                visible: root.compact
+                Layout.fillWidth: true
+                level: root.level
+            }
             // Balance the bolt so the reading stays centered under its ring.
             Item { visible: root.charging && !root.compact; implicitWidth: bolt.implicitWidth }
             QQC.Label {
+                id: percentage
                 objectName: "reading"
+                Layout.minimumWidth: root.compact ? Math.ceil(widest.advanceWidth) : implicitWidth
+                horizontalAlignment: root.compact ? Text.AlignRight : Text.AlignLeft
                 text: root.level === null ? "—" : root.level + "%"
                 font.bold: !root.compact
                 font.pixelSize: root.compact ? part.font.pixelSize : 16
+                TextMetrics { id: widest; font: percentage.font; text: "100%" }
             }
             SymbolIcon {
                 id: bolt
+                objectName: "chargingBolt"
+                parent: root.compact ? caption : readout
                 visible: root.charging
-                symbol: !root.compact ? Qt.resolvedUrl("../images/bolt.svg") :
-                    root.level < 20 ? "battery-low-charging-symbolic" : "battery-good-charging-symbolic"
-                size: 16
+                symbol: Qt.resolvedUrl("../images/bolt.svg")
+                size: root.compact ? 14 : 16
                 color: root.ink
                 Accessible.name: root.api.translate("Charging")
             }
-        }
-    }
-    Rectangle {
-        visible: root.compact
-        Layout.fillWidth: true
-        implicitHeight: 4
-        radius: 2
-        color: Qt.alpha(K.Theme.textColor, 0.13)
-        Rectangle {
-            height: parent.height
-            width: parent.width * (root.level ?? 0) / 100
-            radius: 2
-            color: root.ink
         }
     }
     QQC.Label { visible: !root.compact; text: root.title; Layout.alignment: Qt.AlignHCenter; opacity: 0.82; font.pixelSize: 12 }
@@ -117,6 +131,8 @@ ColumnLayout {
         text: root.optimized ? root.api.translate("Optimized") : ""
         color: BatteryText.readable(root.ink, K.Theme.backgroundColor, K.Theme.textColor)
         font.pixelSize: root.compact ? part.font.pixelSize : 12
+        Layout.fillWidth: root.compact
+        wrapMode: Text.Wrap
         Layout.alignment: root.compact ? Qt.AlignLeft : Qt.AlignHCenter
     }
 }
