@@ -541,6 +541,7 @@ async fn transfer(
         playout.set_mute(capture.mute.changes());
         drain(output, &mut playout, &mut admitted).await?;
         if first {
+            playout.schedule_standby(&mut tick);
             capture.retries = RETRIES;
             events.send(Phase::Active).await?;
             capture.active = true;
