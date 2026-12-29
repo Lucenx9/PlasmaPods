@@ -36,28 +36,31 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 1
         RowLayout {
-            Layout.bottomMargin: 7
             Layout.fillWidth: true
-            spacing: 12
+            Layout.bottomMargin: 2
+            spacing: 8
             Row {
-                spacing: 4
+                spacing: 1
                 Repeater {
                     model: view.api.headphones ? 1 : 2
                     Image {
                         required property int index
                         objectName: "settingsArt" + index
                         source: view.api.earpiece
-                        width: view.api.headphones ? 86 : Math.min(50, Math.floor(view.width / 7))
-                        height: 74
+                        width: view.api.headphones ? 26 : 17
+                        height: 23
+                        sourceSize: Qt.size(width * 2, height * 2)
                         fillMode: Image.PreserveAspectFit
                         mirror: index === 1
                     }
                 }
             }
-            ColumnLayout {
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: 4
+                columns: pair.implicitWidth + modelLabel.implicitWidth + columnSpacing <= width ? 2 : 1
+                rowSpacing: 0
                 QQC.Label {
+                    id: pair
                     Layout.fillWidth: true
                     text: view.api.currentPairName
                     textFormat: Text.PlainText
@@ -66,7 +69,8 @@ ColumnLayout {
                     font.pointSize: K.Theme.defaultFont.pointSize * 1.12
                 }
                 QQC.Label {
-                    Layout.fillWidth: true
+                    id: modelLabel
+                    Layout.fillWidth: parent.columns === 1
                     readonly property var profile: view.api.state.device?.model
                     text: !profile ? view.api.translate("Unknown model") :
                         profile.name === view.api.state.name ? profile.number : profile.name + " · " + profile.number
@@ -74,16 +78,26 @@ ColumnLayout {
                     textFormat: Text.PlainText
                     opacity: 0.8
                 }
-                Repeater {
-                    model: view.api.batteryCount
-                    Charge {
-                        api: view.api
-                        required property int index
-                        slot: index
-                        device: view.api.state.device
-                        compact: true
-                        Layout.fillWidth: true
-                    }
+            }
+        }
+        GridLayout {
+            Layout.fillWidth: true
+            Layout.bottomMargin: 4
+            visible: view.api.batteryCount > 0
+            // Give each reading a full row when larger type would split the labels.
+            columns: width < modelLabel.font.pixelSize * 20 ? 1 : 3
+            columnSpacing: 12
+            Repeater {
+                model: view.api.batteryCount
+                Charge {
+                    api: view.api
+                    required property int index
+                    slot: index
+                    device: view.api.state.device
+                    compact: true
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 96
+                    Layout.alignment: Qt.AlignTop
                 }
             }
         }
