@@ -1,5 +1,13 @@
 use super::{Model, Pair, Result, Startup, app, private_bus, ready_pair, request, shown_error};
 
+fn mode(value: u8) -> [u8; 11] {
+    [4, 0, 4, 0, 9, 0, 0x0d, value, 0, 0, 0]
+}
+
+fn level(value: u8) -> [u8; 11] {
+    [4, 0, 4, 0, 9, 0, 0x2e, value, 0, 0, 0]
+}
+
 #[tokio::test]
 async fn a_matching_profile_clears_the_previous_mode_mismatch() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
@@ -26,7 +34,6 @@ async fn a_matching_profile_clears_the_previous_mode_mismatch() -> Result<()> {
 #[tokio::test]
 async fn profile_apply_replaces_pending_zero_without_saving_over_it() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
-    let level = |value| [4, 0, 4, 0, 9, 0, 0x2e, value, 0, 0, 0];
     for (desired, earlier) in [(49, false), (80, false), (49, true), (80, true)] {
         let mut app = app(&bus);
         let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
@@ -34,9 +41,7 @@ async fn profile_apply_replaces_pending_zero_without_saving_over_it() -> Result<
             .remember_control(pair.preference_key(), "level", 0);
         app.apply_preferences();
         let session = &mut app.state.session;
-        session
-            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
-            .unwrap();
+        session.report(&mode(3)).unwrap();
         session.report(&level(desired)).unwrap();
         app.state.profiles.save(1, session)?;
         session.report(&level(49)).unwrap();
@@ -229,15 +234,19 @@ async fn a_blocked_rule_applies_once_its_mode_is_available() -> Result<()> {
     for manual in [false, true] {
         let (_daemon, bus) = private_bus().await;
         let mut app = app(&bus);
-        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        let model = Model::lookup("A3048").unwrap();
+        ready_pair(&mut app, model);
         app.state.demo = false;
         let session = &mut app.state.session;
-        session.report(&[4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0]);
+        session.report(&mode(2));
+        session.report(&level(80));
         app.state.profiles.save(1, session)?;
         app.state.profiles.bind("1:music")?;
-        session.report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0]);
-        // Music starts between putting in the first and the second AirPod.
-        session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
+
+        // Music starts before the second AirPod is worn and before the first level Reading.
+        ready_pair(&mut app, model);
+        app.state.session.report(&mode(3));
+        app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
         let music = || Some("music".to_owned());
         app.on_application(music(), None, None).await;
         assert_eq!(app.state.session.pending_mode(), None);
@@ -247,14 +256,17 @@ async fn a_blocked_rule_applies_once_its_mode_is_available() -> Result<()> {
             app.link_request(&choice, None, None).await?;
         }
 
+        app.state.session.report(&level(50));
         app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
         app.on_application(music(), None, None).await;
         let expected = (!manual).then_some(2);
         assert_eq!(app.state.session.pending_mode(), expected);
+        assert_eq!(
+            app.state.session.device.pending_edits.control("level"),
+            (!manual).then_some(80)
+        );
         // The rule still applies only once while the same app plays.
-        app.state
-            .session
-            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0]);
+        app.state.session.report(&mode(3));
         app.on_application(music(), None, None).await;
         assert_eq!(app.state.session.pending_mode(), None);
     }
@@ -329,16 +341,12 @@ async fn cancelling_an_app_rule_clears_its_warning() -> Result<()> {
     ] {
         let mut app = app(&bus);
         let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
-        app.state
-            .session
-            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0]);
+        app.state.session.report(&mode(2));
         app.apply(&request("profileSave", 1).0, None, None).await?;
         let (mut rule, _) = request("profileRule", 0);
         rule.text = Some("1:music".into());
         app.apply(&rule, None, None).await?;
-        app.state
-            .session
-            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0]);
+        app.state.session.report(&mode(3));
         app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
         app.on_application(Some("music".into()), None, None).await;
         assert_eq!(shown_error(&mut app), "Could not apply listening profile");
@@ -383,18 +391,14 @@ async fn editing_another_profile_keeps_a_blocked_app_rule() -> Result<()> {
     ] {
         let mut app = app(&bus);
         ready_pair(&mut app, Model::lookup("A3048").unwrap());
-        app.state
-            .session
-            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0]);
+        app.state.session.report(&mode(2));
         for id in [1, 2] {
             app.apply(&request("profileSave", id).0, None, None).await?;
         }
         let (mut rule, _) = request("profileRule", 0);
         rule.text = Some("1:music".into());
         app.apply(&rule, None, None).await?;
-        app.state
-            .session
-            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0]);
+        app.state.session.report(&mode(3));
         app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
         let music = || Some("music".to_owned());
         app.on_application(music(), None, None).await;
@@ -422,7 +426,6 @@ async fn a_blocked_rule_keeps_its_warning_after_a_mode_reading() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     ready_pair(&mut app, Model::lookup("A3048").unwrap());
-    let mode = |value| [4, 0, 4, 0, 9, 0, 0x0d, value, 0, 0, 0];
     app.state.session.report(&mode(2));
     app.apply(&request("profileSave", 1).0, None, None).await?;
     let (mut rule, _) = request("profileRule", 0);
@@ -495,7 +498,6 @@ async fn a_blocked_rule_keeps_its_warning_across_a_control_retry() -> Result<()>
     let mut app = app(&bus);
     let model = Model::lookup("A3048").unwrap();
     let pair = ready_pair(&mut app, model);
-    let mode = |value| [4, 0, 4, 0, 9, 0, 0x0d, value, 0, 0, 0];
     let one_bud = [4, 0, 4, 0, 6, 0, 0, 1];
     app.state.session.report(&mode(2));
     app.apply(&request("profileSave", 1).0, None, None).await?;
@@ -522,16 +524,46 @@ async fn a_blocked_rule_keeps_its_warning_across_a_control_retry() -> Result<()>
 }
 
 #[tokio::test]
+async fn a_failed_rule_does_not_wait_for_a_setting_it_could_not_apply() -> Result<()> {
+    let Some((bus, session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+    let (link, peer) = crate::bluetooth::Link::local(device)?;
+    peer.shutdown(std::net::Shutdown::Both)?;
+    let mut app = app(&bus);
+    let model = Model::lookup("A3048").unwrap();
+    ready_pair(&mut app, model);
+    app.state.demo = false;
+    let session = &mut app.state.session;
+    session.report(&mode(2));
+    session.report(&level(80));
+    app.state.profiles.save(1, session)?;
+    app.state.profiles.bind("1:music")?;
+
+    // In the next session only the mode has a Reading when the write fails.
+    ready_pair(&mut app, model);
+    app.state.session.report(&mode(3));
+    app.on_application(Some("music".into()), Some(&link), None)
+        .await;
+    assert_eq!(shown_error(&mut app), "Could not apply listening profile");
+
+    app.state.session.report(&mode(2));
+    app.update_readings(&mode(2));
+    assert_eq!(shown_error(&mut app), "");
+    assert!(app.state.profiles.get(1)?.covers("level"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_failed_rule_warns_after_retry_until_matched_or_cancelled() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let model = Model::lookup("A3048").unwrap();
-    let mode = |value| [4, 0, 4, 0, 9, 0, 0x0d, value, 0, 0, 0];
     for cancelled in [false, true] {
         let mut app = app(&bus);
         ready_pair(&mut app, model);
         app.state.demo = false;
         app.state.session.report(&mode(2));
-        let level = |value| [4, 0, 4, 0, 9, 0, 0x2e, value, 0, 0, 0];
         app.state.session.report(&level(80));
         app.state.profiles.save(1, &app.state.session)?;
         app.state.profiles.bind("1:music")?;
