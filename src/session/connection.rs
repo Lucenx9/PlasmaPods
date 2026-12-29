@@ -409,20 +409,26 @@ impl App<'_> {
         opening: impl Future<Output = Result<Link>>,
         disconnected: impl Future<Output = ()>,
     ) -> Result<Option<Link>> {
-        let opening = timeout(Duration::from_secs(22), opening);
-        tokio::pin!(opening, disconnected);
+        // Keep serving requests through the disconnect grace without restarting either timer.
+        let attempt = async {
+            tokio::pin!(disconnected);
+            let result = tokio::select! {
+                _ = &mut disconnected => return Ok(None),
+                result = timeout(Duration::from_secs(22), opening) => result?,
+            };
+            match result {
+                Ok(link) => Ok(Some(link)),
+                Err(error) => {
+                    bluetooth::finish_after_read_error(error, disconnected).await?;
+                    Ok(None)
+                }
+            }
+        };
+        tokio::pin!(attempt);
         loop {
             tokio::select! {
-                _ = &mut disconnected => return Ok(None),
-                result = &mut opening => {
-                    match result? {
-                        Ok(link) => return Ok(Some(link)),
-                        Err(error) => {
-                            bluetooth::finish_after_read_error(error, disconnected).await?;
-                            return Ok(None);
-                        }
-                    }
-                }
+                biased;
+                result = &mut attempt => return result,
                 Some(req) = self.rx.recv() => {
                     if self.opening_request(req).await? {
                         return Ok(None);
