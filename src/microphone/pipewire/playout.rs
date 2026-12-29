@@ -179,6 +179,8 @@ impl Playout {
         // could only bring back voice from before the mute.
         self.join_next |= tag.kind == Block::Damaged && !quiet;
         let pcm = if quiet { &[0; BLOCK] } else { pcm };
+        // A replacement can be the first block after the opening burst.
+        self.expire_burst(now);
         match tag.kind {
             Block::Repeat => self.push_repeat(pcm, waiting, now),
             // Preserve a damaged block's timing unless the app already heard
@@ -188,9 +190,24 @@ impl Playout {
         }
     }
 
+    fn expire_burst(&mut self, now: Instant) {
+        if !self.playing || self.resume_left.is_none() {
+            return;
+        }
+        // A pause of one block ends the burst. Bound it to one packet
+        // period even if blocks keep arriving back to back.
+        if now - self.last >= CADENCE || self.first.is_some_and(|t| now - t >= CADENCE * 4) {
+            self.resume_left = None;
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn push(&mut self, pcm: &[u8; BLOCK], waiting: u64, now: Instant) {
-        self.enqueue((pcm, Block::Decoded), waiting, now);
+        let tag = Tag {
+            kind: Block::Decoded,
+            mute: self.mute,
+        };
+        self.push_decoded((pcm, tag), waiting, now);
     }
 
     fn enqueue(&mut self, (pcm, kind): (&[u8], Block), waiting: u64, now: Instant) -> bool {
@@ -200,11 +217,6 @@ impl Playout {
                 interval.as_secs_f64() / CADENCE.as_secs_f64(),
                 self.dictation,
             );
-            // A pause of one block ends the decoder burst. Bound it to
-            // one packet period even if blocks keep arriving back to back.
-            if interval >= CADENCE || self.first.is_some_and(|t| now - t >= CADENCE * 4) {
-                self.resume_left = None;
-            }
         }
         self.last = now;
         self.silent_bytes = 0;
@@ -932,6 +944,33 @@ mod tests {
         // A mute that came and went before the next block still ends what waits.
         audio.set_mute(4);
         silent(&mut audio);
+    }
+
+    #[test]
+    fn damaged_unit_keeps_its_time_after_the_opening_burst() {
+        let start = Instant::now();
+        let mut audio = Playout::new(start);
+        audio.push(&[1; BLOCK], 0, start);
+        let resumed = start + Duration::from_millis(300);
+        audio.next(0, resumed).unwrap(); // last voice
+        audio.next(0, resumed).unwrap(); // stall
+        for _ in 0..12 {
+            audio.push(&[2; BLOCK], 0, resumed);
+        }
+        // The reader takes one packet before the next packet arrives.
+        for _ in 0..4 {
+            audio.next(0, resumed).unwrap();
+        }
+        let now = resumed + CADENCE * 4;
+        let tag = Tag {
+            kind: Block::Damaged,
+            mute: 0,
+        };
+        audio.push_decoded((&[0; BLOCK], tag), 0, now);
+        audio.push(&[3; BLOCK], 0, now);
+        let mut heard = std::iter::from_fn(|| audio.next(0, now));
+        // Eight blocks of voice and one of silence precede the next good unit.
+        assert_eq!(heard.position(|pcm| pcm.last() == Some(&3)), Some(9));
     }
 
     #[test]

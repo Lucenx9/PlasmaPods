@@ -64,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Applying a profile that matches the current listening mode now clears the warning about an earlier mode change ([#480](https://github.com/Lucenx9/PlasmaPods/pull/480)).
 - If a listening profile or its app rule changes while you hold a button, releasing it no longer acts on the changed profile ([#481](https://github.com/Lucenx9/PlasmaPods/pull/481)).
 - During an HD call, PlasmaPods starts recovery after one second without an audio packet ([#460](https://github.com/Lucenx9/PlasmaPods/pull/460)).
+- After HD audio resumes, speech keeps its timing if the next packet is lost or starts with a damaged block ([#513](https://github.com/Lucenx9/PlasmaPods/pull/513)).
 - The HD microphone stays connected through up to eight consecutive damaged AAC blocks (60 ms) during a call ([#453](https://github.com/Lucenx9/PlasmaPods/pull/453), [#460](https://github.com/Lucenx9/PlasmaPods/pull/460)).
 - In the demo, forgetting a pair now keeps the HD microphone options you turned back on for another pair ([#477](https://github.com/Lucenx9/PlasmaPods/pull/477)).
 - If PlasmaPods cannot save your choice to forget automatic HD, the widget keeps Remember off for the current connection even when a status update arrives late ([#458](https://github.com/Lucenx9/PlasmaPods/pull/458)).
