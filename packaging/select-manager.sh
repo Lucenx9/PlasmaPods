@@ -8,7 +8,7 @@ select_manager() {
     # shellcheck source=/dev/null
     . /etc/os-release
     case ${ID:-} in
-        arch|cachyos|endeavouros|garuda|manjaro)
+        arch|archarm|cachyos|endeavouros|garuda|manjaro|manjaro-arm)
             for tool in pacman pacman-conf pacman-key gpg gpgv; do
                 command -v "$tool" >/dev/null || return 0
             done
@@ -21,7 +21,7 @@ select_manager() {
             [[ $status == "installed "* ]] || return 0
             plasma=${status#installed }
             manager=apt ;;
-        fedora)
+        fedora|fedora-asahi-remix)
             command -v dnf >/dev/null || return 0
             plasma=$(rpm -q --qf '%{VERSION}' plasma-workspace) || return 0
             manager=dnf ;;

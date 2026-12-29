@@ -1,13 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source packaging/architecture.sh
+detect_architecture
+bash tests/architecture.sh
 ./scripts/package --native
 bash tests/package.sh
 bash tests/native-packages.sh
 bash tests/install-native.sh
 work=$(mktemp -d target/dist.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
-cp target/plasmapods-linux-x86_64.tar.gz packaging/arch/PKGBUILD "$work"
+cp "target/plasmapods-linux-$machine.tar.gz" packaging/arch/PKGBUILD "$work"
 while read -r _ file; do
     cp "target/$file" "$work/"
 done < target/native.sha256

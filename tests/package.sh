@@ -3,7 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-tar -xzf "target/plasmapods-linux-$(uname -m).tar.gz" -C "$tmp"
+export archive
+archive="plasmapods-linux-$(uname -m).tar.gz"
+export prefix=
+if [[ $(uname -m) == aarch64 ]]; then prefix=aarch64/; fi
+tar -xzf "target/$archive" -C "$tmp"
 test ! -e "$tmp/plasmapods/.scratch"
 for file in Cargo.toml Cargo.lock LICENSE NOTICE; do
     cmp "$file" "$tmp/plasmapods/$file"
@@ -83,11 +87,11 @@ while (( $# )); do
     shift
 done
 case "$url" in
-    https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/packaging/releases.sha256)
+    https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/packaging/"${prefix}releases.sha256")
         cat "$FIXTURE/releases" ;;
-    https://plasmapods.github.io/packages/releases.sha256.sig)
+    https://plasmapods.github.io/packages/"${prefix}releases.sha256.sig")
         cat "$FIXTURE/releases.sig" ;;
-    https://github.com/Lucenx9/PlasmaPods/releases/download/*/plasmapods-linux-x86_64.tar.gz)
+    https://github.com/Lucenx9/PlasmaPods/releases/download/*/"$archive")
         cat "$FIXTURE/new.tar.gz"
         if [[ -e "$FIXTURE/untrusted" ]]; then echo tampered; fi ;;
     *) exit 1 ;;
@@ -259,7 +263,6 @@ assert info["status"]==sys.argv[2] and info["last"]' "$result" "$1"
 python3 -I tests/update.py "$updater"
 tar -C "$tmp" -czf "$tmp/new.tar.gz" plasmapods
 tag=v$(./scripts/version check)
-archive=plasmapods-linux-x86_64.tar.gz
 digest=$(sha256sum "$tmp/new.tar.gz" | cut -d' ' -f1)
 echo "$digest  $tag/$archive" > "$tmp/releases"
 sign_feed

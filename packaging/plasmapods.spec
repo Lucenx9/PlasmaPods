@@ -9,7 +9,7 @@ Release: 1
 Summary: AirPods controls for KDE Plasma 6
 License: AGPL-3.0-only
 URL: https://github.com/Lucenx9/PlasmaPods
-ExclusiveArch: x86_64
+ExclusiveArch: x86_64 aarch64
 Requires: plasma-workspace >= 6.3, kf6-kirigami, qt6-qtdeclarative, qt6-qtsvg, bluez, systemd
 Recommends: /usr/bin/pactl, /usr/bin/notify-send
 

@@ -9,7 +9,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-updater = runpy.run_path(sys.argv.pop(1))
+script = sys.argv.pop(1)
+updater = runpy.run_path(script)
 
 
 class UpdateTests(unittest.TestCase):
@@ -29,6 +30,38 @@ class UpdateTests(unittest.TestCase):
 
     def setUp(self):
         self.states = []
+
+    def test_architecture_specific_updates(self):
+        for machine, prefix, other in [("aarch64", "aarch64/", "x86_64"), ("x86_64", "", "aarch64")]:
+            with self.subTest(machine=machine), patch("os.uname") as uname, tempfile.TemporaryDirectory() as tmp:
+                uname.return_value.machine = machine
+                uname.return_value.sysname = "Linux"
+                client = runpy.run_path(script)
+                tag, digest = "v1.2.3", "f" * 64
+                line = f"{digest}  {tag}/plasmapods-linux-{machine}.tar.gz"
+                Path(tmp, "releases").write_text(line + "\n")
+                urls = []
+                with patch.dict(client["verified_list"].__globals__, {"download": lambda url, *_: urls.append(url)}), \
+                        patch("subprocess.run"):
+                    lines = client["verified_list"](Path(tmp), "key")
+                self.assertEqual(urls, [
+                    f"https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/packaging/{prefix}releases.sha256",
+                    f"https://plasmapods.github.io/packages/{prefix}releases.sha256.sig",
+                ])
+                self.assertEqual(client["latest"]("v1.0.0", lines), (tag, digest))
+                with self.assertRaises(ValueError):
+                    client["latest"]("v1.0.0", [line.replace(machine, other)])
+
+    def test_unsupported_hosts_stop_before_downloading(self):
+        for system, machine, bits in [("Linux", "armv7l", 32), ("Linux", "aarch64", 32),
+                                      ("Linux", "riscv64", 64), ("Darwin", "aarch64", 64)]:
+            with self.subTest(system=system, machine=machine, bits=bits), patch("os.uname") as uname, \
+                    patch("sys.maxsize", 2**(bits - 1) - 1), patch("subprocess.run") as run:
+                uname.return_value.sysname = system
+                uname.return_value.machine = machine
+                with self.assertRaisesRegex(SystemExit, "requires Linux"):
+                    runpy.run_path(script, run_name="__main__")
+                run.assert_not_called()
 
     def test_temporary_errors(self):
         self.run_checks(iter([(6, "000"), (28, "000"), (22, "503"), (0, "200")]))
