@@ -234,15 +234,19 @@ async fn a_blocked_rule_applies_once_its_mode_is_available() -> Result<()> {
     for manual in [false, true] {
         let (_daemon, bus) = private_bus().await;
         let mut app = app(&bus);
-        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        let model = Model::lookup("A3048").unwrap();
+        ready_pair(&mut app, model);
         app.state.demo = false;
         let session = &mut app.state.session;
         session.report(&mode(2));
+        session.report(&level(80));
         app.state.profiles.save(1, session)?;
         app.state.profiles.bind("1:music")?;
-        session.report(&mode(3));
-        // Music starts between putting in the first and the second AirPod.
-        session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
+
+        // Music starts before the second AirPod is worn and before the first level Reading.
+        ready_pair(&mut app, model);
+        app.state.session.report(&mode(3));
+        app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
         let music = || Some("music".to_owned());
         app.on_application(music(), None, None).await;
         assert_eq!(app.state.session.pending_mode(), None);
@@ -252,10 +256,15 @@ async fn a_blocked_rule_applies_once_its_mode_is_available() -> Result<()> {
             app.link_request(&choice, None, None).await?;
         }
 
+        app.state.session.report(&level(50));
         app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 0]);
         app.on_application(music(), None, None).await;
         let expected = (!manual).then_some(2);
         assert_eq!(app.state.session.pending_mode(), expected);
+        assert_eq!(
+            app.state.session.device.pending_edits.control("level"),
+            (!manual).then_some(80)
+        );
         // The rule still applies only once while the same app plays.
         app.state.session.report(&mode(3));
         app.on_application(music(), None, None).await;
