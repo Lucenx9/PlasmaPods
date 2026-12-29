@@ -127,7 +127,9 @@ const FAMILIES: &[Family] = &[
     },
     Family {
         name: PRO_2,
-        numbers: &["A2931", "A2699", "A2698", "A3047", "A3048", "A3049"],
+        numbers: &[
+            "A2931", "A2699", "A2698", "A2618", "A2619", "A3047", "A3048", "A3049",
+        ],
         controls: PRO_ADAPTIVE,
         design: Design::Pro,
         recording: true,

@@ -1,6 +1,6 @@
 # AirPods compatibility
 
-All profiles are **experimental**. The checks use synthetic packets, including examples based on the [LibrePods metadata format](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/AAP%20Definitions.md#metadata). No model has passed the full hardware checklist yet. The numbers follow [Apple’s identification guide](https://support.apple.com/en-us/109525). The controls below describe what PlasmaPods offers when it recognizes a model. Available settings can vary with firmware.
+All profiles are **experimental**. The checks use synthetic packets, including examples based on the [LibrePods metadata format](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/AAP%20Definitions.md#metadata). No model has passed the full hardware checklist yet. The controls below describe what PlasmaPods offers when it recognizes a model. Available settings can vary with firmware.
 
 | Profile | Model numbers for `./scripts/demo` | Listening controls | Test status |
 |---|---|---|---|
@@ -12,10 +12,12 @@ All profiles are **experimental**. The checks use synthetic packets, including e
 | AirPods 5 | A3531 A3532 A3533 | Adaptive | Simulated |
 | AirPods 5 with Wireless Charging Case | A3439 A3440 A3441 | Adaptive | Simulated |
 | AirPods Pro 1 | A2084 A2083 | ANC and Transparency | Simulated |
-| AirPods Pro 2 | A2931 A2699 A2698 A3047 A3048 A3049 | Adaptive | Simulated and [one-AirPod controls on A3047](#noise-cancellation-with-one-airpod) |
+| AirPods Pro 2 | A2931 A2699 A2698 A2618 A2619 A3047 A3048 A3049 | Adaptive | Simulated and [one-AirPod controls on A3047](#noise-cancellation-with-one-airpod) |
 | AirPods Pro 3 | A3063 A3064 A3065 | Adaptive | Simulated and [HD dictation](#hd-microphone-evidence) |
 | AirPods Max 1 | A2096 A3184 | ANC and Transparency | Simulated |
 | AirPods Max 2 | A3454 | Adaptive | Simulated |
+
+The numbers follow [Apple’s identification guide](https://support.apple.com/en-us/109525) with two exceptions. A [Pods user](https://github.com/superultrainc/pods/issues/116) saw A2618 in the AACP metadata of AirPods Pro 2 with a Lightning case. The earbuds were marked A2698 and A2699. Following [Pods v1.0.6](https://github.com/superultrainc/pods/releases/tag/v1.0.6), PlasmaPods recognizes both A2618 and A2619 as AirPods Pro 2 and keeps the reported number. We tested both numbers with synthetic packets only.
 
 PlasmaPods requests at least Medium L2CAP security before opening the AACP channel for every model. The model number arrives over that channel. [LibrePods #617](https://github.com/librepods-org/librepods/pull/617) reports that an A2096 started sending battery and model information after this change. Our test checks the local socket before connecting. Hardware behavior remains unverified here. If the kernel rejects the security request, the control session fails without changing the audio profile.
 
