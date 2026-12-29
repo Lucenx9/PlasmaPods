@@ -44,7 +44,7 @@ ColumnLayout {
         QQC.Label {
             id: waiting
             objectName: "modeStatus"
-            visible: root.api.modePending && !feedback.alreadyWaiting
+            visible: root.api.modePending && !feedback.waitBelow
             Layout.fillWidth: !titleLabel.visible
             wrapMode: Text.Wrap
             text: root.api.translate("Waiting for AirPods…")
@@ -192,17 +192,26 @@ ColumnLayout {
         // A different pending control may already show the same wait below the buttons.
         readonly property bool alreadyWaiting: needsRefresh && root.api.state.canRefreshOne === false &&
             Object.entries(root.api.state.device?.pendingEdits ?? {}).some(([key, edit]) => key !== "mode" && edit.state === "sent")
-        readonly property bool modeBlocksRefresh: needsRefresh && root.api.modePending &&
-            root.api.state.canRefreshOne === false && !alreadyWaiting
-        // Refresh disappears during a write. Keep the previous hint's space only for that wait.
-        onModeBlocksRefreshChanged: Layout.minimumHeight = modeBlocksRefresh ? height : 0
+        // Keep the hint's space until all overlapping writes settle, even if the wait moves below.
+        readonly property bool waitingForEdit: needsRefresh && root.api.state.canRefreshOne === false &&
+            (root.api.modePending || alreadyWaiting)
+        readonly property bool showingRefreshHint: needsRefresh && !waitingForEdit
+        // A session that starts mid-write only has the short waiting message to preserve.
+        property real hintHeight: 0
+        readonly property bool waitBelow: alreadyWaiting || (waitingForEdit && hintHeight === 0)
+        Layout.minimumHeight: hintHeight
+        function releaseHeight() { hintHeight = 0 }
+        onShowingRefreshHintChanged: if (!showingRefreshHint && waitingForEdit) hintHeight = height
+        onWaitingForEditChanged: if (!waitingForEdit) releaseHeight()
         Connections {
             target: root.api
-            function onPickerSessionChanged() { feedback.Layout.minimumHeight = 0 }
+            // The new snapshot can also hide the hint. Clear its old height after both bindings run.
+            function onPickerSessionChanged() { Qt.callLater(feedback.releaseHeight) }
         }
         text: needsRefresh && root.api.state.canRefreshOne ?
                   root.api.translate("Choose Refresh controls in Audio and playback to check noise cancellation with one AirPod.") :
-              needsRefresh && !modeBlocksRefresh ? root.api.oneRefreshUnavailable :
+              waitBelow ? waiting.text :
+              showingRefreshHint ? root.api.oneRefreshUnavailable :
               oneUnconfirmed ? root.api.translate("AirPods haven’t confirmed noise cancellation with one AirPod.") :
               root.unconfirmedPermission("allowOff") ?
                   root.api.translate("AirPods haven’t confirmed that Off mode is available.") :
