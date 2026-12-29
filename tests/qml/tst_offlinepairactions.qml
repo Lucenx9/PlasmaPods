@@ -67,6 +67,29 @@ TestCase {
         verify(!row())
     }
 
+    function test_hidden_row_limit() {
+        const ids = Array.from({length:14}, (_, i) => String(i))
+        report(ids)
+        const last = row(13)
+        verify(last.visible)
+        panel.visible = false
+        verify(row(13) === last)
+        panel.visible = true
+        verify(row(13) === last)
+
+        report([...ids, "extra"])
+        delayed = []
+        findChild(row(14), "connectPair").Accessible.pressAction()
+        compare(commands, [["Set", ["select", "extra"]]])
+        panel.visible = false
+        verify(!row() && !row(14), "Release large lists while hidden")
+        panel.visible = true
+        const button = findChild(row(14), "connectPair")
+        verify(button.visible && !button.enabled)
+        delayed[0]({isError:false})
+        verify(button.enabled)
+    }
+
     function test_hidden_options_data() {
         return [{tag:"menu"}, {tag:"confirm", confirm:true}, {tag:"reply", confirm:true, accept:true}]
     }

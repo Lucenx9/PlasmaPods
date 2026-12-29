@@ -33,7 +33,11 @@ ColumnLayout {
     // Keep rows across a trip to Updates. If the count changes while hidden,
     // release the old rows and wait until the list is shown to build new ones.
     onPairCountChanged: rows.model = visible ? pairCount : 0
-    onVisibleChanged: if (visible) rows.model = pairCount
+    onVisibleChanged: {
+        if (visible) rows.model = pairCount
+        // With Qt 6.8.2, keeping 14 rows cost 7.7 MiB and 15 cost 8.2 MiB.
+        else if (pairCount > 14) rows.model = 0
+    }
     Repeater {
         id: rows
         ColumnLayout {
