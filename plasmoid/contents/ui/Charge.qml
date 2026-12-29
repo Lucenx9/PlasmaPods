@@ -78,7 +78,7 @@ ColumnLayout {
             id: caption
             visible: root.compact
             Layout.fillWidth: parent.columns === 1
-            Layout.preferredWidth: Math.max(part.font.pixelSize * 6, part.implicitWidth + spacing + bolt.size)
+            Layout.preferredWidth: Math.max(part.font.pixelSize * 6, Math.ceil(part.implicitWidth) + spacing + bolt.size)
             spacing: 3
             QQC.Label {
                 id: part
