@@ -220,12 +220,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 opacity: mic.api.capturing ? 1 : 0.8
-                text: {
-                    if (mic.api.capturing) return mic.api.captureStatus
-                    if (mic.phase === "opening" || (mic.trialPending && !mic.enabledHD))
-                        return mic.api.translate("Preparing the microphone…")
-                    return mic.api.translate(mic.enabledHD ? "Input ready" : "Experimental")
-                }
+                text: mic.api.micStatus || mic.api.translate(mic.trialPending ? "Preparing the microphone…" : "Experimental")
             }
         }
         SetupButton {

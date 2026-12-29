@@ -46,6 +46,8 @@ QtObject {
         if (state.demo) return translate("Demo · Microphone simulated")
         return translate(state.hdMic === "starting" ? "Starting the microphone…" : "Microphone in use")
     }
+    readonly property string micStatus: !micEnabled ? "" : captureStatus ||
+        translate(state.hdMic === "opening" ? "Preparing the microphone…" : "Input ready")
     // A present Pending edit map wins even when empty.
     readonly property var sent: state.device?.pendingEdits === undefined ? state.device?.sent : undefined
     // Older services offer the refresh only for noise cancellation with one AirPod.

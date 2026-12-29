@@ -32,11 +32,12 @@ Flickable {
         return api.translate(pair.includes("outOfEar") ? "Not worn" : "Connected")
     }
     implicitWidth: 402
-    // Make room for the setup offer instead of scrolling the controls below it.
-    property real offerHeight: 0
-    // Measuring the offer while the panel is being created makes its height depend on itself.
-    Component.onCompleted: offerHeight = Qt.binding(() => setupMessage.visible ? setupMessage.implicitHeight + content.spacing : 0)
-    implicitHeight: Math.min(562 + offerHeight, Math.ceil(contentHeight))
+    // Measure optional rows after construction to avoid an implicitHeight binding loop.
+    property real extraHeight: 0
+    Component.onCompleted: extraHeight = Qt.binding(() =>
+        (setupMessage.visible ? setupMessage.implicitHeight + content.spacing : 0) +
+        (micRow.visible ? micRow.implicitHeight + content.spacing : 0))
+    implicitHeight: Math.min(562 + extraHeight, Math.ceil(contentHeight))
     Layout.minimumWidth: 335
     Layout.minimumHeight: implicitHeight
     Layout.maximumHeight: preferences ? Math.ceil(contentHeight) : implicitHeight
@@ -141,17 +142,21 @@ Flickable {
             QQC.ToolButton {
                 id: stopButton
                 PairPressGuard { api: panel.api; button: stopButton }
-                objectName: "stopMic"
-                visible: panel.api.micEnabled
+                objectName: "settingsStopMic"
+                visible: panel.preferences && panel.api.micEnabled
                 enabled: visible
                 onVisualFocusChanged: if (visualFocus) panel.contentY = 0
                 Layout.minimumWidth: 32
                 Layout.minimumHeight: 32
                 icon.name: panel.api.micSymbol
                 icon.color: panel.api.capturing ? K.Theme.negativeTextColor : K.Theme.textColor
-                Accessible.name: panel.api.translate("Stop microphone")
-                QQC.ToolTip.text: Accessible.name
-                QQC.ToolTip.visible: hovered || visualFocus
+                Accessible.role: Accessible.Button
+                Accessible.onPressAction: if (visible && enabled) clicked()
+                Accessible.name: turnOffHD.Accessible.name
+                Accessible.description: turnOffHD.Accessible.description
+                QQC.ToolTip.text: turnOffHD.text
+                QQC.ToolTip.delay: K.Units.toolTipDelay
+                QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus)
                 onClicked: panel.api.stopMicrophone()
             }
             QQC.ToolButton {
@@ -177,6 +182,47 @@ Flickable {
                         if (visualFocus && entry?.visible) entry.forceActiveFocus(Qt.BacktabFocusReason)
                     } else panel.preferences = !panel.preferences
                 }
+            }
+        }
+        GridLayout {
+            id: micRow
+            visible: !panel.preferences && panel.api.micEnabled
+            enabled: visible
+            Layout.fillWidth: true
+            Layout.fillHeight: false
+            columns: width < micStatus.font.pixelSize * 20 ? 2 : 3
+            columnSpacing: K.Units.smallSpacing * 2
+            SymbolIcon {
+                symbol: panel.api.micSymbol
+                size: 22
+                color: panel.api.capturing ? K.Theme.negativeTextColor : K.Theme.textColor
+                Accessible.ignored: true
+            }
+            QQC.Label {
+                id: micStatus
+                objectName: "panelMicStatus"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: panel.api.micStatus
+            }
+            CommandButton {
+                id: turnOffHD
+                objectName: "stopMic"
+                api: panel.api
+                Layout.columnSpan: micRow.columns === 2 ? 2 : 1
+                Layout.fillWidth: micRow.columns === 2
+                Layout.minimumHeight: 40
+                text: panel.api.translate("Turn off HD")
+                Accessible.role: Accessible.Button
+                Accessible.name: panel.api.translate("HD microphone") + " · " + text
+                Accessible.description: panel.api.micStatus + "\n" + QQC.ToolTip.text
+                Accessible.onPressAction: if (visible && enabled) clicked()
+                QQC.ToolTip.text: panel.state.rememberedHD && !panel.state.hdMicTrial
+                    ? panel.api.translate("Removes the HD input and turns off automatic activation for these AirPods.")
+                    : panel.api.translate("Removes the HD input.")
+                QQC.ToolTip.delay: K.Units.toolTipDelay
+                QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus)
+                onClicked: panel.api.stopMicrophone()
             }
         }
         QQC.Label {

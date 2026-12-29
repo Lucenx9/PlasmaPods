@@ -448,6 +448,7 @@ TestCase {
         start.Accessible.pressAction()
         verify(dictation.visible && dictation.Accessible.checked)
         verify(!dictation.enabled && !start.enabled && !action.enabled)
+        compare(findChild(mic, "micStatus").text, bridge.translate("Preparing the microphone…"))
         action.Accessible.pressAction()
         start.Accessible.pressAction()
         compare(bridge.commands.length, 1)
