@@ -184,8 +184,9 @@ TestCase {
         tryVerify(() => item("preferences").activeFocus)
         item("finishSetup").forceActiveFocus(Qt.TabFocusReason)
         tryVerify(() => {
-            const y = item("finishSetup").mapToItem(panel, 0, 0).y
-            return y >= 0 && y + item("finishSetup").height <= panel.height
+            const viewport = panel.contentItem.parent
+            const y = item("finishSetup").mapToItem(viewport, 0, 0).y
+            return y >= 0 && y + item("finishSetup").height <= viewport.height
         })
         keyClick(Qt.Key_Space)
         verify(!panel.preferences)

@@ -4,7 +4,7 @@ import QtQuick.Controls as QQC
 import QtQuick.Templates as T
 import org.kde.kirigami as K
 
-Flickable {
+Item {
     id: panel
     required property Bridge api
     property var store: null
@@ -42,10 +42,10 @@ Flickable {
     Layout.maximumHeight: preferences ? Math.ceil(contentHeight) : implicitHeight
     Layout.preferredWidth: implicitWidth
     Layout.preferredHeight: implicitHeight
-    contentWidth: width
-    contentHeight: content.implicitHeight + 32
-    boundsBehavior: Flickable.StopAtBounds
-    QQC.ScrollBar.vertical: QQC.ScrollBar { id: scrollBar }
+    property alias contentY: viewport.contentY
+    readonly property alias contentItem: viewport.contentItem
+    readonly property alias moving: viewport.moving
+    readonly property real contentHeight: viewport.y + viewport.contentHeight
     clip: true
     Window.onActiveFocusItemChanged: if (visible) Qt.callLater(revealFocus)
     // Returning from a short page can resize the layout after focus has moved.
@@ -53,7 +53,7 @@ Flickable {
     // On the desktop, the window can also hold other widgets.
     readonly property Item focusItem: {
         let ancestor = Window.activeFocusItem
-        while (ancestor && ancestor !== content) ancestor = ancestor.parent
+        while (ancestor && ancestor !== panel) ancestor = ancestor.parent
         return ancestor ? Window.activeFocusItem : null
     }
     function panelFocus() { return focusItem?.visualFocus ? focusItem : null }
@@ -66,14 +66,15 @@ Flickable {
         function onReleased(event) { panel.dropRepeat(event) }
     }
     function revealFocus() {
-        if (contentHeight <= height) return
+        const limit = viewport.contentHeight - viewport.height
+        if (limit <= 0) return
         const item = panelFocus()
-        if (!item?.visible) return
+        if (!item?.visible || (preferences && (item === backButton || item === stopButton))) return
         const top = item.mapToItem(contentItem, 0, 0).y
         const bottom = top + item.height
         if (top < contentY) contentY = Math.max(0, top - 4)
-        else if (bottom > contentY + height)
-            contentY = Math.min(contentHeight - height, bottom - height + 4)
+        else if (bottom > contentY + viewport.height)
+            contentY = Math.min(limit, bottom - viewport.height + 4)
     }
     function finishSetup() {
         // The button that was pressed goes away with the setup.
@@ -90,19 +91,51 @@ Flickable {
     onPreferencesChanged: contentY = 0
     // Updates belong to the application and stay open across a service restart.
     onReadyChanged: if (!ready && settingsView.page !== "Updates") preferences = false
+    // Keep the same title and actions in tab order, outside the scrolling settings.
+    Item {
+        id: fixedHeader
+        x: content.x; y: 16
+        width: content.width
+        height: header.height + content.spacing
+        K.Separator {
+            visible: panel.preferences && panel.contentY > 0
+            width: parent.width
+            y: header.height + Math.floor(content.spacing / 2)
+        }
+    }
+    Flickable {
+        id: viewport
+        y: panel.preferences ? fixedHeader.y + fixedHeader.height : 0
+        width: panel.width
+        height: Math.max(0, panel.height - y)
+        contentWidth: width
+        contentHeight: content.y + content.implicitHeight + 16
+        boundsBehavior: Flickable.StopAtBounds
+        QQC.ScrollBar.vertical: QQC.ScrollBar { id: scrollBar }
+        clip: true
+    }
     ColumnLayout {
         id: content
-        x: 16; y: 16
+        parent: viewport.contentItem
+        x: 16; y: panel.preferences ? 0 : 16
         // Leave the desktop style's scrollbar clear of the controls along the right edge.
         width: panel.width - 32 - (panel.preferences || panel.showOfflinePairs ? Math.max(0, scrollBar.implicitWidth - 10) : 0)
         // Plasma's shared tray can allocate a taller page than the standalone popup.
         height: panel.ready && !panel.preferences ? Math.max(implicitHeight, panel.height - 32) : implicitHeight
         spacing: 9
+        Item {
+            id: scrollingHeader
+            visible: panel.ready && !panel.preferences
+            Layout.fillWidth: true
+            Layout.preferredHeight: header.height
+        }
         RowLayout {
+            id: header
+            parent: panel.preferences ? fixedHeader : scrollingHeader
             visible: panel.ready || panel.preferences
             enabled: visible
-            Layout.minimumHeight: 40
-            Layout.fillHeight: false
+            width: content.width
+            height: Math.max(40, implicitHeight)
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 3
@@ -144,7 +177,7 @@ Flickable {
                 objectName: "stopMic"
                 visible: panel.api.micEnabled
                 enabled: visible
-                onVisualFocusChanged: if (visualFocus) panel.contentY = 0
+                onVisualFocusChanged: if (visualFocus && !panel.preferences) panel.contentY = 0
                 Layout.minimumWidth: 32
                 Layout.minimumHeight: 32
                 icon.name: panel.api.micSymbol
@@ -157,7 +190,7 @@ Flickable {
             QQC.ToolButton {
                 id: backButton
                 objectName: "preferences"
-                onVisualFocusChanged: if (visualFocus) panel.contentY = 0
+                onVisualFocusChanged: if (visualFocus && !panel.preferences) panel.contentY = 0
                 Layout.minimumWidth: 32
                 Layout.minimumHeight: 32
                 icon.name: panel.preferences ? "go-previous" : "configure"
@@ -175,7 +208,12 @@ Flickable {
                         const entry = settingsView.previousEntry
                         settingsView.page = ""
                         if (visualFocus && entry?.visible) entry.forceActiveFocus(Qt.BacktabFocusReason)
-                    } else panel.preferences = !panel.preferences
+                    } else {
+                        // Moving the header between parents clears Qt's keyboard focus reason.
+                        const reason = focusReason
+                        panel.preferences = !panel.preferences
+                        focusReason = reason
+                    }
                 }
             }
         }
