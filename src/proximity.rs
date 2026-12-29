@@ -2,6 +2,7 @@
 mod monitor;
 mod notice;
 mod readings;
+mod recovery;
 pub use readings::{Snapshots, now_ms};
 #[cfg(test)]
 mod tests;
@@ -42,11 +43,36 @@ impl PartialEq for Target {
 
 #[derive(Default, Clone, PartialEq)]
 struct Settings {
+    loss: Option<recovery::Loss>,
     language: u8,
     targets: BTreeMap<Address, Target>,
 }
 
 impl Settings {
+    fn recovery_after(
+        &self,
+        previous: &Self,
+        timeout: Option<Address>,
+        prefs: &Preferences,
+    ) -> Option<recovery::Loss> {
+        let pair = timeout.or_else(|| previous.loss.map(|loss| loss.pair))?;
+        let old = &previous.targets.get(&pair)?.pair;
+        let new = self.targets.get(&pair)?;
+        let generation = new.connect_generation?;
+        if old.device.as_ref()?.adapter_name() != new.pair.device.as_ref()?.adapter_name() {
+            return None;
+        }
+        if timeout.is_some() && old.connected {
+            return Some(recovery::Loss {
+                pair,
+                generation,
+                at: readings::since_boot(),
+                notify: prefs.get(Some(&pair.to_string())).popup,
+            });
+        }
+        previous.loss.filter(|loss| loss.generation == generation)
+    }
+
     fn transition(&mut self, next: Self, history: &mut BTreeMap<Address, notice::History>) {
         let connected =
             |pairs: &Self, addr| pairs.targets.get(addr).is_some_and(|t| t.pair.connected);
@@ -145,8 +171,18 @@ impl Service {
     }
 
     pub fn configure(&mut self, pairs: &[Pair], prefs: &Preferences) {
+        self.configure_after(pairs, prefs, None);
+    }
+
+    pub fn configure_after(
+        &mut self,
+        pairs: &[Pair],
+        prefs: &Preferences,
+        timeout: Option<Address>,
+    ) {
         let busy = pairs.iter().any(|pair| pair.connected);
-        let next = Settings {
+        let mut next = Settings {
+            loss: None,
             language: prefs.language,
             targets: pairs
                 .iter()
@@ -154,6 +190,7 @@ impl Service {
                 .collect(),
         };
         self.settings.send_if_modified(|previous| {
+            next.loss = next.recovery_after(previous, timeout, prefs);
             if *previous == next {
                 return false;
             }
@@ -233,6 +270,7 @@ impl Service {
     pub fn inhibit(&mut self, addr: Address) {
         self.inhibited.insert(addr);
         self.settings.send_if_modified(|current| {
+            current.loss.take_if(|loss| loss.pair == addr);
             current
                 .targets
                 .get_mut(&addr)
@@ -245,6 +283,7 @@ impl Service {
         self.generation = self.generation.wrapping_add(1);
         self.inhibited.remove(&addr);
         self.settings.send_modify(|current| {
+            current.loss.take_if(|loss| loss.pair == addr);
             current.targets.remove(&addr);
         });
         let (result, status) = watch::channel(Removal::Pending);

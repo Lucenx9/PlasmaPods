@@ -1,6 +1,7 @@
+mod auto_connect;
+
 use super::*;
 pub(super) use crate::session::lifecycle::private_bus;
-use crate::session::lifecycle::private_bus_address;
 use std::collections::HashMap;
 use tokio::time::{Duration, Instant};
 use zbus::Connection;
@@ -189,63 +190,6 @@ async fn nearby_notice_omits_unknown_components_and_repeats_cannot_trigger_recon
             .await
     );
     assert!(rx.try_recv().is_err());
-}
-
-#[tokio::test]
-async fn configured_auto_connect_respects_other_pairs_and_manual_disconnect() {
-    // bluer reads the system bus address from the environment. Isolate it from parallel tests.
-    if std::env::var_os("PLASMAPODS_TEST_BLUEZ").is_none() {
-        let (_daemon, address) = private_bus_address().await;
-        let status = tokio::process::Command::new(std::env::current_exe().unwrap())
-            .arg("--exact")
-            .arg(std::thread::current().name().unwrap())
-            .env("PLASMAPODS_TEST_BLUEZ", &address)
-            .env("DBUS_SYSTEM_BUS_ADDRESS", &address)
-            .env("DBUS_SESSION_BUS_ADDRESS", &address)
-            .status()
-            .await
-            .unwrap();
-        assert!(status.success());
-        return;
-    }
-    let address = std::env::var("PLASMAPODS_TEST_BLUEZ").unwrap();
-    assert_eq!(std::env::var("DBUS_SYSTEM_BUS_ADDRESS").unwrap(), address);
-    assert_eq!(std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap(), address);
-    let bus = Connection::session().await.unwrap();
-    let mut service = Service::new(&bus);
-    let addr = Address([1; 6]);
-    let session = bluer::Session::new().await.unwrap();
-    let model = plasmapods::Model::lookup("A3048").unwrap();
-    let mut pairs = [Pair::simulated(1, model), Pair::simulated(2, model)];
-    pairs[0].device = Some(session.adapter("hci0").unwrap().device(addr).unwrap());
-    let mut prefs = Preferences::default();
-    for key in ["proximity", "autoConnect"] {
-        prefs.update(Some(addr.to_string()), key, 1).unwrap();
-    }
-    let generation = |s: &Service| s.settings.borrow().targets[&addr].connect_generation;
-    service.configure(&pairs, &prefs);
-    let first = generation(&service);
-    assert!(first.is_some());
-    service.configure(&pairs, &prefs);
-    assert_eq!(generation(&service), first);
-
-    pairs[1].connected = true;
-    service.configure(&pairs, &prefs);
-    assert_eq!(generation(&service), None);
-    pairs[1].connected = false;
-    service.configure(&pairs, &prefs);
-    let restored = generation(&service);
-    assert!(restored.is_some() && restored != first);
-    let disconnects = |s: &Service| s.settings.borrow().targets[&addr].disconnects;
-    for (connected, expected) in [(true, 0), (false, 1), (false, 1), (true, 1), (false, 2)] {
-        pairs[0].connected = connected;
-        service.configure(&pairs, &prefs);
-        assert_eq!(disconnects(&service), expected);
-    }
-    service.inhibit(addr);
-    assert_eq!(generation(&service), None);
-    service.configure(&pairs, &prefs);
-    assert_eq!(generation(&service), None);
 }
 
 pub(super) fn auto_connect_popup(bus: &Connection) -> notice::Popup<'_> {

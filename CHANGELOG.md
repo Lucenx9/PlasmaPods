@@ -9,11 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- With nearby auto-connect enabled, PlasmaPods can reconnect after a Bluetooth timeout while you are wearing your AirPods ([#515](https://github.com/Lucenx9/PlasmaPods/pull/515)).
 - With dictation enabled, the HD input advertises the name and Bluetooth card ID that Superwhisper looks for ([#472](https://github.com/Lucenx9/PlasmaPods/pull/472)).
 - You can try the AirPods dictation stream for Superwhisper with a separate opt-in for each pair. The HD input switches back to regular HD if dictation is unavailable ([#451](https://github.com/Lucenx9/PlasmaPods/pull/451)).
 - You can ask PlasmaPods to make HD the system default input each time you enable it for these AirPods ([#450](https://github.com/Lucenx9/PlasmaPods/pull/450)).
 - You can keep the HD microphone on for 60 seconds between recordings and while playback continues on these AirPods. The indicator stays on and PlasmaPods discards audio until an app listens again ([#449](https://github.com/Lucenx9/PlasmaPods/pull/449)).
-- With **Connect automatically when nearby** on, PlasmaPods also tries to connect your AirPods when you put them on, for example if the attempt when you opened the case failed. If they were disconnected while you wore them, take both out for 10 seconds or put them in the case first ([#440](https://github.com/Lucenx9/PlasmaPods/pull/440)).
+- With **Connect automatically when nearby** on, PlasmaPods also tries to connect your AirPods when you put them on, for example if the attempt when you opened the case failed. If you disconnected them while wearing them, take both out for 10 seconds or put them in the case first ([#440](https://github.com/Lucenx9/PlasmaPods/pull/440)).
 - Mute the HD microphone during a call by pressing the stem once, as on Apple devices, on AirPods that report the press. The widget has a switch too, and Plasma shows the change on screen ([#445](https://github.com/Lucenx9/PlasmaPods/pull/445)).
 - Microphone diagnostics now include time to the first audio block, dropped packets, gaps and decoder errors ([#474](https://github.com/Lucenx9/PlasmaPods/pull/474)).
 

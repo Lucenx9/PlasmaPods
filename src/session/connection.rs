@@ -7,7 +7,15 @@ use std::{
     future::pending,
 };
 use tokio::time::{Duration, Instant, timeout};
-use zbus::{Connection, Proxy, Variant, proxy::SignalStream};
+use zbus::{
+    Connection, Proxy, Variant,
+    export::ordered_stream::{self, OrderedStreamExt},
+};
+
+type DeviceSignals = (
+    Proxy<'static>,
+    futures_util::stream::BoxStream<'static, zbus::Message>,
+);
 
 const DEVICE: &str = "org.bluez.Device1";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
@@ -19,12 +27,40 @@ pub(super) struct LinkRetry {
     address: Option<bluer::Address>,
     failures: usize,
     deadline: Option<Instant>,
-    events: Option<(Proxy<'static>, SignalStream<'static>)>,
+    events: Option<DeviceSignals>,
     discovered: bool,
     reconnected: bool,
+    timed_out: bool,
 }
 
 impl LinkRetry {
+    // BlueZ flushes pending signals before replying to Properties.Get. The catalog
+    // uses a separate connection, so fence the subscription before discarding it.
+    async fn read_connected(&mut self) -> Result<bool> {
+        let properties = self
+            .events
+            .as_ref()
+            .context("No Device1 subscription")?
+            .0
+            .clone();
+        self.attempt(async {
+            let reply = properties
+                .call_method("Get", &(DEVICE, "Connected"))
+                .await?;
+            let Variant::Bool(connected) = reply.body().deserialize::<Variant>()? else {
+                anyhow::bail!("Invalid Connected property");
+            };
+            Ok(connected)
+        })
+        .await
+    }
+
+    async fn confirm_timeout(&mut self) -> bool {
+        let connected = timeout(Duration::from_millis(500), self.read_connected()).await;
+        while self.device_ready().now_or_never().is_some() {}
+        matches!(connected, Ok(Ok(false))) && self.timed_out
+    }
+
     fn observe(&mut self, address: Option<bluer::Address>) {
         if self.address != address {
             *self = Self {
@@ -82,6 +118,17 @@ impl LinkRetry {
         if let Some((_, events)) = self.events.as_mut() {
             while let Some(message) = events.next().await {
                 let body = message.body();
+                if message
+                    .header()
+                    .member()
+                    .is_some_and(|m| m == "Disconnected")
+                {
+                    self.timed_out = matches!(
+                        body.deserialize::<(&str, &str)>(),
+                        Ok(("org.bluez.Reason.Timeout", _))
+                    );
+                    continue;
+                }
                 let Ok((_, changed, _)) =
                     body.deserialize::<(&str, HashMap<&str, Variant>, Vec<&str>)>()
                 else {
@@ -91,6 +138,7 @@ impl LinkRetry {
                     self.deadline = None;
                     self.failures = 0;
                     self.reconnected = true;
+                    self.timed_out = false;
                     return;
                 }
                 if matches!(changed.get("ServicesResolved"), Some(Variant::Bool(true))) {
@@ -190,15 +238,18 @@ impl Restore {
 
 // bluer merges MediaControl1.Connected with Device1.Connected and ends its
 // stream when any interface disappears. Follow Device1 on this path only.
-async fn device_signals(
-    bus: &Connection,
-    path: String,
-) -> zbus::Result<(Proxy<'static>, SignalStream<'static>)> {
+async fn device_signals(bus: &Connection, path: String) -> zbus::Result<DeviceSignals> {
     let properties = Proxy::new(bus, "org.bluez", path, PROPERTIES).await?;
     let events = properties
         .receive_signal_with_args("PropertiesChanged", &[(0, DEVICE)])
         .await?;
-    Ok((properties, events))
+    // A queued reconnect invalidates a timeout. Preserve the order on this connection.
+    let device = Proxy::new(bus, "org.bluez", properties.path().to_owned(), DEVICE).await?;
+    let reasons = device.receive_signal("Disconnected").await.ok();
+    Ok((
+        properties,
+        ordered_stream::join(events, reasons).into_stream().boxed(),
+    ))
 }
 
 impl App<'_> {
@@ -231,28 +282,18 @@ impl App<'_> {
     }
 
     async fn sync_restore(&mut self, retry: &mut LinkRetry) -> Result<()> {
-        if let Some((properties, _)) = &retry.events {
-            // BlueZ flushes pending signals before replying to Properties.Get.
-            // Use the subscription connection so those signals precede startup.
-            let properties = properties.clone();
-            let round_trip = async {
-                let reply = properties
-                    .call_method("Get", &(DEVICE, "Connected"))
-                    .await?;
-                anyhow::ensure!(
-                    matches!(reply.body().deserialize::<Variant>()?, Variant::Bool(true)),
-                    "AirPods disconnected"
-                );
-                Ok(())
-            };
-            timeout(Duration::from_secs(5), retry.attempt(round_trip)).await??;
+        if retry.events.is_some() {
+            anyhow::ensure!(
+                timeout(Duration::from_secs(5), retry.read_connected()).await??,
+                "AirPods disconnected"
+            );
         }
         self.rearm_restore(retry);
         // A queued reconnect ends the warnings of the connection before it.
         self.publish()
     }
 
-    pub(super) fn select_link(
+    pub(super) async fn select_link(
         &mut self,
         pairs: Option<Vec<Pair>>,
         retry: &mut LinkRetry,
@@ -265,6 +306,13 @@ impl App<'_> {
             self.release_adapter(retry);
         }
         let device = self.use_pairs(pairs);
+        let dropped = retry.address.filter(|_| device.is_none());
+        let auto_connect =
+            dropped.is_some_and(|addr| self.prefs.get(Some(&addr.to_string())).auto_connect);
+        if auto_connect && retry.confirm_timeout().await {
+            self.nearby
+                .configure_after(&self.state.pairs, &self.prefs, retry.address);
+        }
         self.restore.adapter = device.as_ref().map(|d| d.adapter_name().to_owned());
         retry.observe(device.as_ref().map(bluer::Device::address));
         device
@@ -481,6 +529,7 @@ mod tests {
     pub(super) enum Device {
         Connected,
         PendingReconnect,
+        PendingTimeout,
     }
 
     #[zbus::interface(name = "org.bluez.Device1")]
@@ -492,6 +541,13 @@ mod tests {
         #[zbus(property)]
         async fn connected(&self, #[zbus(connection)] bus: &Connection) -> bool {
             // BlueZ flushes pending property changes before replying to Get.
+            if matches!(self, Self::PendingTimeout) {
+                let body = ("org.bluez.Reason.Timeout", "test");
+                bus.emit_signal(None::<&str>, PATH, DEVICE, "Disconnected", &body)
+                    .await
+                    .unwrap();
+                return false;
+            }
             if matches!(self, Self::PendingReconnect) {
                 reconnect(bus).await.unwrap();
             }
@@ -661,6 +717,7 @@ mod tests {
             pair.device = Some(session.adapter(adapter)?.device(bluer::Address([1; 6]))?);
             let device = app
                 .select_link(Some(vec![pair.clone()]), &mut retry)
+                .await
                 .unwrap();
             retry.listen(&bus, &device).await;
             assert!(retry.events.is_some());
@@ -700,6 +757,42 @@ mod tests {
         let body = (interface, properties, Vec::<&str>::new());
         bus.emit_signal(None::<&str>, PATH, PROPERTIES, "PropertiesChanged", &body)
             .await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_timeout_queued_during_the_offline_scan_still_counts() -> Result<()> {
+        let (_daemon, _bus, mut retry) = listen(Device::PendingTimeout).await?;
+        assert!(retry.confirm_timeout().await);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn only_a_timeout_on_the_current_link_allows_recovery() -> Result<()> {
+        let (_daemon, bus, mut retry) = listen(Device::Connected).await?;
+        for (reason, reconnect, expected) in [
+            ("Timeout", false, true),
+            ("Local", false, false),
+            ("Remote", false, false),
+            ("Unknown", false, false),
+            ("Timeout", true, false),
+            ("Timeout", false, true),
+        ] {
+            let body = (format!("org.bluez.Reason.{reason}"), "test");
+            bus.emit_signal(None::<&str>, PATH, DEVICE, "Disconnected", &body)
+                .await?;
+            change(&bus, DEVICE, "Connected", false).await?;
+            if reconnect {
+                change(&bus, DEVICE, "Connected", true).await?;
+            }
+            // A later discovery signal fences the preceding messages on this bus.
+            change(&bus, DEVICE, "ServicesResolved", true).await?;
+            retry.discovered = false;
+            while !retry.discovered {
+                timeout(WAIT, retry.device_ready()).await?;
+            }
+            assert_eq!(retry.timed_out, expected, "{reason}, reconnect={reconnect}");
+        }
         Ok(())
     }
 
@@ -795,11 +888,11 @@ mod tests {
             }
 
             // The refreshed catalog still shows both pairs connected.
-            app.select_link(pairs(), &mut retry);
+            app.select_link(pairs(), &mut retry).await;
             assert_eq!(app.state.current.as_ref(), Some(&second.id));
             assert!(!claim(&mut app.restore, &second.id));
             app.preferred = Some(first.id.clone());
-            app.select_link(pairs(), &mut retry);
+            app.select_link(pairs(), &mut retry).await;
             assert_eq!(
                 app.pair_restore().trigger.change(music()),
                 reconnected.then_some("music")

@@ -151,7 +151,7 @@ pub(super) mod tests {
         assert!(Keys::from_response(&frame).is_none());
     }
 
-    fn paired_advertisement() -> (Keys, Address, [u8; 27]) {
+    pub(crate) fn paired_advertisement() -> (Keys, Address, [u8; 27]) {
         // Independent AES-128-ECB vector produced with OpenSSL using increasing bytes.
         let keys = Keys::from_response(&response()).unwrap();
         let addr = bluer::Address([0x51, 0x52, 0x53, 0x6b, 0xec, 0x81]);
