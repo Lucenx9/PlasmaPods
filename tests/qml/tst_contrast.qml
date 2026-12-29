@@ -35,6 +35,24 @@ TestCase {
         return linear(c.r) * 0.2126 + linear(c.g) * 0.7152 + linear(c.b) * 0.0722
     }
 
+    Pods.Microphone {
+        id: mic
+        width: view.width
+        api: ToggleBridge { id: micBridge }
+        K.Theme.inherit: false
+        K.Theme.negativeTextColor: "#da4453"
+        K.Theme.backgroundColor: "#eff0f1"
+        K.Theme.textColor: "#232629"
+    }
+
+    function test_hd_error_on_breeze() {
+        micBridge.publish(view, {status: "ready", current: "first", device: {model: {}}, hdMic: "failed"})
+        const hint = findChild(mic, "micHint")
+        verify(hint.visible)
+        const ratio = (luminance(mic.K.Theme.backgroundColor) + 0.05) / (luminance(hint.color) + 0.05)
+        verify(ratio >= 4.5, hint.text + " contrast " + ratio)
+    }
+
     function test_battery_text_on_breeze() {
         const level = findChild(button, "batteryPercentage")
         const status = findChild(gauge, "optimizedStatus")

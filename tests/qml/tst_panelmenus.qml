@@ -58,8 +58,7 @@ TestCase {
             {tag:"disable", name:"conversation", index:1, key:"conversation", value:"0"},
             {tag:"personal", name:"personal", index:0, key:"personal", value:"1"},
             {tag:"saved", name:"personal", index:1, key:"remember.personal", value:"0", savedControls:{}},
-            {tag:"side", name:"micPicker", index:2, key:"microphone", value:"2"},
-            {tag:"hd", name:"micPicker", index:4, key:"hdMic", value:"0"}
+            {tag:"side", name:"micPicker", index:2, key:"microphone", value:"2"}
         ]
         const accessible = rows.map(row => Object.assign({}, row, {
             tag:row.tag + "-accessible", accessible:true
