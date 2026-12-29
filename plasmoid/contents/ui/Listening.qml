@@ -104,7 +104,8 @@ ColumnLayout {
                         font.bold: true
                         font.pixelSize: 12
                     }
-                    readonly property int captionWidth: Math.ceil(selectedCaption.implicitWidth) + 12
+                    // Keep four pixels on each side inside the mode's own frame.
+                    readonly property int captionWidth: Math.ceil(selectedCaption.implicitWidth) + 8 + leftInset + rightInset
                     Layout.minimumWidth: captionWidth
                     Layout.preferredWidth: Math.max(Layout.minimumWidth, modes.share)
                     Layout.fillHeight: true
