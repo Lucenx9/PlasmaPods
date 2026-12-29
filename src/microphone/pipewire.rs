@@ -289,6 +289,7 @@ pub struct Capture {
     instance: Option<String>,
     dictation: Option<(bluer::Address, String)>,
     preparing: Option<super::doap::Preparation>,
+    dictation_retry_at: tokio::time::Instant,
     card: Option<watch::Receiver<Option<u32>>>,
     reader: (Instant, u64),
     demand: Option<watch::Sender<Demand>>,
@@ -333,6 +334,7 @@ impl Capture {
             preparing: dictation
                 .as_ref()
                 .map(|(pair, _)| super::doap::Preparation::new(*pair)),
+            dictation_retry_at: tokio::time::Instant::now(),
             dictation,
             reader: (Instant::now(), microphone.mute.changes()),
             demand,

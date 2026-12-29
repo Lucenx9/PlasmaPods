@@ -18,6 +18,16 @@ type Channel = bluer::l2cap::SeqPacket;
 
 const SETUP: Duration = Duration::from_secs(2);
 
+// Only a complete discovery response can establish that a feature is missing.
+#[derive(Debug)]
+pub(super) struct Unsupported(&'static str);
+
+impl std::fmt::Display for Unsupported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
 // Owned by one enabled input. Dropping the JoinSet cancels an outstanding
 // connection or discovery, including when a reader leaves during setup.
 pub(super) struct Preparation {
@@ -47,10 +57,12 @@ impl Preparation {
         // Discovery may have failed or the idle channel may have closed long
         // before this reader arrived. One fresh attempt shares its deadline.
         timeout(SETUP, async {
-            if let Some(channel) = pending
-                && let Ok(service) = channel.take().await
-            {
-                return Ok(service);
+            if let Some(channel) = pending {
+                match channel.take().await {
+                    Ok(service) => return Ok(service),
+                    Err(error) if error.is::<Unsupported>() => return Err(error),
+                    Err(_) => {}
+                }
             }
             Self::new(pair).take().await
         })

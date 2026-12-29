@@ -368,7 +368,8 @@ async fn exercise_reader(behavior: Recording) -> Result<()> {
             Ok(Some(service)),
         )
         .await?;
-        Ok::<_, anyhow::Error>(capture.dictation.is_some())
+        assert!(capture.dictation.is_some());
+        Ok::<_, anyhow::Error>(capture.dictation_retry_at <= tokio::time::Instant::now())
     };
     let session = async {
         while let Some(phase) = phases.recv().await {
@@ -379,7 +380,7 @@ async fn exercise_reader(behavior: Recording) -> Result<()> {
     let (capture, (), reply) = tokio::join!(worker, session, peer_task);
     assert_eq!(
         capture?, voice,
-        "only an unavailable start should disable the next recording"
+        "only a failed start should delay the next attempt"
     );
     reply?;
     let samples = reader.await?;
@@ -404,6 +405,77 @@ async fn exercise_reader(behavior: Recording) -> Result<()> {
 #[test]
 fn dictation_waits_for_the_recorder_to_appear_on_its_own_input() -> Result<()> {
     crate::session::lifecycle::pulse::isolated(late_reader)
+}
+
+#[test]
+fn dictation_recovers_on_a_later_recording_after_discovery_and_start_failures() -> Result<()> {
+    crate::session::lifecycle::pulse::isolated(recover_dictation)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn recover_dictation() -> Result<()> {
+    recorders("this")?;
+    std::fs::write("app", "superwhisper-capture\n")?;
+    let pair = bluer::Address([1; 6]);
+    let (mut mic, mut packets) = armed();
+    let mut capture = reusable_input(&mut mic);
+    capture.dictation = Some((pair, "this".into()));
+    let radio = Radio::default();
+    let (events, mut phases) = mpsc::channel(1);
+    let (mut input, reader) = recording_pipe()?;
+    let session = async {
+        while let Some(phase) = phases.recv().await {
+            mic.advance(phase, &radio).await;
+        }
+    };
+    let worker = async move {
+        let idle = (&events, Phase::Ready);
+        // No simulated channel exists for the first recording.
+        capture.opened();
+        assert!(capture.prepare(&mut input, idle, false).await?);
+        let mut peers = doap::tests::peers();
+        for recording in [Recording::Stop, Recording::Voice] {
+            assert!(super::super::start(&mut packets, &events, &capture).await?);
+            capture.mute.closed();
+            events.send(Phase::Ready).await?;
+            // Opening again immediately must go straight to AAC.
+            capture.opened();
+            assert!(capture.prepare(&mut input, idle, false).await?);
+            assert!(peers.try_recv().is_err());
+            tokio::time::pause();
+            tokio::time::advance(Duration::from_secs(3)).await;
+            // A retry by the same AAC reader must not switch modes.
+            assert!(capture.prepare(&mut input, idle, true).await?);
+            tokio::time::resume();
+            assert!(peers.try_recv().is_err());
+            capture.mute.closed();
+            capture.opened();
+            let headset = async {
+                let (address, peer) = peers.recv().await.unwrap();
+                assert_eq!(address, pair);
+                doap::tests::table(&peer, 7).await;
+                doap::tests::subscriptions(&peer).await?;
+                send_recording(&peer, recording).await
+            };
+            let next = capture.prepare(&mut input, idle, false);
+            let (fallback, ()) = timeout(Duration::from_secs(2), async {
+                tokio::try_join!(next, headset)
+            })
+            .await
+            .context("later recording did not retry dictation")??;
+            assert!(fallback);
+        }
+        Ok::<_, anyhow::Error>(())
+    };
+    let (result, ()) = tokio::join!(worker, session);
+    result?;
+    assert!(reader.await?.iter().any(|&byte| byte != 0));
+    use crate::microphone::{START, STOP};
+    assert_eq!(
+        *radio.sent.borrow(),
+        [START, STOP, doap::MODE_ON, doap::MODE_OFF].repeat(2)
+    );
+    Ok(())
 }
 
 #[tokio::test]
@@ -536,9 +608,17 @@ async fn late_reader() -> Result<()> {
     assert!(audio::dictation_recorder("this").await);
     assert!(!audio::dictation_recorder("old").await);
     assert!(!audio::dictation_recorder("unknown").await);
-    // Missing service, then a new input whose prepared channel went stale.
-    fallback(None).await?;
     let mut peers = doap::tests::peers();
+    // Missing Opus is already conclusive during background preparation.
+    let unsupported = Preparation::new("00:11:22:33:44:55".parse()?);
+    let (_, peer) = peers.recv().await.unwrap();
+    doap::tests::table(&peer, 9).await;
+    tokio::select! {
+        result = fallback(unsupported) => result?,
+        _ = peers.recv() => anyhow::bail!("second discovery after Opus was ruled out"),
+    }
+
+    // A prepared channel that went stale still gets one fresh attempt.
     let pending = Preparation::new("00:11:22:33:44:55".parse()?);
     let (_, peer) = timeout(Duration::from_secs(1), peers.recv())
         .await?
@@ -553,7 +633,7 @@ async fn late_reader() -> Result<()> {
         Ok::<_, anyhow::Error>(())
     };
     timeout(Duration::from_secs(1), async {
-        tokio::try_join!(fallback(Some(pending)), reject)
+        tokio::try_join!(fallback(pending), reject)
     })
     .await??;
     assert!(peer.try_recv(&mut [0; 16]).is_err());
@@ -561,18 +641,18 @@ async fn late_reader() -> Result<()> {
     Ok(())
 }
 
-async fn fallback(preparing: Option<Preparation>) -> Result<()> {
+async fn fallback(preparing: Preparation) -> Result<()> {
     let (mut mic, mut packets) = armed();
     let radio = Radio::default();
     let mut capture = reusable_input(&mut mic);
     capture.dictation = Some(("00:11:22:33:44:55".parse()?, "this".into()));
-    capture.preparing = preparing;
+    capture.preparing = Some(preparing);
     let (events, mut phases) = mpsc::channel(1);
     let (mut sink, reader) = recording_pipe()?;
     capture
         .prepare(&mut sink, (&events, Phase::Ready), false)
         .await?;
-    assert!(capture.dictation.is_none());
+    assert!(capture.dictation.is_none(), "must not retry without Opus");
     let session = async {
         mic.advance(phases.recv().await.unwrap(), &radio).await;
     };
@@ -939,11 +1019,15 @@ async fn dictation_propagates_pipewire_failure_instead_of_falling_back() -> Resu
 async fn dictation_falls_back_when_doap_start_fails() -> Result<()> {
     let pair: bluer::Address = "00:11:22:33:44:55".parse()?;
     let (mut mic, _packets) = armed();
+    let radio = Radio::default();
+    for phase in [Phase::Starting, Phase::Active, Phase::Standby] {
+        mic.advance(phase, &radio).await;
+    }
     let mut capture = reusable_input(&mut mic);
+    capture.reused = true;
     capture.dictation = Some((pair, "dictation".into()));
     let (service, peer) = Service::simulated()?;
     drop(peer);
-    let radio = Radio::default();
     let (events, mut phases) = mpsc::channel(2);
     let (mut input, _reader) = recording_pipe()?;
     let worker = async {
@@ -970,7 +1054,14 @@ async fn dictation_falls_back_when_doap_start_fails() -> Result<()> {
     })
     .await?;
     result?;
-    assert!(capture.dictation.is_none());
+    assert!(!capture.reused, "dictation stopped the standby stream");
+    use crate::microphone::{START, STOP};
+    assert_eq!(
+        *radio.sent.borrow(),
+        [START, STOP, doap::MODE_ON, doap::MODE_OFF]
+    );
+    assert!(capture.dictation.is_some());
+    assert!(capture.dictation_retry_at > tokio::time::Instant::now());
     assert_eq!(seen, vec![Phase::Starting, Phase::Ready]);
     Ok(())
 }
