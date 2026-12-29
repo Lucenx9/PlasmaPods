@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Changing the volume now leaves unequal stereo levels alone when the mixer cannot tell PlasmaPods which channel comes first ([#524](https://github.com/Lucenx9/PlasmaPods/pull/524)).
+- Changing the volume now leaves unequal stereo levels alone when the mixer cannot tell PlasmaPods which channel comes first ([#525](https://github.com/Lucenx9/PlasmaPods/pull/525)).
 - PlasmaPods now shows the controls for AirPods Pro 2 (Lightning) that report A2618 or A2619 ([#520](https://github.com/Lucenx9/PlasmaPods/pull/520)).
 - If your AirPods are connected and in your ears but their audio card is missing, PlasmaPods asks Bluetooth to restore audio after eight seconds ([#518](https://github.com/Lucenx9/PlasmaPods/pull/518)).
 - Superwhisper dictation retries automatically on a later recording after a temporary startup failure. The current recording stays on regular HD ([#514](https://github.com/Lucenx9/PlasmaPods/pull/514)).
