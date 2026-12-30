@@ -1,24 +1,34 @@
 use super::{App, Duration, Instant, Link, Startup};
 use anyhow::Result;
 use plasmapods::audio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
+use tokio::sync::oneshot;
 
 const CARD_WAIT: Duration = Duration::from_millis(1500);
 
-/// The last `connectedAt` a widget showed. Its answer skips the request
-/// queue, which a slow write to the AirPods can hold for longer than the notification waits.
-static SHOWN: AtomicU64 = AtomicU64::new(0);
+/// Answers skip the request queue, which a slow write to the AirPods can hold for longer
+/// than the notification waits. A late answer must never undo an earlier match.
+static PENDING: Mutex<Vec<(u64, oneshot::Sender<()>)>> = Mutex::new(Vec::new());
 
 pub fn connection_shown(at: u64) {
-    SHOWN.store(at, Ordering::Relaxed);
+    let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+    // A card for a later connection covers this one too, within the same short window.
+    let covered = at.saturating_sub(CARD_WAIT.as_millis() as u64)..=at;
+    for (_, shown) in pending.extract_if(.., |(start, _)| covered.contains(start)) {
+        let _ = shown.send(());
+    }
 }
 
-async fn unless_shown(at: u64, notice: impl Future<Output = ()>) {
-    tokio::time::sleep(CARD_WAIT).await;
-    // A card for a later connection covers this one too. Clock changes can leave a value far ahead.
-    let covered = at..=at + CARD_WAIT.as_millis() as u64;
-    if !covered.contains(&SHOWN.load(Ordering::Relaxed)) {
-        notice.await;
+fn unless_shown(at: u64, notice: impl Future<Output = ()>) -> impl Future<Output = ()> {
+    // Register before publishing the state, even if the task has yet to run.
+    let (shown, answer) = oneshot::channel();
+    let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+    pending.retain(|(_, tx)| !tx.is_closed());
+    pending.push((at, shown));
+    async move {
+        if tokio::time::timeout(CARD_WAIT, answer).await.is_err() {
+            notice.await;
+        }
     }
 }
 
@@ -306,24 +316,42 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_answer_from_the_widget_replaces_the_notification() {
-        for (answer, notified) in [
-            (None, true),
-            (Some(1), true),
-            (Some(2), false),
-            (Some(3), false),
-            (Some(9000), true),
+        for (answers, notified) in [
+            (&[][..], true),
+            (&[1], true),
+            (&[2], false),
+            (&[3], false),
+            (&[1502], false),
+            (&[1503], true),
+            (&[9000], true),
+            (&[2, 1], false),
+            (&[3, 9000], false),
         ] {
             let sent = std::cell::Cell::new(false);
             let notice = super::unless_shown(2, async { sent.set(true) });
             let widget = async {
                 tokio::time::sleep(super::CARD_WAIT / 2).await;
                 assert!(!sent.get());
-                if let Some(at) = answer {
+                for &at in answers {
                     super::connection_shown(at);
                 }
             };
             tokio::join!(notice, widget);
-            assert_eq!(sent.get(), notified, "{answer:?}");
+            assert_eq!(sent.get(), notified, "{answers:?}");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_card_covers_only_notices_already_waiting_in_its_window() {
+        let notified = std::cell::Cell::new(false);
+        let first = super::unless_shown(5000, async { panic!("duplicate for first") });
+        let second = super::unless_shown(5005, async { panic!("duplicate for second") });
+        super::connection_shown(5005);
+        let later = super::unless_shown(5004, async { notified.set(true) });
+        tokio::join!(first, second, later);
+        assert!(
+            notified.get(),
+            "an old answer cannot suppress a new notification"
+        );
     }
 }

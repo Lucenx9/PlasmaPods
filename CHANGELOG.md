@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Volume and mute errors clear when the audio output disappears. A resolved output error no longer hides a delayed settings failure ([#578](https://github.com/Lucenx9/PlasmaPods/pull/578)).
 - The connection and case battery cards now appear at the bottom right of the widget’s screen, clear of the Plasma panel ([#575](https://github.com/Lucenx9/PlasmaPods/pull/575)).
+- When two pairs connect close together, a late reply from the widget no longer causes a second notification for a connection card you already saw ([#582](https://github.com/Lucenx9/PlasmaPods/pull/582)).
 - Stem presses no longer wait for slow media players when your AirPods have no active audio streams or only remote ones ([#539](https://github.com/Lucenx9/PlasmaPods/pull/539)).
 - After the controls reconnect, playback paused by Conversation Awareness now resumes when speech ends and stays paused after a cancellation, even before the model is identified ([#579](https://github.com/Lucenx9/PlasmaPods/pull/579)).
 - Rerunning the installer repairs an empty update certificate and leaves masked systemd services and timers alone ([#571](https://github.com/Lucenx9/PlasmaPods/pull/571)).
