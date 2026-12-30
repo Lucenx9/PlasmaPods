@@ -20,6 +20,12 @@ type NoticeArgs = (
     i32,
 );
 
+impl Service {
+    pub(crate) fn has_target(&self, addr: Address) -> bool {
+        self.settings.borrow().targets.contains_key(&addr)
+    }
+}
+
 struct Desktop {
     notices: mpsc::UnboundedSender<Notification>,
     entries: Entries,

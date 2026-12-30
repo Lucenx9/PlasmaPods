@@ -360,6 +360,40 @@ async fn enabling_proximity_requests_keys_from_the_connected_pair() -> Result<()
 }
 
 #[tokio::test]
+async fn publishing_after_the_last_opt_out_clears_the_worker_and_nearby_readings() -> Result<()> {
+    let Some((bus, session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    let mut app = app(&bus);
+    let addr = bluer::Address([1; 6]);
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.demo = false;
+    app.state.pairs[0].device = Some(session.adapter("hci0")?.device(addr)?);
+    app.prefs.update(Some(addr.to_string()), "proximity", 1)?;
+    app.apply_preferences();
+    app.nearby.demo_lid(&pair.id, true, true);
+    app.publish()?;
+    assert!(app.nearby.has_target(addr));
+    assert!(app.state.nearby.contains_key(&pair.id));
+
+    // Replacing preferences can drop the last opt-in without calling Service::forget.
+    app.prefs.update(Some(addr.to_string()), "proximity", 0)?;
+    app.apply_preferences();
+    app.publish()?;
+    assert!(!app.nearby.has_target(addr));
+    assert!(app.state.nearby_ids.is_empty());
+    assert!(app.state.nearby.is_empty());
+
+    app.prefs.update(Some(addr.to_string()), "proximity", 1)?;
+    app.apply_preferences();
+    app.publish()?;
+    assert!(app.nearby.has_target(addr));
+    assert_eq!(app.state.nearby_ids, [pair.id]);
+    assert!(app.state.nearby.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn aacp_retry_keeps_changes_made_after_the_replay() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);

@@ -293,6 +293,15 @@ impl Preferences {
             ..Self::default()
         })
     }
+
+    pub fn may_need_proximity(&self, pair_count: usize) -> bool {
+        self.defaults.proximity
+            || !self.pending_key_removals.is_empty()
+            // Fall back to the catalog lookups if there are more saved pairs to scan.
+            || self.devices.len() > pair_count
+            || self.devices.values().any(|prefs| prefs.proximity)
+    }
+
     pub fn get(&self, device: Option<&str>) -> DevicePrefs {
         let mut effective = device
             .and_then(|id| self.devices.get(id))
@@ -441,6 +450,26 @@ mod tests {
         assert!(!other.proximity && !other.auto_connect && !other.export_battery);
         assert!(other.preset.is_none());
         assert!(other.pause && !other.popup);
+    }
+
+    #[test]
+    fn proximity_scan_falls_back_for_removals_and_larger_saved_lists() -> Result<()> {
+        let mut prefs = Preferences::parse(br#"{"pause":true,"popup":false,"proximity":true}"#)?;
+        assert!(!prefs.may_need_proximity(1));
+        prefs.defaults.proximity = true;
+        assert!(prefs.may_need_proximity(1));
+        prefs.defaults.proximity = false;
+        prefs.pending_key_removals.insert("forgotten".into());
+        assert!(prefs.may_need_proximity(1));
+        prefs.pending_key_removals.clear();
+
+        prefs.update(Some("a".into()), "pause", 0)?;
+        prefs.update(Some("b".into()), "pause", 0)?;
+        assert!(prefs.may_need_proximity(1));
+        assert!(!prefs.may_need_proximity(2));
+        prefs.update(Some("b".into()), "proximity", 1)?;
+        assert!(prefs.may_need_proximity(2));
+        Ok(())
     }
 
     #[test]
