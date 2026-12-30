@@ -504,6 +504,37 @@ cmp plasmoid/contents/ui/main.qml "$widget/contents/ui/main.qml"
 "${runner[@]}" truncate -s 0 "$HOME/.local/bin/plasmapods-update"
 "${runner[@]}" bash <"$tmp/get"
 cmp scripts/update "$HOME/.local/bin/plasmapods-update"
+repair_certificate() {
+    "${runner[@]}" truncate -s 0 "$XDG_DATA_HOME/plasmapods-update.gpg"
+    "${runner[@]}" bash <"$tmp/get"
+    cmp "$key" "$XDG_DATA_HOME/plasmapods-update.gpg"
+}
+repair_certificate
+# An empty unit and a link to /dev/null both disable the service deliberately.
+for unit in "$XDG_CONFIG_HOME"/systemd/user/plasmapods{.service,-update.service,-update.timer}; do
+    "${runner[@]}" mv "$unit" "$unit.saved"
+    "${runner[@]}" touch "$unit"
+    for mask in empty link; do
+        if [[ $mask == link ]]; then "${runner[@]}" ln -sf /dev/null "$unit"; fi
+        rm -f "$CURL_LOG" "$SYSTEMCTL_LOG"
+        if "${runner[@]}" bash <"$tmp/get" >"$tmp/report" 2>&1; then exit 1; fi
+        grep -Fq "$unit" "$tmp/report"
+        if "${runner[@]}" "$scripts/install" --prebuilt >"$tmp/report" 2>&1; then exit 1; fi
+        grep -Fq "$unit" "$tmp/report"
+        if [[ $mask == link ]]; then
+            test -L "$unit"
+            test "$unit" -ef /dev/null
+        else
+            test -f "$unit"
+            test ! -s "$unit"
+        fi
+        test ! -s "$CURL_LOG"
+        test ! -s "$SYSTEMCTL_LOG"
+    done
+    "${runner[@]}" mv -f "$unit.saved" "$unit"
+done
+"${runner[@]}" bash <"$tmp/get"
+grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
 # Losing both updater files must not turn a repair into a fresh install.
 check_repair "$HOME/.local/bin/plasmapods-update" "$XDG_CONFIG_HOME/systemd/user/plasmapods-update.service"
 # Beta 4 has no installed signing key to bootstrap an update.
@@ -542,6 +573,7 @@ diff -r plasmoid "$widget"
     "${runner[@]}" bash <"$tmp/get"
     grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
     test ! -s "$CURL_LOG"
+    repair_certificate
     # The per-user service supplies the shortcuts even when the Store owns the widget.
     "${runner[@]}" truncate -s 0 "$XDG_DATA_HOME/kglobalaccel/$id.desktop"
     "${runner[@]}" bash <"$tmp/get"

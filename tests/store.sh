@@ -85,7 +85,15 @@ if bash "$setup/setup" apt; then exit 1; fi
 chmod +x bin/pkexec
 touch atomic
 test "$(bash "$setup/setup" probe)" = user
-printf '[Service]\nExecStart=/bin/true\n' > "$XDG_CONFIG_HOME/systemd/user/plasmapods.service"
+unit=$XDG_CONFIG_HOME/systemd/user/plasmapods.service
+touch "$unit"
+test "$(bash "$setup/setup" probe)" = existing
+if bash "$setup/setup" start; then exit 1; fi
+ln -sf /dev/null "$unit"
+test "$(bash "$setup/setup" probe)" = existing
+if bash "$setup/setup" start; then exit 1; fi
+rm "$unit"
+printf '[Service]\nExecStart=/bin/true\n' > "$unit"
 test "$(bash "$setup/setup" probe)" = start
 if bash "$setup/setup" apt; then exit 1; fi
 test ! -e "$HOME/get-called"
