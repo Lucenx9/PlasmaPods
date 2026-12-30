@@ -209,6 +209,21 @@ TestCase {
         keyClick(Qt.Key_Space)
         compare(commands, [["Set", ["retryKeys", "one"]]])
     }
+    function test_pending_removals_data() {
+        return [{tag:"erase", key:"forgetPair"}, {tag:"disable", key:"forget", successFirst:true},
+                {tag:"keys", key:"retryKeys"}, {tag:"retry", key:"retryKeys", same:true}]
+    }
+    function test_pending_removals(data) {
+        delayed = []
+        report(["pair:one", "pair:two"])
+        bridge.send(data.key, "pair:one")
+        bridge.send(data.key, data.same ? "pair:one" : "pair:two")
+        const ok = {isError:false, value:"ok"}
+        if (data.successFirst) delayed[1](ok)
+        delayed[0]({isError:true, error:{message:"Could not save settings"}})
+        if (!data.successFirst) delayed[1](ok)
+        compare(findChild(panel, "commandError").text, data.same ? "" : bridge.translate("Could not save settings"))
+    }
     function test_idle_focus() {
         report(["one","two"])
         const retry = findChild(row(), "retryKeys")
