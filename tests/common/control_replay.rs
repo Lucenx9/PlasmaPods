@@ -477,7 +477,6 @@ async fn forgetting_the_pair_drops_waiting_controls_and_their_warnings() -> Resu
     );
     let (mut forget, _reply) = request("forgetPair", 1);
     forget.text = Some(pair.id);
-    // The choices are gone even if erasing the history then fails the request.
     app.erase_pair(&forget, None).await?;
     assert!(app.pair_restore().waiting.is_empty());
     assert_eq!(shown_error(&mut app), "");

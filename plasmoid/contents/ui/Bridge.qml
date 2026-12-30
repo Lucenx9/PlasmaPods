@@ -249,7 +249,9 @@ QtObject {
     readonly property DBus.DBusServiceWatcher serviceWatcher: DBus.DBusServiceWatcher {
         property int generation: 0
         watchedService: root.service
-        onRegisteredChanged: if (!registered) {
+        onRegisteredChanged: if (registered) {
+            root.retryNow()
+        } else {
             generation++
             root.previous = ""
             root.state = {}
@@ -284,7 +286,8 @@ QtObject {
     function send(key, value, finished) {
         const id = ++commandId
         const perSlot = ["profileSave", "profileDelete", "profileDetect", "profileRule"].includes(key)
-        const command = perSlot ? key + "." + String(value).split(":")[0] : key
+        const perPair = ["forget", "forgetPair", "retryKeys"].includes(key)
+        const command = perSlot ? key + "." + String(value).split(":")[0] : perPair ? key + "." + value : key
         latestCommands.set(command, id)
         lastError = ""
         const remember = current && state.savedControls && supports(key) && key !== "microphone"
@@ -323,9 +326,16 @@ QtObject {
         })
     }
     function resetWatch() {
-        state = {}
+        // A failed retry while setup is open is still the same absence.
+        if (state.status) state = {}
         previous = ""
         retry.restart()
+    }
+    function retryNow() {
+        // Otherwise startup or the previous Wait already handles the next poll.
+        if (!retry?.running) return
+        retry.stop()
+        watch()
     }
     function watch() {
         const generation = serviceWatcher.generation

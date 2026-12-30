@@ -14,7 +14,7 @@ TestCase {
     Pods.Charge { id: ring; api: bridge; slot: 0; device: bridge.state.device; width: 90; y: 120 }
     Pods.DeviceDetails { id: details; api: bridge; width: parent.width; y: 280 }
 
-    function init() {
+    function initTestCase() {
         tryCompare(bridge, "ready", true)
         verify(bridge.state.demo === true, "This test requires the demo service")
     }

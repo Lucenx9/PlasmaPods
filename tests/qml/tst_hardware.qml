@@ -11,7 +11,7 @@ TestCase {
     Pods.Bridge { id: bridge }
     Pods.Hardware { id: page; api: bridge; width: parent.width }
 
-    function init() {
+    function initTestCase() {
         tryCompare(bridge, "ready", true)
         verify(bridge.state.demo === true, "This test requires the demo service")
     }

@@ -314,8 +314,6 @@ const italian = {
     "AirPods haven’t confirmed that Off mode is available.": "Le AirPods non hanno confermato la disponibilità della modalità Spento.",
     "Wear both AirPods or turn on Noise Cancellation with One AirPod in Audio and playback.": "Indossali entrambi o attiva «Riduzione con un auricolare» in Audio e riproduzione.",
     "Adaptive level sent": "Livello adattivo inviato",
-    "L": "S",
-    "R": "D",
     "Open PlasmaPods": "Apri PlasmaPods",
     "default": "predefinito",
     "widget default": "predefinito del widget",
