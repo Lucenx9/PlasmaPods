@@ -71,9 +71,15 @@ impl Fade {
         Self::begin(sink, Level::Cap(limit))
     }
     fn begin(sink: &Sink, level: Level) -> Option<Self> {
-        // Apple lowers media here, not calls. Only the headset profile is mono, and the
-        // stereo output can replace it before its volume could be restored.
-        if sink.channel_map.as_deref() == Some("mono") {
+        // Only the headset profile is mono, but a loopback always has two channels.
+        let headset = if sink.loopback {
+            !sink.stereo_a2dp
+        } else {
+            sink.channel_map.as_deref() == Some("mono")
+        };
+        // Apple lowers media here, not calls, and the stereo output can replace the
+        // headset profile before its volume could be restored.
+        if headset {
             return None;
         }
         let original = sink.raw?;

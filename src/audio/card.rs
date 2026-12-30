@@ -1,4 +1,4 @@
-use super::pactl;
+use super::{AUDIO_UNAVAILABLE, pactl};
 use anyhow::{Context, Result};
 use bluer::Address;
 use serde_json::Value;
@@ -8,9 +8,22 @@ use serde_json::Value;
 /// # Errors
 /// Returns an error when the server or its card list cannot be read.
 pub async fn missing(address: Address) -> Result<bool> {
+    absent(&list().await?, address)
+}
+
+/// Whether this pair's card plays stereo. A missing profile could be either one.
+pub(super) async fn stereo(address: Address) -> Result<bool> {
+    let cards = list().await?;
+    let card = cards
+        .iter()
+        .find(|card| matches!(bluetooth_address(card), Ok(Some(id)) if id == address));
+    let profile = card.and_then(|card| card["active_profile"].as_str());
+    Ok(profile.context(AUDIO_UNAVAILABLE)?.starts_with("a2dp-sink"))
+}
+
+async fn list() -> Result<Vec<Value>> {
     let data = pactl(&["--format=json", "list", "cards"]).await?;
-    let cards: Vec<Value> = serde_json::from_slice(&data)?;
-    absent(&cards, address)
+    serde_json::from_slice(&data).context(AUDIO_UNAVAILABLE)
 }
 
 fn absent(cards: &[Value], address: Address) -> Result<bool> {
