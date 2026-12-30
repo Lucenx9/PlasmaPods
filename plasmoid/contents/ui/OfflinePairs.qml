@@ -9,7 +9,9 @@ import "batterytext.js" as BatteryText
 ColumnLayout {
     id: list
     required property Bridge api
+    required property int pairCount
     property var pending: null
+    visible: pairCount > 0
     spacing: 4
 
     function connectPair(command, id) {
@@ -30,9 +32,16 @@ ColumnLayout {
         function onCurrentChanged() { list.pending = null }
     }
 
+    // Keep rows across a trip to Updates. If the count changes while hidden,
+    // release the old rows and wait until the list is shown to build new ones.
+    onPairCountChanged: rows.model = visible ? pairCount : 0
+    onVisibleChanged: {
+        if (visible) rows.model = pairCount
+        // With Qt 6.8.2, keeping 14 rows cost 7.7 MiB and 15 cost 8.2 MiB.
+        else if (pairCount > 14) rows.model = 0
+    }
     Repeater {
-        // Keep focus on the same row across battery updates.
-        model: list.visible ? (list.api.state.pairs?.length ?? 0) : 0
+        id: rows
         ColumnLayout {
             id: row
             required property int index
@@ -51,6 +60,7 @@ ColumnLayout {
             readonly property string target: JSON.stringify([pairId, pair?.connected, list.api.current, command])
             readonly property string menuTarget: JSON.stringify([target, proximity, list.api.pickerSession])
             onMenuTargetChanged: options.close()
+            onVisibleChanged: if (!visible) options.close()
 
             RowLayout {
                 Layout.fillWidth: true

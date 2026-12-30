@@ -490,7 +490,7 @@ Item {
             }
             OfflinePairs {
                 api: panel.api
-                visible: panel.showOfflinePairs
+                pairCount: panel.showOfflinePairs ? panel.state.pairs.length : 0
                 enabled: visible
                 Layout.fillWidth: true
             }
