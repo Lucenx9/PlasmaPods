@@ -860,14 +860,13 @@ async fn burst(case: Burst) -> Result<()> {
         .set(matches!(case, Burst::Before | Burst::During | Burst::Slow));
     let mute = mic.mute.clone();
     let radio = Radio::default();
-    let capture = reusable_input(&mut mic);
+    // Discovery took long enough that all 63 frames belong to this reader.
+    let mut capture = reusable_input(&mut mic);
+    capture.reader.0 -= Duration::from_millis(1300);
     let (events, mut phases) = mpsc::channel(1);
     let (mut input, reader) = recording_pipe()?;
-    let worker = async move {
-        // Discovery took long enough that all 63 frames belong to this reader.
-        tokio::time::sleep(Duration::from_millis(1300)).await;
-        record(&mut input, (&events, Phase::Ready), &capture, service).await
-    };
+    let worker =
+        async move { record(&mut input, (&events, Phase::Ready), &capture, service).await };
     let session = async {
         while let Some(phase) = phases.recv().await {
             if case == Burst::Before {

@@ -22,16 +22,6 @@ fn published(session: &Session) -> Value {
 }
 
 #[test]
-fn a_write_is_published_as_sent() {
-    let mut session = session();
-    session.sent("press", 2);
-    assert_eq!(
-        published(&session),
-        json!({"press": {"value": 2, "state": "sent"}})
-    );
-}
-
-#[test]
 fn the_microphone_side_waits_for_its_reading() {
     let mut session = session();
     let left = [4, 0, 4, 0, 9, 0, 0x01, 2, 0, 0, 0];
@@ -50,6 +40,10 @@ fn the_microphone_side_waits_for_its_reading() {
 fn a_matching_reading_confirms_the_edit() {
     let mut session = session();
     session.sent("press", 2);
+    assert_eq!(
+        published(&session),
+        json!({"press": {"value": 2, "state": "sent"}})
+    );
     session.report(&press(2));
     assert_eq!(published(&session), json!({}));
     assert_eq!(session.device.settings["press"], 2);
@@ -113,38 +107,23 @@ fn a_reading_overrides_an_allow_off_retry_after_expiry() {
     assert_eq!(session.device.settings["allowOff"], 1);
 }
 
-fn assert_allow_off_settled(session: &Session) {
-    let device = &serde_json::to_value(session).unwrap()["device"];
-    assert_eq!(device["settings"]["allowOff"], 0);
-    assert_eq!(device["pendingEdits"], json!({}));
-    assert_eq!(device["sent"], json!({}));
-}
-
 #[test]
-fn one_reading_confirms_duplicate_allow_off_writes() {
-    let mut session = session();
-    session.sent("allowOff", 0);
-    session.sent("allowOff", 0);
-    session.report(&OFF_BLOCKED).unwrap();
-    assert_allow_off_settled(&session);
-}
-
-#[test]
-fn a_rejected_allow_off_retry_clears_the_sent_hint() {
-    let mut session = session();
-    session.sent("allowOff", 1);
-    session.sent("allowOff", 1);
-    session.report(&OFF_BLOCKED).unwrap();
-    assert_allow_off_settled(&session);
-}
-
-#[test]
-fn the_latest_allow_off_choice_confirms_a_reversal_immediately() {
-    let mut session = session();
-    session.sent("allowOff", 1);
-    session.sent("allowOff", 0);
-    session.report(&OFF_BLOCKED).unwrap();
-    assert_allow_off_settled(&session);
+fn a_blocked_reading_settles_allow_off_retries_and_reversals() {
+    for (case, writes) in [
+        ("confirmed retry", [0, 0]),
+        ("rejected retry", [1, 1]),
+        ("confirmed reversal", [1, 0]),
+    ] {
+        let mut session = session();
+        for value in writes {
+            session.sent("allowOff", value);
+        }
+        session.report(&OFF_BLOCKED).unwrap();
+        let device = &serde_json::to_value(&session).unwrap()["device"];
+        assert_eq!(device["settings"]["allowOff"], 0, "{case}");
+        assert_eq!(device["pendingEdits"], json!({}), "{case}");
+        assert_eq!(device["sent"], json!({}), "{case}");
+    }
 }
 
 #[test]

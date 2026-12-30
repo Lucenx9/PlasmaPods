@@ -116,22 +116,22 @@ TestCase {
         compare(findChild(panel, "standbyHD").visible, view.variant === "chooser")
         compare(findChild(panel, "hdMicDefault").visible, choosing)
         compare(findChild(panel, "hdMicDictation").visible, view.variant === "advanced")
-        verify(controls().some(item => item.objectName !== "preferences"), "The page has no controls of its own")
+        const items = controls()
+        verify(items.some(item => item.objectName !== "preferences"), "The page has no controls of its own")
+        return items
     }
     // The replacement service reports the same pair from a lower revision.
     function restart(view) { bridge.state = snapshot(view.variant, 1) }
-    function each(view, use) {
-        open(view)
-        const items = controls()
+    function each(view, items, use) {
         if (view.variant === "full" && ["Audio", "Hardware"].includes(view.page))
             verify(items.some(item => item.objectName === "refreshOne"), "Missing Refresh controls")
         for (let i = 0; i < items.length; i++) {
             // Drop what the previous control left behind. It can also open another page or rebuild this one.
             restart(view)
             bridge.state = snapshot(view.variant, 5)
-            const now = controls()
-            if (now.length !== items.length || now.some((item, k) => item !== items[k])) open(view)
-            const item = controls()[i]
+            let now = controls()
+            if (now.length !== items.length || now.some((item, k) => item !== items[k])) now = open(view)
+            const item = now[i]
             commands = []
             // These wait for a draft. Any other disabled control would go unchecked.
             const draft = ["applyCycle", "saveRule", "rename"].includes(item.objectName)
@@ -175,21 +175,18 @@ TestCase {
             (key === "hdMic" && !bridge.micEnabled)
     }
 
-    function test_names_data() { return views() }
-    function test_names(view) {
-        open(view)
-        for (const item of controls()) {
+    function test_actions_data() { return views() }
+    function test_actions(view) {
+        const items = open(view)
+        // Check names before the action sweep skips disabled controls and text inputs.
+        for (const item of items) {
             verify(label(item), "No accessible name: " + describe(item))
             // The current choice says nothing about the setting.
             if (item instanceof T.ComboBox) verify(label(item) !== item.displayText, "Name the setting: " + describe(item))
         }
-    }
-
-    function test_actions_data() { return views() }
-    function test_actions(view) {
         // Without a reply, the control keeps showing the new choice.
         answer = false
-        each(view, (item, name) => {
+        each(view, items, (item, name) => {
             const sent = localAction(item, view) ? 0 : 1
             if (item instanceof T.ComboBox) {
                 item.Accessible.pressAction()
@@ -256,7 +253,7 @@ TestCase {
     }
     function test_held_space_clicks_once_data() { return views() }
     function test_held_space_clicks_once(view) {
-        each(view, (item, name) => {
+        each(view, open(view), (item, name) => {
             if (!(item instanceof T.AbstractButton)) return
             clicks.target = item
             clicks.clear()
@@ -305,7 +302,7 @@ TestCase {
 
     function test_restart_cancels_a_held_control_data() { return views() }
     function test_restart_cancels_a_held_control(view) {
-        each(view, (item, name) => {
+        each(view, open(view), (item, name) => {
             const checked = item.checked
             // Move a slider away from its value, or releasing it would never send anything.
             const x = item.width * (item instanceof T.Slider ? (item.value > 50 ? 0.2 : 0.8) : 0.5)
@@ -328,10 +325,10 @@ TestCase {
     function test_restart_drops_unanswered_choices_data() { return views() }
     function test_restart_drops_unanswered_choices(view) {
         answer = false
-        open(view)
+        const items = open(view)
         restart(view)
         const expected = shown()
-        each(view, (item, name) => {
+        each(view, items, (item, name) => {
             if (item instanceof T.ComboBox) item.activated((item.currentIndex + 1) % item.count)
             else if (item instanceof T.Slider) item.Accessible.increaseAction()
             else item.clicked()
