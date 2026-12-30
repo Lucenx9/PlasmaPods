@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Stem presses and Auto Pause can respond even when a media player is slow to report its display name ([#559](https://github.com/Lucenx9/PlasmaPods/pull/559)).
 - Switches, checkboxes and sliders use the Plasma button accent. Switch knobs stay the same size in both positions, and slider handles stand out on light and dark themes ([#534](https://github.com/Lucenx9/PlasmaPods/pull/534)).
 - Reduce gaps in HD microphone recordings when the service falls behind and play the first words sooner when an app reopens the input from standby ([#532](https://github.com/Lucenx9/PlasmaPods/pull/532)).
 - Changing the volume now leaves unequal stereo levels alone when the mixer cannot tell PlasmaPods which channel comes first ([#525](https://github.com/Lucenx9/PlasmaPods/pull/525)).
