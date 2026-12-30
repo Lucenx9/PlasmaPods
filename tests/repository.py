@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as tmp:
         result = subprocess.run(["scripts/check-sarif", tmp, *args], capture_output=True, text=True)
         assert result.returncode == (0 if ok else 1), result
 
-    for group, languages in [("scripts", ("actions", "python")), ("rust", ("rust",))]:
+    def check_scan_group(group, *languages):
         for language in languages:
             report(language, "6.9")
         scan(True, "--group", group)
@@ -57,6 +57,9 @@ with tempfile.TemporaryDirectory() as tmp:
             scan(True, "--group", group)
         for language in languages:
             Path(tmp, language + ".sarif").unlink()
+
+    check_scan_group("scripts", "actions", "python")
+    check_scan_group("rust", "rust")
 
     report("actions", "1.0")
     report("python", "6.9")
