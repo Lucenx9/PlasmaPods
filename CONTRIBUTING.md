@@ -24,7 +24,7 @@ Reproduce the problem with a synthetic packet, private D-Bus service or demo wid
 
 ## Releases
 
-1. Set the intended version with `./scripts/version set 0.1.0-beta.8`, move the `Unreleased` entries in `CHANGELOG.md` under a heading with that version and today's date, update the comparison links, and review the changes through a PR. After [both native builds and the combined release](docs/packaging.md#assemble-one-release) pass the gate on main, a maintainer pushes the matching annotated tag. Never move a published tag.
+1. Set the intended version with `./scripts/version set 0.1.0-beta.9`, move the `Unreleased` entries in `CHANGELOG.md` under a heading with that version and today's date, update the comparison links, and review the changes through a PR. After [both native builds and the combined release](docs/packaging.md#assemble-one-release) pass the gate on main, a maintainer pushes the matching annotated tag. Never move a published tag.
 2. Wait for the release workflow to publish the tested packages and build attestations. Beta tags create prereleases.
 3. From that tagged revision, run `./scripts/release-checksum x86_64` and `./scripts/release-checksum aarch64` with an authenticated GitHub CLI. Each command verifies the archive and shared checksum manifest against the release workflow, tag and commit. Stop if verification fails.
 4. Review the printed entries together in a separate PR. Put the x86-64 line in `packaging/releases.sha256` and the ARM64 line in `packaging/aarch64/releases.sha256`. Keep the same tag for both. Each list contains one lowercase SHA-256 digest, two spaces and `vVERSION/plasmapods-linux-MACHINE.tar.gz`. A stable per-user installation skips prereleases. All three package repositories follow the promoted release, including betas. Empty both lists to [pause distribution](docs/packaging.md#publish-the-signed-repositories).
@@ -36,7 +36,7 @@ Reproduce the problem with a synthetic packet, private D-Bus service or demo wid
 Download your chosen package and `SHA256SUMS` from the same [release](https://github.com/Lucenx9/PlasmaPods/releases) into an empty directory. Run `sha256sum --check --ignore-missing SHA256SUMS` and look for `OK` beside your file. This checks for corruption. For an independent build provenance check, use a current authenticated GitHub CLI and the tag you selected.
 
 ```sh
-tag=v0.1.0-beta.8
+tag=v0.1.0-beta.9
 repo=Lucenx9/PlasmaPods
 gh attestation verify SHA256SUMS --repo "$repo" --source-ref "refs/tags/$tag" \
   --signer-workflow "$repo/.github/workflows/check.yml" --deny-self-hosted-runners &&

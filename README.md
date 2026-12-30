@@ -2,7 +2,7 @@
 
 AirPods battery levels, noise control and volume in your KDE Plasma panel.
 
-[Install Beta 8](#install-or-update) · [Check your model][models] · [Try the demo](CONTRIBUTING.md#run-the-widget-locally) · [Changelog](CHANGELOG.md)
+[Install Beta 9](#install-or-update) · [Check your model][models] · [Try the demo](CONTRIBUTING.md#run-the-widget-locally) · [Changelog](CHANGELOG.md)
 
 <p align="center">
   <img width="320" src="docs/images/panel.png" alt="AirPods Pro 2 battery levels for each earbud and the case, with noise control and volume below">
@@ -13,13 +13,15 @@ AirPods battery levels, noise control and volume in your KDE Plasma panel.
 
 ## Install or update
 
-[Beta 8][release] runs on **x86-64 Linux with KDE Plasma 6.3 or later**. On ARM64, [build from source](#requirements). Controls vary by [model][models] and firmware. No model has passed the full hardware checklist yet.
+[Beta 9][release] runs on **x86-64 and ARM64 Linux with KDE Plasma 6.3 or later**. Controls vary by [model][models] and firmware. No model has passed the full hardware checklist yet.
+
+**Microphone changes in Beta 9** — PlasmaPods enables the [HD microphone][beta-mic] automatically for new compatible pairs and asks the system to make it the default input. Apps using the default input may record from your AirPods. Upgrades keep saved choices, including off.
 
 Choose one method below. Both need `curl`, Python 3 and either `gpgv` or `sqv`. Already installed? [Check for updates](#check-for-updates).
 
 ### Install from Plasma
 
-1. Get [PlasmaPods from the KDE Store](https://store.kde.org/p/2384657/) or [install the widget from a local file](docs/packaging.md#kde-store-widget).
+1. Get [PlasmaPods from the KDE Store](https://store.kde.org/p/2384657/) or [install the widget from a local file](docs/packaging.md#kde-store-widget). On ARM64, use the Beta 9 widget or later.
 2. Open **Add Widgets** and add **PlasmaPods** to your panel.
 3. Open the widget and install the service with the suggested package manager. For a per-user install without administrator access, choose **Only for me → Install for me**.
 
@@ -51,7 +53,7 @@ If you see **AirPods controls unavailable**, close other apps that control your 
 - Take out an AirPod to pause playback with [Auto Pause](docs/compatibility.md#auto-pause).
 - Save a listening profile with noise cancellation on. Assign it to your music player so it applies when the app plays through your AirPods.
 - Switch listening modes with a [long press](docs/compatibility.md#hardware-controls) or a [keyboard shortcut](docs/compatibility.md#keyboard-shortcuts).
-- Try the experimental [HD microphone][beta-mic] for stereo playback during calls. It’s off by default in Beta 8.
+- Keep stereo playback during calls with the experimental [HD microphone][beta-mic].
 
 ## Check for updates
 
@@ -73,8 +75,6 @@ Log out and back in to reload the widget. See [upgrades from Beta 4 or earlier](
 - **Services** — BlueZ and a systemd user session. Volume control uses PipeWire Pulse and `pactl` with JSON support. Alerts use `notify-send`.
 - **[Build from source](docs/packaging.md#user-installation)** — Git, Rust with Cargo, a C compiler and linker, pkg-config and libdbus headers. Run `./scripts/install` from the checkout and follow the printed instructions.
 
-**On `main`**, PlasmaPods enables the [HD microphone](docs/microphone.md) automatically for new compatible pairs and asks the system to make it the default input. Apps that use the default input may record from your AirPods.
-
 ## Uninstall
 
 Turn off **Show nearby AirPods** for each pair and wait for KWallet to confirm key removal. Remove the widget from Plasma, then remove the service. Your preferences and battery history stay on disk.
@@ -89,7 +89,7 @@ systemctl --user daemon-reload
 
 ## Documentation
 
-- **Beta 8** — [Models and controls][models] · [HD microphone setup][beta-mic]
+- **Beta 9** — [Models and controls][models] · [HD microphone setup][beta-mic]
 - **Development version** — [Models and controls](docs/compatibility.md) · [HD microphone](docs/microphone.md) · [Unreleased changes](CHANGELOG.md#unreleased)
 - [Installing and packaging](docs/packaging.md) · [Glossary](GLOSSARY.md)
 
@@ -105,6 +105,6 @@ See the [contribution guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_COND
 
 AirPods is a trademark of Apple Inc. PlasmaPods is independent of Apple and KDE.
 
-[release]: https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.8
-[models]: https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.8/docs/compatibility.md
-[beta-mic]: https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.8/docs/microphone.md#try-it
+[release]: https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.9
+[models]: https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.9/docs/compatibility.md
+[beta-mic]: https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.9/docs/microphone.md#try-it
