@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- PlasmaPods can find your AirPods sooner when Bluetooth lists many devices ([#540](https://github.com/Lucenx9/PlasmaPods/pull/540)).
 - For new compatible AirPods, PlasmaPods enables the HD microphone automatically, asks to make it the default input and keeps it on for 60 seconds after recording and while playback continues. Saved choices stay unchanged. The main panel shows the microphone only during use and standby ([#533](https://github.com/Lucenx9/PlasmaPods/pull/533)).
 - Settings and audio controls use clearer icons, and switches are easier to distinguish when off. Listening mode checkboxes move to one column when larger text needs more room ([#531](https://github.com/Lucenx9/PlasmaPods/pull/531)).
 - Lists of up to 14 disconnected pairs load faster when you reopen the panel or return from **About and updates** ([#547](https://github.com/Lucenx9/PlasmaPods/pull/547)).
