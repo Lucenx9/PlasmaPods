@@ -148,7 +148,6 @@ impl App<'_> {
         };
         self.reset(status);
         self.state.name = name;
-        self.apply_preferences();
         device
     }
 
