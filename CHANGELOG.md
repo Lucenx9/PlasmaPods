@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Enabling the HD microphone now remembers your choice for later connections. Turn off **Remember this choice when these AirPods reconnect** first to use it for the current connection only ([#443](https://github.com/Lucenx9/PlasmaPods/pull/443)).
 - The HD microphone and its silent playback stream now connect directly to PipeWire without requiring `pw-cat` or `stdbuf` ([#462](https://github.com/Lucenx9/PlasmaPods/pull/462)).
 - While waiting for you to put an AirPod back in, HD checks for a stalled reader four times a second. Apps can ask WirePlumber 0.5.19 to keep the input ready between recordings ([#473](https://github.com/Lucenx9/PlasmaPods/pull/473)).
+- The list of disconnected pairs uses less memory when it first opens. Each pair loads its confirmation dialog when you choose **Forget pair…** or when KWallet key removal needs attention ([#565](https://github.com/Lucenx9/PlasmaPods/pull/565)).
 
 ### Fixed
 
