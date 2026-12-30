@@ -140,7 +140,7 @@ Tests extract the tarball into a temporary home and exercise updates, removal an
 
 ### Assemble one release
 
-The [PlasmaPods workflow](../.github/workflows/check.yml) runs `./scripts/check` and `./scripts/distribute` on native x86-64 and ARM64 runners. Each produces a tarball, six packages, the standalone widget, the Arch Git recipe and a checksum manifest. The `assemble` job verifies the exact files for each architecture and checks that the two widgets and recipes are byte-identical. It uploads one `plasmapods-release` artifact containing 16 files and their combined `SHA256SUMS`.
+The [PlasmaPods workflow](../.github/workflows/check.yml) runs service checks, English and Italian widget tests and `./scripts/distribute` in parallel. The gate requires all four jobs on both x86-64 and ARM64. Run `./scripts/check` locally for the service and both widget languages. Each packaging job produces a tarball, six packages, the standalone widget, the Arch Git recipe and a checksum manifest. The `assemble` job verifies the exact files for each architecture and checks that the two widgets and recipes are byte-identical. It uploads one `plasmapods-release` artifact containing 16 files and their combined `SHA256SUMS`.
 
 Both architectures must pass the release gate. On a version tag the release job verifies the combined manifest, attests it and all 16 files, then publishes those same files. No rebuild takes place during publication.
 
