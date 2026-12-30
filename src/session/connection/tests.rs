@@ -3,6 +3,8 @@ mod restore;
 pub(super) use super::link_retry::tests::{Device, PATH};
 use super::*;
 use crate::session::lifecycle::{app, private_bus, private_bus_address, request};
+use std::sync::Arc;
+use tokio::sync::Barrier;
 
 // bluer reads the system bus address from the environment, so isolate these tests.
 pub(crate) async fn isolated_bluez() -> Result<Option<(Connection, bluer::Session)>> {
@@ -84,11 +86,16 @@ struct Busy {
     attempts: u8,
     connects: bool,
     fails: bool,
+    gate: Option<Arc<Barrier>>,
 }
 
 #[zbus::interface(name = "org.bluez.Device1")]
 impl Busy {
     async fn connect(&mut self) -> Result<(), BluezError> {
+        if let Some(gate) = self.gate.take() {
+            gate.wait().await;
+            gate.wait().await;
+        }
         self.attempts += 1;
         match self.attempts {
             1..=2 => Err(BluezError::InProgress("br-connection-busy".into())),
@@ -132,6 +139,7 @@ async fn only_an_explicit_connect_waits_for_an_attempt_in_progress() -> Result<(
             attempts: 0,
             connects,
             fails,
+            gate: None,
         };
         bus.object_server().at(path.as_str(), device).await?;
         pair.device = Some(session.adapter("hci0")?.device(address)?);
@@ -144,6 +152,95 @@ async fn only_an_explicit_connect_waits_for_an_attempt_in_progress() -> Result<(
         }
         let device = bus.object_server().interface::<_, Busy>(path).await?;
         assert_eq!(device.get().await.attempts, attempts);
+    }
+    Ok(())
+}
+
+async fn delayed_pair(
+    bus: &Connection,
+    session: &bluer::Session,
+    id: u8,
+    fails: bool,
+) -> Result<(Pair, Arc<Barrier>)> {
+    let gate = Arc::new(Barrier::new(2));
+    let device = Busy {
+        attempts: 2,
+        connects: false,
+        fails,
+        gate: Some(gate.clone()),
+    };
+    let path = PATH.replace("01", &format!("{id:02}"));
+    bus.object_server().at(path.as_str(), device).await?;
+    let mut pair = Pair::simulated(1, plasmapods::Model::lookup("A3048").unwrap());
+    pair.device = Some(session.adapter("hci0")?.device(bluer::Address([id; 6]))?);
+    Ok((pair, gate))
+}
+
+#[tokio::test]
+async fn global_preferences_at_the_front_finish_during_connect() -> Result<()> {
+    let Some((bus, session)) = isolated_bluez().await? else {
+        return Ok(());
+    };
+    for (id, command, fails) in [(2, "connect", true), (3, "select", false)] {
+        let mut app = app(&bus);
+        let (mut pair, gate) = delayed_pair(&bus, &session, id, fails).await?;
+        let (mut req, reply) = request(command, 1);
+        let previous = Pair::simulated(0, pair.demo.unwrap());
+        let mut pairs = vec![pair.clone()];
+        if command == "select" {
+            req.text = Some(pair.id.clone());
+            pairs.push(previous.clone());
+        }
+        app.use_pairs(Some(pairs));
+        req.target = app.state.current.clone();
+        let (tx, rx) = tokio::sync::mpsc::channel(4);
+        app.rx = rx;
+        let (mut disconnect, mut first) = request("disconnect", 1);
+        disconnect.target = req.target.clone();
+        let (mut refresh, mut second) = request("refresh", 1);
+        refresh.target = Some(pair.id.clone());
+        let state = app.tx.subscribe();
+        let current = req.target.clone();
+        let during_connect = async {
+            gate.wait().await;
+            let (language, changed) = request("language", 2);
+            tx.send(language).await?;
+            tx.send(disconnect).await?;
+            tx.send(refresh).await?;
+            let revision = changed.await??;
+            let published: serde_json::Value = serde_json::from_str(&state.borrow().json)?;
+            assert_eq!(published["language"], 2);
+            assert_eq!(published["revision"], revision);
+            assert_eq!(state.borrow().current, current);
+            assert!(first.try_recv().is_err() && second.try_recv().is_err());
+            gate.wait().await;
+            Ok::<_, anyhow::Error>(revision)
+        };
+        let (_, revision) = timeout(Duration::from_secs(2), async {
+            tokio::try_join!(app.idle(req), during_connect)
+        })
+        .await??;
+        let disconnect_error = if fails {
+            let error = reply.await?.unwrap_err();
+            assert_eq!(error.to_string(), "Bluetooth connection failed");
+            assert!(app.preferred.is_none());
+            "AirPods disconnected"
+        } else {
+            assert!(reply.await?? > revision);
+            assert_eq!(app.preferred.as_ref(), Some(&pair.id));
+            pair.connected = true;
+            app.use_pairs(Some(vec![pair, previous]));
+            "Device changed"
+        };
+        assert_eq!(app.state.language, 2);
+        drop(tx);
+        let mut retry = LinkRetry::default();
+        app.wait_for_change(std::future::pending(), &mut retry)
+            .await?;
+        assert_eq!(first.try_recv()?.unwrap_err().to_string(), disconnect_error);
+        app.wait_for_change(std::future::pending(), &mut retry)
+            .await?;
+        second.try_recv()??;
     }
     Ok(())
 }

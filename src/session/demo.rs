@@ -106,7 +106,7 @@ impl App<'_> {
         loop {
             let mut req = tokio::select! {
                 _ = self.nearby.changed() => { self.publish()?; continue; }
-                req = self.rx.recv() => match req { Some(req) => req, None => break },
+                req = super::next_request(&mut self.rx, &mut self.queued) => match req { Some(req) => req, None => break },
             };
             if req.reply.is_closed() {
                 continue;
