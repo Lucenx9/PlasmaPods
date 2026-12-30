@@ -183,21 +183,26 @@ async fn discover(session: &Session) -> Result<(Option<Vec<Pair>>, Changes)> {
 }
 
 async fn observe_pair(device: Device, changes: &mut Changes) -> bluer::Result<Option<Pair>> {
-    changes.push(device.events().await?.filter_map(device_change).boxed());
-    if !supported(&device).await? {
+    let events = device.events().await?;
+    let eligible = supported(&device).await;
+    // Discovery skips vanished devices. Keep all triggers if the read failed.
+    let watch_details = !matches!(eligible, Ok(false));
+    changes.push(
+        events
+            .filter_map(move |event| device_change(event, watch_details))
+            .boxed(),
+    );
+    if !eligible? {
         return Ok(None);
     }
     Pair::read(device).await.map(Some)
 }
 
-async fn device_change(event: DeviceEvent) -> Option<()> {
-    match event {
-        DeviceEvent::PropertyChanged(
-            DeviceProperty::Paired(_)
-            | DeviceProperty::Connected(_)
-            | DeviceProperty::Uuids(_)
-            | DeviceProperty::Alias(_),
-        ) => Some(()),
+async fn device_change(event: DeviceEvent, watch_details: bool) -> Option<()> {
+    let DeviceEvent::PropertyChanged(property) = event;
+    match property {
+        DeviceProperty::Paired(_) | DeviceProperty::Uuids(_) => Some(()),
+        DeviceProperty::Connected(_) | DeviceProperty::Alias(_) => watch_details.then_some(()),
         _ => None,
     }
 }
@@ -414,6 +419,32 @@ pub(crate) mod tests {
 
     fn event(property: DeviceProperty) -> impl futures_util::Stream<Item = DeviceEvent> {
         stream::iter([DeviceEvent::PropertyChanged(property)]).chain(stream::pending())
+    }
+
+    #[tokio::test]
+    async fn unsupported_device_details_do_not_refresh_the_catalog() {
+        for (property, unsupported, supported) in [
+            (DeviceProperty::Connected(true), false, true),
+            (DeviceProperty::Connected(false), false, true),
+            (DeviceProperty::Alias("Speaker".into()), false, true),
+            (DeviceProperty::Paired(true), true, true),
+            (DeviceProperty::Paired(false), true, true),
+            (DeviceProperty::Uuids([AACP].into()), true, true),
+            (DeviceProperty::Uuids(Default::default()), true, true),
+            (DeviceProperty::Trusted(true), false, false),
+        ] {
+            let event = DeviceEvent::PropertyChanged(property);
+            assert_eq!(
+                device_change(event.clone(), false).await.is_some(),
+                unsupported,
+                "{event:?}"
+            );
+            assert_eq!(
+                device_change(event.clone(), true).await.is_some(),
+                supported,
+                "{event:?}"
+            );
+        }
     }
 
     #[tokio::test]
