@@ -105,3 +105,53 @@ async fn slow_disconnect_during_grace_preserves_both_errors_and_the_queue() -> R
     assert_eq!(app.state.language, 2);
     Ok(())
 }
+
+#[tokio::test]
+async fn retry_during_grace_keeps_its_slot_and_clears_the_next_backoff() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.reset("sync");
+    let tx = paused_requests(&mut app);
+    let mut opening = Box::pin(app.open_link(
+        async { anyhow::bail!("socket closed") },
+        std::future::pending(),
+    ));
+    assert!(futures_util::poll!(&mut opening).is_pending());
+
+    tokio::time::advance(Duration::from_millis(500)).await;
+    let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+    let (mut req, mut reply) = request("refresh", 1);
+    req.target = Some(pair.id);
+    req.queue_slot = Some(slots.clone().try_acquire_owned()?);
+    tx.try_send(req).unwrap();
+    assert!(futures_util::poll!(&mut opening).is_pending());
+    let (pref, mut applied) = request("language", 2);
+    tx.try_send(pref).unwrap();
+    assert!(futures_util::poll!(&mut opening).is_pending());
+    assert_eq!(slots.available_permits(), 0);
+    assert!(reply.try_recv().is_err());
+    assert!(applied.try_recv().is_err());
+
+    let error = opening.await.err().context("lost socket error")?;
+    assert_eq!(error.to_string(), "socket closed");
+    app.reset("unavailable");
+    let mut retry = connection::LinkRetry::default();
+    retry.failed(false);
+    let start = Instant::now();
+    app.wait_for_change(std::future::pending(), &mut retry)
+        .await?;
+    assert!(
+        start.elapsed() < Duration::from_millis(10),
+        "refresh did not clear the retry delay"
+    );
+    assert!(!retry.waiting());
+    reply.try_recv()??;
+    assert_eq!(slots.available_permits(), 1);
+    assert!(applied.try_recv().is_err());
+    let next = app.rx.try_recv()?;
+    app.idle(next).await?;
+    assert_eq!(applied.try_recv()??, app.state.revision);
+    assert_eq!(app.state.language, 2);
+    Ok(())
+}

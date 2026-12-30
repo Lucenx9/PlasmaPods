@@ -13,6 +13,10 @@ fi
 source packaging/user-paths.sh
 mkdir -p "${unit%/*}"
 lock_installation
+# Updates can run without scripts/get. An empty unit is a systemd mask.
+for path in "$unit" "$update_unit" "$timer"; do
+    [[ ! -L $path && ( ! -f $path || -s $path ) ]] || unsafe "$path"
+done
 metadata="$dest/metadata.json"
 if [[ ${2:-} == --service-only ]]; then
     if [[ -e $dest || -e /usr/lib/systemd/user/plasmapods.service || ( -e $unit && ! -f $service_metadata ) ]]; then

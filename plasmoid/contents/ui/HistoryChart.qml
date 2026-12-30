@@ -205,7 +205,23 @@ QQC.Control {
                     anchors.margins: -4
                     property var rows: chart.samples
                     property var inks: chart.colors
-                    onRowsChanged: requestPaint()
+                    readonly property int partCount: chart.parts.length
+                    property var paintedRows
+                    // Each service snapshot decodes fresh arrays, even between readings.
+                    onRowsChanged: {
+                        const before = paintedRows
+                        const next = rows
+                        if (!before || next.length !== before.length) return requestPaint()
+                        const count = partCount
+                        for (let i = next.length - 1; i >= 0; --i) {
+                            const row = next[i]
+                            const previous = before[i]
+                            if (row.at !== previous.at) return requestPaint()
+                            for (let k = 0; k < count; ++k)
+                                if (row.levels[k] !== previous.levels[k]) return requestPaint()
+                        }
+                    }
+                    onPartCountChanged: requestPaint()
                     onInksChanged: requestPaint()
                     onWidthChanged: requestPaint()
                     onHeightChanged: requestPaint()
@@ -213,7 +229,8 @@ QQC.Control {
                         const ctx = getContext("2d")
                         ctx.clearRect(0, 0, width, height)
                         ctx.lineJoin = ctx.lineCap = "round"
-                        for (let k = 0; k < chart.parts.length; ++k) {
+                        paintedRows = rows
+                        for (let k = 0; k < partCount; ++k) {
                             ctx.strokeStyle = ctx.fillStyle = inks[k]
                             ctx.lineWidth = k === 2 ? 2 : 2.4
                             ctx.beginPath()
@@ -266,11 +283,25 @@ QQC.Control {
                     hoverEnabled: true
                     cursorShape: Qt.CrossCursor
                     property int start: -1
+                    // Reuse boundaries during a preview without rebuilding them on idle updates.
+                    readonly property var previewMidpoints: chart.previewing ? midpoints() : null
+                    function midpoints() {
+                        const limits = []
+                        let left = 0
+                        for (let i = 1; i < chart.samples.length; ++i) {
+                            const right = chart.fraction(i)
+                            limits.push((left + right) / 2)
+                            left = right
+                        }
+                        return limits
+                    }
                     function nearest() {
                         const pos = (mouseX + x) / plot.width
-                        for (let i = 1; i < chart.samples.length; ++i)
-                            if (pos < (chart.fraction(i - 1) + chart.fraction(i)) / 2) return i - 1
-                        return chart.maximumValue
+                        // A press can start a preview without a preceding hover.
+                        const limits = previewMidpoints ?? midpoints()
+                        for (let i = 0; i < limits.length; ++i)
+                            if (pos < limits[i]) return i
+                        return limits.length
                     }
                     onPositionChanged: if (pressed ? start >= 0 : containsMouse) chart.previewing = true
                     onExited: if (!pressed) chart.previewing = false

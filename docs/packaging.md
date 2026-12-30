@@ -119,7 +119,8 @@ After removing the Pacman package, remove the three-line entry above from `/etc/
 | No package prompt | Check the selected release for [x86-64](../packaging/releases.sha256) or [ARM64](../packaging/aarch64/releases.sha256), your Plasma version and whether you already have a per-user install. Beta 4 always uses the per-user path. |
 | No manual check button | System packages update through the package manager. Source builds require a rebuild. Older widgets may need a new release or a fresh login. |
 | No check recorded | The widget reports the current systemd user session. Start a manual check or inspect the [user service log](#per-user-updates). |
-| A per-user command, widget entry point (`main.qml`) or keyboard shortcut file is missing or empty, or a service unit or update certificate is missing | Rerun the [installer](../README.md#install-or-update). It restores these files from a verified release even when the version is current. For a Store installation it repairs the service and shortcuts. Reinstall the widget itself through the Store. |
+| A per-user command, widget entry point (`main.qml`), keyboard shortcut file or update certificate is missing or empty, or a service unit is missing | Rerun the [installer](../README.md#install-or-update). It restores these files from a verified release even when the version is current. For a Store installation it repairs the service and shortcuts. Reinstall the widget itself through the Store. |
+| Masked systemd unit | An empty service or timer file or a link to `/dev/null` disables the unit. The installer leaves it alone. If this was accidental, remove the indicated mask and rerun the installer. |
 | Update check delayed | The updater retries temporary network failures and missing or mismatched release signatures after 5, 15 and 60 minutes. To cancel a pending retry, run `systemctl --user stop plasmapods-update.service`. |
 | Signature mismatch or repository unavailable | Wait for the Pages deployment and retry. Keep verification enabled. If the error persists, [report it privately](../SECURITY.md) with the version and distribution. |
 | Updates paused | The maintainer has withdrawn the available downloads. Your installed version stays in place. |
@@ -140,7 +141,7 @@ Tests extract the tarball into a temporary home and exercise updates, removal an
 
 ### Assemble one release
 
-The [PlasmaPods workflow](../.github/workflows/check.yml) runs `./scripts/check` and `./scripts/distribute` on native x86-64 and ARM64 runners. Each produces a tarball, six packages, the standalone widget, the Arch Git recipe and a checksum manifest. The `assemble` job verifies the exact files for each architecture and checks that the two widgets and recipes are byte-identical. It uploads one `plasmapods-release` artifact containing 16 files and their combined `SHA256SUMS`.
+The [PlasmaPods workflow](../.github/workflows/check.yml) runs service checks, English and Italian widget tests and `./scripts/distribute` in parallel. The gate requires all four jobs on both x86-64 and ARM64. Run `./scripts/check` locally for the service and both widget languages. Each packaging job produces a tarball, six packages, the standalone widget, the Arch Git recipe and a checksum manifest. The `assemble` job verifies the exact files for each architecture and checks that the two widgets and recipes are byte-identical. It uploads one `plasmapods-release` artifact containing 16 files and their combined `SHA256SUMS`.
 
 Both architectures must pass the release gate. On a version tag the release job verifies the combined manifest, attests it and all 16 files, then publishes those same files. No rebuild takes place during publication.
 

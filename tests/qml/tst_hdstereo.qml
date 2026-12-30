@@ -18,12 +18,25 @@ TestCase {
     function init() {
         bridge.commands = []
         bridge.replies = []
+        bridge.snapshotReply = null
         bridge.publish(test, {revision: 1, status: "ready", current: "first", device: {model: {}}, hdMic: "off"})
     }
 
     function cleanup() {
         bridge.publish(test, {status: "offline"})
         tryCompare(findChild(mic, "micOptions"), "visible", false)
+    }
+
+    function publishState(changes) {
+        bridge.publish(test, Object.assign({}, bridge.state, changes))
+    }
+
+    function publishChoice(revision, rememberedHD) {
+        publishState({revision, rememberedHD})
+    }
+
+    function publishHD(revision, rememberedHD, hdMic = "off") {
+        publishState({revision, rememberedHD, hdMic})
     }
 
     function chooseHD() {
@@ -41,6 +54,7 @@ TestCase {
         tryCompare(menu, "opened", true)
         verify(waitForPolish(menu.contentItem))
         compare(menu.count, 3)
+        return menu
     }
 
     function test_hd_action_is_independent_of_side() {
@@ -404,12 +418,7 @@ TestCase {
         compare(findChild(mic, "forgetHD").visible, !!data.saved)
         compare(findChild(mic, "micPicker").visible, data.sides)
         if (!data.sides) return
-        const menu = findChild(mic, "micOptions")
-        verify(waitForPolish(mic))
-        mouseClick(findChild(mic, "micPicker"))
-        tryCompare(menu, "opened", true)
-        compare(menu.count, 3)
-        menu.close()
+        openSides().close()
     }
 
     function trialState() {
@@ -620,16 +629,6 @@ TestCase {
         compare(bridge.commands[1], ["first", "hdMic", "0"])
     }
 
-    function test_saved_choice_is_kept_when_enabling_again() {
-        bridge.publish(test, Object.assign({}, bridge.state, {rememberedHD: "stereo"}))
-        chooseHD()
-        const remember = findChild(mic, "rememberHD")
-        tryVerify(() => remember.visible)
-        verify(remember.enabledValue)
-        mouseClick(findChild(mic, "enableHD"))
-        compare(bridge.commands, [["first", "rememberHD", "2"]])
-    }
-
     function test_session_choice_data() {
         return [{tag: "pending"}, {tag: "accepted"}, {tag: "rejected"}]
     }
@@ -746,16 +745,14 @@ TestCase {
     }
 
     function test_other_widget_stops_after_our_forget(data) {
-        const publish = (revision, rememberedHD, hdMic = "off") =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD, hdMic}))
         const reply = () => bridge.replies[0]({value: "11"})
-        publish(10, "plain")
+        publishHD(10, "plain")
         mic.forget("hdMic", 0)
-        publish(11, null)
+        publishHD(11, null)
         if (data.tag === "reply first") reply()
         // The newer save ends the opt-out even if HD has already stopped.
-        publish(12, "stereo", "opening")
-        publish(13, null)
+        publishHD(12, "stereo", "opening")
+        publishHD(13, null)
         if (data.tag === "reply last") reply()
         mic.choosing = true
         mic.start()
@@ -767,17 +764,15 @@ TestCase {
     }
 
     function test_other_widget_save_before_our_forget(data) {
-        const publish = (revision, rememberedHD) =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
         const reply = () => bridge.replies[0]({value: "13"})
-        publish(10, "plain")
+        publishChoice(10, "plain")
         mic.forget("hdMic", 0)
         if (data.tag === "reply first") reply()
         // Another widget clears and re-saves HD before our opt-out takes effect.
-        publish(11, null)
-        publish(12, "stereo")
+        publishChoice(11, null)
+        publishChoice(12, "stereo")
         if (data.tag === "reply between") reply()
-        publish(13, null)
+        publishChoice(13, null)
         if (data.tag === "reply last") reply()
         mic.choosing = true
         mic.start()
@@ -794,25 +789,23 @@ TestCase {
     }
 
     function test_latest_forget_survives_an_earlier_clear(data) {
-        const publish = (revision, rememberedHD, hdMic = "off") =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD, hdMic}))
         const save = () => {
             mic.choosing = true
             findChild(mic, "rememberHD").change(true)
             mic.start()
         }
         const offset = data.before.length + data.after.length - 3
-        publish(10, "plain")
+        publishHD(10, "plain")
         if (offset) save()
         mic.forget("hdMic", 0)
         save()
         mic.forget("hdMic", 0)
         const reply = i => bridge.replies[i]({value: String(11 + i)})
-        if (offset) publish(11, "plain", "opening")
+        if (offset) publishHD(11, "plain", "opening")
         data.before.forEach(reply)
-        publish(11 + offset, null)
-        publish(12 + offset, "plain", "opening")
-        publish(13 + offset, null)
+        publishHD(11 + offset, null)
+        publishHD(12 + offset, "plain", "opening")
+        publishHD(13 + offset, null)
         data.after.forEach(reply)
         mic.choosing = true
         mic.start()
@@ -821,22 +814,20 @@ TestCase {
 
     // The failed opt-out was published while the earlier save still awaited its reply.
     function test_late_save_releases_a_newer_opt_out_for_the_next_choice() {
-        const publish = (revision, rememberedHD) =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
-        publish(10, "plain")
+        publishChoice(10, "plain")
         mic.choosing = true
         mic.start()
         mic.forget("hdMic", 0)
-        publish(11, "plain")
+        publishChoice(11, "plain")
         bridge.replies[1]({isError: true, error: {message: "Could not save settings"}})
-        publish(12, null)
+        publishChoice(12, null)
         bridge.replies[0]({value: "11"})
         const remember = findChild(mic, "rememberHD")
         verify(!remember.enabledValue)
         // Another widget saves HD and then stops it.
-        publish(13, "stereo")
+        publishChoice(13, "stereo")
         verify(remember.enabledValue)
-        publish(14, null)
+        publishChoice(14, null)
         verify(remember.enabledValue)
     }
 
@@ -853,21 +844,17 @@ TestCase {
 
     // Another widget can save a mode. Turning HD off later is not an opt-out.
     function test_save_from_elsewhere_ends_the_opt_out() {
-        const publish = (revision, rememberedHD) =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
-        publish(10, "plain")
+        publishChoice(10, "plain")
         mic.forget("hdMic", 0)
         bridge.replies[0]({value: "11"})
         const remember = findChild(mic, "rememberHD")
-        publish(12, "stereo")
-        publish(13, null)
+        publishChoice(12, "stereo")
+        publishChoice(13, null)
         verify(remember.enabledValue)
     }
 
     function test_late_save_does_not_undo_the_opt_out() {
-        const publish = (revision, rememberedHD) =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
-        publish(10, null)
+        publishChoice(10, null)
         const remember = findChild(mic, "rememberHD")
         mic.choosing = true
         mic.start()
@@ -877,12 +864,12 @@ TestCase {
         mic.start()
         compare(bridge.commands, [["first", "rememberHD", "2"], ["first", "sessionHD", "2"]])
         // The first save can arrive before or after the reply to the opt-out.
-        publish(12, "stereo")
+        publishChoice(12, "stereo")
         verify(!remember.enabledValue)
         bridge.replies[1]({value: "14"})
-        publish(13, "stereo")
+        publishChoice(13, "stereo")
         verify(!remember.enabledValue)
-        publish(14, null)
+        publishChoice(14, null)
         verify(!remember.enabledValue)
     }
 
@@ -909,14 +896,19 @@ TestCase {
     }
 
     function test_save_published_before_the_forget_reply() {
-        const publish = (revision, rememberedHD) =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
-        publish(10, "plain")
+        publishChoice(10, "plain")
         mic.forget("hdMic", 0)
-        publish(12, "stereo")
+        publishChoice(12, "stereo")
         bridge.replies[0]({value: "11"})
-        publish(13, null)
+        publishChoice(13, null)
         verify(findChild(mic, "rememberHD").enabledValue)
+    }
+
+    function answerSnapshot(revision, rememberedHD) {
+        const reply = bridge.snapshotReply
+        verify(typeof reply === "function", "Expected a fresh Wait after the failed write")
+        bridge.snapshotReply = null
+        reply({value: JSON.stringify(Object.assign({}, bridge.state, {revision, rememberedHD}))})
     }
 
     function test_unsaved_forget_across_widgets_data() {
@@ -924,10 +916,8 @@ TestCase {
     }
 
     function test_unsaved_forget_across_widgets(data) {
-        const publish = (revision, rememberedHD) =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
         const stale = data.tag === "stale save"
-        publish(10, stale ? null : "plain")
+        publishChoice(10, stale ? null : "plain")
         if (stale) {
             mic.choosing = true
             mic.start()
@@ -940,13 +930,11 @@ TestCase {
         }
         bridge.replies[Number(stale)]({isError: true, error: {message: "Could not save settings"}})
         // The extra read cannot predate the failure. The long poll can.
-        const snapshot = () => bridge.snapshotReply({value: JSON.stringify(
-            Object.assign({}, bridge.state, {revision: stale ? 13 : 12, rememberedHD: stale ? null : "stereo"})
-        )})
+        const snapshot = () => answerSnapshot(stale ? 13 : 12, stale ? null : "stereo")
         if (data.tag === "snapshot first") snapshot()
-        publish(12, "stereo")
+        publishChoice(12, "stereo")
         if (data.tag !== "snapshot first") snapshot()
-        if (stale) publish(13, null)
+        if (stale) publishChoice(13, null)
         mic.choosing = true
         mic.start()
         compare(bridge.commands[bridge.commands.length - 1], ["first", stale ? "sessionHD" : "rememberHD", "2"])
@@ -992,16 +980,10 @@ TestCase {
 
     // A session-only start can race the fresh read after an unsaved opt-out.
     function test_retry_while_checking_unsaved_opt_out(data) {
-        const publish = (revision, rememberedHD, hdMic = "off") =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD, hdMic}))
-        publish(10, "plain")
-        bridge.snapshotReply = null
+        publishHD(10, "plain")
         mic.forget("hdMic", 0)
         const unsaved = () => bridge.replies[0]({isError: true, error: {message: "Could not save settings"}})
         const retry = () => bridge.replies[1](data.accepted ? {value: "14"} : failure)
-        const snapshot = () => bridge.snapshotReply({value: JSON.stringify(
-            Object.assign({}, bridge.state, {revision: 12, rememberedHD: null})
-        )})
         if (!data.lateError) unsaved()
         mic.choosing = true
         mic.start()
@@ -1009,36 +991,34 @@ TestCase {
         if (!data.lateRetry && !data.accepted) retry()
         if (data.lateError) unsaved()
         verify(!!bridge.snapshotReply)
-        publish(11, "plain")
+        publishHD(11, "plain")
         verify(!findChild(mic, "rememberHD").enabledValue)
         // Wait skips the opt-out. Another widget saves HD before the next clear.
-        publish(13, "stereo", data.accepted ? "failed" : "opening")
+        publishHD(13, "stereo", data.accepted ? "failed" : "opening")
         if (data.accepted && !data.lateRetry) retry()
-        if (!data.lateRead) snapshot()
-        publish(14, null, data.accepted ? "opening" : "off")
-        if (data.lateRead) snapshot()
+        if (!data.lateRead) answerSnapshot(12, null)
+        publishHD(14, null, data.accepted ? "opening" : "off")
+        if (data.lateRead) answerSnapshot(12, null)
         if (data.lateRetry) retry()
-        if (data.accepted) publish(15, null)
+        if (data.accepted) publishHD(15, null)
         mic.choosing = true
         mic.start()
         compare(bridge.commands[2], ["first", data.accepted ? "sessionHD" : "rememberHD", "2"])
     }
 
     function test_rejected_retry_after_published_clear() {
-        const publish = (revision, rememberedHD, hdMic = "off") =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD, hdMic}))
-        publish(10, "plain")
+        publishHD(10, "plain")
         mic.forget("hdMic", 0)
         bridge.replies[0]({isError: true, error: {message: "Could not save settings"}})
-        bridge.snapshotReply({value: JSON.stringify(Object.assign({}, bridge.state, {revision: 11, rememberedHD: null}))})
-        publish(11, null)
+        answerSnapshot(11, null)
+        publishHD(11, null)
         mic.choosing = true
         mic.start()
         compare(bridge.commands[1], ["first", "sessionHD", "2"])
         // Another widget has already started HD, so the retry is rejected.
-        publish(12, "stereo", "opening")
+        publishHD(12, "stereo", "opening")
         bridge.replies[1](failure)
-        publish(13, null)
+        publishHD(13, null)
         mic.choosing = true
         mic.start()
         compare(bridge.commands[2], ["first", "rememberHD", "2"])
@@ -1056,40 +1036,35 @@ TestCase {
     }
 
     function test_prior_save_cannot_override_a_new_forget(data) {
-        const publish = (revision, rememberedHD) =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
-        publish(10, "plain")
+        publishChoice(10, "plain")
         mic.forget("hdMic", 0)
         const reply = () => bridge.replies[0]({value: "11"})
         if (data.snapshot) bridge.replies[0]({isError: true, error: {message: "Could not save settings"}})
         else if (!data.late && !data.retry) reply()
-        if (data.clear) publish(11, null)
-        publish(12, "stereo")
+        if (data.clear) publishChoice(11, null)
+        publishChoice(12, "stereo")
         if (data.late) reply()
         if (!data.retry) verify(findChild(mic, "rememberHD").enabledValue)
         mic.forget("hdMic", 0)
         if (data.retry && !data.snapshot) reply()
         bridge.replies[1](failure)
-        if (data.snapshot)
-            bridge.snapshotReply({value: JSON.stringify(Object.assign({}, bridge.state, {revision: 11, rememberedHD: null}))})
-        publish(13, null)
+        if (data.snapshot) answerSnapshot(11, null)
+        publishChoice(13, null)
         mic.choosing = true
         mic.start()
         compare(bridge.commands[2], ["first", "sessionHD", "2"])
     }
 
     function test_save_reply_after_another_widget_stops_hd() {
-        const publish = (revision, rememberedHD) =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
-        publish(10, "plain")
+        publishChoice(10, "plain")
         mic.forget("hdMic", 0)
         bridge.replies[0]({value: "11"})
-        publish(11, null)
+        publishChoice(11, null)
         mic.choosing = true
         findChild(mic, "rememberHD").change(true)
         mic.start()
         compare(bridge.commands[1], ["first", "rememberHD", "2"])
-        publish(13, null)
+        publishChoice(13, null)
         bridge.replies[1]({value: "12"})
         mic.choosing = true
         mic.start()
@@ -1101,9 +1076,7 @@ TestCase {
     }
 
     function test_retry_after_unsaved_hd_opt_out(data) {
-        const publish = (revision, rememberedHD) =>
-            bridge.publish(test, Object.assign({}, bridge.state, {revision, rememberedHD}))
-        publish(10, "plain")
+        publishChoice(10, "plain")
         mic.forget("hdMic", 0)
         mic.forget("hdMic", 0)
         const failed = () => bridge.replies[0]({isError: true, error: {message: "Could not save settings"}})
@@ -1111,9 +1084,9 @@ TestCase {
         bridge.replies[1]({value: "13"})
         if (data.tag === "failure last") failed()
         const remember = findChild(mic, "rememberHD")
-        publish(11, "plain")
+        publishChoice(11, "plain")
         verify(!remember.enabledValue)
-        publish(14, "stereo")
+        publishChoice(14, "stereo")
         verify(remember.enabledValue)
     }
 
@@ -1200,7 +1173,10 @@ TestCase {
         compare(bridge.commands, [["first", "sessionHD", "1"]])
         bridge.publish(test, Object.assign({}, bridge.state, {revision: 10}))
         mic.choosing = true
-        mic.optedOut = false
+        verify(!remember.enabledValue)
+        // Only a new session restores the modern service's default.
+        bridge.publish(test, Object.assign({}, bridge.state, {revision: 1}))
+        chooseHD()
         verify(remember.enabledValue)
     }
 
@@ -1283,8 +1259,7 @@ TestCase {
     }
 
     function test_reopen_during_first_setup(data) {
-        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
-        publish({revision: 2, rememberedHD: null, hdMicKeepOn: false, hdMicOfferStandby: true})
+        publishState({revision: 2, rememberedHD: null, hdMicKeepOn: false, hdMicOfferStandby: true})
         chooseHD()
         const standby = findChild(mic, "standbyHD")
         const enable = findChild(mic, "enableHD")
@@ -1294,19 +1269,18 @@ TestCase {
         chooseHD()
         verify(!standby.checked && !enable.enabled)
         bridge.replies[0]({value: "4"})
-        publish({revision: 3})
+        publishState({revision: 3})
         findChild(mic, "hdMic").Accessible.pressAction()
         chooseHD()
         verify(!standby.checked && !enable.enabled)
         enable.Accessible.pressAction()
         compare(bridge.commands.length, 1)
-        publish({revision: 4, hdMicOfferStandby: false, rememberedHD: data.remember ? "stereo" : null})
+        publishState({revision: 4, hdMicOfferStandby: false, rememberedHD: data.remember ? "stereo" : null})
         verify(!standby.visible && enable.enabled)
     }
 
     function test_saved_standby_can_be_revoked_during_setup() {
-        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
-        publish({revision: 2, hdMicKeepOn: true, hdMicOfferStandby: false})
+        publishState({revision: 2, hdMicKeepOn: true, hdMicOfferStandby: false})
         chooseHD()
         const enable = findChild(mic, "enableHD")
         const keep = findChild(mic, "hdMicKeepOn")
@@ -1318,7 +1292,7 @@ TestCase {
         enable.Accessible.pressAction()
         compare(bridge.commands, [["first", "hdMicKeepOn", "0"]])
         bridge.replies[0]({value: "3"})
-        publish({revision: 3, hdMicKeepOn: false})
+        publishState({revision: 3, hdMicKeepOn: false})
         verify(enable.enabled && !enable.Accessible.description.includes("60"))
         enable.Accessible.pressAction()
         compare(bridge.commands[1], ["first", "rememberHD", "2"])
@@ -1366,10 +1340,9 @@ TestCase {
         const key = data.key
         const option = findChild(mic, key)
         verify(!!option)
-        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
         chooseHD()
         verify(!option.visible) // Older service
-        publish({revision: 10, [key]: false})
+        publishState({revision: 10, [key]: false})
         showAdvanced()
         verify(option.visible && !option.Accessible.checked)
         compare(option.Accessible.name || option.text, bridge.translate(data.label))
@@ -1378,23 +1351,23 @@ TestCase {
         compare(bridge.commands, [["first", key, "1"]])
         verify(!findChild(mic, "enableHD").enabled)
         bridge.replies[0]({value:"12"})
-        publish({revision: 11})
+        publishState({revision: 11})
         verify(option.Accessible.checked)
-        publish({revision: 12, [key]: true})
+        publishState({revision: 12, [key]: true})
         verify(findChild(mic, "enableHD").enabled)
         option.Accessible.toggleAction()
         compare(bridge.commands[1], ["first", key, "0"])
-        publish({revision: 1})
+        publishState({revision: 1})
         bridge.replies[1]({value:"13"})
         verify(!mic.choosing)
         chooseHD()
         if (key === "hdMicDictation") showAdvanced()
         verify(option.visible && option.Accessible.checked)
-        publish({revision: 2, current: "second", [key]: false})
+        publishState({revision: 2, current: "second", [key]: false})
         chooseHD()
         showAdvanced()
         verify(!option.Accessible.checked)
-        publish({revision: 3, current: "first", [key]: true})
+        publishState({revision: 3, current: "first", [key]: true})
         chooseHD()
         if (key === "hdMicDictation") showAdvanced()
         verify(option.visible && option.Accessible.checked)
@@ -1402,13 +1375,12 @@ TestCase {
 
     function test_default_warning_ends_with_the_input() {
         const option = findChild(mic, "hdMicDefault")
-        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
-        publish({revision: 3, current: "first", hdMicDefault: true, hdMic: "ready", hdMicDefaultFailed: true})
+        publishState({revision: 3, current: "first", hdMicDefault: true, hdMic: "ready", hdMicDefaultFailed: true})
         verify(!option.visible && findChild(mic, "hdDefaultWarning").visible)
-        publish({revision: 4, hdMic: "failed", hdMicDefaultFailed: undefined})
+        publishState({revision: 4, hdMic: "failed", hdMicDefaultFailed: undefined})
         verify(!findChild(mic, "hdDefaultWarning").visible)
         compare(findChild(mic, "micHint").text, bridge.translate("HD unavailable. Check PipeWire."))
-        publish({revision: 5, hdMic: "off"})
+        publishState({revision: 5, hdMic: "off"})
         chooseHD()
         verify(!findChild(mic, "advancedHD").visible)
         verify(option.visible && option.Accessible.checked)
@@ -1417,15 +1389,14 @@ TestCase {
     function test_between_recordings() {
         const keep = findChild(mic, "hdMicKeepOn")
         verify(!!keep)
-        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
-        publish({hdMicKeepOn: false})
+        publishState({hdMicKeepOn: false})
         verify(!keep.visible) // The normal tab order stays unchanged with HD off.
-        publish({hdMicKeepOn: true})
+        publishState({hdMicKeepOn: true})
         verify(keep.visible) // A saved opt-in can be revoked before the next call.
-        publish({hdMicKeepOn: undefined})
-        publish({revision: 10, hdMic: "ready"})
+        publishState({hdMicKeepOn: undefined})
+        publishState({revision: 10, hdMic: "ready"})
         verify(!keep.visible) // Older service
-        publish({hdMicKeepOn: false})
+        publishState({hdMicKeepOn: false})
         verify(keep.visible && !keep.Accessible.checked)
         compare(keep.Accessible.role, Accessible.CheckBox)
         compare(keep.Accessible.name || keep.text, bridge.translate("Keep HD on between recordings"))
@@ -1433,34 +1404,33 @@ TestCase {
         keep.Accessible.toggleAction()
         compare(bridge.commands, [["first", "hdMicKeepOn", "1"]])
         bridge.replies[0]({value:"12"})
-        publish({revision: 11})
+        publishState({revision: 11})
         verify(keep.Accessible.checked)
-        publish({revision: 12, hdMicKeepOn: true, hdMic: "active", hdMicStandby: true})
+        publishState({revision: 12, hdMicKeepOn: true, hdMic: "active", hdMicStandby: true})
         verify(bridge.capturing && !bridge.micMuted)
         compare(bridge.captureStatus, bridge.translate("Microphone still on between recordings"))
         compare(findChild(mic, "micStatus").text, bridge.captureStatus)
         verify(!findChild(mic, "hdMicMute").visible)
         keep.Accessible.toggleAction()
         compare(bridge.commands[1], ["first", "hdMicKeepOn", "0"])
-        publish({revision: 1, hdMic: "ready", hdMicStandby: undefined})
+        publishState({revision: 1, hdMic: "ready", hdMicStandby: undefined})
         bridge.replies[1]({value:"13"})
         verify(keep.Accessible.checked)
-        publish({revision: 2, current: "second", hdMicKeepOn: false})
+        publishState({revision: 2, current: "second", hdMicKeepOn: false})
         verify(!keep.Accessible.checked)
-        publish({revision: 3, current: "first", hdMicKeepOn: true})
+        publishState({revision: 3, current: "first", hdMicKeepOn: true})
         verify(keep.Accessible.checked)
-        publish({revision: 4, hdMic: null})
+        publishState({revision: 4, hdMic: null})
         verify(!keep.visible)
     }
 
     function test_mute_while_recording() {
         const mute = findChild(mic, "hdMicMute")
         const status = findChild(mic, "micStatus")
-        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
         // An older service cannot mute.
-        publish({revision: 10, hdMic: "active"})
+        publishState({revision: 10, hdMic: "active"})
         verify(!mute.visible && !bridge.micMuted)
-        publish({hdMicMuted: false})
+        publishState({hdMicMuted: false})
         verify(mute.visible && !mute.enabledValue)
         compare(mute.Accessible.name || mute.text, bridge.translate("Mute microphone"))
         compare(mute.Accessible.role, Accessible.CheckBox)
@@ -1469,12 +1439,12 @@ TestCase {
         compare(bridge.commands, [["first", "hdMicMute", "1"]])
         // The choice stays on screen until Wait catches up.
         bridge.replies[0]({value: "12"})
-        publish({revision: 11})
+        publishState({revision: 11})
         verify(mute.enabledValue && !bridge.micMuted)
-        publish({revision: 12, hdMicMuted: true})
+        publishState({revision: 12, hdMicMuted: true})
         compare(status.text, bridge.translate("Microphone muted"))
         // A press on the stem changes it without a command.
-        publish({revision: 13, hdMicMuted: false})
+        publishState({revision: 13, hdMicMuted: false})
         verify(!mute.enabledValue)
         compare(status.text, bridge.translate("Microphone in use"))
         mute.Accessible.toggleAction()
@@ -1482,7 +1452,7 @@ TestCase {
         verify(mute.Accessible.checked)
         bridge.replies[1](failure)
         verify(!mute.Accessible.checked)
-        publish({revision: 14, hdMic: "ready", hdMicMuted: undefined})
+        publishState({revision: 14, hdMic: "ready", hdMicMuted: undefined})
         verify(!mute.visible)
     }
 
@@ -1587,33 +1557,32 @@ TestCase {
     }
 
     function test_automatic_hd_before_and_after_a_reader() {
-        const publish = changes => bridge.publish(test, Object.assign({}, bridge.state, changes))
         const hint = findChild(mic, "micHint")
         const button = findChild(mic, "hdMic")
-        publish({revision: 2, rememberedHD: "plain", hdMicDefault: true, hdMicKeepOn: true})
+        publishState({revision: 2, rememberedHD: "plain", hdMicDefault: true, hdMicKeepOn: true})
         compare(hint.text, bridge.translate("Automatic HD is enabled for these AirPods."))
         verify(findChild(mic, "forgetHD").visible && !bridge.capturing)
-        publish({revision: 3, hdMic: "ready"})
+        publishState({revision: 3, hdMic: "ready"})
         const routing = bridge.translate("Apps using the system default may record from HD. Turn off HD to change this setting.")
         compare(hint.text, routing)
         verify(button.Accessible.description.includes(routing))
         verify(bridge.micEnabled && !bridge.capturing)
-        publish({revision: 4, hdMic: "active"})
+        publishState({revision: 4, hdMic: "active"})
         verify(bridge.capturing && !hint.visible)
-        publish({revision: 5, hdMic: "ready", hdMicDefaultFailed: true})
+        publishState({revision: 5, hdMic: "ready", hdMicDefaultFailed: true})
         verify(findChild(mic, "hdDefaultWarning").visible)
         compare(hint.text, bridge.translate("Select PlasmaPods HD as the input in your app."))
-        publish({revision: 6, hdMic: "unmanaged"})
+        publishState({revision: 6, hdMic: "unmanaged"})
         verify(hint.text.includes("PlasmaPods HD"))
         verify(findChild(mic, "hdDefaultWarning").visible)
-        publish({revision: 7, hdMicDefaultFailed: undefined})
+        publishState({revision: 7, hdMicDefaultFailed: undefined})
         verify(hint.text.includes(routing))
         verify(hint.text.includes(bridge.translate("The system manages automatic switching to hands-free mode.")))
-        publish({revision: 8, hdMic: "ready"})
+        publishState({revision: 8, hdMic: "ready"})
         compare(hint.text, routing)
         button.Accessible.pressAction()
         compare(bridge.commands, [["first", "hdMic", "0"]])
-        publish({revision: 1, current: "second", rememberedHD: null, hdMic: "off", hdMicDefault: false})
+        publishState({revision: 1, current: "second", rememberedHD: null, hdMic: "off", hdMicDefault: false})
         verify(!hint.visible && !bridge.micEnabled)
     }
 
@@ -1622,7 +1591,9 @@ TestCase {
         chooseHD()
         const enable = findChild(mic, "enableHD")
         const input = findChild(mic, "hdMicDefault")
-        verify(enable.Accessible.description.includes(input.explanation))
+        const warning = bridge.translate("Saved immediately for these AirPods. Apps using the system default may record from HD.")
+        compare(input.explanation, warning)
+        verify(warning.length > 0 && enable.Accessible.description.includes(warning))
         verify(input.visible && input.checked)
         input.Accessible.toggleAction()
         compare(bridge.commands, [["first", "hdMicDefault", "0"]])

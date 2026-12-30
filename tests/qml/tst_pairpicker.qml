@@ -29,8 +29,8 @@ TestCase {
         width: test.width
         popup.exit: Transition { PauseAnimation { duration: 100 } }
     }
-    function report(ids, level, disconnected) {
-        bridge.state = {status:"ready", current:"one", device:{levels:[level, null, null]},
+    function report(ids, level, disconnected, revision) {
+        bridge.state = {status:"ready", current:"one", revision, device:{levels:[level, null, null]},
                         pairs:ids.map(id => ({id, name:id, connected:id !== disconnected}))}
     }
     function cleanup() {
@@ -257,8 +257,7 @@ TestCase {
     }
     function test_held_option_stays_with_its_session(data) {
         commands = []
-        report(["one", "two", "three"], 90)
-        bridge.state = Object.assign({}, bridge.state, {revision: 50})
+        report(["one", "two", "three"], 90, undefined, 50)
         waitForRendering(picker, 150)
         mouseClick(picker)
         tryVerify(() => picker.popup.opened)
@@ -269,7 +268,7 @@ TestCase {
         const point = option.mapToItem(test, option.width / 2, option.height / 2)
         mousePress(option)
         verify(option.pressed)
-        if (data.ids) report(data.ids, 90)
+        if (data.ids) report(data.ids, 90, undefined, 51)
         else bridge.state = Object.assign({}, bridge.state, {
             current: data.current ?? "one",
             revision: data.revision ?? 51

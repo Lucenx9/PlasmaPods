@@ -4,6 +4,7 @@ use tokio::time::{Duration, sleep, timeout};
 
 const PACTL: &str = r#"#!/bin/sh
 set -eu
+if test -f burst; then printf '%s\n' "$*" >>calls; fi
 # Block at a step until the test removes its hold file.
 hold() {
     test -f "hold-$1" || return 0
@@ -12,6 +13,7 @@ hold() {
 }
 case "$1" in
 --format=json)
+    test "$#" = 3 && test "$2" = list || exit 1
     if test "$3" = cards; then
         hold cards
         if test -f cards; then
@@ -20,6 +22,7 @@ case "$1" in
         else
             printf '[]\n'
         fi
+        if test -f observed-cards; then : >rechecked-cards; fi
         : >observed-cards
         exit 0
     fi
@@ -28,10 +31,12 @@ case "$1" in
         printf '%s\n' "$streams"
         exit 0
     fi
+    test "$3" = sinks || exit 1
     if test -f fail-read && ! test -f failed; then
         : >failed
         exit 1
     fi
+    if test -f reads; then echo sink >>reads; fi
     hold read
     if test -f gone; then
         : >observed-missing
@@ -48,6 +53,7 @@ case "$1" in
     if test -f name; then read -r name <name; fi
     if test -f headset; then
         read -r level <headset
+        if test -f recover-stereo; then /bin/rm headset; fi
         printf '[{"index":%s,"state":"%s","name":"%s","properties":{"api.bluez5.profile":"headset-head-unit"},"channel_map":"mono","volume":{"mono":{"value":%s}},"mute":%s}]' "$index" "$state" "$name" "$level" "$muted"
         exit 0
     fi
@@ -59,14 +65,20 @@ subscribe)
             if test -f stop; then exit 0; fi
             /bin/sleep 0.01
         done
+        if test -f burst; then exec /bin/cat burst; fi
         printf "Event 'change' on sink #42\n"
     done
     exec /bin/sleep 30;;
 get-default-sink)
     hold default
     if test -f fail-default-twice; then
-        if test -f first-default; then : >fail-read; fi
-        : >first-default
+        if test -f first-default; then
+            : >fail-read
+        else
+            read -r next <fail-default-twice
+            echo "$next" >volume
+            : >first-default
+        fi
         exit 1
     fi
     if test -f fail-default && ! test -f failed-default; then
@@ -91,7 +103,7 @@ set-sink-mute)
 set-sink-volume)
     index=42
     if test -f index; then read -r index <index; fi
-    test "$2" = "$index" || test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
+    test "$2" = "$index" || exit 1
     # WirePlumber stores a separate volume for the hands-free route.
     if test -f headset; then
         printf '%s\n' "$((${3%\%} * 65536 / 100))" >headset
