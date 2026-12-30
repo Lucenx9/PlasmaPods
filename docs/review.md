@@ -21,7 +21,7 @@ The main issue among three standards findings was premature access to hardware c
 
 | Finding | Change and verification |
 |---|---|
-| Adaptive slider direction | Convert with `100 - value` in both directions, following [LibrePods Android](https://github.com/librepods-org/librepods/blob/672e65ad36eebf21ff1c1a508066f9197ee56d17/android/app/src/main/java/me/kavishdevar/librepods/screens/AdaptiveStrengthScreen.kt#L71-L122). Qt Quick tests check the initial position and both endpoints. |
+| Adaptive slider direction | This version used `100 - value` in both directions, following [LibrePods Android](https://github.com/librepods-org/librepods/blob/672e65ad36eebf21ff1c1a508066f9197ee56d17/android/app/src/main/java/me/kavishdevar/librepods/screens/AdaptiveStrengthScreen.kt#L71-L122). The [current slider](compatibility.md#adaptive-audio) follows macOS 27 and uses the reported level directly. |
 | Separate audio processes | Tests simulate MPRIS, a portal application ID, a child process and mixed routes. Matching depends on available metadata. |
 | Logging back in | The graphical session starts and stops the service. The unit and activation link were checked in a temporary profile. |
 | Mode confirmation and errors | Ignore duplicate requests and honor the latest reported mode. Unrelated updates preserve D-Bus errors. |

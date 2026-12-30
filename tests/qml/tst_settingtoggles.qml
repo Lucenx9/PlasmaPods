@@ -677,7 +677,7 @@ TestCase {
         const personal = open("Audio", "personal")
         verify(findChild(panel, "restore").enabledValue)
         verify(personal.enabledValue && personal.text.endsWith(bridge.translate("sent")))
-        compare(slider.value, 100)
+        compare(slider.value, 0)
         compare(bridge.conversation.value, 0)
         verify(bridge.conversation.label.endsWith(bridge.translate("sent")))
         verify(!bridge.isDefault("level"))
@@ -690,7 +690,7 @@ TestCase {
                                                   settings: {mode: 3, personal: 0, level: 40, conversation: 1}}})
         compare(personal.text, bridge.translate("Personalized Volume"))
         verify(!personal.enabledValue)
-        compare(slider.value, 60)
+        compare(slider.value, 40)
         compare(bridge.conversation.value, 1)
         compare(commands, [])
     }

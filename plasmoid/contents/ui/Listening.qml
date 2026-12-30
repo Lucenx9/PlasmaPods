@@ -12,7 +12,7 @@ ColumnLayout {
         id: adaptive
         api: root.api
         setting: "level"
-        title: root.api.translate("Ambient noise allowed")
+        title: root.api.translate("Adaptive noise reduction")
     }
 
     function unconfirmedPermission(key) {
@@ -175,20 +175,20 @@ ColumnLayout {
         objectName: "adaptiveLevel"
         visible: root.api.supports("level") && root.api.settings.mode === 4 && adaptive.value !== undefined
         enabled: visible
-        QQC.Label { text: root.api.translate("Less noise"); font.pixelSize: 12 }
+        QQC.Label { text: root.api.translate("More noise"); font.pixelSize: 12 }
         PairSlider {
             objectName: "noiseAllowed"
             Layout.fillWidth: true
             api: root.api
             Accessible.name: adaptive.label
-            targetValue: 100 - (adaptive.value ?? 0)
+            targetValue: adaptive.value ?? 0
             live: false
             inputSession: adaptive.session
             inFlight: adaptive.inFlight.length
             canReselect: adaptive.canReselect
-            onSelected: amount => adaptive.select(100 - amount)
+            onSelected: amount => adaptive.select(amount)
         }
-        QQC.Label { text: root.api.translate("More noise"); font.pixelSize: 12 }
+        QQC.Label { text: root.api.translate("Less noise"); font.pixelSize: 12 }
     }
     QQC.Label {
         id: feedback

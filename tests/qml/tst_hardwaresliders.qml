@@ -26,7 +26,6 @@ TestCase {
     Pods.Hardware { id: hardware; api: bridge; width: test.width; visible: !test.level }
 
     function rows() { return [{tag: "level"}, {tag: "chime"}] }
-    function wire(amount) { return level ? 100 - amount : amount }
     function publish(state) {
         tryVerify(() => !!deliver)
         const reply = deliver
@@ -35,10 +34,10 @@ TestCase {
     }
     function snapshot(revision, amount, edit = null, pair = "demo-0", sent = {}) {
         const settings = {mode: 4}
-        if (amount !== undefined) settings[setting] = wire(amount)
+        if (amount !== undefined) settings[setting] = amount
         const device = {model: {controls: ["level", "chime"]}, settings, sent}
         if (revision !== undefined)
-            device.pendingEdits = edit ? {[setting]: {value: wire(edit.value), state: edit.state}} : {}
+            device.pendingEdits = edit ? {[setting]: edit} : {}
         publish({status: "ready", current: pair, revision, device, restore: level, savedControls: {}})
     }
     function start(data, legacy = false) {
@@ -53,7 +52,7 @@ TestCase {
     function cleanup() { publish({status: "offline"}) }
     function check(amount, status = "") {
         compare(slider.value, amount)
-        const title = bridge.translate(level ? "Ambient noise allowed" : "Tone volume")
+        const title = bridge.translate(level ? "Adaptive noise reduction" : "Tone volume")
         const label = status ? title + " · " + bridge.translate(status) : title
         compare(slider.Accessible.name, label)
         if (level) {
@@ -75,12 +74,12 @@ TestCase {
         start(data)
         slider.value = 66
         compare(commands[0].method, "SetFor")
-        compare(commands[0].args, ["demo-0", "remember." + setting, String(wire(66))])
+        compare(commands[0].args, ["demo-0", "remember." + setting, "66"])
         commands[0].reply({value: "12"})
         snapshot(11, 55)
         check(66, "sent")
         keyClick(Qt.Key_Right)
-        compare(commands[1].args[2], String(wire(67)))
+        compare(commands[1].args[2], "67")
         reject(1)
         check(66, "sent")
         // An immediate Reading can be in the replied revision itself.
@@ -88,7 +87,7 @@ TestCase {
         snapshot(12, 66)
         check(66)
         slider.value = 0
-        compare(commands[2].args[2], String(wire(0)))
+        compare(commands[2].args[2], "0")
         reject(2)
         check(66)
         compare(commands.length, 3)
@@ -120,7 +119,7 @@ TestCase {
         snapshot(13, 52, {value: 51, state: "sent"})
         slider.step(-1, true)
         keyRelease(Qt.Key_Left)
-        compare(commands.map(c => Number(c.args[2])), [51, 52, 51, 50].map(wire))
+        compare(commands.map(c => Number(c.args[2])), [51, 52, 51, 50])
         reject(3)
         check(51, "sent")
         snapshot(14, 51)
@@ -136,7 +135,7 @@ TestCase {
         reject(0)
         slider.step(1, true)
         keyRelease(Qt.Key_Right)
-        compare(commands.map(c => Number(c.args[2])), [51, 52, 53].map(wire))
+        compare(commands.map(c => Number(c.args[2])), [51, 52, 53])
     }
 
     function test_sessions_data() { return rows() }
@@ -172,7 +171,7 @@ TestCase {
         commands[1].reply({value: "13"})
         slider.step(1, true)
         keyRelease(Qt.Key_Right)
-        compare(commands.map(c => Number(c.args[2])), [wire(99), wire(100)])
+        compare(commands.map(c => Number(c.args[2])), [99, 100])
         check(100, "sent")
     }
 
@@ -196,18 +195,18 @@ TestCase {
     function test_legacy(data) {
         start(data, true)
         slider.value = 60
-        const sent = {[setting]: wire(60)}
+        const sent = {[setting]: 60}
         snapshot(undefined, 50, null, "demo-0", sent)
         commands[0].reply({value: "ok"})
         check(60, "sent")
         tryVerify(() => slider.Accessible.name.endsWith(bridge.translate("unconfirmed")), 5500)
         check(60, "unconfirmed")
         keyClick(Qt.Key_Right)
-        compare(commands[1].args[2], String(wire(61)))
+        compare(commands[1].args[2], "61")
         reject(1)
         check(60, "unconfirmed")
         reselect()
-        compare(commands[2].args[2], String(wire(60)))
+        compare(commands[2].args[2], "60")
         commands[2].reply({value: "ok"})
         check(60, "sent")
         snapshot(undefined, 59)
@@ -228,7 +227,7 @@ TestCase {
         compare(slider.position, position)
         compare(commands.length, 0)
         mouseRelease(slider, x, y)
-        compare(commands[0].args[2], String(wire(Math.round(position * 100))))
+        compare(commands[0].args[2], String(Math.round(position * 100)))
         reject(0)
         check(15)
         compare(commands.length, 1)
@@ -286,7 +285,7 @@ TestCase {
         compare(commands.length, 0)
         reselect()
         compare(commands.length, 1)
-        compare(commands[0].args, ["demo-0", "remember." + setting, String(wire(60))])
+        compare(commands[0].args, ["demo-0", "remember." + setting, "60"])
         reselect()
         compare(commands.length, 1)
     }
@@ -348,6 +347,6 @@ TestCase {
         if (level) commands[0].reply({value: "11"})
         else reject(0)
         keyClick(Qt.Key_Right)
-        compare(commands[2].args[2], String(wire(level ? 52 : 51)))
+        compare(commands[2].args[2], level ? "52" : "51")
     }
 }
