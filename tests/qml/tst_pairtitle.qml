@@ -18,6 +18,9 @@ TestCase {
     }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
 
+    // Keyboard focus on Settings can show its tooltip across the next title capture.
+    function cleanup() { forceActiveFocus() }
+
     function show(name, others) {
         const pairs = [{id: "a", name}].concat(others.map((other, i) => ({id: "b" + i, name: other})))
         bridge.state = {status: "ready", current: "a", name, pairs, volume: 60, muted: false,

@@ -119,6 +119,8 @@ TestCase {
         const device = Object.assign({}, bridge.state.device, {model, worn: 1, settings, pendingEdits})
         const canRefreshOne = refresh && !mode && !conversation
         bridge.state = Object.assign({}, bridge.state, {device, modes: [1, 3], canRefreshOne}, session)
+        // Let the deferred session reset run even when no ring needs polishing.
+        wait(0)
         verify(waitForPolish(panel.Window.window))
         return findChild(panel, "volume").mapToItem(panel, 0, 0).y
     }
