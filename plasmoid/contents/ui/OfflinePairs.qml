@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
@@ -7,7 +9,9 @@ import "batterytext.js" as BatteryText
 ColumnLayout {
     id: list
     required property Bridge api
+    required property int pairCount
     property var pending: null
+    visible: pairCount > 0
     spacing: 4
 
     function connectPair(command, id) {
@@ -28,9 +32,16 @@ ColumnLayout {
         function onCurrentChanged() { list.pending = null }
     }
 
+    // Keep rows across a trip to Updates. If the count changes while hidden,
+    // release the old rows and wait until the list is shown to build new ones.
+    onPairCountChanged: rows.model = visible ? pairCount : 0
+    onVisibleChanged: {
+        if (visible) rows.model = pairCount
+        // With Qt 6.8.2, keeping 14 rows cost 7.7 MiB and 15 cost 8.2 MiB.
+        else if (pairCount > 14) rows.model = 0
+    }
     Repeater {
-        // Keep focus on the same row across battery updates.
-        model: list.visible ? (list.api.state.pairs?.length ?? 0) : 0
+        id: rows
         ColumnLayout {
             id: row
             required property int index
@@ -49,6 +60,7 @@ ColumnLayout {
             readonly property string target: JSON.stringify([pairId, pair?.connected, list.api.current, command])
             readonly property string menuTarget: JSON.stringify([target, proximity, list.api.pickerSession])
             onMenuTargetChanged: options.close()
+            onVisibleChanged: if (!visible) options.close()
 
             RowLayout {
                 Layout.fillWidth: true
@@ -72,6 +84,7 @@ ColumnLayout {
                     leftPadding: 6
                     rightPadding: 6
                     background: Rectangle {
+                        id: connectBackground
                         radius: 5
                         color: Qt.alpha(K.Theme.highlightColor, connect.down ? 0.28 :
                             options.visible ? 0.22 : connect.hovered ? 0.13 : 0)
@@ -119,7 +132,7 @@ ColumnLayout {
                             text: list.api.translate(connect.busy ? "Connecting…" :
                                 row.command === "refresh" ? "Retry" : row.pair?.connected ? "Select" : "Connect")
                             color: BatteryText.readable(list.K.Theme.linkColor,
-                                Qt.tint(list.K.Theme.backgroundColor, connect.background.color), list.K.Theme.textColor)
+                                Qt.tint(list.K.Theme.backgroundColor, connectBackground.color), list.K.Theme.textColor)
                             Accessible.ignored: true
                         }
                     }
@@ -145,7 +158,7 @@ ColumnLayout {
                         id: options
                         trigger: more
                         objectName: "pairMenu"
-                        returnFocus: !forget.confirming
+                        returnFocus: !forget.view?.confirming
                         SettingsMenuItem {
                             objectName: "disableProximity"
                             visible: row.proximity
@@ -165,7 +178,11 @@ ColumnLayout {
                             icon.name: "edit-delete"
                             icon.color: enabled ? K.Theme.negativeTextColor : ink
                             Accessible.name: text + " · " + row.pairName
-                            onTriggered: forget.ask()
+                            onTriggered: {
+                                forget.active = true
+                                // Never replay a request if loading finishes after the row changes.
+                                forget.view?.ask()
+                            }
                         }
                     }
                 }
@@ -177,17 +194,24 @@ ColumnLayout {
                 Layout.bottomMargin: 8
                 sourceComponent: NearbyLevels { api: list.api; reading: row.sample }
             }
-            ForgetPair {
+            Loader {
                 id: forget
-                // An empty layout would otherwise keep the height of a cleared wallet warning.
-                Layout.preferredHeight: implicitHeight
-                api: list.api
-                pairId: row.pairId
-                pairName: row.pairName
-                showButton: false
-                onConfirmingChanged: if (!confirming) options.restoreFocus()
+                readonly property ForgetPair view: item as ForgetPair
+                readonly property string removal: list.api.state.keyRemovals?.[row.pairId] ?? ""
+                // Keep the dialog and its reply handler until the row is destroyed.
+                active: false
+                onRemovalChanged: if (removal) active = true
                 visible: row.canForget
                 enabled: visible
+                Layout.fillWidth: true
+                Layout.preferredHeight: implicitHeight
+                sourceComponent: ForgetPair {
+                    api: list.api
+                    pairId: row.pairId
+                    pairName: row.pairName
+                    showButton: false
+                    onConfirmingChanged: if (!confirming) options.restoreFocus()
+                }
             }
         }
     }

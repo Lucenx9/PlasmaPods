@@ -25,9 +25,9 @@ TestCase {
             enable.change(true)
             tryVerify(() => automatic.enabled)
             automatic.change(true)
-            tryVerify(() => automatic.enabledValue)
+            tryVerify(() => bridge.state.autoConnect === true && automatic.enabledValue)
             enable.change(false)
-            tryVerify(() => !automatic.enabled && !automatic.enabledValue)
+            tryVerify(() => !bridge.state.proximity && !bridge.state.autoConnect && !automatic.enabled && !automatic.enabledValue)
         } finally {
             panel.preferences = false
         }
@@ -225,10 +225,13 @@ TestCase {
     }
 
     property var initial
-    function init() {
+    function initTestCase() {
         tryCompare(bridge, "ready", true)
         verify(bridge.state.demo === true, "This test requires the demo service")
-        if (!initial) initial = bridge.state
+        initial = bridge.state
+    }
+    function init() {
+        tryCompare(bridge, "ready", true)
     }
     function cleanupTestCase() {
         if (!initial || !bridge.state.demo || bridge.current !== initial.current) return
@@ -328,11 +331,13 @@ TestCase {
     function test_media_settings() {
         bridge.send("pause", 1)
         tryVerify(() => bridge.state.pause)
+        bridge.send("resume", 0)
+        tryVerify(() => bridge.state.resume === false)
         panel.preferences = true
         try {
             mouseClick(findChild(panel, "openAudio"))
             const resume = findChild(panel, "resume")
-            verify(resume.visible)
+            verify(resume.visible && !resume.checked)
             resume.change(true)
             tryVerify(() => bridge.state.resume)
             findChild(panel, "stem").change(true)
@@ -658,7 +663,6 @@ TestCase {
         tryVerify(() => bridge.settings.level === 100)
     }
     function test_buttons() {
-        tryCompare(bridge, "ready", true)
         mouseClick(findChild(panel, "preferences"))
         tryCompare(panel, "preferences", true)
         tryVerify(() => findChild(panel,"openAudio").visible)
@@ -684,7 +688,6 @@ TestCase {
         tryCompare(bridge, "failure", "")
     }
     function test_commands() {
-        tryCompare(bridge, "ready", true, 4000)
         compare(bridge.state.device.levels[0], 86)
         bridge.send("mode", 3)
         tryVerify(() => bridge.settings.mode === 3)

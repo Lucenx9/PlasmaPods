@@ -52,6 +52,13 @@ ART
     units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
     bin=$HOME/.local/bin
     id=io.github.Lucenx9.PlasmaPods
+    # systemd treats both forms as masks. A repair must not undo either one.
+    for unit in "$units"/plasmapods{.service,-update.service,-update.timer}; do
+        if [[ ( -f $unit && ! -s $unit ) || $unit -ef /dev/null ]]; then
+            echo "An existing PlasmaPods installation needs attention. Check the installation guide. ($unit)" >&2
+            exit 1
+        fi
+    done
     can_update() {
         # A current release skips installation, so the updater cannot replace missing files.
         local program
@@ -62,7 +69,8 @@ ART
         [[ -s $data/kglobalaccel/$id.desktop &&
             ( $metadata == "$data/plasmapods-service.json" || -s ${metadata%/*}/contents/ui/main.qml ) &&
             -f $units/plasmapods.service && -f $units/plasmapods-update.service &&
-            ( -f $data/plasmapods-update.gpg || $current == 0.1.0-beta.[34] ) ]]
+            ( ( -f $data/plasmapods-update.gpg && -s $data/plasmapods-update.gpg ) ||
+                $current == 0.1.0-beta.[34] ) ]]
     }
     if [[ $mode != store && ( -f $units/plasmapods-update.service || -f $bin/plasmapods-update ||
         -f $units/plasmapods-update.timer || -f $data/plasmapods-update.gpg || -f $data/plasmapods-service.json ) ]]; then

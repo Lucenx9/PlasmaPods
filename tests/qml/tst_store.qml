@@ -135,6 +135,25 @@ TestCase {
         compare(mock.running, data.method)
         verify(!button.enabled)
     }
+    function test_held_install_data() {
+        return [{tag:"keyboard"}, {tag:"mouse", mouse:true}, {tag:"service", appeared:true},
+                {tag:"action", changed:true}]
+    }
+    function test_held_install(data) {
+        bridge.resetWatch()
+        const button = item("installService")
+        verify(waitForPolish(panel.Window.window))
+        button.forceActiveFocus(Qt.TabFocusReason)
+        if (data.mouse) mousePress(button)
+        else keyPress(Qt.Key_Space)
+        verify(button.pressed)
+        if (data.appeared) bridge.state = {status:"offline"}
+        else if (data.changed) mock.method = "start"
+        else bridge.resetWatch()
+        if (data.mouse) mouseRelease(button)
+        else keyRelease(Qt.Key_Space)
+        compare(mock.running, data.appeared || data.changed ? "" : "apt")
+    }
     function test_accessible_selection() {
         const personal = item("userService")
         const system = item("nativeService")

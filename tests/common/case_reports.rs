@@ -37,10 +37,7 @@ async fn case_reports() -> Result<()> {
     let mut app = app(&bus);
     ready_pair(&mut app, Model::lookup("A3048").unwrap());
     std::fs::write("volume", "40000\n")?;
-    let transport = player
-        .object_server()
-        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-        .await?;
+    let transport = mpris_checks::transport(&player).await?;
     let [ear, out, case] = [EAR, OUT, CASE];
     // Each row starts with music playing and names the report that causes each call.
     for (over_ear, resume, reports, expected) in [
@@ -237,10 +234,7 @@ async fn ticket_steps() -> Result<()> {
     ready_pair(&mut app, Model::lookup("A3048").unwrap());
     std::fs::write("volume", "40000\n")?;
     app.preference("resume", 1)?;
-    let transport = player
-        .object_server()
-        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-        .await?;
+    let transport = mpris_checks::transport(&player).await?;
     for (name, steps, expected) in TICKET_ROWS {
         app.playback.cancel_resume();
         app.state.session.device.worn = None;
@@ -346,10 +340,7 @@ async fn speech_after_removal() -> Result<()> {
     app.control("conversation", 1, None).await?;
     std::fs::write("volume", "40000\n")?;
     app.start_conversation("00:11:22:33:44:55".parse()?);
-    let transport = player
-        .object_server()
-        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-        .await?;
+    let transport = mpris_checks::transport(&player).await?;
     let speech = |status| [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
     // Playing by hand before speaking makes the pause for speech the newer one.
     for (mode, played, expected) in [
@@ -451,10 +442,7 @@ async fn removal_after_speech() -> Result<()> {
     app.preference("duckMode", 2)?;
     std::fs::write("volume", "40000\n")?;
     app.start_conversation("00:11:22:33:44:55".parse()?);
-    let transport = player
-        .object_server()
-        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-        .await?;
+    let transport = mpris_checks::transport(&player).await?;
     let speech = |status| [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
     const PLAY: Option<&str> = Some("Play");
     // Speech pauses the player, then an AirPod comes out, the speech ends and it goes back in.
@@ -538,10 +526,7 @@ async fn manual_pause() -> Result<()> {
     std::fs::write("volume", "40000\n")?;
     pulse::music_stream(false)?;
     app.start_conversation("00:11:22:33:44:55".parse()?);
-    let transport = player
-        .object_server()
-        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-        .await?;
+    let transport = mpris_checks::transport(&player).await?;
     report_positions(&mut app, [EAR, EAR]).await;
     report_positions(&mut app, [OUT, EAR]).await;
     assert_eq!(calls.try_recv()?, "Pause");

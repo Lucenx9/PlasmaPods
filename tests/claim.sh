@@ -41,25 +41,39 @@ for name in a b; do
     git clone -q "$FAKE_ORIGIN" "$tmp/$name"
     (cd "$tmp/$name" && ./scripts/agent ready | grep -q '#37')
 done
+declare -A claims
 for name in a b; do
-    (cd "$tmp/$name" && ./scripts/agent claim 37 > "$tmp/$name.log" 2>&1 || true) &
+    (cd "$tmp/$name" && ./scripts/agent claim 37 > "$tmp/$name.log" 2>&1) &
+    claims[$name]=$!
 done
-wait
+winner=
+for name in a b; do
+    if wait "${claims[$name]}"; then
+        test -z "$winner"
+        winner=$name
+        grep -q 'Claimed #37' "$tmp/$name.log"
+    fi
+done
+test -n "$winner"
 test "$(grep -h 'Claimed #37' "$tmp/"?.log | wc -l)" = 1
 for name in a b; do
     cd "$tmp/$name"
-    test -z "$(./scripts/agent ready)"
-    if [[ $(git branch --show-current) == bugfix/issue-* ]]; then
-        mkdir tests
-        echo 'print("synthetic regression")' >tests/example.py
-        git add tests/example.py
-        git -c user.email=test@example.org -c user.name=test commit -qm fixture
-        if git push -q origin HEAD 2>"$tmp/error"; then exit 8; fi
-        grep -q 'Run ./scripts/agent verify' "$tmp/error"
-        git fetch -q origin
-        ./scripts/agent policy "$(git rev-parse origin/main)" bugfix/issue-37
-        if git push -q origin HEAD:main 2>"$tmp/error"; then exit 9; fi
-        grep -q 'only to its matching' "$tmp/error"
+    ready=$(./scripts/agent ready)
+    test -z "$ready"
+    if [[ $name != "$winner" ]]; then
+        test "$(git branch --show-current)" = main
+        continue
     fi
+    test "$(git branch --show-current)" = bugfix/issue-37
+    mkdir tests
+    echo 'print("synthetic regression")' >tests/example.py
+    git add tests/example.py
+    git -c user.email=test@example.org -c user.name=test commit -qm fixture
+    if git push -q origin HEAD 2>"$tmp/error"; then exit 8; fi
+    grep -q 'Run ./scripts/agent verify' "$tmp/error"
+    git fetch -q origin
+    ./scripts/agent policy "$(git rev-parse origin/main)" bugfix/issue-37
+    if git push -q origin HEAD:main 2>"$tmp/error"; then exit 9; fi
+    grep -q 'only to its matching' "$tmp/error"
 done
 echo "Only one claim succeeded and both unsafe pushes were blocked"

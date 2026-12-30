@@ -9,35 +9,21 @@ TestCase {
     visible: true
     width: 380
     height: 750
-    property var commands
-    property var replies
-    property var deliver
+    property alias commands: bridge.commands
+    property alias replies: bridge.replies
 
-    Pods.Bridge {
-        id: bridge
-        function call(method, args, callback) {
-            if (method === "Wait") {
-                test.deliver = callback
-                return
-            }
-            test.commands.push(args)
-            test.replies.push(callback)
-        }
-    }
+    ToggleBridge { id: bridge }
     Pods.Hardware { id: page; api: bridge; width: parent.width }
 
     function snapshot(revision, reading, options = {}) {
-        tryVerify(() => !!deliver)
-        const reply = deliver
-        deliver = null
         const device = {
             model: {controls: ["cycle"]}, settings: {cycle: reading}, sent: {cycle: options.sent},
             pendingEdits: revision === undefined ? undefined : {cycle: options.pending}
         }
-        reply({value: JSON.stringify({
+        bridge.publish(test, {
             status: options.status ?? "ready", current: options.pair ?? "demo-0", revision,
             cycle_mask: options.mask ?? 14, savedControls: {cycle: options.saved}, device
-        })})
+        })
     }
 
     function init() {

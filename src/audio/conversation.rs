@@ -94,6 +94,9 @@ impl Fade {
     fn peak(&self) -> u32 {
         self.original[0].max(self.original[1])
     }
+    fn at_original(&self) -> bool {
+        self.expected == self.peak() && self.target == self.expected
+    }
     fn adjust(&mut self, level: Level) {
         let original = self.peak();
         self.target = match level {
@@ -356,6 +359,29 @@ async fn update(active: &mut Option<Transition>, address: bluer::Address, change
     }
 }
 
+async fn next_update(
+    active: &mut Option<Transition>,
+    address: bluer::Address,
+    rx: &mut mpsc::Receiver<Update>,
+) -> Option<Update> {
+    while let Some(current) = active {
+        // A later cap can still lower this output. Keep the original levels
+        // for the ownership check then, without polling the mixer meanwhile.
+        let idle = current.fade.at_original();
+        let keep = tokio::select! {
+            // New speech must win over a check that could raise the volume.
+            biased;
+            change = rx.recv() => return change,
+            _ = sleep_until(current.deadline), if idle => false,
+            sink = current.due(address), if !idle => current.advance(sink).await,
+        };
+        if !keep {
+            *active = None;
+        }
+    }
+    rx.recv().await
+}
+
 async fn run(
     address: bluer::Address,
     mut rx: mpsc::Receiver<Update>,
@@ -367,30 +393,15 @@ async fn run(
         restore.set_limit(Level::Cap(100));
         restore
     });
-    loop {
-        let change = if let Some(current) = &mut active {
-            tokio::select! {
-                // New speech must win over a check that could raise the volume.
-                biased;
-                change = rx.recv() => change,
-                sink = current.due(address) => {
-                    if !current.advance(sink).await {
-                        active = None;
-                    }
-                    continue
-                }
-            }
-        } else {
-            rx.recv().await
-        };
-        let Some(change) = change else { break };
+    while let Some(change) = next_update(&mut active, address, &mut rx).await {
         // Queued speech must not delay the final restore with more mixer checks.
         if rx.is_closed() && matches!(change, Update::Limit(..)) {
             continue;
         }
         update(&mut active, address, change).await;
+        active.take_if(|current| current.restoring && current.fade.at_original());
     }
-    let fade = active?.fade;
+    let fade = active.filter(|current| !current.fade.at_original())?.fade;
     // This connection ended while the previous one was still making its last
     // tries. More of them would only delay a stopping service.
     if ended {

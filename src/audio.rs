@@ -550,6 +550,12 @@ impl Output {
         self.sink.as_ref().is_some_and(|s| s.stereo_a2dp)
     }
 
+    fn complete_stereo(&self) -> bool {
+        self.sink
+            .as_ref()
+            .is_some_and(|s| s.stereo_a2dp && s.default_output.is_some())
+    }
+
     pub fn update(&mut self, current: Option<Sink>) -> bool {
         if self.sink == current {
             return false;
@@ -599,16 +605,28 @@ async fn listen(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<(
     let mut events = BufReader::new(output).lines();
     let mut retry = refresh(address, tx).await?;
     loop {
-        tokio::select! {
+        let change = tokio::select! {
             line = events.next_line() => {
                 let Some(event) = line? else { return Ok(()) };
                 if !["on sink #", "on card #", "on server"].iter().any(|kind| event.contains(kind)) {
                     continue;
                 }
+                event.starts_with("Event 'change' on sink #").then_some(event)
             }
-            () = sleep_until(retry.unwrap_or_else(Instant::now)), if retry.is_some() => {}
-        }
+            () = sleep_until(retry.unwrap_or_else(Instant::now)), if retry.is_some() => None
+        };
         retry = refresh(address, tx).await?;
+        // A loss or incomplete read needs the next change to observe recovery.
+        // Otherwise this snapshot covers identical changes already in the buffer.
+        if let Some(mut event) = change
+            && tx.borrow().complete_stereo()
+        {
+            event.push('\n');
+            let reader = events.get_mut();
+            while reader.buffer().starts_with(event.as_bytes()) {
+                reader.consume(event.len());
+            }
+        }
     }
 }
 
