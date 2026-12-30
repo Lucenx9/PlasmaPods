@@ -224,6 +224,41 @@ TestCase {
         compare(bridge.lastError, other ? "Command failed" : "")
     }
 
+    function test_output_loss_discards_errors_data() {
+        return [{tag: "volume"}, {tag: "mute", mute: true},
+                {tag: "late volume", late: true}, {tag: "late mute", mute: true, late: true}]
+    }
+    function test_output_loss_discards_errors(data) {
+        // Losing the output can leave the pair connected and already selected as default.
+        route(11, true)
+        if (data.mute) mouseClick(mute)
+        else keyClick(Qt.Key_Right)
+        compare(commands.length, 1)
+        if (!data.late) {
+            reject(0)
+            compare(bridge.lastError, "Command failed")
+        }
+        snapshot(12, null)
+        snapshot(13, 0)
+        if (data.late) reject(0)
+        check(0, false)
+        compare(bridge.lastError, "")
+    }
+
+    function test_recovered_output_does_not_hide_preference_failure() {
+        route(11)
+        bridge.send("language", 2)
+        mouseClick(findChild(panel, "setDefaultOutput"))
+        reject(1)
+        compare(bridge.lastError, "Command failed")
+        route(12, true)
+        compare(bridge.lastError, "")
+        commands[0].reply({isError: true, error: {message: "Could not save settings"}})
+        compare(bridge.lastError, "Could not save settings")
+        snapshot(13, null)
+        compare(bridge.lastError, "Could not save settings")
+    }
+
     function test_reply_first() {
         slider.value = 66
         mouseClick(mute)

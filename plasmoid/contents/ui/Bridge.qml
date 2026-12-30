@@ -97,9 +97,10 @@ QtObject {
         readonly property bool pending: canSelect && draft !== undefined
         session: available ? root.pickerSession : -1
         // A late rejection cannot describe a recovered or vanished output.
-        onCanSelectChanged: if (!canSelect) {
-            root.latestCommands.delete(setting)
-            if (root.failedCommand === setting) root.lastError = ""
+        onCanSelectChanged: if (!canSelect) root.discardCommand(setting)
+        onAvailableChanged: if (!available) {
+            root.discardCommand("volume")
+            root.discardCommand("mute")
         }
     }
     // The panel and tray share one choice, including the wait for SetFor and Wait.
@@ -242,6 +243,13 @@ QtObject {
     property int errorId: 0
     function globalPreference(key) {
         return ["language", "indicator", "setup"].includes(key)
+    }
+    function discardCommand(command) {
+        latestCommands.delete(command)
+        if (failedCommand === command) {
+            lastError = ""
+            errorId = 0
+        }
     }
     function resetCommands() {
         commandId++
