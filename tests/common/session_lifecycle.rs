@@ -897,6 +897,7 @@ mod control_saving;
 mod hd_call;
 mod listening_profiles;
 pub(super) mod mpris;
+mod mpris_checks;
 mod notifications;
 pub(crate) mod pulse;
 
@@ -965,11 +966,7 @@ async fn profile_during_speech() -> Result<()> {
     // Re-enabling detection must not resurrect the previous pause ticket.
     app.control("conversation", 1, None).await?;
     app.conversation_event(&speech(6)).await;
-    assert!(
-        timeout(Duration::from_millis(150), calls.recv())
-            .await
-            .is_err()
-    );
+    mpris_checks::assert_no_call(&mut calls, "re-enabled speech detection").await;
     Ok(())
 }
 
@@ -1024,11 +1021,7 @@ async fn wear_reports() -> Result<()> {
     app.preference("pause", 0)?;
     app.preference("pause", 1)?;
     report_positions(&mut app, [0, 0]).await;
-    assert!(
-        timeout(Duration::from_millis(150), calls.recv())
-            .await
-            .is_err()
-    );
+    mpris_checks::assert_no_call(&mut calls, "re-enabled auto-pause").await;
     Ok(())
 }
 

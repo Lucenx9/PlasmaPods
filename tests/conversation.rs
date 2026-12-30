@@ -241,10 +241,7 @@ fn native_streams() -> serde_json::Value {
 async fn check_stalled_player(pair: bluer::Address) -> Result<()> {
     use plasmapods::audio::active_app;
     let (mut daemon, player, bus, _calls) = mpris::setup(true).await?;
-    let transport = player
-        .object_server()
-        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-        .await?;
+    let transport = mpris_checks::transport(&player).await?;
     let mut empty_ids = native_streams();
     empty_ids[0]["properties"]["pipewire.access.portal.app_id"] = "".into();
     empty_ids[0]["properties"]["application.id"] = "".into();
@@ -344,6 +341,8 @@ async fn check_active_app(pair: bluer::Address) -> Result<()> {
 
 #[path = "common/mpris.rs"]
 mod mpris;
+#[path = "common/mpris_checks.rs"]
+mod mpris_checks;
 
 async fn check_no_speech_resume(worker: &Conversation, resume: bool, reports: &[u8]) -> Result<()> {
     let policy = ConversationPolicy {
@@ -370,11 +369,7 @@ async fn check_no_speech_resume(worker: &Conversation, resume: bool, reports: &[
             playback.conversation(&bus, worker, speech).await?;
         }
     }
-    assert!(
-        timeout(Duration::from_millis(150), calls.recv())
-            .await
-            .is_err()
-    );
+    mpris_checks::assert_no_call(&mut calls, "speech reports").await;
     daemon.kill().await?;
     Ok(())
 }
@@ -418,11 +413,7 @@ async fn check_speech_pause(worker: &Conversation) -> Result<()> {
     pulse::music_stream(true)?;
     playback.cancel_conversation();
     playback.conversation(&bus, worker, end).await?;
-    assert!(
-        timeout(Duration::from_millis(150), calls.recv())
-            .await
-            .is_err()
-    );
+    mpris_checks::assert_no_call(&mut calls, "cancelled conversation").await;
     assert_eq!(fs::read_to_string("volume")?, "40000\n");
     daemon.kill().await?;
     Ok(())
@@ -463,10 +454,7 @@ async fn check_change_during_route_check(pair: bluer::Address, action: &str) -> 
         .await?;
         assert_eq!(calls.try_recv()?, "Pause");
     } else {
-        let transport = player
-            .object_server()
-            .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-            .await?;
+        let transport = mpris_checks::transport(&player).await?;
         let mut player = transport.get_mut().await;
         player.track = Some("/track/2");
         player.metadata_changed(transport.signal_emitter()).await?;
@@ -516,10 +504,7 @@ async fn check_profile_change(change: &str) -> Result<()> {
     }
     let path = "/org/mpris/MediaPlayer2";
     if change == "pause" {
-        let transport = player
-            .object_server()
-            .interface::<_, mpris::Transport>(path)
-            .await?;
+        let transport = mpris_checks::transport(&player).await?;
         let mut player = transport.get_mut().await;
         player.playing = false;
         player
@@ -676,21 +661,14 @@ async fn check_browser_reinsertion(pair: bluer::Address) -> Result<()> {
     let other = json!({"index":8,"sink":19,"corked":false});
     fs::write("streams", format!("[{video},{other}]\n"))?;
     playback.wear(&bus, pair, REINSERTED).await?;
-    assert!(
-        timeout(Duration::from_millis(150), calls.recv())
-            .await
-            .is_err()
-    );
+    mpris_checks::assert_no_call(&mut calls, "reinsertion with another stream").await;
     daemon.kill().await?;
     Ok(())
 }
 
 async fn check_reinsertion(pair: bluer::Address, worn: &[u8]) -> Result<()> {
     let (mut daemon, player, bus, mut calls) = mpris::setup(true).await?;
-    let transport = player
-        .object_server()
-        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-        .await?;
+    let transport = mpris_checks::transport(&player).await?;
     transport
         .get()
         .await
