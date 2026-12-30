@@ -1,5 +1,12 @@
 use plasmapods::*;
 
+fn pro_two() -> Device {
+    Device {
+        model: Some(Model::lookup("A3048").unwrap()),
+        ..Device::default()
+    }
+}
+
 #[test]
 fn partial_battery_reports_preserve_other_components_until_explicitly_unavailable() {
     let mut device = Device::default();
@@ -33,10 +40,7 @@ fn truncated_notifications_never_replace_live_state() {
 
 #[test]
 fn commands_are_checked_and_modes_come_back_from_the_device() {
-    let mut d = Device {
-        model: Model::lookup("A3048"),
-        ..Device::default()
-    };
+    let mut d = pro_two();
     assert_eq!(
         d.command("mode", 4),
         Some([4, 0, 4, 0, 9, 0, 13, 4, 0, 0, 0])
@@ -58,10 +62,7 @@ fn commands_are_checked_and_modes_come_back_from_the_device() {
 
 #[test]
 fn first_ear_report_is_a_baseline_and_limits_follow_actual_usage() {
-    let mut d = Device {
-        model: Model::lookup("A3048"),
-        ..Device::default()
-    };
+    let mut d = pro_two();
     assert_eq!(d.worn, None);
     assert!(!d.receive(&[4, 0, 4, 0, 6, 0, 0]));
     assert!(d.receive(&[4, 0, 4, 0, 6, 0, 0, 1]));
@@ -92,10 +93,7 @@ fn confirmation_replaces_an_unconfirmed_setting() {
 
 #[test]
 fn stem_controls_require_a_compatible_profile_and_explicit_opt_in() {
-    let mut device = Device {
-        model: Model::lookup("A3048"),
-        ..Default::default()
-    };
+    let mut device = pro_two();
     let press = [4, 0, 4, 0, 0x19, 0, 6, 1];
     assert_eq!(device.press(&press), None);
     let frame = device.command("stem", 1).unwrap();
@@ -112,10 +110,7 @@ fn stem_controls_require_a_compatible_profile_and_explicit_opt_in() {
 // Synthetic reports. EarPort d77e0d3 uses bits 1, 2 and 4 for one, two and three presses.
 #[test]
 fn a_recording_requests_the_press_that_mutes() {
-    let mut device = Device {
-        model: Model::lookup("A3048"),
-        ..Default::default()
-    };
+    let mut device = pro_two();
     let mut masks = Vec::new();
     let mut request = |device: &mut Device, recording: bool| {
         let press = recording.then(|| device.mute_press(None));
@@ -187,10 +182,7 @@ fn conversation_packet(status: u8) -> [u8; 10] {
 
 #[test]
 fn disabled_conversation_ignores_late_speech() {
-    let mut device = Device {
-        model: Model::lookup("A3048"),
-        ..Default::default()
-    };
+    let mut device = pro_two();
     let on = [4, 0, 4, 0, 9, 0, 0x28, 1, 0, 0, 0];
     let off = [4, 0, 4, 0, 9, 0, 0x28, 2, 0, 0, 0];
     let pause = audio::ConversationPolicy {
@@ -249,10 +241,7 @@ fn rapid_conversation_reversal_keeps_off_through_the_first_on_report() {
 
 #[test]
 fn conversation_events_are_bounded_and_only_for_adaptive_models() {
-    let mut d = Device {
-        model: Model::lookup("A3048"),
-        ..Default::default()
-    };
+    let mut d = pro_two();
     for (status, limit) in [(1, 25), (2, 15), (3, 25), (4, 100), (6, 100), (7, 100)] {
         assert_eq!(
             d.conversation(&conversation_packet(status), 25),
@@ -272,10 +261,7 @@ fn conversation_events_are_bounded_and_only_for_adaptive_models() {
 
 #[test]
 fn statuses_8_and_9_block_resume_even_when_enabled() {
-    let device = Device {
-        model: Model::lookup("A3048"),
-        ..Default::default()
-    };
+    let device = pro_two();
     for (status, resume, expected) in [
         (6, true, true),
         (4, false, false),
@@ -349,8 +335,8 @@ fn secondary_versions_are_public_but_serials_and_updater_are_private() {
     }
     assert!(device.receive(&frame[..end]));
     assert_eq!(
-        serde_json::to_value(&device).unwrap()["extra_firmware"][2],
-        serde_json::Value::Null
+        serde_json::to_value(&device).unwrap()["extra_firmware"],
+        serde_json::json!(["FW2", "v1.0", null])
     );
 }
 
@@ -402,10 +388,7 @@ fn runtime_requires_recent_discharge_on_the_same_component() {
 #[test]
 fn malformed_reports_leave_the_entire_device_unchanged() {
     fn paired() -> Device {
-        let mut device = Device {
-            model: Model::lookup("A3048"),
-            ..Device::default()
-        };
+        let mut device = pro_two();
         assert!(device.receive(&[4, 0, 4, 0, 4, 0, 1, 4, 1, 86, 2, 0]));
         assert!(device.receive(&[4, 0, 4, 0, 6, 0, 0, 0]));
         device.mark_sent("level", 42);
@@ -413,10 +396,13 @@ fn malformed_reports_leave_the_entire_device_unchanged() {
     }
 
     let original = paired();
-    let mut device = paired();
+    let mut session = Session::new("ready", false);
+    session.device = paired();
+    let deadline = session.edit_deadline().unwrap();
     let mut reject = |frame: &[u8]| {
-        assert!(!device.receive(frame), "accepted {frame:?}");
-        assert_eq!(device, original, "partial update from {frame:?}");
+        assert!(!session.device.receive(frame), "accepted {frame:?}");
+        assert_eq!(session.device, original, "partial update from {frame:?}");
+        assert_eq!(session.edit_deadline(), Some(deadline), "frame {frame:?}");
     };
 
     let battery = [4, 0, 4, 0, 4, 0, 2, 4, 1, 10, 1, 0, 8, 1, 64, 2, 0];

@@ -37,6 +37,7 @@ fn dictation_conceals_one_damaged_frame_and_resumes() -> Result<()> {
 #[test]
 fn dictation_fades_into_and_out_of_concealed_frames() -> Result<()> {
     const FRAME: usize = 1280; // 20 ms at 64 kHz
+    const RAMP: usize = 128; // 2 ms at 64 kHz
     // Four good frames, then these. Returns the sound from the fifth on.
     let record = |frames: &[(u16, &[u8])]| {
         let mut voice = Voice::default();
@@ -50,18 +51,28 @@ fn dictation_fades_into_and_out_of_concealed_frames() -> Result<()> {
         Ok::<_, anyhow::Error>(pcm.split_off(4 * FRAME))
     };
     let steady = record(&[(4, TONE), (5, TONE), (6, TONE)])?;
+    let energy = |pcm: &[i16]| {
+        pcm[FRAME + RAMP..2 * FRAME]
+            .iter()
+            .map(|&sample| i64::from(sample).pow(2))
+            .sum::<i64>()
+    };
     for (name, frames) in [
         ("damaged", [(4, &[0xff][..]), (5, TONE), (6, TONE)]),
         ("missing", [(5, TONE), (6, TONE), (7, TONE)]),
     ] {
         let pcm = record(&frames)?;
         assert_ne!(pcm[64], 0, "{name}: cut off within a millisecond");
-        assert!(pcm[128..FRAME].iter().all(|&s| s == 0), "{name}: too long");
+        assert!(pcm[RAMP..FRAME].iter().all(|&s| s == 0), "{name}: too long");
         // The tone is at its loudest about 0.4 ms into a frame.
         let (back, full) = (pcm[FRAME + 24], steady[FRAME + 24]);
         assert!(
             back.unsigned_abs() < full.unsigned_abs() / 3,
             "{name}: {back} of {full}"
+        );
+        assert!(
+            energy(&pcm) > energy(&steady) / 4,
+            "{name}: tone did not recover"
         );
     }
     Ok(())
@@ -69,17 +80,10 @@ fn dictation_fades_into_and_out_of_concealed_frames() -> Result<()> {
 
 #[tokio::test]
 async fn dictation_fades_a_word_only_once_after_an_underrun() -> Result<()> {
-    let (mic, _packets) = armed();
-    let (service, _peer) = Service::simulated()?;
     let damaged = [vec![0x1b, 33, 1], audio(6, 1, &[0xff])].concat();
     for (name, late) in [("damaged", damaged), ("missing", packet(7, 1))] {
-        let mut capture = Capture::new("Test".into(), None, &mic);
-        capture.reader.0 -= Duration::from_secs(1);
-        let mut speech = Speech::new(&capture);
         // Six frames fill 16 blocks exactly, so nothing is left to interpolate.
-        for seq in 0..6 {
-            speech.push(&packet(seq, 1), &service, 0)?;
-        }
+        let (mut speech, service) = dictated(6)?;
         let now = Instant::now();
         while speech.playout.pending() {
             speech.playout.next(0, now).context("Missing voice")?;
@@ -181,7 +185,6 @@ async fn dictation_ends_silently_after_an_underrun() -> Result<()> {
 
 #[tokio::test]
 async fn dictation_fades_out_when_the_stream_ends() -> Result<()> {
-    use tokio::io::AsyncReadExt;
     for frames in [6, 5] {
         let (mut speech, _service) = dictated(frames)?;
         let (mut output, mut input) = tokio::net::unix::pipe::pipe()?;
@@ -457,6 +460,14 @@ async fn exercise_reader(behavior: Recording) -> Result<()> {
         "only a failed start should delay the next attempt"
     );
     reply?;
+    assert_eq!(
+        mic.stats.opus_errors.load(Relaxed),
+        u64::from(behavior == Recording::BadGap)
+    );
+    assert_eq!(
+        mic.stats.stalls.load(Relaxed),
+        u64::from(behavior == Recording::Duplicate)
+    );
     let state = serde_json::to_value(&mic)?;
     assert_eq!(state["hdMicTrial"]["opus"], voice);
     assert_eq!(state["hdMicTrial"]["aac"], false);
@@ -726,9 +737,11 @@ async fn fallback(preparing: Preparation) -> Result<()> {
     capture.preparing = Some(preparing);
     let (events, mut phases) = mpsc::channel(1);
     let (mut sink, reader) = recording_pipe()?;
-    capture
-        .prepare(&mut sink, (&events, Phase::Ready), false)
-        .await?;
+    assert!(
+        capture
+            .prepare(&mut sink, (&events, Phase::Ready), false)
+            .await?
+    );
     assert!(capture.dictation.is_none(), "must not retry without Opus");
     let session = async {
         mic.advance(phases.recv().await.unwrap(), &radio).await;
@@ -791,16 +804,20 @@ async fn dictation_two_pauses_in_a_burst_do_not_release_muted_audio() -> Result<
 }
 
 #[tokio::test(start_paused = true)]
-async fn dictation_unstable_unmute_returns_to_hd_instead_of_staying_silent() -> Result<()> {
+async fn dictation_unstable_unmute_times_out_after_two_seconds() -> Result<()> {
     let (mut speech, service) = muted_speech()?;
-    for seq in 2..40 {
+    // Sequence 2 starts the clock. The next 29 intervals span 2030 ms.
+    for seq in 2..=31 {
         tokio::time::advance(Duration::from_millis(70)).await;
-        if speech.push(&packet(seq, 1), &service, 0).is_err() {
-            return Ok(());
+        let pushed = speech.push(&packet(seq, 1), &service, 0);
+        assert!(speech.voice.decoder.is_none(), "leaked audio at {seq}");
+        if seq == 31 {
+            assert_eq!(pushed.unwrap_err().to_string(), "Unstable dictation clock");
+        } else {
+            assert!(pushed?, "ignored frame {seq}");
         }
-        assert!(speech.voice.decoder.is_none());
     }
-    anyhow::bail!("indefinite silence")
+    Ok(())
 }
 
 fn packet(seq: u16, count: u16) -> Vec<u8> {
@@ -930,9 +947,7 @@ async fn send_burst(
         if unmute_at == Some(i) {
             mute.set(false);
         }
-        let mut data = vec![0x1b, 33, 1];
-        data.extend(audio(i * 3, 3, TONE));
-        peer.send(&data).await?;
+        peer.send(&packet(i * 3, 3)).await?;
         tokio::time::sleep(Duration::from_millis(delay)).await;
     }
     if case == Burst::Six {

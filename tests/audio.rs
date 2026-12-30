@@ -407,6 +407,49 @@ fn a_recreated_stereo_output_counts_as_a_loss() {
 }
 
 #[test]
+fn buffered_sink_changes_share_a_refresh_without_hiding_replacement() -> Result<()> {
+    pulse::isolated(buffered_changes)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn buffered_changes() -> Result<()> {
+    fs::write("volume", "40000\n")?;
+    fs::write("default", "alsa_output.builtin\n")?;
+    fs::write("burst", "Event 'change' on sink #42\n".repeat(64))?;
+    let mut sink = monitor("00:11:22:33:44:55".parse()?);
+    timeout(Duration::from_secs(3), sink.wait_for(Output::stereo)).await??;
+    fs::write("index", "43\n")?;
+    fs::write("event", "")?;
+    // EOF follows the burst. Both replacement and disconnect must count.
+    timeout(Duration::from_secs(5), sink.wait_for(|s| s.sink.is_none())).await??;
+    assert_eq!(sink.borrow().stereo_losses, 2);
+    // One subscription and two queries each for startup and the burst.
+    assert_eq!(fs::read_to_string("calls")?.lines().count(), 5);
+    Ok(())
+}
+
+#[test]
+fn buffered_changes_still_report_stereo_recovery_on_the_same_sink() -> Result<()> {
+    pulse::isolated(buffered_recovery)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn buffered_recovery() -> Result<()> {
+    fs::write("volume", "40000\n")?;
+    fs::write("default", "alsa_output.builtin\n")?;
+    fs::write("burst", "Event 'change' on sink #42\n".repeat(2))?;
+    let mut sink = monitor("00:11:22:33:44:55".parse()?);
+    timeout(Duration::from_secs(3), sink.wait_for(Output::stereo)).await??;
+    fs::write("headset", "20000\n")?;
+    fs::write("recover-stereo", "")?;
+    fs::write("event", "")?;
+    timeout(Duration::from_secs(3), sink.wait_for(|s| s.sink.is_none())).await??;
+    // EOF can only count a second loss if the second change restored stereo.
+    assert_eq!(sink.borrow().stereo_losses, 2);
+    Ok(())
+}
+
+#[test]
 fn a_retried_read_reports_an_unchanged_output() -> Result<()> {
     pulse::isolated(retried_unchanged_read)
 }
@@ -419,16 +462,15 @@ async fn retried_unchanged_read() -> Result<()> {
     let mut sink = monitor("00:11:22:33:44:55".parse()?);
     timeout(Duration::from_secs(3), sink.wait_for(Output::stereo)).await??;
     assert!(fs::exists("failed-default")?);
-    assert_eq!(
-        sink.borrow().sink.as_ref().unwrap().default_output,
-        Some(false)
-    );
+    let before = sink.borrow().sink.clone().unwrap();
+    assert_eq!(before.default_output, Some(false));
     // A mixer can undo a widget command before the retry reads the output.
     fs::write("fail-read", "")?;
     fs::write("event", "")?;
     timeout(Duration::from_secs(3), sink.changed()).await??;
     assert!(fs::exists("failed")?);
     assert_eq!(sink.borrow().stereo_losses, 0);
+    assert_eq!(sink.borrow().sink.as_ref(), Some(&before));
     Ok(())
 }
 
@@ -443,8 +485,9 @@ async fn partial_stereo_read() -> Result<()> {
     fs::write("default", "alsa_output.builtin\n")?;
     let mut sink = monitor("00:11:22:33:44:55".parse()?);
     timeout(Duration::from_secs(3), sink.wait_for(Output::stereo)).await??;
-    fs::write("volume", "32768\n")?;
-    fs::write("fail-default-twice", "")?;
+    // Both partial reads see stereo, but the volume changes before the retry.
+    fs::write("volume", "16384\n")?;
+    fs::write("fail-default-twice", "32768\n")?;
     fs::write("event", "")?;
     timeout(Duration::from_secs(3), sink.changed()).await??;
     assert!(fs::exists("failed")?);

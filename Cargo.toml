@@ -20,7 +20,7 @@ serde_json = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["macros","rt-multi-thread","sync","time","process","io-util","net","signal"] }
 tokio-stream = "0.1"
-zbus = { version = "6.9", default-features = false, features = ["tokio", "proxy", "object-manager"] }
+zbus = { version = "6.10", default-features = false, features = ["tokio", "proxy", "object-manager"] }
 zeroize = "1"
 
 [dev-dependencies]
