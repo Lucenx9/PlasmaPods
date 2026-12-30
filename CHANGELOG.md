@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Stem presses no longer wait for slow media players when your AirPods have no active audio streams or only remote ones ([#539](https://github.com/Lucenx9/PlasmaPods/pull/539)).
+- Rerunning the installer repairs an empty update certificate and leaves masked systemd services and timers alone ([#571](https://github.com/Lucenx9/PlasmaPods/pull/571)).
 - The Store setup button now responds across connection retries and cancels a held press if the action changes ([#566](https://github.com/Lucenx9/PlasmaPods/pull/566)).
 - When you manage two offline pairs at once, a successful request for one pair no longer hides a failure on the other ([#563](https://github.com/Lucenx9/PlasmaPods/pull/563)).
 - While Bluetooth connects, you can change the language, toggle the panel battery percentage or dismiss setup unless another device command is waiting ([#555](https://github.com/Lucenx9/PlasmaPods/pull/555)).
