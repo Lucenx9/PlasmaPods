@@ -94,6 +94,9 @@ verify_arch_indexes target/packages
 # Substitute the disposable signing key and local mirror in the same Polkit payload.
 sed -e "s|@CERTIFICATE@|$(base64 -w0 packaging/repository.asc)|" -e "s|@FINGERPRINT@|$fingerprint|" \
     -e "s@https://plasmapods.github.io/packages/@file:///packages/@g" system > target/packages/system
+# Clients mount the signed snapshot read-only. Publication exercises a separate
+# site under pages/ and can run while the clients install and upgrade packages.
+(
 docker run --rm --network none -v "$tmp/target/packages:/packages:ro" -e TAG="$tag" -e KEY="$fingerprint" -e PREFIX="$repo_prefix" "$arch_image" bash -euc '
     cd /tmp
     mkdir scripts target packaging
@@ -290,6 +293,10 @@ docker run --rm --network none -v "$tmp/target/packages:/packages:ro" "$image" b
 '
 done
 
+) > clients.log 2>&1 &
+clients=$!
+
+(
 # Only local Git transports are allowed, even if the website URL changes.
 export GIT_ALLOW_PROTOCOL=file GIT_CONFIG_GLOBAL="$tmp/gitconfig"
 git config --global user.name Test
@@ -393,3 +400,11 @@ grep -Fx paused version
 rm apt/Packages
 cd "$tmp"
 if scripts/check-published-packages; then exit 1; fi
+) &
+publication=$!
+
+status=0
+wait "$publication" || status=$?
+wait "$clients" || status=$?
+cat clients.log
+exit "$status"

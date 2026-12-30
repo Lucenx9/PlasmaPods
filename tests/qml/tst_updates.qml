@@ -107,6 +107,8 @@ TestCase {
         if (data.checking) info.update.status = "checking"
         bridge.state = Object.assign({}, bridge.state, {revision: 42})
         item("openUpdates").clicked()
+        const poll = item("updatePoll")
+        compare(poll.running, !!data.checking)
         verify(item("installedVersion").text.includes(info.version))
         bridge.state = Object.assign({}, bridge.state, {revision: 43})
         compare(requests, ["UpdateStatus"])
@@ -117,7 +119,7 @@ TestCase {
         statusReply({value: JSON.stringify(info)})
         compare(item("installedVersion").text, bridge.translate("Version") + " " + info.version)
         verify(!item("checkUpdates").visible)
-        if (data.checking) wait(2300) // The previous service's scheduled poll should be gone.
+        verify(!poll.running)
         compare(requests, ["UpdateStatus", "UpdateStatus"])
     }
 
@@ -260,21 +262,27 @@ TestCase {
         }
         const original = bridge.state
         const button = item("checkUpdates")
+        const poll = item("updatePoll")
         button.clicked()
+        verify(poll.running)
         if (!data.keepService) bridge.resetWatch()
         verify(button.visible && !button.enabled)
-        reject = !data.missing
-        info = data.missing ? {method:"user", version:"1.2.3-beta.2", update:null} : undefined
-        wait(2300)
-        verify(button.visible && !button.enabled)
-        reject = false
+        compare(poll.running, !!data.keepService)
+        if (data.keepService) {
+            reject = !data.missing
+            info = data.missing ? {method:"user", version:"1.2.3-beta.2", update:null} : undefined
+            poll.triggered()
+            compare(requests, ["UpdateStatus", "CheckUpdates", "UpdateStatus"])
+            verify(button.visible && !button.enabled && poll.running)
+            reject = false
+        }
         info = {method:"user", version:"1.2.3", update:{status:"updated"}}
-        if (data.reconnect) {
+        if (data.keepService) poll.triggered()
+        else if (data.reconnect) {
             bridge.state = {status:"starting"}
             bridge.state = {status:"ready", current:"one", device:{}}
         } else bridge.state = original
-        tryCompare(button, "enabled", true, 3500)
-        verify(button.visible)
+        verify(button.visible && button.enabled && !poll.running)
         compare(item("installedVersion").text, bridge.translate("Version") + " " + info.version)
         compare(item("updateStatus").text, bridge.translate("Updated. Log out and back in to reload the widget."))
     }

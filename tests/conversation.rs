@@ -61,6 +61,16 @@ async fn check_output_controls(pair: bluer::Address) -> Result<()> {
     Ok(())
 }
 
+async fn wait_for_missing_output() -> Result<()> {
+    timeout(Duration::from_secs(3), async {
+        while !std::path::Path::new("observed-missing").exists() {
+            sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .context("worker did not observe the missing output")
+}
+
 async fn check_restore_after_reconnect(pair: bluer::Address) -> Result<()> {
     fs::write("volume", "32768\n")?;
     let worker = Conversation::new(pair);
@@ -69,7 +79,7 @@ async fn check_restore_after_reconnect(pair: bluer::Address) -> Result<()> {
     // The link drops with the volume lowered, so the output is gone at teardown.
     fs::write("gone", "")?;
     let worker = Conversation::after_restore(pair, Some(worker.finish()));
-    sleep(Duration::from_millis(300)).await;
+    wait_for_missing_output().await?;
     assert_eq!(fs::read_to_string("volume")?, "16384\n");
     // After the reconnect the output returns with a new index and the lowered level.
     // The first restore write fails, so the next check retries it.
@@ -105,12 +115,14 @@ async fn check_output_vanishing_mid_fade(pair: bluer::Address) -> Result<()> {
         let mut worker = Conversation::new(pair);
         worker.limit(25, true).await;
         wait_for("16384").await?;
+        if fs::exists("observed-missing")? {
+            fs::remove_file("observed-missing")?;
+        }
         fs::write("gone", "")?;
         worker.limit(100, false).await;
-        sleep(Duration::from_millis(200)).await;
+        wait_for_missing_output().await?;
         if reconnect {
             worker = Conversation::after_restore(pair, Some(worker.finish()));
-            sleep(Duration::from_millis(300)).await;
             fs::write("index", "43\n")?;
         }
         assert_eq!(fs::read_to_string("volume")?, "16384\n");
@@ -756,13 +768,7 @@ async fn repeated_mixer_failure() -> Result<()> {
     fs::write("vanish-on-retry", "")?;
     worker.limit(100, false).await;
     // The failed write can still be in flight when the output disappears.
-    timeout(Duration::from_secs(3), async {
-        while !std::path::Path::new("observed-missing").exists() {
-            sleep(Duration::from_millis(15)).await;
-        }
-    })
-    .await
-    .context("worker did not observe the missing output")?;
+    wait_for_missing_output().await?;
     fs::remove_file("vanish-on-retry")?;
     fs::write("index", "43\n")?;
     fs::remove_file("gone")?;

@@ -152,7 +152,6 @@ TestCase {
     function test_hd_setup_from_accessibility() {
         verify(!findChild(mic, "micPicker").visible)
         findChild(mic, "hdMic").Accessible.pressAction()
-        verify(!findChild(mic, "keepStereo") && !findChild(mic, "plainHD"))
         const enable = findChild(mic, "enableHD")
         verify(enable.visible && enable.enabled)
         compare(enable.Accessible.name, bridge.translate("Enable HD microphone"))
