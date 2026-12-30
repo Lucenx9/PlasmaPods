@@ -46,10 +46,7 @@ TestCase {
 
     function test_full_window_fits() {
         const rows = Array.from({length: 48}, (_, i) => ({at: 1700000000 + i * 300, levels: [98-i, 90-i, 52]}))
-        publish(rows)
-        panel.preferences = true
-        findChild(panel, "openHistory").clicked()
-        waitForRendering(panel, 250)
+        open(rows)
         verify(panel.contentHeight <= panel.height, "48 readings take " + panel.contentHeight + " pixels")
         compare(findChild(panel, "historyLevel0").text, "51%")
     }
@@ -293,10 +290,10 @@ TestCase {
         // A missing component, a long pause and a clock correction all break the trace.
         let image
         const origin = plot.mapToItem(panel, 0, 0)
-        function ink(start, end) {
+        function ink(start, end, top = 0) {
             let count = 0
             for (let x = Math.round(start * plot.width); x < Math.round(end * plot.width); ++x) {
-                for (let y = 0; y < plot.height; ++y) {
+                for (let y = Math.round(top * plot.height); y < plot.height; ++y) {
                     const pixel = image.pixel(origin.x + x, origin.y + y)
                     if (Math.max(pixel.r, pixel.g, pixel.b) - Math.min(pixel.r, pixel.g, pixel.b) > 0.2) count++
                 }
@@ -308,6 +305,8 @@ TestCase {
             image = grabImage(panel)
             return ink(0.08, 0.2) > 0
         }, 500, "Connected readings")
+        // The earbuds stay above 50%. Joining the case's 62% and 0% would cross below it.
+        compare(ink(0.20, 0.30, 0.5), 0, "No line across a missing case reading")
         compare(ink(0.55, 0.70), 0, "No line across the pause")
         verify(ink(0.73, 0.77) > 0, "Isolated readings remain visible")
         compare(ink(0.80, 0.90), 0, "No line backwards in time")

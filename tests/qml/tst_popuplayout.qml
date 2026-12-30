@@ -210,14 +210,19 @@ TestCase {
             compare(buttons.length, data.count)
             const row = buttons[0].parent
             const label = button => button.contentItem.children.find(item => item.text === button.text)
-            const roomy = buttons.filter(button => button.captionWidth <= row.share)
-            verify(roomy.length > 0)
+            const narrowest = Math.min(...buttons.map(button => button.width))
             for (const button of buttons) {
                 verify(button.width >= label(button).implicitWidth + 8, button.text + " " + button.width)
-                if (roomy.includes(button)) fuzzyCompare(button.width, roomy[0].width, 1)
+                fuzzyCompare(button.width, Math.max(narrowest, button.captionWidth), 1, button.text)
             }
             const last = buttons[buttons.length - 1]
             verify(last.mapToItem(row, last.width, 0).x <= row.width + 1, "The row stays inside the popup")
+            // Give even the longest caption room so every button must have the same width.
+            const widest = Math.max(...buttons.map(button => button.captionWidth))
+            width += Math.max(0, (widest + 1) * buttons.length - row.width)
+            verify(waitForPolish(panel.Window.window))
+            for (const button of buttons)
+                fuzzyCompare(button.width, row.width / buttons.length, 1, button.text)
         } finally {
             width = 335
         }
