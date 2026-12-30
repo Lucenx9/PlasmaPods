@@ -1,5 +1,7 @@
 #[path = "common/mpris.rs"]
 mod mpris;
+#[path = "common/mpris_checks.rs"]
+mod mpris_checks;
 #[path = "common/slow_players.rs"]
 mod slow_players;
 use anyhow::Result;
@@ -189,11 +191,7 @@ async fn paused_status_alone_cannot_resume_an_active_non_chromium_stream() -> Re
         .unwrap();
     assert_eq!(calls.try_recv()?, "Pause");
     ticket.resume(&bus, &sink, &[stream]).await?;
-    assert!(
-        timeout(Duration::from_millis(150), calls.recv())
-            .await
-            .is_err()
-    );
+    mpris_checks::assert_no_call(&mut calls, "uncorked stream").await;
     daemon.kill().await?;
     Ok(())
 }
@@ -217,10 +215,7 @@ async fn manual_play_then_pause_invalidates_resume() -> Result<()> {
 
 async fn manual_pause(before_confirmation: bool) -> Result<()> {
     let (mut daemon, server, bus, mut calls) = mpris::setup(true).await?;
-    let transport = server
-        .object_server()
-        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-        .await?;
+    let transport = mpris_checks::transport(&server).await?;
     transport
         .get()
         .await
@@ -260,11 +255,7 @@ async fn manual_pause(before_confirmation: bool) -> Result<()> {
     };
     stream["corked"] = true.into();
     ticket.resume(&bus, &sink, &[stream]).await?;
-    assert!(
-        timeout(Duration::from_millis(150), calls.recv())
-            .await
-            .is_err()
-    );
+    mpris_checks::assert_no_call(&mut calls, "manual pause").await;
     daemon.kill().await?;
     Ok(())
 }
@@ -295,10 +286,7 @@ async fn pause_and_resume_a_native_stream_without_process_metadata() -> Result<(
 #[tokio::test]
 async fn pause_invalidation_is_confirmed_by_a_fresh_read() -> Result<()> {
     let (mut daemon, player, bus, mut calls) = mpris::setup(true).await?;
-    let transport = player
-        .object_server()
-        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-        .await?;
+    let transport = mpris_checks::transport(&player).await?;
     transport.get_mut().await.invalidate_on_pause = true;
     let (sink, mut stream) = route();
     let ticket = pause_routed(&bus, &sink, std::slice::from_ref(&stream))
@@ -325,10 +313,7 @@ async fn invalidation_after_confirmation_cancels_resume_even_without_a_pause_sig
 
 async fn invalidate_after_confirmation(property: &str, track: Option<&'static str>) -> Result<()> {
     let (mut daemon, player, bus, mut calls) = mpris::setup(true).await?;
-    let transport = player
-        .object_server()
-        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-        .await?;
+    let transport = mpris_checks::transport(&player).await?;
     transport.get_mut().await.track = track;
     transport
         .get()
@@ -349,11 +334,7 @@ async fn invalidate_after_confirmation(property: &str, track: Option<&'static st
     .await?;
     stream["corked"] = true.into();
     ticket.resume(&bus, &sink, &[stream]).await?;
-    assert!(
-        timeout(Duration::from_millis(150), calls.recv())
-            .await
-            .is_err()
-    );
+    mpris_checks::assert_no_call(&mut calls, "invalidated property").await;
     daemon.kill().await?;
     Ok(())
 }
@@ -361,10 +342,7 @@ async fn invalidate_after_confirmation(property: &str, track: Option<&'static st
 #[tokio::test]
 async fn manual_pause_during_initial_status_read_is_not_ours() -> Result<()> {
     let (mut daemon, server, bus, mut calls) = mpris::setup(true).await?;
-    let transport = server
-        .object_server()
-        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-        .await?;
+    let transport = mpris_checks::transport(&server).await?;
     // The initial snapshot still reports Playing just as the user pauses.
     {
         let mut player = transport.get_mut().await;
@@ -392,10 +370,7 @@ async fn changed_track_while_paused_blocks_resume() -> Result<()> {
         (vec![original], true, true),
     ] {
         let (mut daemon, player, bus, mut calls) = mpris::setup(true).await?;
-        let transport = player
-            .object_server()
-            .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-            .await?;
+        let transport = mpris_checks::transport(&player).await?;
         transport.get_mut().await.track = original;
         let (sink, mut stream) = route();
         let ticket = pause_routed(&bus, &sink, std::slice::from_ref(&stream))
@@ -432,10 +407,7 @@ async fn changed_track_while_paused_blocks_resume() -> Result<()> {
 #[tokio::test]
 async fn metadata_error_allows_pause_but_not_resume() -> Result<()> {
     let (mut daemon, player, bus, mut calls) = mpris::setup(true).await?;
-    let transport = player
-        .object_server()
-        .interface::<_, mpris::Transport>("/org/mpris/MediaPlayer2")
-        .await?;
+    let transport = mpris_checks::transport(&player).await?;
     transport.get_mut().await.metadata_error = true;
     let (sink, stream) = route();
     let ticket = pause_routed(&bus, &sink, &[stream]).await?;
