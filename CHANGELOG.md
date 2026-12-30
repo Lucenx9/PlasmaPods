@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Scroll on the panel icon to adjust your AirPods’ volume with Plasma’s on-screen display, and middle-click to cycle listening modes (or mute on models without noise control).
+
 ### Changed
 
 - In Adaptive mode, move the slider left to hear more of your surroundings or right for more noise reduction. Your saved level stays the same ([#589](https://github.com/Lucenx9/PlasmaPods/pull/589)).

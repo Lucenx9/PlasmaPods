@@ -44,19 +44,17 @@ ColumnLayout {
             })
         }
 
-        HardwareChoice {
-            id: appliedCycle
-            api: view.api
-            setting: "cycle"
-            title: view.api.translate("Listening mode cycle") + (cycle.applied < 0 ? " · —" : "")
-            onSessionChanged: cycle.draft = -1
+        readonly property HardwareChoice appliedCycle: view.api.cycleChoice
+        Connections {
+            target: view.api.cycleChoice
+            function onSessionChanged() { cycle.draft = -1 }
         }
         QQC.Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             font.bold: true
             objectName: "cycleTitle"
-            text: appliedCycle.label
+            text: cycle.appliedCycle.label
         }
         GridLayout {
             Layout.fillWidth: true

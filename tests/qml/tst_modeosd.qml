@@ -8,6 +8,7 @@ TestCase {
     Pods.Bridge { id: bridge }
     Pods.ModeOsd { id: osd; api: bridge }
     SignalSpy { id: messages; target: osd; signalName: "show" }
+    SignalSpy { id: volumeMessages; target: osd; signalName: "showVolume" }
 
     function initTestCase() {
         tryCompare(bridge, "ready", true)
@@ -46,6 +47,7 @@ TestCase {
     function init() {
         bridge.state = {}
         messages.clear()
+        volumeMessages.clear()
     }
 
     function test_restart_with_same_pair_data() {
@@ -224,5 +226,31 @@ TestCase {
         quietReport(4)
         quietReport(undefined)
         quietReport(1)
+    }
+
+    function test_volume_feedback() {
+        report(3, {osd: false, name: "My AirPods", pairs: [{id: "buds", name: "My AirPods", connected: true}]})
+        bridge.volumeFeedback(55, false)
+        compare(volumeMessages.count, 1)
+        compare(Array.from(volumeMessages.signalArguments[0]), [55, "My AirPods", "audio-headphones"])
+        bridge.volumeFeedback(55, true)
+        compare(volumeMessages.count, 2)
+        compare(Array.from(volumeMessages.signalArguments[1]), [0, "My AirPods", "audio-volume-muted"])
+        bridge.volumeFeedback(0, true)
+        compare(volumeMessages.count, 3)
+        compare(Array.from(volumeMessages.signalArguments[2]), [0, "My AirPods", "audio-volume-muted"])
+        // Unmuted at 0% uses showText so Plasma does not label it "Muted".
+        bridge.volumeFeedback(0, false)
+        compare(volumeMessages.count, 3)
+        compare(messages.count, 1)
+        compare(Array.from(messages.signalArguments[0]), ["My AirPods · 0%", "audio-headphones"])
+        // Without a pair name fall back to AirPods.
+        report(3, {osd: false})
+        bridge.volumeFeedback(40, false)
+        compare(volumeMessages.count, 4)
+        compare(Array.from(volumeMessages.signalArguments[3]), [40, "AirPods", "audio-headphones"])
+        bridge.volumeFeedback(0, false)
+        compare(messages.count, 2)
+        compare(Array.from(messages.signalArguments[1]), ["AirPods · 0%", "audio-headphones"])
     }
 }

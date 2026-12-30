@@ -10,6 +10,16 @@ QQC.AbstractButton {
     property bool capturing: false
     property string micSymbol: "audio-input-microphone"
     property int level: -1
+    property bool scrollEnabled: false
+    property int wheelSession: -1
+    property string middleGuard: ""
+    property int wheelDelta: 0
+    signal middleClicked()
+    signal volumeScrolled(int steps)
+
+    onScrollEnabledChanged: wheelDelta = 0
+    onWheelSessionChanged: wheelDelta = 0
+    onMiddleGuardChanged: if (pointer.held) pointer.pressCanceled = true
 
     implicitWidth: 32
     implicitHeight: implicitWidth
@@ -69,5 +79,59 @@ QQC.AbstractButton {
         isMask: true
         color: button.capturing ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
         source: button.capturing ? button.micSymbol : Qt.resolvedUrl("../images/coppia.svg")
+    }
+    // Plasma's hidden system tray locates a full-size MouseArea and forwards
+    // presses and clicks directly, bypassing acceptedButtons and omitting release.
+    MouseArea {
+        id: pointer
+        anchors.fill: parent
+        acceptedButtons: Qt.MiddleButton
+        property bool held: false
+        property bool pressCanceled: false
+        onPressed: mouse => {
+            if (mouse.button !== Qt.MiddleButton) return
+            held = true
+            pressCanceled = false
+        }
+        onCanceled: {
+            held = false
+            pressCanceled = false
+        }
+        onReleased: held = false
+        onClicked: mouse => {
+            const canceled = pressCanceled
+            held = false
+            pressCanceled = false
+            if (mouse.button === Qt.LeftButton) button.clicked()
+            else if (mouse.button === Qt.MiddleButton && !canceled) button.middleClicked()
+        }
+    }
+    // Nested inside a plain Item so Plasma's hidden tray findMouseArea() skips it
+    // (avoiding double delivery) while MouseArea natively accepts mouse, touchpad
+    // and independent horizontal wheel events on Wayland and X11.
+    Item {
+        anchors.fill: parent
+        MouseArea {
+            id: wheelArea
+            anchors.fill: parent
+            enabled: button.scrollEnabled
+            acceptedButtons: Qt.NoButton
+            onWheel: event => {
+                const delta = (event.inverted ? -1 : 1) * (event.angleDelta.y ? event.angleDelta.y : -event.angleDelta.x)
+                if (!delta) {
+                    event.accepted = false
+                    return
+                }
+                if ((delta > 0 && button.wheelDelta < 0) || (delta < 0 && button.wheelDelta > 0))
+                    button.wheelDelta = 0
+                button.wheelDelta += delta
+                const steps = Math.trunc(button.wheelDelta / 120)
+                if (steps !== 0) {
+                    button.wheelDelta -= steps * 120
+                    button.volumeScrolled(steps)
+                }
+                event.accepted = true
+            }
+        }
     }
 }

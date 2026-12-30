@@ -31,9 +31,14 @@ PlasmoidItem {
         capturing: bridge.capturing
         micSymbol: bridge.micSymbol
         vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
+        scrollEnabled: bridge.ready && bridge.outputChoice.available
+        wheelSession: bridge.outputChoice.session
+        middleGuard: bridge.panelMiddleGuard
         opacity: bridge.ready ? 1 : 0.6
         Accessible.name: root.toolTipMainText + (!capturing && level >= 0 ? " " + level + "%" : "")
         onClicked: root.expanded = !root.expanded
+        onVolumeScrolled: steps => bridge.stepVolume(steps)
+        onMiddleClicked: bridge.panelMiddleClick()
     }
     fullRepresentation: Panel {
         id: popup

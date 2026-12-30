@@ -148,6 +148,11 @@ Other models retain the [LibrePods Android scale at 89356c0](https://github.com/
 
 The [LibrePods feature list](https://github.com/librepods-org/librepods#feature-availability) distinguishes Android support from Linux support. Sleep detection remains experimental until a reliable event and playback response can be verified on Linux. Head gestures need motion events and an action target. Spatial audio needs motion tracking and an audio renderer. Multipoint and transparency tuning may require host identity changes. PlasmaPods does not change the Bluetooth identity, replace the system audio pipeline or offer those experimental features.
 
+## Panel icon
+
+- **Scroll** over the panel icon to change the AirPods' output volume in 5% steps and show Plasma’s on-screen volume display. Scrolling up also unmutes the AirPods output when muted.
+- **Middle-click** the panel icon to switch to the next listening mode, following the same cycle and confirmation rules as **Next Listening Mode** below. On models without noise control, middle-click mutes or unmutes the AirPods output instead.
+
 ## Keyboard shortcuts
 
 Assign keys in **System Settings → Keyboard → Shortcuts → PlasmaPods**. No key is assigned by default.
