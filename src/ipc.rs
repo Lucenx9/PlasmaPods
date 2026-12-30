@@ -131,3 +131,6 @@ pub async fn serve(
         .await?;
     Ok(conn)
 }
+
+#[cfg(test)]
+mod tests;

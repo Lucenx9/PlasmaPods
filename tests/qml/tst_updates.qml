@@ -138,10 +138,13 @@ TestCase {
         item("openUpdates").clicked()
         reject = true
         item("checkUpdates").clicked()
+        compare(requests, ["UpdateStatus", "CheckUpdates"])
+        compare(item("updateStatus").text, bridge.translate("Could not check for updates."))
         const poll = item("updatePoll")
         verify(poll.running)
         reject = false
         poll.triggered()
+        compare(requests, ["UpdateStatus", "CheckUpdates", "UpdateStatus"])
         compare(item("updateStatus").text, bridge.translate("PlasmaPods is up to date."))
     }
 
@@ -218,15 +221,19 @@ TestCase {
         compare(requests, ["UpdateStatus", "CheckUpdates"])
     }
     function test_modes_data() {
-        return ["system","demo","source"].map(method => ({tag:method, method}))
+        return [
+            {tag: "system", message: "Updates are managed by your package manager."},
+            {tag: "demo", message: "Updates are disabled in demo mode."},
+            {tag: "source", message: "Rebuild from source to update PlasmaPods."}
+        ]
     }
     function test_modes(data) {
-        info = {method:data.method, version:"1.0.0"}
+        info = {method:data.tag, version:"1.0.0"}
         item("openUpdates").clicked()
         verify(!item("checkUpdates").visible)
         verify(!item("automaticUpdates").visible)
         verify(item("installedVersion").text.includes("1.0.0"))
-        verify(item("updateStatus").text.length > 0)
+        compare(item("updateStatus").text, bridge.translate(data.message))
     }
     function test_retry() {
         info.update = {status:"retry", automatic:true}
@@ -257,7 +264,7 @@ TestCase {
         if (!data.keepService) bridge.resetWatch()
         verify(button.visible && !button.enabled)
         reject = !data.missing
-        info = data.missing ? {method:"user", version:"1.2.3", update:null} : undefined
+        info = data.missing ? {method:"user", version:"1.2.3-beta.2", update:null} : undefined
         wait(2300)
         verify(button.visible && !button.enabled)
         reject = false
@@ -268,7 +275,8 @@ TestCase {
         } else bridge.state = original
         tryCompare(button, "enabled", true, 3500)
         verify(button.visible)
-        verify(item("installedVersion").text.includes("1.2.3"))
+        compare(item("installedVersion").text, bridge.translate("Version") + " " + info.version)
+        compare(item("updateStatus").text, bridge.translate("Updated. Log out and back in to reload the widget."))
     }
     function test_rejected_check_then_downgrade() {
         const original = bridge.state
@@ -297,7 +305,7 @@ TestCase {
         reject = false
         info = {method:"user", version:"1.2.3", update:{status:"updated"}}
         bridge.state = original
-        verify(item("installedVersion").text.includes("1.2.3"))
+        compare(item("installedVersion").text, bridge.translate("Version") + " " + info.version)
         compare(item("updateStatus").text, bridge.translate("Updated. Log out and back in to reload the widget."))
         bridge.storeWidget = true
         compare(item("updateStatus").text, "Servizio aggiornato.")

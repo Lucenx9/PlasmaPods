@@ -37,10 +37,13 @@ TestCase {
     Pods.Hardware { id: hardware; api: bridge; width: test.width }
     Pods.Listening { id: listening; api: bridge; width: test.width }
 
+    function init() {
+        commands = 0
+    }
+
     function showPage(page) {
         for (const item of [language, playback, hardware, listening]) item.visible = item === page
         waitForRendering(page, 100)
-        commands = 0
     }
 
     function hasMessage(text) {
@@ -257,17 +260,13 @@ TestCase {
         compare(commands, 0)
     }
 
-    function reportCycle(value) {
-        bridge.state = {status:"ready", current:"demo-0", cycle_mask:14, savedControls:{},
-            device:{model:{controls:["cycle"]}, settings:value === undefined ? {} : {cycle:value}}}
-    }
-
     function test_accessible_cycle_toggle() {
         const original = bridge.state
         const adaptive = findChild(hardware, "cycle8")
         const apply = findChild(hardware, "applyCycle")
         try {
-            reportCycle(6)
+            bridge.state = {status:"ready", current:"demo-0", cycle_mask:14, savedControls:{},
+                            device:{model:{controls:["cycle"]}, settings:{cycle:6}}}
             showPage(hardware)
             adaptive.Accessible.toggleAction()
             verify(apply.enabled, "Adding Adaptive must enable Apply")
@@ -301,6 +300,7 @@ TestCase {
             report(0, 14)
             showPage(hardware)
             verify(!off.visible && !off.checked)
+            compare(commands, 0)
             report(1, 15)
             verify(off.visible && off.checked)
             verify(!findChild(hardware, "applyCycle").enabled)

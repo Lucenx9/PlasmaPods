@@ -69,12 +69,27 @@ case "$*" in
         echo '[{"name":"PlasmaPods_HD_Auto","index":42,"properties":{"plasmapods.instance":"new"}}]';;
     'set-default-source 42') echo "$*" >>writes;;
     'get-default-source')
-        if [ -e read ]; then echo PlasmaPods_HD_Auto; else echo Other; : >read; fi;;
+        name=Other
+        if [ -e reads ] && [ ! -e stuck ]; then name=PlasmaPods_HD_Auto; fi
+        echo "$name" >>reads
+        echo "$name";;
     *) exit 1;;
 esac
 "#,
     )?;
     prefer_hd_input("new", HD_AUTO).await?;
+    assert_eq!(fs::read_to_string("reads")?, "Other\nPlasmaPods_HD_Auto\n");
+    assert_eq!(fs::read_to_string("writes")?, "set-default-source 42\n");
+
+    fs::write("stuck", "")?;
+    fs::remove_file("writes")?;
+    fs::remove_file("reads")?;
+    let result = timeout(Duration::from_secs(4), prefer_hd_input("new", HD_AUTO)).await?;
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "Default input not confirmed"
+    );
+    assert!(fs::read_to_string("reads")?.starts_with("Other\nOther\n"));
     assert_eq!(fs::read_to_string("writes")?, "set-default-source 42\n");
     Ok(())
 }

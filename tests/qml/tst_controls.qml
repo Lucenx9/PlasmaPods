@@ -66,7 +66,8 @@ TestCase {
         if (variant === "offline") return Object.assign(state, {status: "offline", device: null})
         const settings = {mode: 2, level: 40, personal: 0, conversation: 1}
         Object.assign(state, {
-            canRefreshOne: true, proximity: true, duckMode: 2, rememberedHD: 2, hdMic: "failed", hdMicError: "noAudio",
+            canRefresh: true, canRefreshOne: true, proximity: true, duckMode: 2,
+            rememberedHD: "stereo", hdMic: "failed", hdMicError: "noAudio",
             hdMicDefault: variant === "chooser",
             history_enabled: true, history: {samples: [{at: 1700000000, levels: [81, 92, 63]}]},
             profiles: state.profiles.map(() => ({settings, app: "org.example.Player"}))
@@ -122,6 +123,8 @@ TestCase {
     function each(view, use) {
         open(view)
         const items = controls()
+        if (view.variant === "full" && ["Audio", "Hardware"].includes(view.page))
+            verify(items.some(item => item.objectName === "refreshOne"), "Missing Refresh controls")
         for (let i = 0; i < items.length; i++) {
             // Drop what the previous control left behind. It can also open another page or rebuild this one.
             restart(view)
@@ -149,6 +152,29 @@ TestCase {
             item instanceof T.CheckBox || item instanceof T.RadioButton || item instanceof T.Switch
     }
 
+    function confirmation(item) {
+        if (item.objectName === "forgetPair") return findChild(item.parent, "confirmForget")
+        if (["history", "clearHistory"].includes(item.objectName)) return findChild(panel, "confirmHistory")
+        return null
+    }
+
+    function confirmAction(item) {
+        const dialog = confirmation(item)
+        compare(commands, [])
+        tryCompare(dialog, "opened", true)
+        findChild(dialog, item.objectName === "forgetPair" ? "eraseData" : "eraseHistory").accessiblePressAction()
+        tryCompare(dialog, "visible", false)
+    }
+
+    // Navigation and draft edits don't send a command until another action confirms a choice.
+    function localAction(item, view) {
+        const key = item.objectName
+        return item instanceof T.ItemDelegate || item.Accessible.role === Accessible.ButtonMenu ||
+            (view.page === "Profiles" && item instanceof T.ComboBox) || /^cycle\d$/.test(key) ||
+            ["preferences", "offlineUpdates", "rememberHD", "standbyHD", "advancedHD"].includes(key) ||
+            (key === "hdMic" && !bridge.micEnabled)
+    }
+
     function test_names_data() { return views() }
     function test_names(view) {
         open(view)
@@ -164,9 +190,7 @@ TestCase {
         // Without a reply, the control keeps showing the new choice.
         answer = false
         each(view, (item, name) => {
-            // These only prepare a choice that another button sends.
-            const local = /^(rememberHD|standbyHD|cycle\d)$/.test(item.objectName) || (view.page === "Profiles" && item instanceof T.ComboBox)
-            const sent = local ? 0 : 1
+            const sent = localAction(item, view) ? 0 : 1
             if (item instanceof T.ComboBox) {
                 item.Accessible.pressAction()
                 tryCompare(item.popup, "opened", true, 1000, name)
@@ -177,7 +201,6 @@ TestCase {
                 const text = item.displayText
                 list.itemAtIndex(other).Accessible.pressAction()
                 verify(item.displayText !== text, name)
-                compare(commands.length, sent, name)
                 tryCompare(item.popup, "visible", false, 1000)
             } else if (item instanceof T.Slider) {
                 const reported = item.value
@@ -186,27 +209,40 @@ TestCase {
                 item.Accessible.decreaseAction()
                 compare(item.value, reported, name)
                 compare(commands.length, 2, name)
+                return
             } else if (isToggle(item)) {
                 const checked = item.checked
                 item.Accessible.toggleAction()
                 if (item.objectName === "history" && checked) {
                     compare(item.checked, true)
-                    compare(commands, [])
-                    const dialog = findChild(panel, "confirmHistory")
-                    tryCompare(dialog, "opened", true)
-                    findChild(dialog, "eraseHistory").accessiblePressAction()
-                    tryCompare(dialog, "visible", false)
+                    confirmAction(item)
                 }
                 compare(item.checked, item.Accessible.role === Accessible.RadioButton || !checked, name)
-                compare(commands.length, sent, name)
             } else if (item.Accessible.role === Accessible.ButtonMenu) {
                 item.Accessible.pressAction()
                 tryCompare(menu(item), "opened", true, 1000, name)
             } else if (!(item instanceof T.Button)) {
-                // Qt itself presses a plain Button. The entries that open a page need a handler.
                 item.Accessible.pressAction()
                 verify(!item.visible, name)
+            } else {
+                const key = item.objectName
+                // Plain Qt buttons provide the native action. The HD buttons also expose QML handlers.
+                if (["hdMic", "advancedHD", "enableHD", "stopMic", "settingsStopMic"].includes(key))
+                    item.Accessible.pressAction()
+                else item.accessiblePressAction()
+                if (key === "forgetPair" || key === "clearHistory") {
+                    confirmAction(item)
+                } else if (key === "preferences") {
+                    compare(findChild(panel, "openAudio").visible, view.page !== "Settings", name)
+                } else if (key === "offlineUpdates") {
+                    verify(findChild(panel, "checkUpdates").visible, name)
+                } else if (key === "advancedHD") {
+                    compare(findChild(panel, "hdMicDictation").visible, view.variant === "chooser", name)
+                } else if (key === "hdMic" && !bridge.micEnabled) {
+                    compare(findChild(panel, "enableHD").visible, view.variant === "full", name)
+                }
             }
+            compare(commands.length, sent, name)
         })
     }
 
@@ -278,6 +314,8 @@ TestCase {
             restart(view)
             mouseRelease(item, x)
             compare(commands, [], name)
+            const dialog = confirmation(item)
+            if (dialog) verify(!dialog.visible, name)
             // The cycle's boxes edit a draft without sending it.
             compare(item.checked, checked, name)
         })
@@ -297,7 +335,20 @@ TestCase {
             if (item instanceof T.ComboBox) item.activated((item.currentIndex + 1) % item.count)
             else if (item instanceof T.Slider) item.Accessible.increaseAction()
             else item.clicked()
-            if (!commands.length) return
+            const dialog = confirmation(item)
+            if (dialog) {
+                compare(commands, [], name)
+                tryCompare(dialog, "opened", true)
+                restart(view)
+                tryCompare(dialog, "visible", false)
+                compare(commands, [], name)
+                return
+            }
+            if (localAction(item, view)) {
+                compare(commands, [], name)
+                return
+            }
+            compare(commands.length, 1, name)
             restart(view)
             compare(shown(), expected, name)
         })

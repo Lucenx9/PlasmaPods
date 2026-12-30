@@ -8,8 +8,12 @@ pub(super) fn record(
     let (heard, mut samples) = mpsc::unbounded_channel();
     let recording = tokio::spawn(async move {
         let mut block = [0; 1024];
-        while out.read_exact(&mut block).await.is_ok() {
-            heard.send(block).unwrap();
+        loop {
+            match out.read_exact(&mut block).await {
+                Ok(_) => heard.send(block).unwrap(),
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(error) => panic!("Failed to read microphone samples: {error}"),
+            }
         }
     });
     let drain = move || {

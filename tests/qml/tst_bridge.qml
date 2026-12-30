@@ -17,7 +17,6 @@ TestCase {
         function call(method, args, callback) {
             test.calls++
             test.deliver = callback
-            return null
         }
     }
 

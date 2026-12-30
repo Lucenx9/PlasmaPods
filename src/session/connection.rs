@@ -314,7 +314,6 @@ impl App<'_> {
         self.publish()
     }
 
-    // The restore state of the current pair.
     pub(super) fn pair_restore(&mut self) -> &mut PairRestore {
         self.restore.pair(self.state.current.as_deref())
     }

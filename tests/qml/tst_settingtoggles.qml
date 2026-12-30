@@ -586,7 +586,7 @@ TestCase {
     function test_restart_cancels_held_action(data) {
         function snapshot(revision) {
             report({revision, modes: [2, 3], profiles: [{settings: {mode: 2}, app: "org.example.Music"}],
-                    volume: 60, rememberedHD: 1, history: {unavailable: true}})
+                    volume: 60, rememberedHD: "stereo", history: {unavailable: true}})
         }
         snapshot(42)
         const button = open(data.page, data.tag)
@@ -656,8 +656,13 @@ TestCase {
         // Older services without pendingEdits.mode still gate save and pin on top-level pending.
         report({revision: 4, profiles, modes: [2, 3, 4], pending: 3, device: {settings: {mode: 2}}})
         verify(!findChild(panel, "saveProfile").enabled)
+        mouseClick(findChild(panel, "preferences"))
+        open("Audio", "personal")
+        verify(restore.visible && !restore.enabled)
         report({revision: 5, profiles, modes: [2, 3, 4], pending: null, device: {settings: {mode: 2}}})
-        verify(findChild(panel, "saveProfile").enabled)
+        verify(restore.enabled)
+        mouseClick(findChild(panel, "preferences"))
+        verify(open("Profiles", "saveProfile").enabled)
     }
 
     function test_partial_pinned_reconnect() {

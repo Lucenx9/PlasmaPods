@@ -12,6 +12,7 @@ hold() {
 }
 case "$1" in
 --format=json)
+    test "$#" = 3 && test "$2" = list || exit 1
     if test "$3" = cards; then
         hold cards
         if test -f cards; then
@@ -29,6 +30,7 @@ case "$1" in
         printf '%s\n' "$streams"
         exit 0
     fi
+    test "$3" = sinks || exit 1
     if test -f fail-read && ! test -f failed; then
         : >failed
         exit 1
@@ -66,8 +68,13 @@ subscribe)
 get-default-sink)
     hold default
     if test -f fail-default-twice; then
-        if test -f first-default; then : >fail-read; fi
-        : >first-default
+        if test -f first-default; then
+            : >fail-read
+        else
+            read -r next <fail-default-twice
+            echo "$next" >volume
+            : >first-default
+        fi
         exit 1
     fi
     if test -f fail-default && ! test -f failed-default; then
@@ -92,7 +99,7 @@ set-sink-mute)
 set-sink-volume)
     index=42
     if test -f index; then read -r index <index; fi
-    test "$2" = "$index" || test "$2" = bluez_output.00_11_22_33_44_55.1 || exit 1
+    test "$2" = "$index" || exit 1
     # WirePlumber stores a separate volume for the hands-free route.
     if test -f headset; then
         printf '%s\n' "$((${3%\%} * 65536 / 100))" >headset
