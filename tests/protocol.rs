@@ -260,6 +260,34 @@ fn conversation_events_are_bounded_and_only_for_adaptive_models() {
 }
 
 #[test]
+fn before_identification_only_an_existing_speech_pause_can_end() {
+    let device = Device::default();
+    let pause = audio::ConversationPolicy {
+        mode: 2,
+        volume: 25,
+        resume: true,
+    };
+    for (status, resume) in [
+        (1, None),
+        (2, None),
+        (3, None),
+        (4, Some(true)),
+        (6, Some(true)),
+        (7, Some(true)),
+        (8, Some(false)),
+        (9, Some(false)),
+    ] {
+        let frame = conversation_packet(status);
+        assert_eq!(
+            pause.speech(&device, &frame).map(|s| s.resume),
+            resume,
+            "status {status}"
+        );
+        assert_eq!(device.conversation(&frame, 25), None, "status {status}");
+    }
+}
+
+#[test]
 fn statuses_8_and_9_block_resume_even_when_enabled() {
     let device = pro_two();
     for (status, resume, expected) in [

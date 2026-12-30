@@ -13,15 +13,22 @@ pub struct ConversationPolicy {
 }
 
 impl ConversationPolicy {
+    fn permits(self, device: &crate::Device, limit: u8) -> bool {
+        if device.conversation_disabled() {
+            return false;
+        }
+        // A retried channel can end or cancel an existing pause before identification.
+        // Starting a pause or changing volume still requires a supported model.
+        device.supports("conversation")
+            || (device.model.is_none() && self.mode == 2 && limit == 100)
+    }
+
     pub fn speech(self, device: &crate::Device, frame: &[u8]) -> Option<super::Speech> {
         let [4, 0, 4, 0, 0x4b, 0, _, _, _, status] = frame else {
             return None;
         };
         let level = if self.mode == 2 { 1 } else { self.volume };
-        if level == 0 || !device.supports("conversation") {
-            return None;
-        }
-        if device.conversation_disabled() {
+        if level == 0 {
             return None;
         }
         let (limit, resume) = match status {
@@ -32,7 +39,7 @@ impl ConversationPolicy {
             8 | 9 => (100, false),
             _ => return None,
         };
-        Some(super::Speech {
+        self.permits(device, limit).then_some(super::Speech {
             mode: self.mode,
             limit,
             start: *status == 1,
