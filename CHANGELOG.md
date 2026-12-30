@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The connection and case battery cards now appear at the bottom right of the widget’s screen, clear of the Plasma panel ([#575](https://github.com/Lucenx9/PlasmaPods/pull/575)).
 - Stem presses no longer wait for slow media players when your AirPods have no active audio streams or only remote ones ([#539](https://github.com/Lucenx9/PlasmaPods/pull/539)).
 - Rerunning the installer repairs an empty update certificate and leaves masked systemd services and timers alone ([#571](https://github.com/Lucenx9/PlasmaPods/pull/571)).
 - The Store setup button now responds across connection retries and cancels a held press if the action changes ([#566](https://github.com/Lucenx9/PlasmaPods/pull/566)).

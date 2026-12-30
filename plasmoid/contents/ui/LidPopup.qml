@@ -7,6 +7,16 @@ import org.kde.plasma.core as PlasmaCore
 PlasmaCore.Dialog {
     id: popup
     required property Bridge api
+    required property var containment
+    readonly property rect workArea: {
+        const screen = containment?.screenGeometry
+        if (!screen || screen.width <= 0 || screen.height <= 0)
+            return Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
+        // Plasma reports the usable area relative to the widget's screen.
+        const area = containment.availableScreenRect
+        if (area.width <= 0 || area.height <= 0) return screen
+        return Qt.rect(screen.x + area.x, screen.y + area.y, area.width, area.height)
+    }
     readonly property var readings: api.state.nearby
     property var previous
     property string pairId: ""
@@ -19,10 +29,14 @@ PlasmaCore.Dialog {
     property var previousState
     signal announced(string text)
     onAnnounced: text => card.Accessible.announce?.(text)
-    type: PlasmaCore.Dialog.OnScreenDisplay
+    // KWin places OSDs itself. A notification surface accepts our position.
+    type: PlasmaCore.Dialog.Notification
     backgroundHints: PlasmaCore.Dialog.NoBackground
-    outputOnly: true
-    flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.WindowStaysOnTopHint
+    flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput
+    // The card already has a transparent margin inside the window.
+    readonly property int inset: 24 - card.anchors.margins
+    x: workArea.x + Math.max(0, workArea.width - width - inset)
+    y: workArea.y + Math.max(0, workArea.height - height - inset)
     visible: false
 
     onReadingsChanged: {

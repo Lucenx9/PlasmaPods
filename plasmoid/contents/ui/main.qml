@@ -13,7 +13,7 @@ PlasmoidItem {
         onLoaded: item.api = bridge
     }
     ModeOsd { api: bridge }
-    LidPopup { api: bridge }
+    LidPopup { api: bridge; containment: Plasmoid.containment }
     Plasmoid.status: bridge.ready ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.PassiveStatus
     Plasmoid.icon: Qt.resolvedUrl("../images/coppia.svg")
     Plasmoid.contextualActions: [

@@ -173,7 +173,7 @@ On a fresh setup, the [widget defaults](../src/preferences.rs) turn on **Low bat
 
 ## Connection card
 
-With **Connection Notification** on, a card shows the pair's name and battery levels for about four seconds when your AirPods connect. If the case battery popup is still open, it turns into this card. A level the AirPods have yet to report shows as a dash and fills in when it arrives.
+With **Connection Notification** on, a card shows the pair's name and battery levels for about four seconds when your AirPods connect. It appears at the bottom right of the widget's screen, clear of the Plasma panel. If the case battery popup is still open, it turns into this card in the same place. A level the AirPods have yet to report shows as a dash and fills in when it arrives.
 
 ![Connection cards for AirPods Pro 2 and AirPods Max with simulated battery levels](images/connection-card-en.png)
 
