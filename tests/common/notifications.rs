@@ -144,6 +144,7 @@ async fn disabling_lid_popups_discards_the_opening_but_keeps_levels() -> Result<
     app.publish()?;
     let snapshot = |app: &App<'_>| serde_json::to_value(&app.state.nearby[&pair.id]).unwrap();
     let opened = snapshot(&app);
+    assert_eq!(opened["levels"], serde_json::json!([47, 90, 68]));
     assert!(opened["openedAt"].is_number());
     for enabled in [0, 1] {
         app.preference("lidPopup", enabled)?;

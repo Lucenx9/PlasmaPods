@@ -74,14 +74,18 @@ fn shared_binary_on_speakers_requires_an_exact_airpods_pid() {
 // A child can publish a player of its own instead of acting as an audio helper.
 #[test]
 fn prefer_the_exact_player_over_its_parent() {
+    use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
-    if std::env::var_os("PLASMAPODS_CHILD_PLAYER").is_some() {
+    if std::env::args_os()
+        .next()
+        .is_some_and(|arg| arg == "child-player")
+    {
         std::io::stdin().read_line(&mut String::new()).unwrap();
         return;
     }
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", std::thread::current().name().unwrap()])
-        .env("PLASMAPODS_CHILD_PLAYER", "1")
+        .arg0("child-player")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .spawn()
@@ -92,6 +96,6 @@ fn prefer_the_exact_player_over_its_parent() {
     ]);
     let stream = json!({"properties":{"application.process.id":child.id().to_string()}});
     let owner = owner_of(&players, &stream);
-    child.wait().unwrap();
+    assert!(child.wait().unwrap().success());
     assert_eq!(owner.as_deref(), Some("child"));
 }

@@ -256,17 +256,27 @@ fn an_edit_without_a_reading_becomes_unconfirmed_after_four_seconds() {
 fn a_newer_write_restarts_the_wait() {
     let mut session = session();
     session.sent("press", 2);
-    session.expire_edits(after(4));
+    let first = session.edit_deadline().unwrap();
+    session.expire_edits(first);
     session.sent("press", 1);
+    let second = session.edit_deadline().unwrap();
+    assert!(second > first);
+    session.expire_edits(first);
     assert_eq!(
         published(&session),
         json!({"press": {"value": 1, "state": "sent"}})
     );
     // A late reading for the unconfirmed write keeps the newer one pending.
     session.report(&press(2));
+    session.expire_edits(second - Duration::from_nanos(1));
     assert_eq!(
         published(&session),
         json!({"press": {"value": 1, "state": "sent"}})
+    );
+    session.expire_edits(second);
+    assert_eq!(
+        published(&session),
+        json!({"press": {"value": 1, "state": "unconfirmed"}})
     );
 }
 
