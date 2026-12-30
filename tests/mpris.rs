@@ -488,6 +488,36 @@ async fn stem_press_without_active_inputs_skips_player_discovery() -> Result<()>
 }
 
 #[tokio::test]
+async fn stem_press_needs_player_discovery_only_if_an_input_can_be_local() -> Result<()> {
+    use plasmapods::{Press, audio::skip_routed};
+
+    let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
+    let (sink, local) = route();
+    let inputs = [
+        json!({"index":8,"sink":42,"corked":false,"properties":{
+            "application.id":"org.kde.kdeconnect","application.process.id":std::process::id().to_string()
+        }}),
+        json!({"index":9,"sink":42,"corked":false,"properties":{"application.process.binary":"playerctld"}}),
+        local,
+    ];
+    skip_routed(&client, &sink, &inputs, Press::Double).await?;
+    assert_eq!(
+        timeout(Duration::from_secs(2), calls.recv()).await?,
+        Some("Next")
+    );
+
+    client.clone().close().await?;
+    skip_routed(&client, &sink, &inputs[..2], Press::Double).await?;
+    assert!(
+        skip_routed(&client, &sink, &inputs, Press::Double)
+            .await
+            .is_err()
+    );
+    daemon.kill().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_slow_second_instance_does_not_make_a_portal_stream_unique() -> Result<()> {
     let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
     let queried = slow_instance(&client).await?;

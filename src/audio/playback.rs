@@ -330,7 +330,10 @@ async fn skip_target(
     address: Option<bluer::Address>,
 ) -> Result<Option<String>> {
     let active = sink.active_inputs(streams).unwrap_or_default();
-    if active.is_empty() {
+    if active
+        .iter()
+        .all(|stream| super::remote_stream(&stream["properties"]))
+    {
         return Ok(None);
     }
     let players = players(bus).await?;
