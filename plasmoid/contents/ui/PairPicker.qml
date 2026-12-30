@@ -5,8 +5,7 @@ import QtQuick.Controls as QQC
 Picker {
     id: pairField
     required property Bridge api
-    property int switchingSession: -1
-    readonly property bool switching: switchingSession === api.pickerSession
+    readonly property bool switching: selection.draft !== undefined
     readonly property string selectionContext: JSON.stringify([
         api.pickerSession, api.current, api.ready, model.map(pair => [pair.id, pair.connected])
     ])
@@ -43,10 +42,12 @@ Picker {
         const pair = model[i]
         currentIndex = Qt.binding(() => model.findIndex(item => item.id === api.current))
         if (closing || !pair || (pair.id === api.current && api.ready)) return
-        const session = api.pickerSession
-        switchingSession = session
-        api.send("select", pair.id, () => {
-            if (switchingSession === session) switchingSession = -1
-        })
+        selection.select(pair.id)
+    }
+
+    ChoiceDraft {
+        id: selection
+        api: pairField.api
+        setting: "select"
     }
 }

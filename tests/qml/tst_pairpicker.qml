@@ -181,6 +181,34 @@ TestCase {
         else tryCompare(picker.popup, "opened", true)
     }
 
+    function test_selection_revision_data() {
+        return [{tag: "reply first"}, {tag: "state first"}, {tag: "legacy"}, {tag: "rejected"}]
+    }
+    function test_selection_revision(data) {
+        commands = []
+        delayed = []
+        const pairs = ["one", "two"]
+        report(pairs, 90, undefined, 41)
+        picker.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Down)
+        verify(!picker.enabled)
+        if (data.tag === "state first") {
+            report(pairs, 89, undefined, 43)
+            verify(!picker.enabled)
+        }
+        if (data.tag === "rejected") delayed[0]({isError: true, error: {message: "Device changed"}})
+        else delayed[0]({value: data.tag === "legacy" ? "ok" : "43"})
+        if (data.tag === "reply first") {
+            report(pairs, 89, undefined, 42)
+            picker.Accessible.pressAction()
+            verify(!picker.popup.visible)
+            compare(picker.displayText, bridge.translate("Connecting to AirPods…"))
+            report(pairs, 88, undefined, 44)
+        }
+        verify(picker.enabled)
+        compare(commands, [["one", "select", "two"]])
+    }
+
     function test_restart_during_selection() {
         commands = []
         delayed = []
@@ -200,7 +228,10 @@ TestCase {
         delayed[0]({isError:true, error:{message:"Session ended"}})
         verify(!picker.enabled)
         delayed[1]({isError:false, value:"2"})
+        verify(!picker.enabled)
+        bridge.state = Object.assign({}, bridge.state, {revision: 2, current: "two"})
         verify(picker.enabled)
+        compare(picker.currentIndex, 1)
     }
     function test_session_change_data() {
         return [{tag:"switch"}, {tag:"reconnect"}, {tag:"disconnect-other"}, {tag:"restart"}]
