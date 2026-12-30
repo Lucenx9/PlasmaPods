@@ -4,10 +4,15 @@ cd "$(dirname "$0")/.."
 source packaging/architecture.sh
 detect_architecture
 bash tests/architecture.sh
-./scripts/package --native
+# The installer fixture supplies its own packages, digests and mock desktop.
+bash tests/install-native.sh &
+installer=$!
+status=0
+./scripts/package --native || status=$?
+wait "$installer" || status=$?
+if (( status )); then exit "$status"; fi
 bash tests/package.sh
 bash tests/native-packages.sh
-bash tests/install-native.sh
 work=$(mktemp -d target/dist.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 cp "target/plasmapods-linux-$machine.tar.gz" packaging/arch/PKGBUILD "$work"

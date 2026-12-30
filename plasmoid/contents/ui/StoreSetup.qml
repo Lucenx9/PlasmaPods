@@ -120,6 +120,8 @@ ColumnLayout {
         api: root.api
         session: root.api.serviceSession
         id: submit
+        target: root.installable ? (root.hasManager && system.checked ? root.method : "user")
+                                 : (root.method === "start" ? "start" : "probe")
         objectName: "installService"
         Layout.fillWidth: true
         Layout.minimumHeight: 40
@@ -136,8 +138,7 @@ ColumnLayout {
         }
         onClicked: {
             root.controller.failure = 0
-            if (root.installable) root.controller.run(root.hasManager && system.checked ? root.method : "user")
-            else root.controller.run(root.method === "start" ? "start" : "probe")
+            root.controller.run(submit.target)
         }
     }
     CommandButton {

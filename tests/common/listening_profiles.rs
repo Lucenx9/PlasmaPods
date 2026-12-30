@@ -1,4 +1,6 @@
-use super::{Model, Pair, Result, Startup, app, private_bus, ready_pair, request, shown_error};
+use super::{
+    Link, Model, Pair, Result, Startup, app, private_bus, ready_pair, request, shown_error,
+};
 
 fn mode(value: u8) -> [u8; 11] {
     [4, 0, 4, 0, 9, 0, 0x0d, value, 0, 0, 0]
@@ -6,6 +8,100 @@ fn mode(value: u8) -> [u8; 11] {
 
 fn level(value: u8) -> [u8; 11] {
     [4, 0, 4, 0, 9, 0, 0x2e, value, 0, 0, 0]
+}
+
+fn music_rule() -> super::Request {
+    let (mut rule, _) = request("profileRule", 0);
+    rule.text = Some("1:music".into());
+    rule
+}
+
+fn closed_link(session: &bluer::Session) -> Result<(Link, std::os::unix::net::UnixDatagram)> {
+    let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+    let (link, peer) = Link::local(device)?;
+    peer.shutdown(std::net::Shutdown::Both)?;
+    Ok((link, peer))
+}
+
+#[tokio::test]
+async fn a_pending_mode_rejects_the_profile_before_the_first_write() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.demo = false;
+    let session = &mut app.state.session;
+    session.report(&mode(2)).unwrap();
+    session.report(&level(80)).unwrap();
+    app.state.profiles.save(1, session)?;
+    session.report(&mode(4)).unwrap();
+    session.report(&level(20)).unwrap();
+    session.sent("mode", 3);
+
+    let error = app
+        .apply(&request("profileApply", 1).0, None, None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.to_string(), "Listening mode change in progress");
+    assert_eq!(app.state.session.pending_mode(), Some(3));
+    assert_eq!(
+        app.state.session.device.pending_edits.control("level"),
+        None
+    );
+    assert_eq!(app.state.session.device.settings["level"], 20);
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_apply_keeps_the_first_write_when_the_channel_closes() -> Result<()> {
+    use futures_util::FutureExt;
+
+    let Some((bus, session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+    let (link, peer) = Link::local(device)?;
+    let peer = tokio::net::UnixDatagram::from_std(peer)?;
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.demo = false;
+    let off = [4, 0, 4, 0, 9, 0, 0x28, 2, 0, 0, 0];
+    let state = &mut app.state.session;
+    state.report(&mode(2)).unwrap();
+    state.report(&off).unwrap();
+    app.state.profiles.save(1, state)?;
+    state.report(&mode(3)).unwrap();
+    state.report(&[4, 0, 4, 0, 9, 0, 0x28, 1, 0, 0, 0]).unwrap();
+
+    // Disabling conversation restores the volume before the mode write. Hold that
+    // restore behind a previous fade until the peer has received the first frame.
+    let (release, held) = tokio::sync::oneshot::channel();
+    let fade = tokio::spawn(async move {
+        let _ = held.await;
+        None
+    });
+    let worker = plasmapods::audio::Conversation::after_restore(bluer::Address([1; 6]), Some(fade));
+    assert!(
+        (0..32).any(|_| worker.limit(100, false).now_or_never().is_none()),
+        "volume restore never blocked"
+    );
+    app.conversation = Some(worker);
+    let close = async {
+        let mut frame = [0; 32];
+        let n = peer.recv(&mut frame).await.unwrap();
+        assert_eq!(&frame[..n], &off);
+        peer.shutdown(std::net::Shutdown::Both).unwrap();
+        release.send(()).unwrap();
+    };
+    let (apply, _) = request("profileApply", 1);
+    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        tokio::join!(app.apply(&apply, Some(&link), None), close)
+    })
+    .await?;
+    assert_eq!(result.unwrap_err().to_string(), "Could not send command");
+    let state = &app.state.session;
+    assert_eq!(state.device.pending_edits.control("conversation"), Some(0));
+    assert_eq!(state.pending_mode(), None);
+    Ok(())
 }
 
 #[tokio::test]
@@ -311,16 +407,22 @@ async fn retrying_a_blocked_rule_respects_manual_choices_and_newer_warnings() ->
     assert_eq!(session.pending_mode(), Some(2));
     assert_eq!(session.device.pending_edits.control("personal"), None);
 
-    // A pending manual mode wins for good. The next app still follows its rule.
+    // The session waits for the manual choice before it polls the player again.
     app.state.session.report(&setting(0x0d, 4));
     app.on_application(play("game"), None, None).await;
     assert_eq!(app.state.session.pending_mode(), Some(3));
     app.state.session.report(&setting(0x0d, 3));
-    app.state.session.sent("mode", 4);
-    app.on_application(play("music"), None, None).await;
-    app.state.session.report(&setting(0x0d, 4));
-    app.on_application(play("music"), None, None).await;
+    let (mut manual, _) = request("mode", 4);
+    manual.target.clone_from(&app.state.current);
+    app.link_request(&manual, None, None).await?;
+    let startup = Startup::default();
+    assert!(!app.rules_enabled(&startup));
+    app.state.session.report(&mode(4)).unwrap();
+    assert!(app.rules_enabled(&startup));
+    app.on_application(play("game"), None, None).await;
     assert_eq!(app.state.session.pending_mode(), None);
+    app.on_application(play("music"), None, None).await;
+    assert_eq!(app.state.session.pending_mode(), Some(2));
     Ok(())
 }
 
@@ -343,9 +445,7 @@ async fn cancelling_an_app_rule_clears_its_warning() -> Result<()> {
         let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
         app.state.session.report(&mode(2));
         app.apply(&request("profileSave", 1).0, None, None).await?;
-        let (mut rule, _) = request("profileRule", 0);
-        rule.text = Some("1:music".into());
-        app.apply(&rule, None, None).await?;
+        app.apply(&music_rule(), None, None).await?;
         app.state.session.report(&mode(3));
         app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
         app.on_application(Some("music".into()), None, None).await;
@@ -395,9 +495,7 @@ async fn editing_another_profile_keeps_a_blocked_app_rule() -> Result<()> {
         for id in [1, 2] {
             app.apply(&request("profileSave", id).0, None, None).await?;
         }
-        let (mut rule, _) = request("profileRule", 0);
-        rule.text = Some("1:music".into());
-        app.apply(&rule, None, None).await?;
+        app.apply(&music_rule(), None, None).await?;
         app.state.session.report(&mode(3));
         app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
         let music = || Some("music".to_owned());
@@ -428,9 +526,7 @@ async fn a_blocked_rule_keeps_its_warning_after_a_mode_reading() -> Result<()> {
     ready_pair(&mut app, Model::lookup("A3048").unwrap());
     app.state.session.report(&mode(2));
     app.apply(&request("profileSave", 1).0, None, None).await?;
-    let (mut rule, _) = request("profileRule", 0);
-    rule.text = Some("1:music".into());
-    app.apply(&rule, None, None).await?;
+    app.apply(&music_rule(), None, None).await?;
     app.state.session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
     let warning = "Could not apply listening profile";
     // The AirPods switch to Transparency on their own with one bud in.
@@ -452,10 +548,12 @@ async fn a_blocked_rule_keeps_its_warning_after_a_mode_reading() -> Result<()> {
 
 #[tokio::test]
 async fn choosing_the_settings_of_a_failed_rule_clears_its_warning() -> Result<()> {
-    let (_daemon, bus) = private_bus().await;
-    let setting = |id, value| [4, 0, 4, 0, 9, 0, id, value, 0, 0, 0];
-    let (cancelling, transparency) = (setting(0x0d, 2), setting(0x0d, 3));
-    let (loud, quiet) = (setting(0x2e, 80), setting(0x2e, 20));
+    let Some((bus, session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    let (link, _peer) = closed_link(&session)?;
+    let (cancelling, transparency) = (mode(2), mode(3));
+    let (loud, quiet) = (level(80), level(20));
     let warning = "Could not apply listening profile";
     // The rule leaves out a level that is still being changed.
     for level_pending in [false, true] {
@@ -464,25 +562,20 @@ async fn choosing_the_settings_of_a_failed_rule_clears_its_warning() -> Result<(
         app.state.session.report(&cancelling);
         app.state.session.report(&loud);
         app.apply(&request("profileSave", 1).0, None, None).await?;
-        let (mut rule, _) = request("profileRule", 0);
-        rule.text = Some("1:music".into());
-        app.apply(&rule, None, None).await?;
+        app.apply(&music_rule(), None, None).await?;
+        app.state.demo = false;
+        app.state.session.report(&transparency).unwrap();
         app.state.session.report(&quiet);
         if level_pending {
             app.state.session.sent("level", 20);
         }
-        // A pending mode makes the rule fail for good.
-        app.state.session.sent("mode", 3);
-        app.on_application(Some("music".into()), None, None).await;
+        assert!(app.rules_enabled(&Startup::default()));
+        app.on_application(Some("music".into()), Some(&link), None)
+            .await;
         assert_eq!(shown_error(&mut app), warning);
 
         let level = if level_pending { quiet } else { loud };
-        let steps = [
-            // Every Reading matches, but another mode is still on its way.
-            (level, warning),
-            (transparency, warning),
-            (cancelling, ""),
-        ];
+        let steps = [(level, warning), (mode(4), warning), (cancelling, "")];
         for (step, (frame, error)) in steps.into_iter().enumerate() {
             app.state.session.report(&frame);
             app.update_readings(&frame);
@@ -501,9 +594,7 @@ async fn a_blocked_rule_keeps_its_warning_across_a_control_retry() -> Result<()>
     let one_bud = [4, 0, 4, 0, 6, 0, 0, 1];
     app.state.session.report(&mode(2));
     app.apply(&request("profileSave", 1).0, None, None).await?;
-    let (mut rule, _) = request("profileRule", 0);
-    rule.text = Some("1:music".into());
-    app.apply(&rule, None, None).await?;
+    app.apply(&music_rule(), None, None).await?;
     app.state.demo = false;
     app.state.session.report(&one_bud);
     app.state.session.report(&mode(3));
@@ -528,9 +619,7 @@ async fn a_failed_rule_does_not_wait_for_a_setting_it_could_not_apply() -> Resul
     let Some((bus, session)) = crate::session::isolated_bluez().await? else {
         return Ok(());
     };
-    let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
-    let (link, peer) = crate::bluetooth::Link::local(device)?;
-    peer.shutdown(std::net::Shutdown::Both)?;
+    let (link, _peer) = closed_link(&session)?;
     let mut app = app(&bus);
     let model = Model::lookup("A3048").unwrap();
     ready_pair(&mut app, model);
@@ -557,7 +646,10 @@ async fn a_failed_rule_does_not_wait_for_a_setting_it_could_not_apply() -> Resul
 
 #[tokio::test]
 async fn a_failed_rule_warns_after_retry_until_matched_or_cancelled() -> Result<()> {
-    let (_daemon, bus) = private_bus().await;
+    let Some((bus, session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    let (link, _peer) = closed_link(&session)?;
     let model = Model::lookup("A3048").unwrap();
     for cancelled in [false, true] {
         let mut app = app(&bus);
@@ -567,8 +659,10 @@ async fn a_failed_rule_warns_after_retry_until_matched_or_cancelled() -> Result<
         app.state.session.report(&level(80));
         app.state.profiles.save(1, &app.state.session)?;
         app.state.profiles.bind("1:music")?;
-        app.state.session.sent("mode", 3);
-        app.on_application(Some("music".into()), None, None).await;
+        app.state.session.report(&mode(3)).unwrap();
+        assert!(app.rules_enabled(&Startup::default()));
+        app.on_application(Some("music".into()), Some(&link), None)
+            .await;
         assert!(app.pair_restore().trigger.failed.is_some());
         if cancelled {
             app.cancel_rule();

@@ -19,6 +19,7 @@ use zbus::{fdo::ObjectManager, object_server::SignalEmitter};
 
 mod automatic_hd;
 mod missing_card;
+mod restore_retry;
 mod resume_retry;
 
 const ADDRESS: &str = "00:11:22:33:44:55";
@@ -164,7 +165,10 @@ impl Desktop {
             serde_json::from_str(&published.json)
                 .is_ok_and(|state: Value| state.pointer(pointer) == Some(&value))
         };
-        let shown = timeout(LIMIT, self.state.wait_for(matches)).await.is_ok();
+        let shown = matches!(
+            timeout(LIMIT, self.state.wait_for(matches)).await,
+            Ok(Ok(_))
+        );
         assert!(
             shown,
             "{pointer} is not {value}: {}",
@@ -367,73 +371,6 @@ async fn a_disconnect_ends_the_session_while_bluez_cannot_list_devices() -> Resu
             Ok(())
         },
     )
-    .await
-}
-
-#[tokio::test]
-async fn an_aacp_retry_leaves_later_changes_alone() -> Result<()> {
-    let saved = |prefs: &mut crate::preferences::Preferences| {
-        prefs.remember_control(ADDRESS.into(), "level", 0);
-    };
-    run(saved, async |desktop| {
-        let airpods = desktop.airpods().await?;
-        airpods.report(&identity()).await?;
-        assert_eq!(airpods.written().await?, ("level", 0));
-        // Only the control channel closes. The session reads that as an empty packet.
-        airpods.report(&[]).await?;
-        desktop.shows("/status", json!("unavailable")).await?;
-        // The session opens another channel by itself.
-        let airpods = desktop.airpods().await?;
-        airpods.report(&reading("level", 80)).await?;
-        airpods.report(&identity()).await?;
-        // The level alone makes the session ready. Controls also need the model.
-        desktop
-            .shows("/device/model/number", json!("A3063"))
-            .await?;
-        desktop.shows("/device/settings/level", json!(80)).await?;
-        desktop.set("remember.press", 1).await?;
-        assert_eq!(airpods.written().await?, ("press", 1));
-        Ok(())
-    })
-    .await
-}
-
-#[tokio::test]
-async fn a_failed_restore_keeps_its_warning_until_the_choice_is_sent() -> Result<()> {
-    let saved = |prefs: &mut crate::preferences::Preferences| {
-        for (key, value) in [("allowOff", 1), ("cycle", 7)] {
-            prefs.remember_control(ADDRESS.into(), key, value);
-        }
-    };
-    run(saved, async |desktop| {
-        let failed = json!("Could not send command");
-        let airpods = desktop.airpods().await?;
-        airpods.report(&reading("allowOff", 1)).await?;
-        airpods.refuse_writes()?;
-        airpods.report(&identity()).await?;
-        desktop.shows("/error", failed.clone()).await?;
-
-        // Without Off the cycle cannot be sent, but it is still waiting.
-        airpods.report(&reading("allowOff", 0)).await?;
-        desktop.shows("/device/settings/allowOff", json!(0)).await?;
-        desktop.shows("/error", failed.clone()).await?;
-
-        // Only the control channel closes, so the choice waits for the next one.
-        airpods.report(&[]).await?;
-        desktop.shows("/status", json!("unavailable")).await?;
-        desktop.shows("/error", failed.clone()).await?;
-        let airpods = desktop.airpods().await?;
-        airpods.report(&reading("allowOff", 0)).await?;
-        airpods.report(&identity()).await?;
-        desktop
-            .shows("/device/model/number", json!("A3063"))
-            .await?;
-        desktop.shows("/error", failed).await?;
-        airpods.report(&reading("allowOff", 1)).await?;
-        assert_eq!(airpods.written().await?, ("cycle", 7));
-        desktop.shows("/error", json!("")).await?;
-        Ok(())
-    })
     .await
 }
 

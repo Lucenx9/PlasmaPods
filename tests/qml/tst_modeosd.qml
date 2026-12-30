@@ -21,13 +21,19 @@ TestCase {
         }, updates)
     }
 
+    function quietReport(mode, updates) {
+        report(mode, updates)
+        // A subsequent session change would cancel the queued announcement.
+        wait(0)
+        compare(messages.count, 0)
+    }
+
     function test_confirmed_changes() {
-        report(4)
+        quietReport(4)
         for (const state of ["sent", "unconfirmed"]) {
             const pendingEdits = {mode: {value: 3, state}}
-            report(4, {device: {settings: {mode: 4}, pendingEdits}})
+            quietReport(4, {device: {settings: {mode: 4}, pendingEdits}})
         }
-        compare(messages.count, 0)
         report(3)
         report(3)
         tryCompare(messages, "count", 1)
@@ -68,8 +74,8 @@ TestCase {
         const settings = (mode, conversation) => ({device: {settings: {mode, conversation}}})
         report(3, settings(3, undefined))
         report(3, settings(3, 0))
-        report(3, Object.assign(settings(3, 0), {device: {settings: {mode: 3, conversation: 0},
-                                                         pendingEdits: {conversation: {value: 1, state: "sent"}}}}))
+        report(3, {device: {settings: {mode: 3, conversation: 0},
+                            pendingEdits: {conversation: {value: 1, state: "sent"}}}})
         wait(10)
         compare(messages.count, 0)
         report(3, settings(3, 1))
@@ -158,9 +164,8 @@ TestCase {
     }
 
     function test_late_conversation_reading_data() {
-        const sent = value => ({conversation: value})
         return [{tag: "current", edits: (value, state) => ({pendingEdits: {conversation: {value, state}}})},
-                {tag: "older service", edits: value => ({sent: sent(value)})}]
+                {tag: "older service", edits: value => ({sent: {conversation: value}})}]
     }
     // On, then Off: a late On answers the first choice while Off is still on its way.
     function test_late_conversation_reading(data) {
@@ -210,16 +215,14 @@ TestCase {
     }
 
     function test_no_osd_on_connect_or_when_disabled() {
-        report(3)
-        report(1, {osd: false})
-        report(1)
-        report(4, {current: "max"})
-        report(2)
-        report(0, {status: "offline"})
-        report(4)
-        report(undefined)
-        report(1)
-        wait(10)
-        compare(messages.count, 0)
+        quietReport(3)
+        quietReport(1, {osd: false})
+        quietReport(1)
+        quietReport(4, {current: "max"})
+        quietReport(2)
+        quietReport(0, {status: "offline"})
+        quietReport(4)
+        quietReport(undefined)
+        quietReport(1)
     }
 }
