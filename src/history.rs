@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
     fs,
-    io::ErrorKind,
+    io::{ErrorKind, Write},
     os::unix::fs::DirBuilderExt,
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
@@ -119,9 +119,14 @@ fn save(key: &str, samples: &VecDeque<Sample>) -> Result<()> {
         .mode(0o700)
         .create(dir)?;
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(&mut temp, samples)?;
+    write_samples(&mut temp, samples)?;
     temp.as_file().sync_all()?;
     temp.persist(file)?;
+    Ok(())
+}
+
+fn write_samples(writer: &mut impl Write, samples: &VecDeque<Sample>) -> Result<()> {
+    writer.write_all(&serde_json::to_vec(samples)?)?;
     Ok(())
 }
 

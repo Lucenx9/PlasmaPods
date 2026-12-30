@@ -105,3 +105,32 @@ fn failed_erasure_preserves_retry_for_an_unloaded_pair() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn full_history_is_written_as_one_json_buffer() -> Result<()> {
+    #[derive(Default)]
+    struct Writes(Vec<Vec<u8>>);
+
+    impl Write for Writes {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.push(buf.to_vec());
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let samples = (0..LIMIT)
+        .map(|i| Sample {
+            at: 1_790_000_000 + i as u64 * INTERVAL,
+            levels: [Some(100), Some(90), None],
+        })
+        .collect();
+    let mut writes = Writes::default();
+    write_samples(&mut writes, &samples)?;
+    assert_eq!(writes.0.len(), 1);
+    assert_eq!(writes.0[0], serde_json::to_vec(&samples)?);
+    Ok(())
+}
