@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+unset PYTHONOPTIMIZE
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -50,6 +51,8 @@ cat > "$tmp/mock/systemctl" <<'STUB'
 #!/bin/bash
 echo "$*" >> "$SYSTEMCTL_LOG"
 case "$*" in
+    "--user is-active --quiet plasmapods.service")
+        if [[ -e "$FIXTURE/stopped" ]]; then exit 3; fi ;;
     "--user enable --now plasmapods.service")
         if [[ -e "$FIXTURE/fail-enable" ]]; then exit 1; fi ;;
     "--user enable --now plasmapods-update.timer")
@@ -310,7 +313,8 @@ mkdir "$HOME/.plasmapods-update.download"
 touch -d '2 days ago' "$HOME/.plasmapods-update.download"
 LANGUAGE=it "$updater"
 check_result updated
-test -z "$(find "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" -name '.plasmapods*')"
+leftovers=$(find "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" -name '.plasmapods*')
+test -z "$leftovers"
 grep -F "PlasmaPods aggiornato alla versione ${tag#v}" "$tmp/notifications"
 grep -F "releases/tag/$tag" "$tmp/notifications"
 diff -r plasmoid "$widget"
@@ -340,34 +344,33 @@ PLASMAPODS_UPDATE_FROM="$tmp/previous.json" "$scripts/install" --prebuilt
 check_result updated
 "$scripts/install" --prebuilt --no-auto-update
 grep -qx -- '--user disable --now plasmapods-update.timer' "$SYSTEMCTL_LOG"
-"$scripts/install" --prebuilt
+touch "$tmp/stopped"
+SYSTEMCTL_LOG="$tmp/stopped.log" "$scripts/install" --prebuilt
+rm "$tmp/stopped"
+grep -Fx -- '--user is-active --quiet plasmapods.service' "$tmp/stopped.log"
+if grep -Eq ' (enable|start|restart|try-restart) .*plasmapods\.service$' "$tmp/stopped.log"; then exit 1; fi
+if grep -Fq 'plasmapods-update.timer' "$tmp/stopped.log"; then exit 1; fi
 test "$(grep -c -- '--user enable --now plasmapods-update.timer' "$SYSTEMCTL_LOG")" = 1
 
-# A custom XDG root can have a symlink further up its path.
+reject_symlink() {
+    local action args
+    for action in install uninstall; do
+        args=()
+        if [[ $action == install ]]; then args=(--prebuilt); fi
+        if XDG_DATA_HOME="$1" "$scripts/$action" "${args[@]}" >"$tmp/report" 2>&1; then
+            echo "Unsafe $action through $2" >&2
+            exit 1
+        fi
+        grep -q Unsafe "$tmp/report"
+    done
+}
 ln -s "$tmp" "$tmp/alias"
-for action in install uninstall; do
-    args=()
-    if [[ $action == install ]]; then args=(--prebuilt); fi
-    if XDG_DATA_HOME="$tmp/alias/data" "$scripts/$action" "${args[@]}" >"$tmp/report" 2>&1; then
-        echo "Unsafe $action through an XDG ancestor" >&2
-        exit 1
-    fi
-    grep -q Unsafe "$tmp/report"
-done
+reject_symlink "$tmp/alias/data" "an XDG ancestor"
 test -f "$widget/metadata.json"
 
-# A symlink in the path must not redirect either operation into another profile.
 mv "$XDG_DATA_HOME/plasma" "$tmp/other"
 ln -s "$tmp/other" "$XDG_DATA_HOME/plasma"
-for action in install uninstall; do
-    args=()
-    if [[ $action == install ]]; then args=(--prebuilt); fi
-    if "$scripts/$action" "${args[@]}" > "$tmp/report" 2>&1; then
-        echo "Unsafe $action through a symlink" >&2
-        exit 1
-    fi
-    grep -q 'Unsafe' "$tmp/report"
-done
+reject_symlink "$XDG_DATA_HOME" "a symlink inside the data directory"
 test -x "$HOME/.local/bin/plasmapods"
 test -f "$widget/metadata.json"
 rm "$XDG_DATA_HOME/plasma"
@@ -448,8 +451,6 @@ if (( EUID == 0 )); then
     chmod 755 "$tmp/mock" "$tmp/mock/"*
     chmod 644 "$tmp/new.tar.gz"
 fi
-echo "$digest  $tag/$archive" > "$tmp/releases"
-sign_feed
 chmod 644 "$tmp/releases" "$tmp/releases.sig" "$tmp/get"
 export GNUPGHOME=$HOME/.gnupg
 touch "$tmp/untrusted"
@@ -571,4 +572,6 @@ if command -v bwrap >/dev/null && bwrap --ro-bind / / /bin/true 2>/dev/null; the
     check_home var/home
     check_home /var/home
     if check_home var/other; then exit 1; fi
+else
+    echo "SKIP Atomic home layouts (bwrap or user namespaces unavailable)" >&2
 fi

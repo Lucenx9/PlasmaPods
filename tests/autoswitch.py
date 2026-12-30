@@ -8,6 +8,9 @@ import sys
 import tempfile
 import time
 
+if not __debug__:
+    raise SystemExit("Run these tests with Python assertions enabled")
+
 KEY = "bluetooth.autoswitch-to-headset-profile"
 GUARD = Path(__file__).resolve().parents[1] / "src/microphone/autoswitch.sh"
 

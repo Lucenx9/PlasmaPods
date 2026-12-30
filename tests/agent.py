@@ -4,6 +4,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+if not __debug__:
+    raise SystemExit("Run these tests with Python assertions enabled")
+
 script = Path("scripts/agent").resolve()
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -67,37 +70,36 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # Run the reviewed local hook against synthetic push destinations.
     hook = script.parent.parent / ".githooks/pre-push"
-    if hook.exists():
-        installer = script.parent / "agent-hooks"
-        local = root / ".git/hooks/pre-commit"
-        local.write_text("owner hook")
-        assert subprocess.run([installer], cwd=root, capture_output=True).returncode != 0
-        assert local.read_text() == "owner hook" and not local.with_name("pre-push").exists()
-        local.unlink()
-        for _ in range(2):
-            subprocess.run([installer], cwd=root, check=True)
-        assert local.read_bytes() == hook.with_name("pre-commit").read_bytes()
-        hook = root / ".git/hooks/pre-push"
-        head = git("rev-parse", "HEAD")
-        branch = "refs/heads/bugfix/issue-12"
-        def push(target, ok):
-            line = f"{branch} {head} refs/heads/{target} {base}\n"
-            result = subprocess.run([hook], input=line, cwd=root, text=True, capture_output=True)
-            assert result.returncode == (0 if ok else 1), result
+    installer = script.parent / "agent-hooks"
+    local = root / ".git/hooks/pre-commit"
+    local.write_text("owner hook")
+    assert subprocess.run([installer], cwd=root, capture_output=True).returncode != 0
+    assert local.read_text() == "owner hook" and not local.with_name("pre-push").exists()
+    local.unlink()
+    for _ in range(2):
+        subprocess.run([installer], cwd=root, check=True)
+    assert local.read_bytes() == hook.with_name("pre-commit").read_bytes()
+    hook = root / ".git/hooks/pre-push"
+    head = git("rev-parse", "HEAD")
+    branch = "refs/heads/bugfix/issue-12"
+    def push(target, ok):
+        line = f"{branch} {head} refs/heads/{target} {base}\n"
+        result = subprocess.run([hook], input=line, cwd=root, text=True, capture_output=True)
+        assert result.returncode == (0 if ok else 1), result
 
-        push("bugfix/issue-12", False)
-        (root / ".git/plasmapods-verified").write_text("refs/heads/bugfix/issue-13 " + head)
-        push("bugfix/issue-12", False)
-        (root / ".git/plasmapods-verified").write_text(branch + " " + head)
-        push("bugfix/issue-12", True)
-        push("main", False)
-        push("bugfix/issue-13", False)
-        git("switch", "-q", "main")
-        legacy = f"refs/heads/agents/issue-12 {head} refs/heads/main {base}\n"
-        result = subprocess.run([hook], input=legacy, cwd=root, text=True, capture_output=True)
-        assert result.returncode == 1, result
-        zero = "0" * 40
-        delete = f"(delete) {zero} refs/heads/agents/issue-12 {head}\n"
-        result = subprocess.run([hook], input=delete, cwd=root, text=True, capture_output=True)
-        assert result.returncode == 0, result
+    push("bugfix/issue-12", False)
+    (root / ".git/plasmapods-verified").write_text("refs/heads/bugfix/issue-13 " + head)
+    push("bugfix/issue-12", False)
+    (root / ".git/plasmapods-verified").write_text(branch + " " + head)
+    push("bugfix/issue-12", True)
+    push("main", False)
+    push("bugfix/issue-13", False)
+    git("switch", "-q", "main")
+    legacy = f"refs/heads/agents/issue-12 {head} refs/heads/main {base}\n"
+    result = subprocess.run([hook], input=legacy, cwd=root, text=True, capture_output=True)
+    assert result.returncode == 1, result
+    zero = "0" * 40
+    delete = f"(delete) {zero} refs/heads/agents/issue-12 {head}\n"
+    result = subprocess.run([hook], input=delete, cwd=root, text=True, capture_output=True)
+    assert result.returncode == 0, result
 print("Agent scope, issue, regression and branch checks passed")
