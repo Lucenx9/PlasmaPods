@@ -5,7 +5,7 @@ QtObject {
     required property QtObject api
     required property string setting
     property int session: api.pickerSession
-    signal legacyAccepted(int value)
+    signal legacyAccepted(var value)
     readonly property double revision: api.revision
     property var inFlight: []
     readonly property var draft: inFlight[inFlight.length - 1]?.value ?? waiting?.value

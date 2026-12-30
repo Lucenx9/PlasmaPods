@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rerunning the installer repairs an empty update certificate and leaves masked systemd services and timers alone ([#571](https://github.com/Lucenx9/PlasmaPods/pull/571)).
 - The Store setup button now responds across connection retries and cancels a held press if the action changes ([#566](https://github.com/Lucenx9/PlasmaPods/pull/566)).
 - When you manage two offline pairs at once, a successful request for one pair no longer hides a failure on the other ([#563](https://github.com/Lucenx9/PlasmaPods/pull/563)).
+- The pair picker now waits for the switch to appear in the widget before accepting another selection ([#580](https://github.com/Lucenx9/PlasmaPods/pull/580)).
 - While Bluetooth connects, you can change the language, toggle the panel battery percentage or dismiss setup unless another device command is waiting ([#555](https://github.com/Lucenx9/PlasmaPods/pull/555)).
 - Switches, checkboxes and sliders use the Plasma button accent. Switch knobs stay the same size in both positions, and slider handles stand out on light and dark themes ([#534](https://github.com/Lucenx9/PlasmaPods/pull/534)).
 - Reduce gaps in HD microphone recordings when the service falls behind and play the first words sooner when an app reopens the input from standby ([#532](https://github.com/Lucenx9/PlasmaPods/pull/532)).
