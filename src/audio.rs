@@ -225,6 +225,9 @@ pub struct Sink {
     channel_map: Option<String>,
     pub codec: String,
     pub stereo_a2dp: bool,
+    /// `WirePlumber` 0.5.13 puts this output in front of the device's own and hides that one.
+    /// Only the card knows its profile.
+    loopback: bool,
     /// PipeWire device owning this output, distinct from its Pulse sink index.
     pub device_id: Option<u32>,
     pub playback: &'static str,
@@ -268,6 +271,25 @@ fn scaled(levels: [u32; 2], peak: u32) -> [u32; 2] {
 impl Sink {
     // An error says nothing about the output. Only None means it is missing.
     async fn lookup(address: bluer::Address) -> Result<Option<Self>> {
+        let mut sink = Self::read(address).await?;
+        // A profile change can also change the volume. The two belong together only if the
+        // output is the same before and after the card is read.
+        for _ in 0..3 {
+            let Some(before) = sink.take_if(|sink| sink.loopback) else {
+                return Ok(sink);
+            };
+            let stereo_a2dp = card::stereo(address).await?;
+            sink = Self::read(address).await?;
+            if sink.as_ref() == Some(&before) {
+                return Ok(Some(Self {
+                    stereo_a2dp,
+                    ..before
+                }));
+            }
+        }
+        anyhow::bail!(AUDIO_UNAVAILABLE)
+    }
+    async fn read(address: bluer::Address) -> Result<Option<Self>> {
         let data = pactl(&["--format=json", "list", "sinks"]).await?;
         let list: Vec<Value> = serde_json::from_slice(&data).context(AUDIO_UNAVAILABLE)?;
         Ok(Self::select(&list, &address.to_string()))
@@ -287,14 +309,14 @@ impl Sink {
         Ok(sink)
     }
     pub fn select(list: &[Value], address: &str) -> Option<Self> {
-        let id = address.replace(':', "_").to_ascii_uppercase();
         let mut matching = list.iter().filter(|x| {
             x["name"].as_str().is_some_and(|name| {
                 (name.starts_with("bluez_output.") || name.starts_with("bluez_sink."))
                     && name
                         .split('.')
                         .nth(1)
-                        .is_some_and(|mac| mac.eq_ignore_ascii_case(&id))
+                        // A loopback keeps the colons.
+                        .is_some_and(|mac| mac.replace('_', ":").eq_ignore_ascii_case(address))
             })
         });
         let sink = matching.next()?;
@@ -316,6 +338,7 @@ impl Sink {
                 Some("SUSPENDED") => "suspended",
                 _ => "unknown",
             },
+            loopback: props["bluez5.sink-loopback"] == "true",
             device_id: device_id(&props["device.id"]),
             stereo_a2dp: channels.len() == 2
                 && ["api.bluez5.profile", "bluetooth.protocol"]

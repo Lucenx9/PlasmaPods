@@ -58,7 +58,9 @@ case "$1" in
         exit 0
     fi
     read -r right left <volume
-    printf '[{"index":%s,"state":"%s","name":"%s","properties":{"bluetooth.protocol":"a2dp_sink"},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":%s}]' "$index" "$state" "$name" "${left:-$right}" "$right" "$muted";;
+    props='"bluetooth.protocol":"a2dp_sink"'
+    if test -f props; then read -r props <props; fi
+    printf '[{"index":%s,"state":"%s","name":"%s","properties":{%s},"channel_map":"front-right,front-left","volume":{"front-left":{"value":%s},"front-right":{"value":%s}},"mute":%s}]' "$index" "$state" "$name" "$props" "${left:-$right}" "$right" "$muted";;
 subscribe)
     for flag in event gone; do
         until test -f "$flag"; do
