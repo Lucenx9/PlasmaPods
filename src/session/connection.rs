@@ -189,7 +189,7 @@ impl App<'_> {
                     self.publish()?;
                     continue;
                 }
-                req = self.rx.recv() => {
+                req = super::next_request(&mut self.rx, &mut self.queued) => {
                     let req = req.context("Bus closed")?;
                     let global = req.global_preference();
                     if self.idle(req).await? {
@@ -262,7 +262,7 @@ impl App<'_> {
                         }
                     }
                 }
-                Some(req) = self.rx.recv() => {
+                Some(req) = super::next_request(&mut self.rx, &mut self.queued) => {
                     if self.opening_request(req).await? {
                         return Ok(None);
                     }

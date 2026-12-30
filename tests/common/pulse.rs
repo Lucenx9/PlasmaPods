@@ -20,6 +20,7 @@ case "$1" in
         else
             printf '[]\n'
         fi
+        if test -f observed-cards; then : >rechecked-cards; fi
         : >observed-cards
         exit 0
     fi

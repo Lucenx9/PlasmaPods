@@ -27,10 +27,96 @@ TestCase {
     }
     function cleanup() {
         bridge.state = {}
+        panel.visible = true
         commands = []
         delayed = null
     }
     function row(i = 0) { return findChild(panel, "offlinePair" + i) }
+    function test_hidden_catalog() {
+        panel.visible = false
+        report(["one"])
+        verify(!row())
+        panel.visible = true
+        const first = row()
+        const connect = findChild(first, "connectPair")
+        connect.forceActiveFocus(Qt.TabFocusReason)
+        keyPress(Qt.Key_Space)
+        verify(connect.pressed)
+        panel.visible = false
+        verify(row() === first, "Keep the row while the panel is hidden")
+        verify(!connect.enabled)
+        connect.Accessible.pressAction()
+        panel.visible = true
+        keyRelease(Qt.Key_Space)
+        compare(commands, [])
+
+        panel.visible = false
+        report(["two"])
+        panel.visible = true
+        verify(row() === first)
+        connect.Accessible.pressAction()
+        compare(commands, [["Set", ["select", "two"]]])
+
+        panel.visible = false
+        report(["one", "two"])
+        verify(!row(), "Defer rebuilding a changed list until it is visible")
+        panel.visible = true
+        verify(row(1).visible)
+        panel.visible = false
+        bridge.state = {status:"ready", current:"one", pairs:bridge.state.pairs, device:{}}
+        verify(!row())
+    }
+
+    function test_hidden_row_limit() {
+        const ids = Array.from({length:14}, (_, i) => String(i))
+        report(ids)
+        const last = row(13)
+        verify(last.visible)
+        panel.visible = false
+        verify(row(13) === last)
+        panel.visible = true
+        verify(row(13) === last)
+
+        report([...ids, "extra"])
+        delayed = []
+        findChild(row(14), "connectPair").Accessible.pressAction()
+        compare(commands, [["Set", ["select", "extra"]]])
+        panel.visible = false
+        verify(!row() && !row(14), "Release large lists while hidden")
+        panel.visible = true
+        const button = findChild(row(14), "connectPair")
+        verify(button.visible && !button.enabled)
+        delayed[0]({isError:false})
+        verify(button.enabled)
+    }
+
+    function test_hidden_options_data() {
+        return [{tag:"menu"}, {tag:"confirm", confirm:true}, {tag:"reply", confirm:true, accept:true}]
+    }
+    function test_hidden_options(data) {
+        delayed = []
+        bridge.state = {status:"multiple", pairs:[{id:"one", name:"Buds"}]}
+        const first = row()
+        const more = findChild(first, "pairOptions")
+        const menu = findChild(more, "pairMenu")
+        more.Accessible.pressAction()
+        tryCompare(menu, "opened", true)
+        if (data.confirm) {
+            menu.itemAt(1).Accessible.pressAction()
+            const dialog = findChild(first, "confirmForget")
+            tryCompare(dialog, "opened", true)
+            if (data.accept) mouseClick(findChild(dialog, "eraseData"))
+        }
+        panel.visible = false
+        verify(row() === first)
+        tryCompare(menu, "visible", false)
+        if (data.confirm) tryCompare(findChild(first, "confirmForget"), "visible", false)
+        else verify(!findChild(first, "confirmForget")?.visible)
+        panel.visible = true
+        if (data.accept) delayed[0]({isError:false})
+        verify(!findChild(row(), "forgetStatus")?.visible)
+        compare(commands, data.accept ? [["Set", ["forgetPair", "one"]]] : [])
+    }
     function test_choose_pair_directly() {
         const pairs = ["Buds", "Pro", "Pro"].map((name, i) => ({id: String(i), name}))
         bridge.state = {status:"multiple", pairs, nearby_ids:["1", "2"], language:2}
@@ -39,7 +125,9 @@ TestCase {
         for (let i = 0; i < pairs.length; i++) {
             const pair = row(i)
             verify(!!pair && pair.visible, "Show each pair before opening any menu")
-            verify(!findChild(pair, "forgetPair").visible)
+            verify(!findChild(pair, "forgetPair"))
+            verify(!findChild(pair, "confirmForget"))
+            verify(!findChild(pair, "retryKeys"))
             const connect = findChild(pair, "connectPair")
             verify(connect.visible && connect.enabled)
             compare(connect.Accessible.name, "Connetti · " + bridge.pairName(i))
@@ -94,6 +182,32 @@ TestCase {
         verify(waitForPolish(panel.Window.window))
         verify(!retry.visible)
         compare(row().height, row(1).height)
+    }
+    function test_removal_update() {
+        const original = {status:"multiple", pairs:[{id:"one",name:"Buds"}]}
+        bridge.state = original
+        const more = findChild(row(), "pairOptions")
+        more.forceActiveFocus(Qt.TabFocusReason)
+        more.Accessible.pressAction()
+        const menu = findChild(more, "pairMenu")
+        tryCompare(menu, "opened", true)
+        verify(!findChild(row(), "forgetStatus"))
+        bridge.state = Object.assign({}, original, {keyRemovals:{one:"pending"}})
+        const forget = menu.itemAt(1)
+        verify(forget.visible && !forget.enabled)
+        forget.Accessible.pressAction()
+        verify(!findChild(row(), "confirmForget").visible)
+        verify(findChild(row(), "forgetStatus").visible)
+        keyClick(Qt.Key_Escape)
+        tryCompare(menu, "visible", false)
+        tryVerify(() => more.visualFocus)
+
+        bridge.state = Object.assign({}, original, {keyRemovals:{one:"failed"}})
+        keyClick(Qt.Key_Tab)
+        const retry = findChild(row(), "retryKeys")
+        verify(retry.activeFocus && retry.visualFocus)
+        keyClick(Qt.Key_Space)
+        compare(commands, [["Set", ["retryKeys", "one"]]])
     }
     function test_idle_focus() {
         report(["one","two"])
@@ -171,13 +285,13 @@ TestCase {
         bridge.state = {status:"multiple", pairs, revision:42}
         const more = findChild(row(1), "pairOptions")
         const menu = findChild(more, "pairMenu")
-        const dialog = findChild(row(1), "confirmForget")
         const connect = findChild(row(1), "connectPair")
         const rest = String(connect.background.color)
         more.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Space)
         tryCompare(menu, "opened", true)
         verify(!menu.itemAt(0).visible)
+        verify(!findChild(row(1), "confirmForget"))
         verify(String(connect.background.color) !== rest, "Keep the menu’s pair highlighted")
         if (data.reorder || data.restart) {
             menu.exit = fade
@@ -190,6 +304,8 @@ TestCase {
         } else if (data.forget) {
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
+            const dialog = findChild(row(1), "confirmForget")
+            verify(!findChild(row(), "confirmForget"))
             tryCompare(dialog, "opened", true)
             compare(findChild(dialog, "forgetName").text, "Buds (2)")
             verify(findChild(dialog, "cancelForget").activeFocus)
@@ -198,7 +314,7 @@ TestCase {
             tryCompare(dialog, "visible", false)
         } else keyClick(Qt.Key_Escape)
         tryCompare(menu, "visible", false)
-        verify(!dialog.visible)
+        verify(!findChild(row(1), "confirmForget")?.visible)
         if (!data.restart && !data.reorder) tryVerify(() => more.visualFocus)
         compare(commands, data.forget ? [["Set", ["forgetPair", "two"]]] : [])
     }
@@ -252,7 +368,8 @@ TestCase {
     }
 
     function test_connect_retry_data() {
-        return [{tag:"restart"}, {tag:"switch", switched:true}]
+        return [{tag:"restart"}, {tag:"switch", switched:true},
+                {tag:"hidden restart", hidden:true}, {tag:"hidden switch", hidden:true, switched:true}]
     }
     function test_connect_retry(data) {
         delayed = []
@@ -262,8 +379,11 @@ TestCase {
         const second = findChild(row(1), "connectPair")
         first.Accessible.pressAction()
         verify(!second.enabled)
+        if (data.hidden) panel.visible = false
         bridge.state = data.switched ? {status:"offline", current:"two", pairs, revision:43} :
             {status:"multiple", pairs, revision:1}
+        if (data.hidden) panel.visible = true
+        verify(findChild(row(1), "connectPair") === second)
         verify(second.enabled)
         second.Accessible.pressAction()
         delayed[0]({isError:false})
