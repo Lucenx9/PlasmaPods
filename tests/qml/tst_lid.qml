@@ -14,13 +14,17 @@ TestCase {
     SignalSpy { id: announcements; target: popup; signalName: "announced" }
     Pods.NearbyReadings { id: offline; api: bridge; width: parent.width }
 
+    function initTestCase() {
+        tryCompare(bridge, "ready", true)
+        verify(bridge.state.demo === true, "This test requires the demo service")
+    }
+
     function cleanup() {
         popup.dismiss()
         announcements.clear()
     }
 
     function test_connection() {
-        tryCompare(bridge, "ready", true)
         verify(!popup.visible)
         bridge.send("disconnect", 1)
         tryCompare(bridge, "ready", false)
@@ -61,7 +65,6 @@ TestCase {
     }
 
     function test_connection_events(data) {
-        tryCompare(bridge, "ready", true)
         const original = bridge.state
         const pairs = [{id: "one", name: "One"}, {id: "two", name: "Two"}]
         let model
@@ -110,7 +113,6 @@ TestCase {
     }
 
     function test_opened_case_becomes_connected() {
-        tryCompare(bridge, "ready", true)
         const original = bridge.state
         function report(openedAt, connectedAt) {
             bridge.state = {
@@ -138,7 +140,6 @@ TestCase {
     }
 
     function test_long_pair_names(data) {
-        tryCompare(bridge, "ready", true)
         const original = bridge.state
         const name = "AirPods Pro ".repeat(8).trim()
         const pairs = [{id: "one", name}, {id: "two", name}]
@@ -167,7 +168,6 @@ TestCase {
     }
 
     function test_ignore_cached_and_stale_events() {
-        tryCompare(bridge, "ready", true)
         const original = bridge.state
         const seen = Date.now()
         function report(opened, language) {
@@ -227,7 +227,6 @@ TestCase {
     }
 
     function test_connection_announcement() {
-        tryCompare(bridge, "ready", true)
         const original = bridge.state
         const pairs = [{id: "one", name: "Work Buds"}, {id: "two", name: "Home Buds"}]
         function report(updates) {
