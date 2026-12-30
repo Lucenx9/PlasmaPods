@@ -953,6 +953,53 @@ TestCase {
         verify(resume.enabledValue)
     }
 
+    function test_proximity_before_identification_data() {
+        return [{tag: "restart", revision: 1}, {tag: "reconnect", revision: 43},
+                {tag: "headphones", revision: 43, headphones: true}]
+    }
+    function test_proximity_before_identification(data) {
+        report({revision: 42, sessionRevision: 40})
+        const button = open("Nearby", "proximity")
+        button.forceActiveFocus(Qt.TabFocusReason)
+        keyPress(Qt.Key_Space)
+        verify(button.pressed)
+        const device = data.headphones ? {headphones: true} : {model: null, settings: {}}
+        report({revision: data.revision, sessionRevision: data.revision, device})
+        keyRelease(Qt.Key_Space)
+        compare(commands, [])
+        verify(button.visible && button.width > 0)
+        button.Accessible.toggleAction()
+        compare(commands, [])
+        verify(!button.enabled)
+        report({revision: data.revision + 1, sessionRevision: data.revision})
+        verify(button.enabled)
+        button.Accessible.toggleAction()
+        compare(commands, [["demo-0", "proximity", "1"]])
+    }
+
+    function test_revoke_proximity_before_identification() {
+        const device = {model: null, settings: {}}
+        report({revision: 42, proximity: true, device})
+        panel.preferences = true
+        const menu = findChild(panel, "openNearby")
+        verify(menu.visible && menu.enabled)
+        const button = open("Nearby", "proximity")
+        button.Accessible.toggleAction()
+        verify(!button.enabled)
+        replies[0]({isError: true, error: {message: "Could not save settings"}})
+        verify(button.enabled && button.enabledValue)
+        compare(bridge.lastError, "Could not save settings")
+        button.Accessible.toggleAction()
+        replies[1]({value: "43"})
+        compare(bridge.lastError, "")
+        button.Accessible.toggleAction()
+        compare(commands, [["demo-0", "proximity", "0"], ["demo-0", "proximity", "0"]])
+        report({revision: 43, proximity: false, device})
+        verify(button.visible && !button.enabled)
+        findChild(panel, "preferences").clicked()
+        verify(!menu.visible)
+    }
+
     function test_pending_proximity_off_data() {
         return [{tag: "autoConnect"}, {tag: "lidPopup"}]
     }
