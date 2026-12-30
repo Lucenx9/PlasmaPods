@@ -325,7 +325,7 @@ TestCase {
         toggle(8)
         apply()
         replies[0]({value: "ok"})
-        check(6, false)
+        check(14, false, "sent")
         snapshot(undefined, 6, {sent: 14})
         check(14, false, "sent")
         tryVerify(() => findChild(page, "cycleTitle").text.endsWith(bridge.translate("unconfirmed")), 5500)

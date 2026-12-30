@@ -28,8 +28,6 @@ QtObject {
         if (!state.status || reset || session !== activeSession) pickerSession++
         activeSession = session
         revision = next
-        legacyVolume = null
-        legacyMuted = null
         if (state.status && reset) revisionReset()
     }
     readonly property bool capturing: ready && ["starting","active"].includes(state.hdMic)
@@ -109,58 +107,54 @@ QtObject {
         api: root
         setting: "volume"
         session: outputChoice.session
+        legacyReported: root.state.volume
         readonly property int value: root.queuedVolume ?? draft ?? root.state.volume ?? 0
-        onLegacyAccepted: value => { root.legacyVolume = value }
         onSessionChanged: {
             root.wheelWrite++
             root.wheelInFlight = false
             root.queuedVolume = null
-            root.legacyVolume = null
         }
     }
     readonly property ChoiceDraft muteChoice: ChoiceDraft {
         api: root
         setting: "mute"
         session: outputChoice.session
+        legacyReported: root.state.muted == null ? undefined : Number(root.state.muted)
         readonly property bool value: draft ?? root.state.muted ?? false
-        onLegacyAccepted: value => { root.legacyMuted = value === 1 }
-        onSessionChanged: root.legacyMuted = null
     }
     readonly property HardwareChoice cycleChoice: HardwareChoice {
         api: root
         setting: "cycle"
+        legacyReported: root.state.device?.settings?.cycle ?? null
         title: root.translate("Listening mode cycle") + (value === undefined ? " · —" : "")
     }
     readonly property int volumeStep: 5
     property int wheelWrite: 0
     property bool wheelInFlight: false
     property var queuedVolume: null
-    property var legacyVolume: null
-    property var legacyMuted: null
-    readonly property int effectiveVolume: queuedVolume ?? volumeChoice.draft ?? legacyVolume ?? state.volume ?? 0
-    readonly property bool effectiveMuted: muteChoice.draft !== undefined ? Boolean(muteChoice.draft) : (legacyMuted ?? state.muted ?? false)
     signal volumeFeedback(int volume, bool muted)
     function selectVolume(amount) {
         wheelWrite++
         wheelInFlight = false
         queuedVolume = null
-        legacyVolume = null
         volumeChoice.select(amount)
     }
-    function sendWheelVolume(target, preserveMuteError = false) {
+    // A follow-up write belongs to the same gesture. Keep errors from other commands.
+    function selectPanelOutput(choice, value, followUp, finished) {
+        const error = followUp && failedCommand !== choice.setting ? lastError : ""
+        choice.select(value, finished)
+        if (error && !lastError) lastError = error
+    }
+    function sendWheelVolume(target, queued = false) {
         const id = ++wheelWrite
         wheelInFlight = true
-        legacyVolume = null
-        const priorError = preserveMuteError && failedCommand === "mute" ? lastError : ""
-        const priorErrorId = errorId
-        volumeChoice.select(target, accepted => {
+        selectPanelOutput(volumeChoice, target, queued, accepted => {
             if (id !== wheelWrite) return
             const next = queuedVolume
             queuedVolume = null
             if (!accepted) {
                 wheelInFlight = false
-                legacyVolume = null
-                volumeFeedback(effectiveVolume, effectiveMuted)
+                volumeFeedback(volumeChoice.value, muteChoice.value)
                 return
             }
             if (next !== null && next !== target) {
@@ -169,31 +163,23 @@ QtObject {
             }
             wheelInFlight = false
         })
-        if (priorError && !lastError) {
-            lastError = priorError
-            failedCommand = "mute"
-            errorId = priorErrorId
-        }
+    }
+    function setPanelMute(muted, followUp = false) {
+        selectPanelOutput(muteChoice, Number(muted), followUp, accepted => {
+            if (!accepted) volumeFeedback(volumeChoice.value, muteChoice.value)
+        })
     }
     function stepVolume(steps) {
         if (!ready || !outputChoice.available || !steps) return
-        const base = effectiveVolume
+        const base = volumeChoice.value
         const next = Math.max(0, Math.min(100, base + steps * volumeStep))
-        const unmute = steps > 0 && effectiveMuted && state.muted != null
+        const unmute = steps > 0 && muteChoice.value && state.muted != null
         if (next !== base) {
             if (wheelInFlight) queuedVolume = next
             else sendWheelVolume(next)
         }
-        if (unmute) {
-            const session = outputChoice.session
-            muteChoice.select(0, accepted => {
-                if (!accepted && outputChoice.session === session) {
-                    legacyMuted = null
-                    volumeFeedback(effectiveVolume, effectiveMuted)
-                }
-            })
-        }
-        volumeFeedback(next, unmute ? false : effectiveMuted)
+        if (unmute) setPanelMute(false, next !== base)
+        volumeFeedback(volumeChoice.value, muteChoice.value)
     }
     function nextListeningMode() {
         if (!ready || !supports("mode") || modePending) return 0
@@ -213,7 +199,7 @@ QtObject {
     }
     readonly property string panelMiddleGuard: !ready || !state.device?.model ? ""
         : supports("mode") ? pickerSession + ":mode:" + nextListeningMode()
-        : outputChoice.session + ":mute:" + (outputChoice.available && state.muted != null ? effectiveMuted : "")
+        : outputChoice.session + ":mute:" + (outputChoice.available && state.muted != null ? muteChoice.value : "")
     function panelMiddleClick() {
         if (!ready || !state.device?.model) return
         if (supports("mode")) {
@@ -222,20 +208,15 @@ QtObject {
             return
         }
         if (!outputChoice.available || state.muted == null) return
-        const nextMuted = !effectiveMuted
-        const session = outputChoice.session
-        muteChoice.select(Number(nextMuted), accepted => {
-            if (!accepted && outputChoice.session === session) {
-                legacyMuted = null
-                volumeFeedback(effectiveVolume, effectiveMuted)
-            }
-        })
-        volumeFeedback(effectiveVolume, nextMuted)
+        const nextMuted = !muteChoice.value
+        volumeFeedback(volumeChoice.value, nextMuted)
+        setPanelMute(nextMuted)
     }
     // The panel and tray share one choice, including the wait for SetFor and Wait.
     readonly property HardwareChoice modeChoice: HardwareChoice {
         api: root
         setting: "mode"
+        legacyReported: root.state.device?.settings?.mode ?? null
         title: root.translate("Noise Control")
     }
     // Some services publish Pending edits for other settings before supporting mode.

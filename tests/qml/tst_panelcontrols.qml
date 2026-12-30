@@ -11,6 +11,7 @@ TestCase {
     visible: true
 
     property var commands: []
+    property string rejectImmediately: ""
     property var deliver
     readonly property var slider: findChild(panel, "volume")
     readonly property var percentage: findChild(panel, "volumeLabel")
@@ -20,6 +21,7 @@ TestCase {
         id: bridge
         function call(method, args, callback) {
             if (method === "Wait") test.deliver = callback
+            else if (args[1] === test.rejectImmediately) callback({isError: true, error: {message: "Command failed"}})
             else test.commands.push({method, args, reply: callback})
         }
     }
@@ -89,6 +91,7 @@ TestCase {
 
     function init() {
         commands = []
+        rejectImmediately = ""
         volumeOsd.clear()
         textOsd.clear()
         publish(pro2())
@@ -289,8 +292,74 @@ TestCase {
         compare(Array.from(volumeOsd.signalArguments[volumeOsd.count - 1]), [75, "AirPods Pro 2", "audio-headphones"])
     }
 
+    function test_legacy_panel_then_popup() {
+        publish(basicAirPods({revision: undefined}))
+        scroll(120)
+        middleClick()
+        accept(0, "ok")
+        accept(1, "ok")
+        mouseClick(mute)
+        slider.forceActiveFocus()
+        keyClick(Qt.Key_Right)
+        compare(commands.slice(2).map(c => c.args), [
+            ["demo-0", "mute", "0"],
+            ["demo-0", "volume", "56"]
+        ])
+    }
+
+    function test_legacy_snapshot_before_panel_replies() {
+        publish(basicAirPods({revision: undefined}))
+        scroll(120)
+        middleClick()
+        publish(basicAirPods({revision: undefined, volume: 20, muted: false}))
+        accept(0, "ok")
+        accept(1, "ok")
+        scroll(120)
+        compare(commands.slice(2).map(c => c.args), [["demo-0", "volume", "25"]])
+    }
+
+    function test_rejected_follow_up_keeps_legacy_volume() {
+        publish(basicAirPods({revision: undefined}))
+        scroll(120)
+        scroll(120)
+        accept(0, "ok")
+        reject(1)
+        compare(slider.value, 55)
+        compare(volumeOsd.signalArguments[volumeOsd.count - 1][0], 55)
+        scroll(120)
+        compare(commands[2].args, ["demo-0", "volume", "60"])
+    }
+
+    function test_immediate_rejection_corrects_feedback_data() {
+        return [{tag: "volume"}, {tag: "mute"}, {tag: "volume while muted", muted: true}]
+    }
+    function test_immediate_rejection_corrects_feedback(data) {
+        publish(basicAirPods({muted: !!data.muted}))
+        const act = data.tag === "mute" ? middleClick : () => scroll(120)
+        rejectImmediately = data.tag === "mute" ? "mute" : "volume"
+        act()
+        compare(volumeOsd.signalArguments[volumeOsd.count - 1][0], 50)
+        compare(bridge.lastError, "Command failed")
+        rejectImmediately = ""
+        act()
+        compare(commands.length, data.muted ? 2 : 1)
+        compare(bridge.lastError, "")
+    }
+
+    function test_queued_scroll_keeps_mode_error() {
+        scroll(120)
+        scroll(120)
+        middleClick()
+        reject(1, "Could not send command")
+        accept(0, 11)
+        compare(commands[2].args, ["demo-0", "volume", "60"])
+        compare(bridge.lastError, "Could not send command")
+        middleClick()
+        compare(bridge.lastError, "")
+    }
+
     function test_wheel_resets_across_session_changes_data() {
-        return [{tag: "switch"}, {tag: "restart"}, {tag: "output-loss"}]
+        return [{tag: "switch"}, {tag: "restart"}, {tag: "reconnect"}, {tag: "output-loss"}]
     }
     function test_wheel_resets_across_session_changes(data) {
         scroll(120)
@@ -307,6 +376,8 @@ TestCase {
             }))
         } else if (data.tag === "restart") {
             publish(pro2(2, {revision: 1, volume: 30}))
+        } else if (data.tag === "reconnect") {
+            publish(pro2(2, {revision: 12, sessionRevision: 11, volume: 30}))
         } else {
             publish(pro2(2, {revision: 11, volume: null}))
             publish(pro2(2, {revision: 12, volume: 30}))
@@ -346,6 +417,24 @@ TestCase {
             ["demo-0", "volume", "50"],
             ["demo-0", "volume", "55"]
         ])
+    }
+
+    function test_legacy_middle_click_waits_for_mode_and_uses_applied_cycle() {
+        publish(pro2(3, {revision: undefined}))
+        // Choosing the current mode can succeed without publishing a change.
+        bridge.modeChoice.select(3)
+        accept(0, "ok")
+        verify(!bridge.modePending)
+        bridge.cycleChoice.select(14)
+        accept(1, "ok")
+        middleClick()
+        compare(commands[2].args, ["demo-0", "remember.mode", "4"])
+        accept(2, "ok")
+        middleClick()
+        compare(commands.length, 3)
+        publish(pro2(4, {revision: undefined}))
+        middleClick()
+        compare(commands[3].args, ["demo-0", "remember.mode", "2"])
     }
 
     function test_middle_click_cycles_listening_mode() {
@@ -489,6 +578,7 @@ TestCase {
         return [
             {tag: "pair-switch"},
             {tag: "restart"},
+            {tag: "reconnect"},
             {tag: "external-mode"},
             {tag: "cycle-change"},
             {tag: "pending-confirmed"},
@@ -521,6 +611,8 @@ TestCase {
             publish(pro2(2, {revision: 12, current: "demo-1"}))
         } else if (data.tag === "restart") {
             publish(pro2(2, {revision: 1}))
+        } else if (data.tag === "reconnect") {
+            publish(pro2(2, {revision: 13, sessionRevision: 12}))
         } else if (data.tag === "external-mode") {
             publish(pro2(3, {revision: 12}))
         } else if (data.tag === "cycle-change") {

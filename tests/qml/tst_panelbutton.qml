@@ -276,7 +276,7 @@ TestCase {
             compare(middleActivated.count, 1)
 
             // Hidden tray calls mouseArea.wheel(wheel) and then rejects the event so it passes underneath.
-            // Because wheel handling lives in WheelHandler (not MouseArea), the step is delivered once.
+            // Only the nested MouseArea handles the wheel, so the step is delivered once.
             button.scrollEnabled = true
             wheel(0, 120)
             compare(scrolled.count, 1)
