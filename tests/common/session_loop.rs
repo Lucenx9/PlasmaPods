@@ -219,7 +219,7 @@ async fn run(
     }
     prepare(&mut app.prefs);
     let (actions, rx) = tokio::sync::mpsc::channel(4);
-    app.rx = rx.into();
+    app.rx = rx;
     let mut desktop = Desktop {
         bluez,
         links,

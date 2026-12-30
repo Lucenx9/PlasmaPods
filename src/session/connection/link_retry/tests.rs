@@ -191,7 +191,7 @@ async fn retry_follows_device_across_rescan_and_interface_removal() -> Result<()
     let (_daemon, bus, mut retry) = listen(Device::Connected).await?;
     let mut app = app(&bus);
     let (_tx, rx) = tokio::sync::mpsc::channel(1);
-    app.rx = rx.into();
+    app.rx = rx;
     retry.failed(false);
     app.wait_for_change(async {}, &mut retry).await?;
     assert!(retry.waiting());

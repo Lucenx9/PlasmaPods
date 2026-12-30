@@ -177,7 +177,7 @@ async fn delayed_pair(
 }
 
 #[tokio::test]
-async fn global_preferences_finish_during_connect_before_queued_device_commands() -> Result<()> {
+async fn global_preferences_at_the_front_finish_during_connect() -> Result<()> {
     let Some((bus, session)) = isolated_bluez().await? else {
         return Ok(());
     };
@@ -194,7 +194,7 @@ async fn global_preferences_finish_during_connect_before_queued_device_commands(
         app.use_pairs(Some(pairs));
         req.target = app.state.current.clone();
         let (tx, rx) = tokio::sync::mpsc::channel(4);
-        app.rx = rx.into();
+        app.rx = rx;
         let (mut disconnect, mut first) = request("disconnect", 1);
         disconnect.target = req.target.clone();
         let (mut refresh, mut second) = request("refresh", 1);
@@ -203,10 +203,10 @@ async fn global_preferences_finish_during_connect_before_queued_device_commands(
         let current = req.target.clone();
         let during_connect = async {
             gate.wait().await;
-            tx.send(disconnect).await?;
-            tx.send(refresh).await?;
             let (language, changed) = request("language", 2);
             tx.send(language).await?;
+            tx.send(disconnect).await?;
+            tx.send(refresh).await?;
             let revision = changed.await??;
             let published: serde_json::Value = serde_json::from_str(&state.borrow().json)?;
             assert_eq!(published["language"], 2);
@@ -234,13 +234,13 @@ async fn global_preferences_finish_during_connect_before_queued_device_commands(
         };
         assert_eq!(app.state.language, 2);
         drop(tx);
-        for key in ["disconnect", "refresh"] {
-            let queued = app.rx.recv().await.unwrap();
-            assert_eq!(queued.key, key);
-            app.idle(queued).await?;
-        }
-        assert_eq!(first.await?.unwrap_err().to_string(), disconnect_error);
-        second.await??;
+        let mut retry = LinkRetry::default();
+        app.wait_for_change(std::future::pending(), &mut retry)
+            .await?;
+        assert_eq!(first.try_recv()?.unwrap_err().to_string(), disconnect_error);
+        app.wait_for_change(std::future::pending(), &mut retry)
+            .await?;
+        second.try_recv()??;
     }
     Ok(())
 }

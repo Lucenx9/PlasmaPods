@@ -186,7 +186,7 @@ impl App<'_> {
                 _ = retry.device_ready() => {},
                 _ = super::wait_until(deadline) => retry.clear_backoff(),
                 _ = self.nearby.changed() => continue,
-                req = self.rx.recv() => {
+                req = super::next_request(&mut self.rx, &mut self.queued) => {
                     let retry_requested = self.idle(req.context("Bus closed")?).await?;
                     if retry_requested {
                         retry.clear_backoff();
@@ -255,7 +255,7 @@ impl App<'_> {
                         }
                     }
                 }
-                Some(req) = self.rx.recv() => {
+                Some(req) = super::next_request(&mut self.rx, &mut self.queued) => {
                     if self.opening_request(req).await? {
                         return Ok(None);
                     }

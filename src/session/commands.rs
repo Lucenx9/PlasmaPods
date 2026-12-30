@@ -1,45 +1,5 @@
-use super::{App, Link, Pair, Request, Startup, State};
+use super::{App, Link, Request, Startup, State};
 use anyhow::{Context, Result, ensure};
-use std::collections::VecDeque;
-use tokio::sync::mpsc;
-
-// Keep device commands in arrival order across a connection attempt, even if a
-// BlueZ restart cancels the attempt and a different session loop takes over.
-pub(super) struct Requests {
-    incoming: mpsc::Receiver<Request>,
-    deferred: VecDeque<Request>,
-}
-
-impl From<mpsc::Receiver<Request>> for Requests {
-    fn from(incoming: mpsc::Receiver<Request>) -> Self {
-        Self {
-            incoming,
-            deferred: VecDeque::new(),
-        }
-    }
-}
-
-impl Requests {
-    pub(super) async fn recv(&mut self) -> Option<Request> {
-        let mut req = match self.deferred.pop_front() {
-            Some(req) => req,
-            None => self.incoming.recv().await?,
-        };
-        req.queue_slot.take();
-        Some(req)
-    }
-
-    async fn preference(&mut self) -> Option<Request> {
-        while let Some(mut req) = self.incoming.recv().await {
-            if req.global_preference() {
-                req.queue_slot.take();
-                return Some(req);
-            }
-            self.deferred.push_back(req);
-        }
-        None
-    }
-}
 
 impl State {
     // A second click can wait in the queue until the first one has connected the pair.
@@ -67,26 +27,33 @@ impl App<'_> {
         }
     }
 
-    async fn connect(&mut self, pair: &Pair) -> Result<bool> {
-        let connecting = pair.connect(true);
+    async fn while_connecting(
+        &mut self,
+        connecting: impl Future<Output = Result<bool>>,
+    ) -> Result<bool> {
         tokio::pin!(connecting);
-        loop {
-            tokio::select! {
+        while self.queued.is_none() {
+            let req = tokio::select! {
                 biased;
                 result = &mut connecting => return result,
-                Some(req) = self.rx.preference() => {
-                    if !req.reply.is_closed() {
-                        let result = self.preference(&req.key, req.value);
-                        self.finish_request(req, result, false)?;
-                    }
-                }
+                Some(req) = self.rx.recv() => req,
+            };
+            if !req.global_preference() {
+                // Leave the first device action and everything behind it in order.
+                self.queued = Some(req);
+                break;
+            }
+            if !req.reply.is_closed() {
+                let result = self.preference(&req.key, req.value);
+                self.finish_request(req, result, false)?;
             }
         }
+        connecting.await
     }
 
     async fn select(&mut self, req: &Request) -> Result<()> {
         let pair = self.pair(req.text.as_deref())?.clone();
-        if self.connect(&pair).await? {
+        if self.while_connecting(pair.connect(true)).await? {
             // The catalog can miss that an inactive pair left and came back.
             self.restore.rearm(&pair.id);
         }
@@ -129,7 +96,7 @@ impl App<'_> {
             }
             "connect" if self.state.session.status == "offline" => {
                 let pair = self.pair(req.target.as_deref())?.clone();
-                self.connect(&pair).await.map(drop)
+                self.while_connecting(pair.connect(true)).await.map(drop)
             }
             "refresh" => Ok(()),
             _ => Err(anyhow::anyhow!("AirPods disconnected")),
@@ -387,25 +354,36 @@ mod tests {
     };
 
     #[tokio::test]
-    async fn cancelling_the_preference_wait_keeps_device_commands_and_their_queue_slots() {
+    async fn a_queued_disconnect_blocks_later_preferences_and_keeps_its_slot() {
         use futures_util::FutureExt;
-        use std::sync::Arc;
+        use std::{future::pending, sync::Arc};
         use tokio::sync::{Semaphore, mpsc};
 
-        let (tx, rx) = mpsc::channel(1);
-        let mut requests = super::Requests::from(rx);
+        let (tx, rx) = mpsc::channel(2);
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        app.rx = rx;
         let slots = Arc::new(Semaphore::new(1));
-        let (mut req, _reply) = request("disconnect", 1);
+        let (mut req, mut reply) = request("disconnect", 1);
         req.queue_slot = Some(slots.clone().try_acquire_owned().unwrap());
         tx.try_send(req).unwrap();
+        let (language, mut changed) = request("language", 2);
+        tx.try_send(language).unwrap();
 
-        // A BlueZ owner change can cancel Connect after the device command was read.
-        assert!(requests.preference().now_or_never().is_none());
+        // A BlueZ owner change cancels Connect. Resume through the normal idle loop.
+        assert!(app.while_connecting(pending()).now_or_never().is_none());
         assert_eq!(slots.available_permits(), 0);
+        assert!(changed.try_recv().is_err());
         drop(tx);
-        let queued = requests.recv().await.unwrap();
-        assert_eq!(queued.key, "disconnect");
+        let mut retry = Default::default();
+        app.wait_for_change(pending(), &mut retry).await.unwrap();
         assert_eq!(slots.available_permits(), 1);
+        assert_eq!(
+            reply.try_recv().unwrap().unwrap_err().to_string(),
+            "AirPods disconnected"
+        );
+        assert_eq!(app.state.language, 0);
+        assert_eq!(app.rx.try_recv().unwrap().key, "language");
     }
 
     #[tokio::test]

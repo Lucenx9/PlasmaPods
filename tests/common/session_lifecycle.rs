@@ -46,7 +46,8 @@ pub(super) fn app(bus: &Connection) -> App<'_> {
             ..State::default()
         },
         tx,
-        rx: rx.into(),
+        rx,
+        queued: None,
         bus,
         last_notice: None,
         preferred: None,
@@ -222,7 +223,7 @@ async fn stalled_open_does_not_block_requests() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     let (tx, rx) = mpsc::channel(1);
-    app.rx = rx.into();
+    app.rx = rx;
     let (req, reply) = request("language", 2);
     tx.send(req).await.unwrap();
     let opening = app.open_link(std::future::pending(), std::future::pending());
