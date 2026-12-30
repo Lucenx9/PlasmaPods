@@ -92,7 +92,7 @@ print("Promoted release list format passed")
 # A button that sends a command needs the press guard. CommandButton and SettingsButton have it built in.
 ui = Path("plasmoid/contents/ui")
 # The preferences button just navigates within the panel.
-# The panel icon and the service setup do not act on a pair.
+# PanelButton guards middle-clicks with middleGuard and left-clicks only toggle the popup; StoreSetup does not act on a pair.
 raw = r"^( *)(?:(?:component )?\w+: )?(?:IconButton|QQC\.\w*(?:Button|CheckBox|Switch))\s*\{(?=([^\n]+\}[ \t]*$|\n.*?^\1\}))"
 unguarded = set()
 for path in set(ui.glob("*.qml")) - {ui / "PanelButton.qml", ui / "StoreSetup.qml"}:

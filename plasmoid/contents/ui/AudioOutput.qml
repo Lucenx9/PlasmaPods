@@ -84,29 +84,16 @@ ColumnLayout {
         }
         IconButton {
             id: muteButton
-            PairPressGuard { api: sound.api; button: muteButton; target: sound.choice.session + ":" + mute.value }
+            PairPressGuard { api: sound.api; button: muteButton; target: sound.choice.session + ":" + sound.api.muteChoice.value }
             objectName: "mute"
             visible: sound.choice.available
             enabled: sound.choice.available && sound.api.state.muted != null
-            ChoiceDraft {
-                id: mute
-                api: sound.api
-                setting: "mute"
-                session: sound.choice.session
-                readonly property bool value: draft ?? sound.api.state.muted ?? false
-            }
-            icon.source: mute.value ? "../images/muted.svg" : "../images/volume.svg"
-            Accessible.name: mute.value ? sound.api.translate("Unmute") : sound.api.translate("Mute")
+            icon.source: sound.api.muteChoice.value ? "../images/muted.svg" : "../images/volume.svg"
+            Accessible.name: sound.api.muteChoice.value ? sound.api.translate("Unmute") : sound.api.translate("Mute")
             QQC.ToolTip.text: Accessible.name
             QQC.ToolTip.delay: K.Units.toolTipDelay
             QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus) && QQC.ToolTip.text.length > 0
-            onClicked: mute.select(Number(!mute.value))
-        }
-        ChoiceDraft {
-            id: volume
-            api: sound.api
-            setting: "volume"
-            session: sound.choice.session
+            onClicked: sound.api.muteChoice.select(Number(!sound.api.muteChoice.value))
         }
         PairSlider {
             id: volumeSlider
@@ -115,12 +102,12 @@ ColumnLayout {
             enabled: sound.choice.available
             Layout.fillWidth: true
             api: sound.api
-            targetValue: volume.draft ?? sound.api.state.volume ?? 0
+            targetValue: sound.api.volumeChoice.value
             Accessible.name: sound.api.translate("AirPods volume")
             available: sound.choice.available
             inputSession: sound.choice.session
-            inFlight: volume.inFlight.length
-            onSelected: amount => volume.select(amount)
+            inFlight: sound.api.volumeChoice.inFlight.length
+            onSelected: amount => sound.api.selectVolume(amount)
         }
         QQC.Label {
             id: volumeLabel

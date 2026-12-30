@@ -21,4 +21,4 @@ run_files() {
 }
 find -L tests/qml -type f -name 'tst_*.qml' -print0 | sort -z | run_files Fusion
 # Plasma handles the wheel and paints picker text itself.
-printf '%s\0' tests/qml/tst_{wheel,pairtitle}.qml | run_files org.kde.desktop
+printf '%s\0' tests/qml/tst_{wheel,pairtitle,panelbutton,panelcontrols}.qml | run_files org.kde.desktop

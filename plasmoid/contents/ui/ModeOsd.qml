@@ -2,6 +2,7 @@ import QtQuick
 import org.kde.plasma.workspace.dbus as DBus
 
 QtObject {
+    id: osd
     required property Bridge api
     readonly property var state: api.state
     property int previousMode: 0
@@ -17,6 +18,27 @@ QtObject {
         iface: "org.kde.osdService", member: "showText",
         arguments: [symbol, text]
     })
+    signal showVolume(int percent, string label, string symbol)
+    onShowVolume: (percent, label, symbol) => DBus.SessionBus.asyncCall({
+        service: "org.kde.plasmashell", path: "/org/kde/osdService",
+        iface: "org.kde.osdService", member: "mediaPlayerVolumeChanged",
+        arguments: [new DBus.int32(percent), label, symbol]
+    })
+    property Connections volumeUpdates: Connections {
+        target: osd.api
+        function onVolumeFeedback(volume, muted) {
+            const label = osd.api.currentPairName || "AirPods"
+            const percent = Math.max(0, Math.min(100, Math.round(volume)))
+            if (muted) {
+                osd.showVolume(0, label, "audio-volume-muted")
+            } else if (percent === 0) {
+                // Plasma treats zero in mediaPlayerVolumeChanged as muted.
+                osd.show(label + " · 0%", "audio-headphones")
+            } else {
+                osd.showVolume(percent, label, "audio-headphones")
+            }
+        }
+    }
 
     onStateChanged: {
         const labels = ["", "Noise Control Off", "Noise Cancellation", "Transparency", "Adaptive"]

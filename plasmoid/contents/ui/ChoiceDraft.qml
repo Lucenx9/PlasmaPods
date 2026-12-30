@@ -12,6 +12,11 @@ QtObject {
     // SetFor and Wait are independent calls. Keep the accepted choice until Wait catches up.
     property var waiting: null
     onRevisionChanged: if (waiting && revision >= waiting.revision) waiting = null
+    // Relative controls also need a baseline between an older service's "ok" and Wait.
+    // A choice equal to the reported value may never trigger another snapshot.
+    property var legacyReported
+    readonly property var snapshot: legacyReported === undefined ? null : api.state
+    onSnapshotChanged: if (waiting?.revision === 0) waiting = null
     onSessionChanged: {
         inFlight = []
         waiting = null
@@ -19,6 +24,7 @@ QtObject {
 
     function select(value, finished = null) {
         const edit = {value}
+        const before = snapshot
         inFlight = inFlight.concat([edit])
         const target = choice
         api.send(setting, value, (accepted, published) => {
@@ -29,7 +35,9 @@ QtObject {
                 target.inFlight = target.inFlight.filter(item => item !== edit)
             } else {
                 if (!published) target.legacyAccepted(value)
-                target.waiting = published > target.revision ? {value, revision: published, state: "sent"} : null
+                const replyFirst = !published && before && before === target.snapshot && value !== target.legacyReported
+                target.waiting = published > target.revision || replyFirst
+                    ? {value, revision: published, state: "sent"} : null
                 target.inFlight = target.inFlight.slice(index + 1)
             }
             if (finished) finished(accepted)

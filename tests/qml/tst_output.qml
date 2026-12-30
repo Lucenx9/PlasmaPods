@@ -340,7 +340,7 @@ TestCase {
         accept(0, "ok")
         accept(1, "ok")
         if (data.tag === "reply-first") {
-            check(50, false)
+            check(0, true)
             snapshot(undefined, 1, true)
         }
         check(1, true)
