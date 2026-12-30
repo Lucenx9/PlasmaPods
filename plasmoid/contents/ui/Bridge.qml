@@ -326,7 +326,8 @@ QtObject {
         })
     }
     function resetWatch() {
-        state = {}
+        // A failed retry while setup is open is still the same absence.
+        if (state.status) state = {}
         previous = ""
         retry.restart()
     }
