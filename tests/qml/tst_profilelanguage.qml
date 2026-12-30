@@ -25,6 +25,7 @@ TestCase {
 
     function init() {
         bridge.commands = []
+        bridge.reply = null
         bridge.state = {status: "ready", current: "demo-0", language: 1,
                         profiles: [{settings: {mode: 2}, app: "org.example.Music"},
                                    {settings: {mode: 3}, app: "org.example.Work"}]}
@@ -100,6 +101,7 @@ TestCase {
         const rule = findChild(page, "appRule")
         rule.text = "org.example.Unsaved"
         mouseClick(findChild(page, "deleteProfile"))
+        compare(bridge.commands, [["profileDelete", 1]])
         const deleted = bridge.reply
         if (!data.reject) {
             bridge.state = Object.assign({}, bridge.state, {device: {settings: {mode: 2}}})
@@ -108,7 +110,7 @@ TestCase {
             report(null, 43)
         }
         if (data.edit) rule.text = "org.example.New"
-        if (deleted) deleted(!data.reject, data.reject ? 0 : 42)
+        deleted(!data.reject, data.reject ? 0 : 42)
         compare(rule.text, data.edit ? "org.example.New" : data.reject ? "org.example.Unsaved" : "")
     }
 

@@ -167,7 +167,10 @@ TestCase {
 
     function test_service_restart_returns_to_the_offer() {
         openPage()
-        item("exportBattery").clicked()
+        const battery = item("exportBattery")
+        battery.clicked()
+        compare(bridge.commands, [["a", "exportBattery", "1"]])
+        verify(battery.checked && battery.pending)
         bridge.publish(test, {status: "starting"})
         verify(!panel.preferences)
         revision = 0
@@ -245,9 +248,11 @@ TestCase {
     function test_held_press_ends_with_the_session(data) {
         for (const name of ["openSetup", "declineSetup"]) {
             report({revision: revision = 10})
-            tryVerify(() => item(name).visible && item(name).width > 0)
-            item(name).forceActiveFocus(Qt.TabFocusReason)
+            const button = item(name)
+            tryVerify(() => button.visible && button.width > 0)
+            button.forceActiveFocus(Qt.TabFocusReason)
             keyPress(Qt.Key_Space)
+            verify(button.activeFocus && button.pressed, name)
             if (data.restart) report({revision: revision = 1})
             else report({current: "b", pairs: [{id: "a", name: "Buds"}, {id: "b", name: "Max"}]})
             keyRelease(Qt.Key_Space)

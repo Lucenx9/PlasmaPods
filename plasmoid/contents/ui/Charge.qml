@@ -43,7 +43,7 @@ ColumnLayout {
             onWidthChanged: requestPaint()
             property color ink: root.ink
             property color track: Qt.alpha(K.Theme.textColor, 0.13)
-            property var level: root.level
+            property int level: root.level ?? -1
             onInkChanged: requestPaint()
             onLevelChanged: requestPaint()
             onTrackChanged: requestPaint()

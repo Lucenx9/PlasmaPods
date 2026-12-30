@@ -20,6 +20,12 @@ type NoticeArgs = (
     i32,
 );
 
+impl Service {
+    pub(crate) fn has_target(&self, addr: Address) -> bool {
+        self.settings.borrow().targets.contains_key(&addr)
+    }
+}
+
 struct Desktop {
     notices: mpsc::UnboundedSender<Notification>,
     entries: Entries,
@@ -78,7 +84,6 @@ impl Desktop {
         let (_, folder, id, _) = msg.body().deserialize::<(i32, String, String, String)>()?;
         let key = (folder, id);
         match header.member().unwrap().as_str() {
-            "hasEntry" => bus.reply(&header, &self.entries.contains_key(&key)).await,
             "readEntry" => {
                 bus.reply(
                     &header,
@@ -431,29 +436,53 @@ async fn deferred_attempt_respects_cooldown_and_recent_addresses_and_is_consumed
 }
 
 #[tokio::test]
-async fn disabling_proximity_forgets_material_and_late_responses_cannot_reenroll() {
-    let (_daemon, bus) = private_bus().await;
-    let mut rx = desktop(&bus).await;
-    let addr = bluer::Address([1; 6]);
+async fn disabling_proximity_forgets_material_and_late_responses_cannot_reenroll()
+-> anyhow::Result<()> {
+    use wallet::{Operation::Load, access};
+    let Some((bus, session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    let wallet = Connection::session().await?;
+    let mut rx = desktop(&wallet).await;
+    let addr = Address([1; 6]);
+    let other = Address([2; 6]);
+    let model = plasmapods::Model::lookup("A3048").unwrap();
+    let mut pairs = [Pair::simulated(1, model), Pair::simulated(2, model)];
+    let mut prefs = Preferences::default();
+    prefs.update(None, "language", 1)?;
+    for (pair, address) in pairs.iter_mut().zip([addr, other]) {
+        pair.connected = true;
+        pair.device = Some(session.adapter("hci0")?.device(address)?);
+        prefs.update(Some(address.to_string()), "proximity", 1)?;
+    }
+
+    let mut service = Service::new(&bus);
+    service.configure(&pairs, &prefs);
     let frame = wire::tests::response();
     let keys = wire::Keys::from_response(&frame).unwrap();
-    wallet::access(&bus, addr, wallet::Operation::Save(&keys))
-        .await
+    service.receive(addr, &frame);
+    let (_, msg) = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+        .await?
         .unwrap();
-    let mut service = Service::new(&bus);
+    assert!(msg.contains("saved"));
+    assert!(access(&bus, addr, Load).await?.as_ref() == Some(&keys));
+
+    // Queue a reply, revoke and opt back in before the worker can run.
+    service.receive(addr, &frame);
     service.forget(addr, 1);
     service.receive(addr, &frame);
-    let (_, msg) = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(msg.contains("removed"));
-    assert!(
-        wallet::access(&bus, addr, wallet::Operation::Load)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    service.configure(&pairs, &prefs);
+    // The second pair's save confirms the worker has drained the older replies.
+    service.receive(other, &frame);
+    for expected in ["removed", "saved"] {
+        let (_, msg) = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+            .await?
+            .unwrap();
+        assert!(msg.contains(expected), "{msg}");
+    }
+    assert!(access(&bus, addr, Load).await?.is_none());
+    assert!(access(&bus, other, Load).await?.as_ref() == Some(&keys));
+    Ok(())
 }
 #[tokio::test]
 async fn monitor_restarts_on_wake_only() {

@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import org.kde.kirigami as K
 import "../../plasmoid/contents/ui" as Pods
 
 TestCase {
@@ -46,12 +47,44 @@ TestCase {
 
     function test_full_window_fits() {
         const rows = Array.from({length: 48}, (_, i) => ({at: 1700000000 + i * 300, levels: [98-i, 90-i, 52]}))
-        publish(rows)
-        panel.preferences = true
-        findChild(panel, "openHistory").clicked()
-        waitForRendering(panel, 250)
+        open(rows)
         verify(panel.contentHeight <= panel.height, "48 readings take " + panel.contentHeight + " pixels")
         compare(findChild(panel, "historyLevel0").text, "51%")
+    }
+
+    function test_trace_repaints() {
+        const chart = open(samples)
+        const plot = findChild(chart, "historyPlot")
+        const traces = plot.children.find(child => child instanceof Canvas)
+        let paints = 0
+        traces.paint.connect(() => ++paints)
+        // The panel can finish rendering before the first Canvas paint.
+        traces.requestPaint()
+        tryVerify(() => paints > 0)
+        verify(waitForPolish(panel.Window.window))
+        function check(change, expected, reason) {
+            paints = 0
+            change()
+            verify(waitForPolish(panel.Window.window))
+            compare(paints > 0, expected, reason)
+        }
+
+        const rows = JSON.parse(JSON.stringify(samples))
+        check(() => publish(rows, {volume: 60}), false, "Unrelated snapshot")
+        check(() => publish(rows, {device: {headphones: true}}), true, "Single trace")
+        const changed = [rows[0], {at: rows[1].at, levels: [85, 82, 0]}, rows[2]]
+        check(() => publish(changed, {device: {headphones: true}}), false, "Hidden case level")
+        check(() => publish(rows), true, "All three traces")
+        check(() => publish(changed), true, "Missing case level becomes zero")
+        const gap = [rows[0], {at: rows[1].at - 1, levels: changed[1].levels}, rows[2]]
+        check(() => publish(gap), true, "Pause longer than 15 minutes")
+        check(() => publish(gap.slice(0, 2)), true, "Fewer samples")
+        check(() => plot.width += 10, true, "Width")
+        check(() => plot.height += 10, true, "Height")
+        chart.K.Theme.inherit = false
+        chart.K.Theme.backgroundColor = "white"
+        verify(waitForPolish(panel.Window.window))
+        check(() => chart.K.Theme.backgroundColor = "black", true, "Dark theme")
     }
 
     function test_fits_until_estimates_arrive() {
@@ -165,6 +198,40 @@ TestCase {
         compare(chart.value, 0)
         publish(samples.slice(1))
         compare(findChild(chart, "historyLevel0").text, "72%")
+    }
+
+    function test_pointer_reuses_sample_positions() {
+        let reads = 0
+        const rows = Array.from({length: 48}, (_, i) => ({
+            get at() { ++reads; return 1700000000 + i * 300 },
+            levels: [98 - i, 90 - i, 52]
+        }))
+        const chart = open(rows)
+        const plot = findChild(chart, "historyPlot")
+        mouseMove(plot, plot.width - 2, 45)
+        verify(chart.previewing)
+        reads = 0
+        mouseMove(plot, plot.width - 1, 45)
+        compare(chart.value, 47)
+        compare(reads, 0, "Motion within the same slot should reuse sample positions")
+        mouseMove(panel, 0, 0)
+    }
+
+    function test_pointer_midpoints_follow_spacing_changes() {
+        const chart = open(samples)
+        const plot = findChild(chart, "historyPlot")
+        plot.width = 240
+        mouseMove(plot, 29, 45)
+        compare(chart.value, 0)
+        mouseMove(plot, 30, 45)
+        compare(chart.value, 1, "An exact tie goes to the later sample")
+        publish([samples[0], samples[1], {at: 1700100000, levels: [30, 25, 0]}])
+        compare(chart.value, 0, "A pause switches to even spacing under the pointer")
+        mouseMove(plot, 60, 45)
+        compare(chart.value, 1)
+        publish([samples[0], {at: 1700000900, levels: [80, 77, 0]}, samples[2]])
+        compare(chart.value, 0, "The same number of samples can have different intervals")
+        mouseMove(panel, 0, 0)
     }
 
     function test_pin_newest_reading_data() {
@@ -288,15 +355,19 @@ TestCase {
     function test_missing_levels_and_pauses() {
         const rows = [...samples, {at: 1700100000, levels: [20, 40, 50]},
                       {at: 1700099000, levels: [15, 35, 40]}]
-        const chart = open(rows)
+        open(rows)
+        bridge.state = {status: "offline", revision: 6}
+        verify(!findChild(panel, "historyChart")?.visible)
+        // The same samples must paint again after reconnecting.
+        const chart = open(rows, {revision: 7})
         const plot = findChild(chart, "historyPlot")
         // A missing component, a long pause and a clock correction all break the trace.
         let image
         const origin = plot.mapToItem(panel, 0, 0)
-        function ink(start, end) {
+        function ink(start, end, top = 0) {
             let count = 0
             for (let x = Math.round(start * plot.width); x < Math.round(end * plot.width); ++x) {
-                for (let y = 0; y < plot.height; ++y) {
+                for (let y = Math.round(top * plot.height); y < plot.height; ++y) {
                     const pixel = image.pixel(origin.x + x, origin.y + y)
                     if (Math.max(pixel.r, pixel.g, pixel.b) - Math.min(pixel.r, pixel.g, pixel.b) > 0.2) count++
                 }
@@ -308,6 +379,8 @@ TestCase {
             image = grabImage(panel)
             return ink(0.08, 0.2) > 0
         }, 500, "Connected readings")
+        // The earbuds stay above 50%. Joining the case's 62% and 0% would cross below it.
+        compare(ink(0.20, 0.30, 0.5), 0, "No line across a missing case reading")
         compare(ink(0.55, 0.70), 0, "No line across the pause")
         verify(ink(0.73, 0.77) > 0, "Isolated readings remain visible")
         compare(ink(0.80, 0.90), 0, "No line backwards in time")

@@ -13,9 +13,12 @@ TestCase {
     Pods.Bridge { id: bridge }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
 
-    function init() {
+    function initTestCase() {
         tryCompare(bridge, "ready", true)
-        verify(bridge.state.demo)
+        verify(bridge.state.demo === true, "This test requires the demo service")
+    }
+
+    function init() {
         panel.preferences = true
         waitForRendering(panel, 250)
     }
@@ -204,7 +207,7 @@ TestCase {
     function test_section_targets() {
         for (const page of ["Audio", "Profiles", "Hardware", "Desktop", "Nearby", "History", "Diagnostics", "Updates"]) {
             const row = findChild(panel, "open" + page)
-            if (!row.visible) continue
+            verify(row.visible, row.objectName)
             compare(row.Accessible.role, Accessible.Button, row.objectName)
             verify(row.height >= 40, row.objectName + " height " + row.height)
             row.Accessible.pressAction()
