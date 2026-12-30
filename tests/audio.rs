@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
-use plasmapods::audio::{Output, Player, Sink, monitor};
+use plasmapods::audio::{Conversation, Output, Player, Sink, monitor};
 use serde_json::json;
 use std::fs;
-use tokio::time::{Duration, timeout};
+use tokio::time::{Duration, sleep, timeout};
 
 #[path = "common/pulse.rs"]
 #[allow(dead_code)]
@@ -59,6 +59,47 @@ fn identify_sandboxed_players_without_pausing_ambiguous_routes() {
     let speakers = json!({"sink":1,"corked":false,"properties":{"application.process.id":"200"}});
     assert!(!out.routes_player(&[child, speakers], &browser, true));
     assert!(!out.routes_player(&[flatpak], &browser, true));
+}
+
+#[test]
+fn quiet_conversations_need_only_the_initial_mixer_read() -> Result<()> {
+    pulse::isolated(quiet_conversations)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn quiet_conversations() -> Result<()> {
+    let pair = "00:11:22:33:44:55".parse()?;
+    for level in ["6553\n", "0\n", "9830 4915\n"] {
+        fs::write("volume", level)?;
+        fs::write("reads", "")?;
+        let worker = Conversation::new(pair);
+        worker.limit(25, true).await;
+        // Make sure shutdown cannot discard the start while it is still queued.
+        timeout(Duration::from_secs(3), async {
+            while fs::read_to_string("reads").unwrap().is_empty() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        // A settings change ends the conversation. Ignore the late 5% cap.
+        for limit in [15, 25, 100, 5] {
+            worker.limit(limit, false).await;
+            sleep(Duration::from_millis(50)).await;
+        }
+        worker.shutdown().await;
+        assert_eq!(fs::read_to_string("reads")?, "sink\n", "{level}");
+        assert!(!fs::exists("written")?);
+    }
+
+    // The louder channel is below the first cap but one unit above the second.
+    fs::write("volume", "4915 9831\n")?;
+    let worker = Conversation::new(pair);
+    worker.limit(25, true).await;
+    worker.limit(15, false).await;
+    pulse::wait_for("4914 9830").await?;
+    worker.shutdown().await;
+    assert_eq!(fs::read_to_string("volume")?, "4915 9831\n");
+    Ok(())
 }
 
 #[test]
