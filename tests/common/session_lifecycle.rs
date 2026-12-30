@@ -233,32 +233,8 @@ async fn stalled_open_does_not_block_requests() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn failed_open_serves_requests_without_restarting_the_disconnect_grace() -> Result<()> {
-    let (_daemon, bus) = private_bus().await;
-    let mut app = app(&bus);
-    let (tx, rx) = mpsc::channel(1);
-    app.rx = rx;
-    tokio::time::pause();
-    let start = Instant::now();
-    let opening = app.open_link(
-        async { anyhow::bail!("socket closed") },
-        std::future::pending(),
-    );
-    tokio::pin!(opening);
-    assert!(futures_util::poll!(&mut opening).is_pending());
-
-    tokio::time::advance(Duration::from_millis(500)).await;
-    let (req, mut reply) = request("language", 2);
-    tx.try_send(req).unwrap();
-    assert!(futures_util::poll!(&mut opening).is_pending());
-    reply.try_recv().expect("request blocked during grace")?;
-
-    let error = opening.await.err().context("lost socket error")?;
-    assert_eq!(error.to_string(), "socket closed");
-    assert!((Duration::from_secs(1)..Duration::from_millis(1010)).contains(&start.elapsed()));
-    Ok(())
-}
+#[path = "open_grace.rs"]
+mod open_grace;
 
 #[tokio::test]
 async fn disconnect_just_after_open_error_skips_retry_delay() -> Result<()> {
