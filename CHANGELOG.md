@@ -24,9 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Lists of up to 14 disconnected pairs load faster when you reopen the panel or return from **About and updates** ([#547](https://github.com/Lucenx9/PlasmaPods/pull/547)).
 - For new compatible AirPods, PlasmaPods enables the HD microphone automatically, asks to make it the default input and keeps it on for 60 seconds after recording and while playback continues. Saved choices stay unchanged. The main panel shows the microphone only during use and standby ([#533](https://github.com/Lucenx9/PlasmaPods/pull/533)).
 - Settings and audio controls use clearer icons, and switches are easier to distinguish when off. Listening mode checkboxes move to one column when larger text needs more room ([#531](https://github.com/Lucenx9/PlasmaPods/pull/531)).
+- Lists of up to 14 disconnected pairs load faster when you reopen the panel or return from **About and updates** ([#547](https://github.com/Lucenx9/PlasmaPods/pull/547)).
 - Listening modes share one control and buttons show keyboard focus more clearly. Menus mark the current choice as you browse, and the microphone menu opens above its button when space is tight ([#530](https://github.com/Lucenx9/PlasmaPods/pull/530)).
 - Battery history shows time left in hours and minutes below the chart and asks before deleting saved readings for a pair ([#524](https://github.com/Lucenx9/PlasmaPods/pull/524)).
 - Set up or turn off the HD microphone directly in **Audio and playback**. Its status now appears beside the control, separate from the microphone side menu ([#516](https://github.com/Lucenx9/PlasmaPods/pull/516)).
@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When PlasmaPods cannot save an HD standby opt-out for a new pair, forgetting another pair no longer discards it or offers HD standby again after the service restarts ([#500](https://github.com/Lucenx9/PlasmaPods/pull/500)).
 - Turning off **Connection Notification** now closes the connection card and cancels any pending desktop notification for that pair ([#497](https://github.com/Lucenx9/PlasmaPods/pull/497)).
 - Clicking or tapping the newest battery reading now keeps it selected when another reading arrives. Select it again to follow new readings ([#496](https://github.com/Lucenx9/PlasmaPods/pull/496)).
+- Stem presses and Auto Pause can respond even when a media player is slow to report its display name ([#559](https://github.com/Lucenx9/PlasmaPods/pull/559)).
 - Auto Pause keeps working when several unrelated media players fail to respond ([#493](https://github.com/Lucenx9/PlasmaPods/pull/493)).
 - Long settings titles now wrap beside the microphone and Back buttons in narrow panels ([#491](https://github.com/Lucenx9/PlasmaPods/pull/491)).
 - The HD microphone fades the last voice before a gap even when the audio runs out exactly between two reads, and after a quick mute and unmute, instead of cutting it off with a possible click ([#492](https://github.com/Lucenx9/PlasmaPods/pull/492)).
@@ -109,6 +110,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a brief Bluetooth dropout, the HD microphone no longer delays speech by filling the same gap with both PipeWire silence and repeated audio ([#469](https://github.com/Lucenx9/PlasmaPods/pull/469)).
 - When Bluetooth drops up to 60 ms of HD microphone audio, PlasmaPods usually fills the gap with the last sound, so the voice no longer speeds up around it ([#444](https://github.com/Lucenx9/PlasmaPods/pull/444)).
 - Keyboard focus on the AirPods selector is now visible even with themes that leave flat controls unchanged ([#479](https://github.com/Lucenx9/PlasmaPods/pull/479)).
+
+### Security
+
+- Updated the D-Bus library to prevent malformed local messages from disconnecting the service or exhausting its memory ([#548](https://github.com/Lucenx9/PlasmaPods/pull/548)).
 
 ## [0.1.0-beta.8] - 2026-12-25
 

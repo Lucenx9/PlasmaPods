@@ -99,21 +99,22 @@ TestCase {
         const first = row()
         const more = findChild(first, "pairOptions")
         const menu = findChild(more, "pairMenu")
-        const dialog = findChild(first, "confirmForget")
         more.Accessible.pressAction()
         tryCompare(menu, "opened", true)
         if (data.confirm) {
             menu.itemAt(1).Accessible.pressAction()
+            const dialog = findChild(first, "confirmForget")
             tryCompare(dialog, "opened", true)
             if (data.accept) mouseClick(findChild(dialog, "eraseData"))
         }
         panel.visible = false
         verify(row() === first)
         tryCompare(menu, "visible", false)
-        tryCompare(dialog, "visible", false)
+        if (data.confirm) tryCompare(findChild(first, "confirmForget"), "visible", false)
+        else verify(!findChild(first, "confirmForget")?.visible)
         panel.visible = true
         if (data.accept) delayed[0]({isError:false})
-        verify(!findChild(row(), "forgetStatus").visible)
+        verify(!findChild(row(), "forgetStatus")?.visible)
         compare(commands, data.accept ? [["Set", ["forgetPair", "one"]]] : [])
     }
     function test_choose_pair_directly() {
