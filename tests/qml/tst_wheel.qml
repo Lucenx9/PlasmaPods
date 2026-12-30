@@ -73,7 +73,7 @@ TestCase {
     }
 
     function test_scrolling_over_a_slider_moves_the_page_data() {
-        return [{tag: "volume", value: 52}, {tag: "noiseAllowed", value: 61},
+        return [{tag: "volume", value: 52}, {tag: "noiseAllowed", value: 39},
                 {tag: "default", value: 75},
                 {tag: "unconfirmed", value: 40, pending: {chime: {value: 40, state: "unconfirmed"}}}]
     }

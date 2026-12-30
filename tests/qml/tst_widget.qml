@@ -655,12 +655,19 @@ TestCase {
     function test_adaptive_noise_direction() {
         verify(waitForPolish(panel.Window.window))
         const slider = findChild(panel, "noiseAllowed")
-        compare(slider.value, 58)
-        slider.forceActiveFocus()
-        mouseClick(slider, slider.width - 1, slider.height / 2)
-        tryVerify(() => bridge.settings.level === 0)
-        mouseClick(slider, 1, slider.height / 2)
-        tryVerify(() => bridge.settings.level === 100)
+        const row = findChild(panel, "adaptiveLevel")
+        const more = row.children.find(item => item.text === bridge.translate("More noise"))
+        const less = row.children.find(item => item.text === bridge.translate("Less noise"))
+        verify(more?.visible && more.x < slider.x, "More noise belongs on the left")
+        verify(less?.visible && less.x > slider.x, "Less noise belongs on the right")
+        compare(slider.value, 42)
+        for (const [x, level] of [[1, 0], [slider.width / 2, 50], [slider.width - 1, 100]]) {
+            mouseClick(slider, x, slider.height / 2)
+            tryVerify(() => bridge.state.device.settings.level === level)
+            compare(bridge.state.savedControls.level, level)
+            compare(slider.value, level)
+            compare(bridge.settings.mode, 4)
+        }
     }
     function test_buttons() {
         mouseClick(findChild(panel, "preferences"))

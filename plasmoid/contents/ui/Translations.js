@@ -307,7 +307,7 @@ const italian = {
     "Adaptive": "Adattiva",
     "ANC": "Riduzione",
     "Less noise": "Meno rumore",
-    "Ambient noise allowed": "Rumore ambientale consentito",
+    "Adaptive noise reduction": "Riduzione adattiva del rumore",
     "More noise": "Più rumore",
     "Waiting for AirPods…": "In attesa delle cuffie…",
     "AirPods haven’t confirmed noise cancellation with one AirPod.": "Le AirPods non hanno confermato la riduzione del rumore con un auricolare.",
