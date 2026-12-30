@@ -120,28 +120,33 @@ async fn choosing_another_pair_ends_the_automatic_resume() -> Result<()> {
     .await
 }
 
+fn speech_pause(prefs: &mut crate::preferences::Preferences) {
+    for (key, value) in [("duckMode", 2), ("duckResume", 1)] {
+        prefs.update(Some(ADDRESS.into()), key, value).unwrap();
+    }
+}
+
 /// Speech pauses the player, then the control channel closes and opens again.
-/// The new channel can start with a speech report.
+async fn retry_during_speech(desktop: &mut Desktop) -> Result<(AirPods, Receiver<&'static str>)> {
+    let mut calls = lifecycle::mpris::serve(&desktop.bluez, true, || {}).await?;
+    pulse::music_stream(false)?;
+    let airpods = desktop.airpods().await?;
+    for frame in [&identity()[..], &worn(0), &START] {
+        airpods.report(frame).await?;
+    }
+    assert_eq!(timeout(LIMIT, calls.recv()).await?, Some("Pause"));
+    pulse::music_stream(true)?;
+    airpods.report(&[]).await?;
+    desktop.shows("/status", json!("unavailable")).await?;
+    let airpods = desktop.airpods().await?;
+    // Only the next channel can tell that the AirPods are still worn.
+    assert!(calls.try_recv().is_err());
+    Ok((airpods, calls))
+}
+
 async fn speech_across_an_aacp_retry(first: Option<[u8; 10]>) -> Result<()> {
-    let speech_pause = |prefs: &mut crate::preferences::Preferences| {
-        for (key, value) in [("duckMode", 2), ("duckResume", 1)] {
-            prefs.update(Some(ADDRESS.into()), key, value).unwrap();
-        }
-    };
     run(speech_pause, async |desktop| {
-        let mut calls = lifecycle::mpris::serve(&desktop.bluez, true, || {}).await?;
-        pulse::music_stream(false)?;
-        let airpods = desktop.airpods().await?;
-        for frame in [&identity()[..], &worn(0), &START] {
-            airpods.report(frame).await?;
-        }
-        assert_eq!(timeout(LIMIT, calls.recv()).await?, Some("Pause"));
-        pulse::music_stream(true)?;
-        airpods.report(&[]).await?;
-        desktop.shows("/status", json!("unavailable")).await?;
-        let airpods = desktop.airpods().await?;
-        // Only the next channel can tell that the AirPods are still worn.
-        assert!(calls.try_recv().is_err());
+        let (airpods, mut calls) = retry_during_speech(desktop).await?;
         if let Some(speech) = first {
             airpods.report(&speech).await?;
         }
@@ -172,4 +177,42 @@ async fn speech_that_goes_on_after_an_aacp_retry_resumes_at_its_end() -> Result<
 #[tokio::test]
 async fn speech_that_ends_right_after_an_aacp_retry_resumes_playback() -> Result<()> {
     speech_across_an_aacp_retry(Some(END)).await
+}
+
+#[tokio::test]
+async fn speech_ends_before_identification_on_the_new_channel() -> Result<()> {
+    run(speech_pause, async |desktop| {
+        let (airpods, mut calls) = retry_during_speech(desktop).await?;
+        airpods.report(&START).await?;
+        airpods.report(&worn(0)).await?;
+        desktop.shows("/device/worn", json!(2)).await?;
+        assert!(calls.try_recv().is_err(), "resumed during speech");
+        airpods.report(&END).await?;
+        airpods.report(&identity()).await?;
+        assert_eq!(timeout(LIMIT, calls.recv()).await?, Some("Play"));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn speech_cancelled_before_identification_stays_paused_after_a_late_end() -> Result<()> {
+    run(speech_pause, async |desktop| {
+        let (airpods, mut calls) = retry_during_speech(desktop).await?;
+        let mut cancel = END;
+        cancel[9] = 8;
+        for frame in [&START[..], &worn(0), &cancel, &identity(), &END] {
+            airpods.report(frame).await?;
+        }
+        desktop
+            .shows("/device/model/number", json!("A3063"))
+            .await?;
+        assert!(
+            timeout(Duration::from_millis(300), calls.recv())
+                .await
+                .is_err()
+        );
+        Ok(())
+    })
+    .await
 }
