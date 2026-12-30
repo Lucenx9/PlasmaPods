@@ -52,7 +52,9 @@ TestCase {
         verify(button.visible && !panel.preferences)
     }
     function test_disconnected_keyboard() {
-        bridge.state = {status:"offline"}
+        bridge.state = {status:"offline", pairs:[{id:"one", name:"Buds"}]}
+        const row = item("offlinePair0")
+        verify(row.visible)
         const button = item("offlineUpdates")
         const back = item("preferences")
         button.forceActiveFocus(Qt.TabFocusReason)
@@ -62,6 +64,7 @@ TestCase {
         keyClick(Qt.Key_Space)
         verify(!panel.preferences)
         verify(button.visualFocus)
+        verify(item("offlinePair0") === row, "Back should reuse the offline row")
     }
     function test_check_while_service_unavailable() {
         item("openUpdates").clicked()

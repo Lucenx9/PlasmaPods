@@ -78,7 +78,8 @@ impl Player {
         let pid = dbus
             .get_connection_unix_process_id(owner.try_into()?)
             .await?;
-        let root = Proxy::new(bus, owner, MPRIS, "org.mpris.MediaPlayer2").await?;
+        // A lazy GetAll would spend the DesktopEntry timeout on unrelated properties.
+        let root = uncached_mpris(bus, owner, "org.mpris.MediaPlayer2").await?;
         let entry = root.get_property::<String>("DesktopEntry");
         let reply = tokio::time::timeout(Duration::from_millis(500), entry).await;
         let timed_out = reply.is_err();
@@ -183,10 +184,18 @@ pub async fn streams() -> Result<Vec<Value>> {
 
 async fn transport<'a>(bus: &'a Connection, owner: &'a str) -> zbus::Result<Proxy<'a>> {
     // Pause can return before PlaybackStatus changes. Poll the player, not a cached value.
+    uncached_mpris(bus, owner, "org.mpris.MediaPlayer2.Player").await
+}
+
+async fn uncached_mpris<'a>(
+    bus: &'a Connection,
+    owner: &'a str,
+    interface: &'static str,
+) -> zbus::Result<Proxy<'a>> {
     zbus::proxy::Builder::<Proxy<'_>>::new(bus)
         .destination(owner)
         .path(MPRIS)
-        .interface("org.mpris.MediaPlayer2.Player")
+        .interface(interface)
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await
@@ -314,12 +323,11 @@ async fn current_route(
 }
 
 fn skip_candidates(
-    sink: &Sink,
+    active: Vec<&Value>,
     streams: &[Value],
     players: &BTreeMap<String, Player>,
 ) -> BTreeSet<String> {
-    sink.active_inputs(streams)
-        .unwrap_or_default()
+    active
         .into_iter()
         .filter_map(|stream| routed_owner(players, streams, stream))
         .collect()
@@ -333,9 +341,16 @@ async fn skip_target(
     streams: &[Value],
     address: Option<bluer::Address>,
 ) -> Result<Option<String>> {
+    let active = sink.active_inputs(streams).unwrap_or_default();
+    if active
+        .iter()
+        .all(|stream| super::remote_stream(&stream["properties"]))
+    {
+        return Ok(None);
+    }
     let players = players(bus).await?;
     let mut target = None;
-    let candidates = skip_candidates(sink, streams, &players.local);
+    let candidates = skip_candidates(active, streams, &players.local);
     for owner in &candidates {
         let status: String = transport(bus, owner)
             .await?
@@ -349,7 +364,8 @@ async fn skip_target(
         return Ok(target);
     };
     let (players, inputs) = current_route(bus, address, sink).await?;
-    let current = skip_candidates(sink, &inputs, &players.local);
+    let active = sink.active_inputs(&inputs).unwrap_or_default();
+    let current = skip_candidates(active, &inputs, &players.local);
     // Newly routed players haven't had their playback status checked.
     if !current.contains(owner) || !current.is_subset(&candidates) {
         return Ok(None);

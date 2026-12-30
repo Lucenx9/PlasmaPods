@@ -1,7 +1,8 @@
 use crate::session::shortcuts::LastShortcut;
 use anyhow::Result;
+use std::sync::Arc;
 use tokio::{
-    sync::{mpsc, oneshot, watch},
+    sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch},
     time::{Duration, Instant, timeout},
 };
 use zbus::{connection::Builder, fdo};
@@ -15,6 +16,8 @@ pub struct Published {
 }
 
 pub struct Request {
+    // Reading ahead during Connect must not free a place for a ninth queued command.
+    pub queue_slot: Option<OwnedSemaphorePermit>,
     pub target: Option<String>,
     pub text: Option<String>,
     pub key: String,
@@ -22,6 +25,7 @@ pub struct Request {
     pub reply: oneshot::Sender<Result<u64>>,
 }
 struct Interface {
+    slots: Arc<Semaphore>,
     state: watch::Receiver<Published>,
     actions: mpsc::Sender<Request>,
     shortcut: std::sync::Mutex<LastShortcut>,
@@ -84,15 +88,18 @@ impl Interface {
                 .map_err(|_| fdo::Error::InvalidArgs("Invalid value".into()))?
         };
         let (reply, rx) = oneshot::channel();
+        let busy = || fdo::Error::Failed("Service busy".into());
+        let slot = self.slots.clone().try_acquire_owned().map_err(|_| busy())?;
         self.actions
             .try_send(Request {
+                queue_slot: Some(slot),
                 target,
                 text,
                 key: key.into(),
                 value,
                 reply,
             })
-            .map_err(|_| fdo::Error::Failed("Service busy".into()))?;
+            .map_err(|_| busy())?;
         let result = timeout(Duration::from_secs(12), rx)
             .await
             .map_err(|_| fdo::Error::TimedOut("No response".into()))?;
@@ -112,6 +119,7 @@ pub async fn serve(
             "/PlasmaPods",
             Interface {
                 state,
+                slots: Arc::new(Semaphore::new(actions.max_capacity())),
                 actions,
                 shortcut: Default::default(),
             },
