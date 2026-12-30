@@ -788,10 +788,7 @@ mod tests {
         for _ in 0..13 {
             audio.push(&[1; BLOCK], 0, start);
         }
-        let mut waiting = 0;
-        while let Some(pcm) = audio.next(waiting, start) {
-            waiting += pcm.len() as u64;
-        }
+        let waiting = refill(&mut audio, 0, start, false);
         Ok((audio, waiting))
     }
 
@@ -858,12 +855,9 @@ mod tests {
     async fn a_large_read_leaves_time_for_the_next_late_packet() -> Result<()> {
         // At 4096/48000 the next read can be one sample longer.
         let start = Instant::now();
-        let (mut audio, mut waiting) = primed(10922, start)?;
+        let (mut audio, waiting) = primed(10922, start)?;
         assert!(waiting >= 10924);
-        waiting -= 10924;
-        while let Some(pcm) = audio.next(waiting, start) {
-            waiting += pcm.len() as u64;
-        }
+        let waiting = refill(&mut audio, waiting - 10924, start, false);
         // The last packet was 42 ms ago. The next one arrives at 72 ms,
         // before the next 85 ms read. Do not put silence ahead of it.
         assert!(

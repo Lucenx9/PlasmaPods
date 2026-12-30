@@ -120,18 +120,17 @@ mod tests {
         let notices = desktop(&bus).await;
         let popup = auto_connect_popup(&bus);
         for reports in [
-            // The attempt at the opening failed. Neither its cooldown nor its address counts.
-            &[(0, ADDR, &FREE, true), (5, ADDR, &WORN, true)][..],
-            // Repeats need the AirPods to come out again, and 30 seconds between attempts.
             &[
+                // The attempt at the opening failed. Neither its cooldown nor its address counts.
                 (0, ADDR, &FREE, true),
                 (5, ADDR, &WORN, true),
+                // Repeats need the AirPods to come out again, and 30 seconds between attempts.
                 (6, ADDR, &WORN, false),
                 (20, ADDR, &FREE, false),
                 (34, ADDR, &WORN, false),
                 (35, ADDR, &FREE, false),
                 (36, ADDR, &WORN, true),
-            ],
+            ][..],
             // The attempt replaces the one that was waiting for the pair to be free.
             &[
                 (0, ADDR, &BUSY, false),
@@ -141,7 +140,7 @@ mod tests {
         ] {
             check_live_reports(&popup, reports).await;
         }
-        assert_eq!(notices.len(), 3);
+        assert_eq!(notices.len(), 2);
     }
 
     #[tokio::test]

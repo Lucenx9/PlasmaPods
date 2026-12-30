@@ -103,14 +103,16 @@ TestCase {
         waitForPolish(panel)
         compare(button.width, 18)
         const label = findChild(button, "batteryPercentage")
+        const icon = findChild(button, "coppia")
         for (const n of [0, 7, 86, 100]) {
             button.level = n
             compare(label.text.replace(/\s/g, ""), n + "%")
+            verify(label.visible && !icon.visible)
             verify(label.paintedWidth <= button.width, n + "% exceeds panel width")
             verify(label.paintedHeight <= button.height)
         }
         button.level = -1
-        verify(findChild(button, "coppia").visible)
+        verify(!label.visible && icon.visible)
     }
 
     function test_compact_size_data() {

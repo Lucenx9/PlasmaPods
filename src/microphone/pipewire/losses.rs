@@ -197,7 +197,6 @@ mod tests {
     }
 
     impl Pump {
-        // The service drains the buffer after each decoded block.
         fn drain(&mut self, now: Instant) {
             while let Some(pcm) = self.playout.next(self.waiting, now) {
                 self.waiting += pcm.len() as u64;
@@ -217,10 +216,10 @@ mod tests {
                     },
                     mute: 0,
                 };
-                if self.playout.push_decoded((&pcm, tag), self.waiting, now) {
-                    self.drain(now);
-                }
+                self.playout.push_decoded((&pcm, tag), self.waiting, now);
             }
+            // transfer samples the queue once and drains only after the whole packet.
+            self.drain(now);
         }
     }
 

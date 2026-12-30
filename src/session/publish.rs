@@ -58,17 +58,21 @@ impl App<'_> {
 
     pub(super) fn publish(&mut self) -> Result<()> {
         self.announce_connection();
+        let proximity_pairs = if self.prefs.may_need_proximity(self.state.pairs.len()) {
+            self.state.pairs.as_slice()
+        } else {
+            &[]
+        };
         if !self.state.demo {
-            self.nearby.configure(&self.state.pairs, &self.prefs);
+            // The worker still needs the empty target list after the last opt-out.
+            self.nearby.configure(proximity_pairs, &self.prefs);
         }
         if !self.state.lid_popup
             && let Some(id) = &self.state.current
         {
             self.nearby.dismiss_opening(id);
         }
-        self.state.nearby_ids = self
-            .state
-            .pairs
+        self.state.nearby_ids = proximity_pairs
             .iter()
             .filter(|pair| self.prefs.get(Some(&pair.preference_key())).proximity)
             .map(|pair| pair.id.clone())

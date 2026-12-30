@@ -27,14 +27,37 @@ impl App<'_> {
         }
     }
 
-    async fn select(&mut self, req: &Request) -> Result<()> {
-        let pair = self.pair(req.text.as_deref())?;
-        let id = pair.id.clone();
-        if pair.connect(true).await? {
-            // The catalog can miss that an inactive pair left and came back.
-            self.restore.rearm(&id);
+    async fn while_connecting(
+        &mut self,
+        connecting: impl Future<Output = Result<bool>>,
+    ) -> Result<bool> {
+        tokio::pin!(connecting);
+        while self.queued.is_none() {
+            let req = tokio::select! {
+                biased;
+                result = &mut connecting => return result,
+                Some(req) = self.rx.recv() => req,
+            };
+            if !req.global_preference() {
+                // Leave the first device action and everything behind it in order.
+                self.queued = Some(req);
+                break;
+            }
+            if !req.reply.is_closed() {
+                let result = self.preference(&req.key, req.value);
+                self.finish_request(req, result, false)?;
+            }
         }
-        self.preferred = Some(id);
+        connecting.await
+    }
+
+    async fn select(&mut self, req: &Request) -> Result<()> {
+        let pair = self.pair(req.text.as_deref())?.clone();
+        if self.while_connecting(pair.connect(true)).await? {
+            // The catalog can miss that an inactive pair left and came back.
+            self.restore.rearm(&pair.id);
+        }
+        self.preferred = Some(pair.id);
         self.restore.refreshing = None;
         Ok(())
     }
@@ -71,11 +94,10 @@ impl App<'_> {
                     .context("Device unavailable")?;
                 self.disconnect(&device).await
             }
-            "connect" if self.state.session.status == "offline" => self
-                .pair(req.target.as_deref())?
-                .connect(true)
-                .await
-                .map(drop),
+            "connect" if self.state.session.status == "offline" => {
+                let pair = self.pair(req.target.as_deref())?.clone();
+                self.while_connecting(pair.connect(true)).await.map(drop)
+            }
             "refresh" => Ok(()),
             _ => Err(anyhow::anyhow!("AirPods disconnected")),
         }
@@ -330,6 +352,39 @@ mod tests {
         Model,
         lifecycle::{app, private_bus, ready_pair, request},
     };
+
+    #[tokio::test]
+    async fn a_queued_disconnect_blocks_later_preferences_and_keeps_its_slot() {
+        use futures_util::FutureExt;
+        use std::{future::pending, sync::Arc};
+        use tokio::sync::{Semaphore, mpsc};
+
+        let (tx, rx) = mpsc::channel(2);
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        app.rx = rx;
+        let slots = Arc::new(Semaphore::new(1));
+        let (mut req, mut reply) = request("disconnect", 1);
+        req.queue_slot = Some(slots.clone().try_acquire_owned().unwrap());
+        tx.try_send(req).unwrap();
+        let (language, mut changed) = request("language", 2);
+        tx.try_send(language).unwrap();
+
+        // A BlueZ owner change cancels Connect. Resume through the normal idle loop.
+        assert!(app.while_connecting(pending()).now_or_never().is_none());
+        assert_eq!(slots.available_permits(), 0);
+        assert!(changed.try_recv().is_err());
+        drop(tx);
+        let mut retry = Default::default();
+        app.wait_for_change(pending(), &mut retry).await.unwrap();
+        assert_eq!(slots.available_permits(), 1);
+        assert_eq!(
+            reply.try_recv().unwrap().unwrap_err().to_string(),
+            "AirPods disconnected"
+        );
+        assert_eq!(app.state.language, 0);
+        assert_eq!(app.rx.try_recv().unwrap().key, "language");
+    }
 
     #[tokio::test]
     async fn a_repeated_connect_succeeds_once_the_pair_is_connected() {

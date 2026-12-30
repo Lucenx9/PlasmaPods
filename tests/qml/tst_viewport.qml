@@ -12,9 +12,12 @@ TestCase {
     Pods.Bridge { id: bridge }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
 
-    function init() {
+    function initTestCase() {
         tryCompare(bridge, "ready", true)
-        verify(bridge.state.demo)
+        verify(bridge.state.demo === true, "This test requires the demo service")
+    }
+
+    function init() {
         verify(waitForPolish(panel.Window.window))
     }
 

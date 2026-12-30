@@ -4,16 +4,14 @@ import org.kde.kirigami as K
 import "../../plasmoid/contents/ui" as Pods
 
 TestCase {
+    id: test
     name: "PopupLayout"
     when: windowShown
     width: 335
     height: 562
     visible: true
 
-    Pods.Bridge {
-        id: bridge
-        function watch() {}
-    }
+    ToggleBridge { id: bridge }
     Rectangle { anchors.fill: parent; color: panel.K.Theme.backgroundColor }
     Pods.Panel {
         id: panel
@@ -30,6 +28,7 @@ TestCase {
         const model = {number: "A3048", name: "AirPods Pro 2", controls: ["mode", "level"]}
         const device = {model, levels: [80, 92, 64], charging: [false, false, true],
                         optimized: [true, false, false], settings: {mode: 3}}
+        bridge.previous = ""
         bridge.state = {status: "ready", modes: [1, 2, 3, 4], device, volume: 62}
         verify(waitForPolish(panel.Window.window))
     }
@@ -118,7 +117,7 @@ TestCase {
         if (mode) pendingEdits.mode = {value: 1, state: "sent"}
         const device = Object.assign({}, bridge.state.device, {model, worn: 1, settings, pendingEdits})
         const canRefreshOne = refresh && !mode && !conversation
-        bridge.state = Object.assign({}, bridge.state, {device, modes: [1, 3], canRefreshOne}, session)
+        bridge.publish(test, Object.assign({}, bridge.state, {device, modes: [1, 3], canRefreshOne}, session))
         verify(waitForPolish(panel.Window.window))
         return findChild(panel, "volume").mapToItem(panel, 0, 0).y
     }
@@ -154,7 +153,7 @@ TestCase {
         // A restart on the same pair must drop the previous hint's reserved height.
         layout(true)
         oneAirPodLayout(true, data.other, data.refresh, {sessionRevision: 10})
-        compare(hint.height, hint.implicitHeight)
+        tryVerify(() => hint.text === bridge.translate("Waiting for AirPods…") && hint.height === hint.implicitHeight)
     }
 
     function test_overlapping_edits_at_large_text_size_data() {
@@ -211,14 +210,19 @@ TestCase {
             compare(buttons.length, data.count)
             const row = buttons[0].parent
             const label = button => button.contentItem.children.find(item => item.text === button.text)
-            const roomy = buttons.filter(button => button.captionWidth <= row.share)
-            verify(roomy.length > 0)
+            const narrowest = Math.min(...buttons.map(button => button.width))
             for (const button of buttons) {
                 verify(button.width >= label(button).implicitWidth + 8, button.text + " " + button.width)
-                if (roomy.includes(button)) fuzzyCompare(button.width, roomy[0].width, 1)
+                fuzzyCompare(button.width, Math.max(narrowest, button.captionWidth), 1, button.text)
             }
             const last = buttons[buttons.length - 1]
             verify(last.mapToItem(row, last.width, 0).x <= row.width + 1, "The row stays inside the popup")
+            // Give even the longest caption room so every button must have the same width.
+            const widest = Math.max(...buttons.map(button => button.captionWidth))
+            width += Math.max(0, (widest + 1) * buttons.length - row.width)
+            verify(waitForPolish(panel.Window.window))
+            for (const button of buttons)
+                fuzzyCompare(button.width, row.width / buttons.length, 1, button.text)
         } finally {
             width = 335
         }

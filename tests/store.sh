@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+unset PYTHONOPTIMIZE
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 python3 - "$1/plasmapods.plasmoid" "$tmp/widget" <<'PY'
@@ -60,6 +61,8 @@ STUB
 printf '#!/bin/bash\nexit 1\n' > bin/curl
 mkdir "$HOME"
 chmod +x bin/*
+# A rejected action must stop before the installer, even if get itself would fail.
+printf 'touch "$HOME/get-called"\nexit 1\n' > "$setup/get"
 test "$(bash "$setup/setup" probe)" = apt
 test "$(TEST_MACHINE=aarch64 bash "$setup/setup" probe)" = apt
 test "$(TEST_MACHINE=armv7l bash "$setup/setup" probe)" = unsupported
@@ -82,9 +85,18 @@ if bash "$setup/setup" apt; then exit 1; fi
 chmod +x bin/pkexec
 touch atomic
 test "$(bash "$setup/setup" probe)" = user
-touch "$XDG_CONFIG_HOME/systemd/user/plasmapods.service"
+unit=$XDG_CONFIG_HOME/systemd/user/plasmapods.service
+touch "$unit"
+test "$(bash "$setup/setup" probe)" = existing
+if bash "$setup/setup" start; then exit 1; fi
+ln -sf /dev/null "$unit"
+test "$(bash "$setup/setup" probe)" = existing
+if bash "$setup/setup" start; then exit 1; fi
+rm "$unit"
+printf '[Service]\nExecStart=/bin/true\n' > "$unit"
 test "$(bash "$setup/setup" probe)" = start
 if bash "$setup/setup" apt; then exit 1; fi
+test ! -e "$HOME/get-called"
 test ! -e "$HOME/systemctl.calls"
 bash "$setup/setup" start
 grep -Fx -- '--user enable --now plasmapods.service' "$HOME/systemctl.calls"

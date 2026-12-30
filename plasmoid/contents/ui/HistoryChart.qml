@@ -205,7 +205,23 @@ QQC.Control {
                     anchors.margins: -4
                     property var rows: chart.samples
                     property var inks: chart.colors
-                    onRowsChanged: requestPaint()
+                    readonly property int partCount: chart.parts.length
+                    property var paintedRows
+                    // Each service snapshot decodes fresh arrays, even between readings.
+                    onRowsChanged: {
+                        const before = paintedRows
+                        const next = rows
+                        if (!before || next.length !== before.length) return requestPaint()
+                        const count = partCount
+                        for (let i = next.length - 1; i >= 0; --i) {
+                            const row = next[i]
+                            const previous = before[i]
+                            if (row.at !== previous.at) return requestPaint()
+                            for (let k = 0; k < count; ++k)
+                                if (row.levels[k] !== previous.levels[k]) return requestPaint()
+                        }
+                    }
+                    onPartCountChanged: requestPaint()
                     onInksChanged: requestPaint()
                     onWidthChanged: requestPaint()
                     onHeightChanged: requestPaint()
@@ -213,7 +229,8 @@ QQC.Control {
                         const ctx = getContext("2d")
                         ctx.clearRect(0, 0, width, height)
                         ctx.lineJoin = ctx.lineCap = "round"
-                        for (let k = 0; k < chart.parts.length; ++k) {
+                        paintedRows = rows
+                        for (let k = 0; k < partCount; ++k) {
                             ctx.strokeStyle = ctx.fillStyle = inks[k]
                             ctx.lineWidth = k === 2 ? 2 : 2.4
                             ctx.beginPath()
