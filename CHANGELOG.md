@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Rerunning the installer restores a missing per-user update timer without turning daily checks back on for users who disabled them ([#583](https://github.com/Lucenx9/PlasmaPods/pull/583)).
 - Volume and mute errors clear when the audio output disappears. A resolved output error no longer hides a delayed settings failure ([#578](https://github.com/Lucenx9/PlasmaPods/pull/578)).
 - The connection and case battery cards now appear at the bottom right of the widget’s screen, clear of the Plasma panel ([#575](https://github.com/Lucenx9/PlasmaPods/pull/575)).
 - When two pairs connect close together, a late reply from the widget no longer causes a second notification for a connection card you already saw ([#582](https://github.com/Lucenx9/PlasmaPods/pull/582)).

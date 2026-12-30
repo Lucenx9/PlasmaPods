@@ -497,6 +497,24 @@ for missing in "$HOME"/.local/bin/plasmapods{,-cli,-update} \
     check_repair "$missing"
 done
 cmp "packaging/$id.desktop" "$XDG_DATA_HOME/kglobalaccel/$id.desktop"
+# Repair a lost timer even at the current version, preserving a previous opt-out.
+repair_timer() {
+    local timer="$XDG_CONFIG_HOME/systemd/user/plasmapods-update.timer"
+    "${runner[@]}" rm "$timer"
+    rm -f "$SYSTEMCTL_LOG"
+    # Rehearse the interval before the first fixed archive reaches the signed list.
+    sed "s/6c486e86a90d66c1785336efc99d2cb42408d3e5e6e9038cda31d213c6a98f5e/$digest/" "$tmp/get" > "$tmp/legacy-get"
+    if "${runner[@]}" bash <"$tmp/legacy-get" >"$tmp/report" 2>&1; then exit 1; fi
+    grep -Fq 'No valid PlasmaPods release available' "$tmp/report"
+    test ! -e "$timer"
+    test ! -s "$SYSTEMCTL_LOG"
+    "${runner[@]}" bash <"$tmp/get"
+    cmp packaging/plasmapods-update.timer "$timer"
+    if grep -Fq 'plasmapods-update.timer' "$SYSTEMCTL_LOG"; then exit 1; fi
+    "${runner[@]}" bash <"$tmp/get"
+    grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
+}
+repair_timer
 "${runner[@]}" truncate -s 0 "$widget/contents/ui/main.qml"
 "${runner[@]}" bash <"$tmp/get"
 cmp plasmoid/contents/ui/main.qml "$widget/contents/ui/main.qml"
@@ -574,6 +592,7 @@ diff -r plasmoid "$widget"
     grep -Fx -- '--user start --no-block plasmapods-update.service' "$SYSTEMCTL_LOG"
     test ! -s "$CURL_LOG"
     repair_certificate
+    repair_timer
     # The per-user service supplies the shortcuts even when the Store owns the widget.
     "${runner[@]}" truncate -s 0 "$XDG_DATA_HOME/kglobalaccel/$id.desktop"
     "${runner[@]}" bash <"$tmp/get"
