@@ -322,7 +322,8 @@ gpgv --keyring "$key" "$arm/apt/InRelease"
 gpgv --keyring "$key" "$arm/rpm/repodata/repomd.xml.asc" "$arm/rpm/repodata/repomd.xml"
 verify_arch_indexes "$arm"
 test ! -s "$arm/apt/Packages"
-test -z "$(tar -tzf "$arm/arch/plasmapods.db")"
+entries=$(tar -tzf "$arm/arch/plasmapods.db")
+test -z "$entries"
 
 # Reject mixed versions and tampered packages from the second build.
 sed "s|  $tag/|  v0.0.0/|" aarch64.list > packaging/aarch64/releases.sha256
@@ -375,15 +376,18 @@ gpgv --keyring "$tmp/target/packages/key.gpg" pages/docs/packages/releases.sha25
 grep -Fx paused "$arm/version"
 gpgv --keyring "$key" "$arm/releases.sha256.sig" packaging/aarch64/releases.sha256
 verify_arch_indexes "$arm"
-test -z "$(tar -tzf "$arm/arch/plasmapods.db")"
+entries=$(tar -tzf "$arm/arch/plasmapods.db")
+test -z "$entries"
 test -f pages/docs/index.html
 cd pages/docs/packages
 test ! -s apt/Packages
 test -s apt/InRelease
 test -s rpm/repodata/repomd.xml.asc
 verify_arch_indexes .
-test -z "$(tar -tzf arch/plasmapods.db)"
-test -z "$(find . -name '*.rpm' -o -name '*.deb' -o -name '*.pkg.tar.zst')"
+entries=$(tar -tzf arch/plasmapods.db)
+test -z "$entries"
+leftovers=$(find . -name '*.rpm' -o -name '*.deb' -o -name '*.pkg.tar.zst')
+test -z "$leftovers"
 grep -Fx paused version
 # The withdrawn index is empty. A failed download must still fail verification.
 rm apt/Packages
