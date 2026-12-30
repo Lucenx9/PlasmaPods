@@ -18,9 +18,9 @@ impl App<'_> {
         }
     }
 
-    fn mode_available(&self, preset: crate::preferences::Preset) -> bool {
+    pub(super) fn mode_available(&self, mode: u8) -> bool {
         let device = &self.state.session.device;
-        device.settings.contains_key("mode") && device.command("mode", preset.mode).is_some()
+        device.settings.contains_key("mode") && device.command("mode", mode).is_some()
     }
 
     pub(super) async fn apply_preset(
@@ -29,7 +29,10 @@ impl App<'_> {
         link: Option<&Link>,
     ) -> Result<()> {
         self.state.session.ensure_mode_idle()?;
-        ensure!(self.mode_available(preset), "Listening mode unavailable");
+        ensure!(
+            self.mode_available(preset.mode),
+            "Listening mode unavailable"
+        );
         let changes = preset.profile_changes(&self.state.session.device);
         for (key, value) in changes {
             self.control(key, value, link).await?;
@@ -52,7 +55,7 @@ impl App<'_> {
         };
         let session = &self.state.session;
         // `profile_changes` ignores a mode that is unavailable or still pending.
-        if !self.mode_available(preset) || session.pending_mode().is_some() {
+        if !self.mode_available(preset.mode) || session.pending_mode().is_some() {
             return;
         }
         // After a control retry the mode can arrive before the other Readings.
@@ -146,7 +149,8 @@ impl App<'_> {
 
     fn rule_failed(&mut self, preset: crate::preferences::Preset) {
         // Never retry a failed write or a rule that met a pending manual mode.
-        let blocked = self.state.session.pending_mode().is_none() && !self.mode_available(preset);
+        let blocked =
+            self.state.session.pending_mode().is_none() && !self.mode_available(preset.mode);
         // A blocked rule can still apply controls whose first Reading arrives later.
         let settings = &self.state.session.device.settings;
         let failed =
