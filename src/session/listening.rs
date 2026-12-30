@@ -166,7 +166,7 @@ mod tests {
     use anyhow::Result;
 
     #[tokio::test]
-    async fn failed_profile_batch_preserves_earlier_writes() -> Result<()> {
+    async fn a_rejected_mode_change_preserves_an_earlier_manual_level() -> Result<()> {
         let (_daemon, bus) = private_bus().await;
         let mut app = app(&bus);
         app.state.current = Some("demo-0".into());
@@ -176,7 +176,6 @@ mod tests {
         let restore = app.pair_restore();
         restore.replayed = true;
         restore.waiting = [("level".into(), 0)].into();
-        // Reject the second write of the batch without a Bluetooth socket.
         app.state.session.sent("mode", 3);
         app.control("level", 80, None).await?;
         let result = app.control("mode", 2, None).await;

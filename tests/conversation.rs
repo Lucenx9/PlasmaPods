@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use plasmapods::audio::{Conversation, ConversationPolicy, Sink};
+use plasmapods::audio::{Conversation, ConversationPolicy, Playback, Sink, Wear};
 use std::fs;
 use tokio::time::{Duration, sleep, timeout};
 
@@ -352,7 +352,7 @@ async fn check_no_speech_resume(worker: &Conversation, resume: bool, reports: &[
         resume,
     };
     let (mut daemon, _player, bus, mut calls) = mpris::setup(true).await?;
-    let mut playback = plasmapods::audio::Playback::default();
+    let mut playback = Playback::default();
     let mut inputs = native_streams();
     fs::write("streams", format!("{inputs}\n"))?;
     playback
@@ -380,7 +380,7 @@ async fn check_no_speech_resume(worker: &Conversation, resume: bool, reports: &[
 }
 
 async fn check_speech_pause(worker: &Conversation) -> Result<()> {
-    use plasmapods::audio::{Playback, Speech};
+    use plasmapods::audio::Speech;
     let (mut daemon, _player, bus, mut calls) = mpris::setup(true).await?;
     let mut playback = Playback::default();
     let start = Speech {
@@ -429,7 +429,6 @@ async fn check_speech_pause(worker: &Conversation) -> Result<()> {
 }
 
 async fn check_change_during_route_check(pair: bluer::Address, action: &str) -> Result<()> {
-    use plasmapods::audio::{Playback, Wear};
     use std::sync::atomic::{AtomicUsize, Ordering};
     static READS: AtomicUsize = AtomicUsize::new(0);
     static PLAYING: tokio::sync::Notify = tokio::sync::Notify::const_new();
@@ -570,9 +569,17 @@ async fn check_profile_route(
     Ok(())
 }
 
+const REMOVE_FOR_RESUME: Wear = Wear::Removed {
+    before: 2,
+    resume: true,
+};
+const REINSERTED: Wear = Wear::Reinserted {
+    worn: 2,
+    in_case: false,
+};
+
 async fn check_moved_player(pair: bluer::Address) -> Result<()> {
     use plasmapods::Press;
-    use plasmapods::audio::{Playback, Wear};
 
     let (mut daemon, _player, bus, mut calls) =
         mpris::setup_with_status(true, move_stream_on_status).await?;
@@ -590,16 +597,7 @@ async fn check_moved_player(pair: bluer::Address) -> Result<()> {
         if let Some(press) = press {
             playback.skip(&bus, pair, press).await?;
         } else {
-            playback
-                .wear(
-                    &bus,
-                    pair,
-                    Wear::Removed {
-                        before: 2,
-                        resume: true,
-                    },
-                )
-                .await?;
+            playback.wear(&bus, pair, REMOVE_FOR_RESUME).await?;
         }
         assert_eq!(fs::read_to_string("streams")?, format!("{speakers}\n"));
         assert!(
@@ -622,7 +620,6 @@ async fn check_moved_player(pair: bluer::Address) -> Result<()> {
 }
 
 async fn check_resume_route(pair: bluer::Address) -> Result<()> {
-    use plasmapods::audio::{Playback, Wear};
     use serde_json::json;
 
     let (mut daemon, _player, bus, mut calls) =
@@ -633,29 +630,11 @@ async fn check_resume_route(pair: bluer::Address) -> Result<()> {
     };
     fs::write("streams", route(42, false))?;
     let mut playback = Playback::default();
-    playback
-        .wear(
-            &bus,
-            pair,
-            Wear::Removed {
-                before: 2,
-                resume: true,
-            },
-        )
-        .await?;
+    playback.wear(&bus, pair, REMOVE_FOR_RESUME).await?;
     assert_eq!(calls.try_recv()?, "Pause");
     fs::write("streams", route(42, true))?;
     fs::write("moved", route(19, true))?;
-    playback
-        .wear(
-            &bus,
-            pair,
-            Wear::Reinserted {
-                worn: 2,
-                in_case: false,
-            },
-        )
-        .await?;
+    playback.wear(&bus, pair, REINSERTED).await?;
     assert_eq!(fs::read_to_string("streams")?, route(19, true));
     assert!(
         timeout(Duration::from_millis(200), calls.recv())
@@ -668,7 +647,6 @@ async fn check_resume_route(pair: bluer::Address) -> Result<()> {
 }
 
 async fn check_browser_reinsertion(pair: bluer::Address) -> Result<()> {
-    use plasmapods::audio::{Playback, Wear};
     use serde_json::json;
 
     let (mut daemon, browser, bus, mut calls) = mpris::setup(true).await?;
@@ -682,44 +660,22 @@ async fn check_browser_reinsertion(pair: bluer::Address) -> Result<()> {
     let video = json!({"index":7,"sink":42,"corked":false,"properties":{
         "application.process.id": std::process::id().to_string()
     }});
-    let remove = || Wear::Removed {
-        before: 2,
-        resume: true,
-    };
     fs::write("streams", format!("[{video}]\n"))?;
-    playback.wear(&bus, pair, remove()).await?;
+    playback.wear(&bus, pair, REMOVE_FOR_RESUME).await?;
     assert_eq!(calls.try_recv()?, "Pause");
     // Chromium reports Paused while the mixer still feeds silence to the same input.
-    playback
-        .wear(
-            &bus,
-            pair,
-            Wear::Reinserted {
-                worn: 2,
-                in_case: false,
-            },
-        )
-        .await?;
+    playback.wear(&bus, pair, REINSERTED).await?;
     assert_eq!(
         timeout(Duration::from_secs(1), calls.recv())
             .await
             .expect("missing Play after reinsertion"),
         Some("Play")
     );
-    playback.wear(&bus, pair, remove()).await?;
+    playback.wear(&bus, pair, REMOVE_FOR_RESUME).await?;
     assert_eq!(calls.try_recv()?, "Pause");
     let other = json!({"index":8,"sink":19,"corked":false});
     fs::write("streams", format!("[{video},{other}]\n"))?;
-    playback
-        .wear(
-            &bus,
-            pair,
-            Wear::Reinserted {
-                worn: 2,
-                in_case: false,
-            },
-        )
-        .await?;
+    playback.wear(&bus, pair, REINSERTED).await?;
     assert!(
         timeout(Duration::from_millis(150), calls.recv())
             .await
@@ -730,7 +686,6 @@ async fn check_browser_reinsertion(pair: bluer::Address) -> Result<()> {
 }
 
 async fn check_reinsertion(pair: bluer::Address, worn: &[u8]) -> Result<()> {
-    use plasmapods::audio::{Playback, Wear};
     let (mut daemon, player, bus, mut calls) = mpris::setup(true).await?;
     let transport = player
         .object_server()
