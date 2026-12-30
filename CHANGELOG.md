@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reduce gaps in HD microphone recordings when the service falls behind and play the first words sooner when an app reopens the input from standby ([#532](https://github.com/Lucenx9/PlasmaPods/pull/532)).
 - When the PlasmaPods service starts after the widget, the widget reconnects without waiting up to 2.5 seconds for the next retry ([#541](https://github.com/Lucenx9/PlasmaPods/pull/541)).
 - Changing the volume now leaves unequal stereo levels alone when the mixer cannot tell PlasmaPods which channel comes first ([#525](https://github.com/Lucenx9/PlasmaPods/pull/525)).
+- Auto Pause no longer waits for unrelated media players when only a remote stream such as KDE Connect is playing through your AirPods ([#560](https://github.com/Lucenx9/PlasmaPods/pull/560)).
 - PlasmaPods now shows the controls for AirPods Pro 2 (Lightning) that report A2618 or A2619 ([#520](https://github.com/Lucenx9/PlasmaPods/pull/520)).
 - The Back button and page title stay visible when you scroll through AirPods Settings ([#523](https://github.com/Lucenx9/PlasmaPods/pull/523)).
 - If your AirPods are connected and in your ears but their audio card is missing, PlasmaPods asks Bluetooth to restore audio after eight seconds ([#518](https://github.com/Lucenx9/PlasmaPods/pull/518)).

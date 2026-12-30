@@ -519,7 +519,7 @@ async fn stem_press_without_active_inputs_skips_player_discovery() -> Result<()>
 }
 
 #[tokio::test]
-async fn stem_press_needs_player_discovery_only_if_an_input_can_be_local() -> Result<()> {
+async fn remote_inputs_skip_player_discovery_for_stem_presses_and_auto_pause() -> Result<()> {
     use plasmapods::{Press, audio::skip_routed};
 
     let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
@@ -544,6 +544,12 @@ async fn stem_press_needs_player_discovery_only_if_an_input_can_be_local() -> Re
             .await
             .is_err()
     );
+
+    let [remote, _, local] = inputs;
+    let inputs = [remote, local];
+    assert!(pause_routed(&client, &sink, &inputs[..1]).await?.is_none());
+    assert!(pause_routed(&client, &sink, &inputs).await?.is_none());
+    assert!(pause_routed(&client, &sink, &inputs[1..]).await.is_err());
     daemon.kill().await?;
     Ok(())
 }

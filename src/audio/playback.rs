@@ -266,6 +266,9 @@ impl Playing {
         let Some((input, stream)) = single_stream(sink, streams) else {
             return Ok(None);
         };
+        if super::remote_stream(&input["properties"]) {
+            return Ok(None);
+        }
         let players = players(bus).await?;
         let Some(owner) = routed_owner(&players.local, streams, input) else {
             return Ok(None);
