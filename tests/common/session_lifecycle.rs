@@ -221,6 +221,9 @@ async fn stalled_open_does_not_block_requests() -> Result<()> {
     Ok(())
 }
 
+#[path = "open_grace.rs"]
+mod open_grace;
+
 #[tokio::test]
 async fn disconnect_just_after_open_error_skips_retry_delay() -> Result<()> {
     let (_daemon, bus) = private_bus().await;

@@ -257,7 +257,7 @@ impl App<'_> {
                     match result? {
                         Ok(link) => return Ok(Some(link)),
                         Err(error) => {
-                            bluetooth::finish_after_read_error(error, disconnected).await?;
+                            self.finish_failed_open(error, disconnected).await?;
                             return Ok(None);
                         }
                     }
@@ -269,6 +269,32 @@ impl App<'_> {
                 }
             }
         }
+    }
+
+    async fn finish_failed_open(
+        &mut self,
+        error: anyhow::Error,
+        disconnected: impl Future<Output = ()>,
+    ) -> Result<()> {
+        let grace = bluetooth::finish_after_read_error(error, disconnected);
+        tokio::pin!(grace);
+        while self.queued.is_none() {
+            let mut req = tokio::select! {
+                biased;
+                result = &mut grace => return result,
+                Some(req) = self.rx.recv() => req,
+            };
+            // Only the retry loop can clear the delay for this failure.
+            if req.key == "refresh" && !req.reply.is_closed() {
+                self.queued = Some(req);
+                break;
+            }
+            req.queue_slot.take();
+            if self.opening_request(req).await? {
+                return Ok(());
+            }
+        }
+        grace.await
     }
 
     async fn opening_request(&mut self, req: Request) -> Result<bool> {
