@@ -47,6 +47,7 @@ pub(super) fn app(bus: &Connection) -> App<'_> {
         },
         tx,
         rx,
+        queued: None,
         bus,
         last_notice: None,
         preferred: None,
@@ -75,6 +76,7 @@ pub(super) fn request(key: &str, value: u8) -> (Request, oneshot::Receiver<Resul
     let (reply, result) = oneshot::channel();
     (
         Request {
+            queue_slot: None,
             key: key.into(),
             value,
             target: None,

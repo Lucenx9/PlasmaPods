@@ -78,7 +78,8 @@ impl Player {
         let pid = dbus
             .get_connection_unix_process_id(owner.try_into()?)
             .await?;
-        let root = Proxy::new(bus, owner, MPRIS, "org.mpris.MediaPlayer2").await?;
+        // A lazy GetAll would spend the DesktopEntry timeout on unrelated properties.
+        let root = uncached_mpris(bus, owner, "org.mpris.MediaPlayer2").await?;
         let entry = root.get_property::<String>("DesktopEntry");
         let reply = tokio::time::timeout(Duration::from_millis(500), entry).await;
         let timed_out = reply.is_err();
@@ -183,10 +184,18 @@ pub async fn streams() -> Result<Vec<Value>> {
 
 async fn transport<'a>(bus: &'a Connection, owner: &'a str) -> zbus::Result<Proxy<'a>> {
     // Pause can return before PlaybackStatus changes. Poll the player, not a cached value.
+    uncached_mpris(bus, owner, "org.mpris.MediaPlayer2.Player").await
+}
+
+async fn uncached_mpris<'a>(
+    bus: &'a Connection,
+    owner: &'a str,
+    interface: &'static str,
+) -> zbus::Result<Proxy<'a>> {
     zbus::proxy::Builder::<Proxy<'_>>::new(bus)
         .destination(owner)
         .path(MPRIS)
-        .interface("org.mpris.MediaPlayer2.Player")
+        .interface(interface)
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await

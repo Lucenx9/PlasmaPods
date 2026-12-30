@@ -115,6 +115,7 @@ pub async fn run(
         },
         tx,
         rx,
+        queued: None,
         bus,
         last_notice: None,
         preferred: None,
@@ -165,6 +166,18 @@ async fn wait_until(deadline: Option<Instant>) {
     }
 }
 
+async fn next_request(
+    rx: &mut mpsc::Receiver<Request>,
+    queued: &mut Option<Request>,
+) -> Option<Request> {
+    let mut req = match queued.take() {
+        Some(req) => req,
+        None => rx.recv().await?,
+    };
+    req.queue_slot.take();
+    Some(req)
+}
+
 #[derive(Default)]
 struct Startup {
     subscribed: bool,
@@ -177,6 +190,8 @@ struct App<'a> {
     state: State,
     tx: watch::Sender<Published>,
     rx: mpsc::Receiver<Request>,
+    // A BlueZ owner change can cancel Connect after it has seen the next command.
+    queued: Option<Request>,
     bus: &'a zbus::Connection,
     history: crate::history::History,
     playback: audio::Playback,
@@ -279,7 +294,7 @@ impl App<'_> {
                 _ = wait_until(startup.restore_at) => {
                     self.restore_listening(&mut startup, Some(link)).await;
                 }
-                Some(req) = self.rx.recv() => {
+                Some(req) = next_request(&mut self.rx, &mut self.queued) => {
                     if self.request(req, Some(link), &mut startup).await? {return Ok(());}
                 }
                 change = self.state.microphone.changed() => self.state.advance_hd(change, link, &sink).await,

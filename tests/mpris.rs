@@ -140,6 +140,37 @@ async fn mixed_audio_blocks_autopause_but_stem_can_target_one_player() -> Result
     Ok(())
 }
 
+struct StalledIdentity;
+#[zbus::interface(name = "org.mpris.MediaPlayer2")]
+impl StalledIdentity {
+    #[zbus(property)]
+    fn desktop_entry(&self) -> &str {
+        "com.example.Music"
+    }
+
+    #[zbus(property)]
+    async fn identity(&self) -> String {
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn a_stalled_identity_does_not_block_a_double_press() -> Result<()> {
+    let (mut daemon, player, client, mut calls) = mpris::setup(true).await?;
+    let path = "/org/mpris/MediaPlayer2";
+    let server = player.object_server();
+    server.remove::<mpris::Desktop, _>(path).await?;
+    server.at(path, StalledIdentity).await?;
+    let (sink, stream) = route();
+    plasmapods::audio::skip_routed(&client, &sink, &[stream], plasmapods::Press::Double).await?;
+    assert_eq!(
+        timeout(Duration::from_secs(2), calls.recv()).await?,
+        Some("Next")
+    );
+    daemon.kill().await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn paused_status_alone_cannot_resume_an_active_non_chromium_stream() -> Result<()> {
     let (mut daemon, _player, bus, mut calls) = mpris::setup(true).await?;

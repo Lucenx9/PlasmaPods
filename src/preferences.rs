@@ -1,3 +1,7 @@
+mod hd;
+mod preset;
+pub(crate) use preset::Preset;
+
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,103 +67,6 @@ pub struct DevicePrefs {
     pub hd_dictation: bool,
     #[serde(default, deserialize_with = "saved_microphone_side")]
     pub microphone_side: Option<u8>,
-}
-
-/// Only the listening settings explicitly confirmed by a device are saved.
-#[derive(Clone, Copy, PartialEq, Serialize)]
-pub struct Preset {
-    pub mode: u8,
-    level: Option<u8>,
-    personal: Option<u8>,
-    conversation: Option<u8>,
-}
-
-impl Preset {
-    // Pins and profiles require a valid mode. All other settings are optional.
-    pub(crate) fn saved<'de, D: serde::Deserializer<'de>>(
-        input: D,
-    ) -> Result<Option<Self>, D::Error> {
-        let serde_json::Value::Object(raw) = serde_json::Value::deserialize(input)? else {
-            return Ok(None);
-        };
-        let mut settings = validated_controls(raw);
-        Ok(settings.remove("mode").map(|mode| Self {
-            mode,
-            level: settings.remove("level"),
-            personal: settings.remove("personal"),
-            conversation: settings.remove("conversation"),
-        }))
-    }
-
-    fn entries(self) -> [(&'static str, Option<u8>); 4] {
-        [
-            ("personal", self.personal),
-            ("conversation", self.conversation),
-            ("level", self.level),
-            ("mode", Some(self.mode)),
-        ]
-    }
-
-    pub fn controls(self) -> impl Iterator<Item = (String, u8)> {
-        self.entries()
-            .into_iter()
-            .filter_map(|(key, value)| Some((key.to_owned(), value?)))
-    }
-
-    pub fn covers(self, key: &str) -> bool {
-        self.entries()
-            .iter()
-            .any(|(name, value)| *name == key && value.is_some())
-    }
-
-    pub fn capture(session: &plasmapods::Session) -> Result<Self> {
-        let device = &session.device;
-        let confirmed = |key| {
-            if !device.supports(key) || device.pending_edits.control(key).is_some() {
-                return None;
-            }
-            device.settings.get(key).copied()
-        };
-        session.ensure_mode_idle()?;
-        ensure!(
-            !device.pending_edits.is_unconfirmed("mode"),
-            "Listening mode unavailable"
-        );
-        Ok(Self {
-            mode: confirmed("mode").context("Listening mode unavailable")?,
-            level: confirmed("level"),
-            personal: confirmed("personal"),
-            conversation: confirmed("conversation"),
-        })
-    }
-
-    pub fn filter_optional_controls(self, keep: impl Fn(&str) -> bool) -> Self {
-        Self {
-            mode: self.mode,
-            personal: self.personal.filter(|_| keep("personal")),
-            conversation: self.conversation.filter(|_| keep("conversation")),
-            level: self.level.filter(|_| keep("level")),
-        }
-    }
-
-    pub fn profile_changes(self, device: &plasmapods::Device) -> Vec<(&'static str, u8)> {
-        self.entries()
-            .into_iter()
-            .filter_map(|(key, desired)| {
-                let value = desired?;
-                let reading = device.settings.get(key).copied();
-                let edit = device.pending_edits.control(key);
-                let needed = if key == "mode" {
-                    // A matching mode supersedes an expired choice without a write.
-                    reading? != value || device.pending_edits.is_unconfirmed(key)
-                } else {
-                    // An opposite write can still land after a matching Reading.
-                    reading? != value || edit.is_some_and(|choice| choice != value)
-                };
-                (needed && device.command(key, value).is_some()).then_some((key, value))
-            })
-            .collect()
-    }
 }
 
 impl Default for DevicePrefs {
@@ -253,14 +160,9 @@ fn saved_controls<'de, D: serde::Deserializer<'de>>(
 pub struct Preferences {
     #[serde(skip)]
     load_failed: bool,
+    // Keep each revocation in memory until a successful save includes it.
     #[serde(skip)]
-    pending_hd_opt_outs: BTreeSet<String>,
-    #[serde(skip)]
-    pending_keep_off: BTreeSet<String>,
-    #[serde(skip)]
-    pending_default_off: BTreeSet<String>,
-    #[serde(skip)]
-    pending_dictation_off: BTreeSet<String>,
+    pending_hd_opt_outs: BTreeMap<String, BTreeSet<hd::OptOut>>,
     #[serde(flatten)]
     pub defaults: DevicePrefs,
     #[serde(default, deserialize_with = "saved_number")]
@@ -321,42 +223,6 @@ impl Preferences {
         Ok(prefs)
     }
 
-    // Reloading the file must preserve HD opt-outs whose save failed.
-    fn preserve_hd_opt_outs(&self, next: &mut Self) {
-        let defaults = next.defaults;
-        let pending = self
-            .pending_hd_opt_outs
-            .iter()
-            .chain(&self.pending_keep_off)
-            .chain(&self.pending_default_off)
-            .chain(&self.pending_dictation_off);
-        for id in pending {
-            // The first save for a new pair can fail. Keep the other HD defaults
-            // without copying unrelated settings over a newer file.
-            let hd = self.get(Some(id));
-            next.devices.entry(id.clone()).or_insert(DevicePrefs {
-                remembered_hd: hd.remembered_hd,
-                hd_default: hd.hd_default,
-                hd_keep_on: hd.hd_keep_on,
-                ..defaults
-            });
-        }
-        for (id, device) in &mut next.devices {
-            if self.pending_hd_opt_outs.contains(id) {
-                device.remembered_hd = None;
-            }
-            if self.pending_keep_off.contains(id) {
-                device.hd_keep_on = Some(false);
-            }
-            if self.pending_default_off.contains(id) {
-                device.hd_default = false;
-            }
-            if self.pending_dictation_off.contains(id) {
-                device.hd_dictation = false;
-            }
-        }
-    }
-
     pub fn without_pair(&self, key: &str, demo: bool) -> Result<Self> {
         // The startup fallback for unreadable settings contains no other pairs.
         let mut next = if demo {
@@ -387,7 +253,7 @@ impl Preferences {
         if next.pending_key_removals.len() != count {
             self.preserve_hd_opt_outs(&mut next);
             next.save()?;
-            self.clear_pending_hd_opt_outs();
+            self.pending_hd_opt_outs.clear();
         }
         Ok(())
     }
@@ -472,81 +338,11 @@ impl Preferences {
         Ok(())
     }
 
-    /// Older versions could not distinguish a missing HD mode from an opt-out.
-    pub fn is_new_pair(&self, device: &str) -> bool {
-        if self.load_failed || self.devices.contains_key(device) {
-            return false;
-        }
-        !self.controls.contains_key(device) && !self.profiles.contains_key(device)
-    }
-
-    /// Seed the pair in memory so later edits keep all three defaults.
-    pub fn initialize_hd(&mut self, device: String) -> bool {
-        if !self.is_new_pair(&device) {
-            return false;
-        }
-        self.devices.insert(
-            device,
-            DevicePrefs {
-                remembered_hd: Some(crate::microphone::Mode::Plain),
-                hd_default: true,
-                hd_keep_on: Some(true),
-                ..self.defaults
-            },
-        );
-        true
-    }
-
-    pub fn dictation(&mut self, device: String, value: u8) -> Result<()> {
-        ensure!(value <= 1, "Invalid value");
-        if value == 0 {
-            self.pending_dictation_off.insert(device.clone());
-        }
-        self.devices
-            .entry(device)
-            .or_insert(self.defaults)
-            .hd_dictation = value == 1;
-        Ok(())
-    }
-    pub fn default_input(&mut self, device: String, value: u8) -> Result<()> {
-        ensure!(value <= 1, "Invalid value");
-        if value == 0 {
-            self.pending_default_off.insert(device.clone());
-        }
-        self.devices
-            .entry(device)
-            .or_insert(self.defaults)
-            .hd_default = value == 1;
-        Ok(())
-    }
-    pub fn keep_microphone_on(&mut self, device: String, value: u8) -> Result<()> {
-        ensure!(value <= 1, "Invalid value");
-        if value == 0 {
-            self.pending_keep_off.insert(device.clone());
-        }
-        self.devices
-            .entry(device)
-            .or_insert(self.defaults)
-            .hd_keep_on = Some(value == 1);
-        Ok(())
-    }
     pub fn set_microphone_side(&mut self, device: String, side: u8) {
         self.devices
             .entry(device)
             .or_insert(self.defaults)
             .microphone_side = Some(side);
-    }
-    pub fn remember_hd(&mut self, device: String, mode: Option<crate::microphone::Mode>) {
-        if mode.is_none() {
-            self.pending_hd_opt_outs.insert(device.clone());
-        }
-        self.devices
-            .entry(device)
-            .or_insert(self.defaults)
-            .remembered_hd = mode;
-    }
-    pub fn hd_opt_out_unsaved(&self, device: &str) -> bool {
-        self.pending_hd_opt_outs.contains(device)
     }
     pub fn set_preset(&mut self, device: String, preset: Option<Preset>) {
         self.devices.entry(device).or_insert(self.defaults).preset = preset;
@@ -566,15 +362,8 @@ impl Preferences {
         file.write_all(&serde_json::to_vec(self)?)?;
         file.as_file().sync_all()?;
         file.persist(path)?;
-        self.clear_pending_hd_opt_outs();
-        Ok(())
-    }
-
-    fn clear_pending_hd_opt_outs(&mut self) {
         self.pending_hd_opt_outs.clear();
-        self.pending_keep_off.clear();
-        self.pending_default_off.clear();
-        self.pending_dictation_off.clear();
+        Ok(())
     }
 }
 
@@ -644,132 +433,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn automatic_hd_only_applies_to_pairs_without_saved_settings() -> Result<()> {
-        let mut prefs = Preferences::parse(
-            br#"{"pause":false,"popup":true,"devices":{
-                "legacy":{"pause":false,"popup":true},
-                "off":{"pause":true,"popup":false,"remembered_hd":null},
-                "saved":{"pause":true,"popup":true,"remembered_hd":"stereo","hd_keep_on":false},
-                "bad":{"pause":false,"popup":false,"remembered_hd":"invalid"}
-            },"controls":{"manual":{"level":0}}}"#,
-        )?;
-        prefs.profiles.insert("profile".into(), Default::default());
-        for pair in ["legacy", "off", "saved", "bad", "manual", "profile"] {
-            assert!(!prefs.initialize_hd(pair.into()), "{pair}");
-        }
-        assert!(prefs.initialize_hd("new".into()));
-        prefs.update(Some("new".into()), "popup", 0)?;
-        let saved = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
-        let new = saved.get(Some("new"));
-        assert_eq!(new.remembered_hd, Some(crate::microphone::Mode::Plain));
-        assert!(new.hd_default && !new.hd_dictation && !new.pause && !new.popup);
-        assert_eq!(new.hd_keep_on, Some(true));
-        let old = saved.get(Some("saved"));
-        assert_eq!(old.remembered_hd, Some(crate::microphone::Mode::Stereo));
-        assert!(!old.hd_default);
-        assert_eq!(old.hd_keep_on, Some(false));
-        Ok(())
-    }
-
-    #[test]
-    fn invalid_hd_mode_cannot_enable_automatic_capture() -> Result<()> {
-        use serde_json::json;
-        for mode in [json!({"stereo":null}), json!(1), json!(null)] {
-            let data = json!({"pause":true,"popup":false,"devices":{
-                "buds":{"pause":true,"popup":false,"remembered_hd":mode}
-            }});
-            let prefs = Preferences::parse(&serde_json::to_vec(&data)?)?;
-            assert_eq!(prefs.get(Some("buds")).remembered_hd, None, "{mode}");
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn invalid_hd_choices_do_not_block_other_pairs() -> Result<()> {
-        use crate::microphone::Mode;
-        let mut prefs = Preferences::parse(
-            br#"{"pause":true,"popup":false,"language":2,"devices":{
-                "buds":{"pause":false,"popup":true,"remembered_hd":"unknown"},
-                "other":{"pause":true,"popup":false,"remembered_hd":"plain","hd_default":true}
-            }}"#,
-        )?;
-        let buds = prefs.get(Some("buds"));
-        assert_eq!(buds.remembered_hd, None);
-        assert!(!buds.pause);
-        prefs.remember_hd("buds".into(), Some(Mode::Stereo));
-        let saved = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
-        assert_eq!(saved.language, 2);
-        assert_eq!(saved.get(Some("buds")).remembered_hd, Some(Mode::Stereo));
-        assert_eq!(saved.get(Some("other")).remembered_hd, Some(Mode::Plain));
-        assert!(saved.get(Some("other")).hd_default);
-        Ok(())
-    }
-
-    #[test]
-    fn invalid_hd_permissions_stay_off() -> Result<()> {
-        let prefs = Preferences::parse(
-            br#"{"pause":true,"popup":false,"devices":{
-                "buds":{"pause":true,"popup":false,"hd_default":1,
-                    "hd_dictation":"true","hd_keep_on":"false"}
-            }}"#,
-        )?;
-        let buds = prefs.get(Some("buds"));
-        assert!(!buds.hd_default && !buds.hd_dictation);
-        assert_eq!(buds.hd_keep_on, Some(false));
-        assert_eq!(prefs.get(Some("new")).hd_keep_on, None);
-        Ok(())
-    }
-
-    #[test]
-    fn dictation_is_per_pair_and_requires_a_separate_opt_in() -> Result<()> {
-        let data = br#"{"pause":true,"popup":false,"hd_dictation":true}"#;
-        let mut prefs = Preferences::parse(data)?;
-        prefs.remember_hd("two".into(), Some(crate::microphone::Mode::Stereo));
-        assert!(prefs.dictation("one".into(), 2).is_err());
-        for enabled in [true, false] {
-            prefs.dictation("one".into(), u8::from(enabled))?;
-            prefs = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
-            let current = |pair| serde_json::to_value(prefs.get(Some(pair))).unwrap();
-            assert_eq!(current("one")["hd_dictation"], enabled);
-            assert_eq!(current("two")["hd_dictation"], false);
-            assert_eq!(current("unknown")["hd_dictation"], false);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn default_input_is_per_pair_and_ignores_legacy_defaults() -> Result<()> {
-        let data = br#"{"pause":true,"popup":false,"hd_default":true}"#;
-        let mut prefs = Preferences::parse(data)?;
-        prefs.remember_hd("two".into(), Some(crate::microphone::Mode::Stereo));
-        assert!(prefs.default_input("one".into(), 2).is_err());
-        for enabled in [true, false] {
-            prefs.default_input("one".into(), u8::from(enabled))?;
-            prefs = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
-            let current = |pair| serde_json::to_value(prefs.get(Some(pair))).unwrap();
-            assert_eq!(current("one")["hd_default"], enabled);
-            assert_eq!(current("two")["hd_default"], false);
-            assert_eq!(current("unknown")["hd_default"], false);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn standby_is_per_pair_and_ignores_legacy_defaults() -> Result<()> {
-        let data = br#"{"pause":true,"popup":false,"hd_keep_on":true}"#;
-        let mut prefs = Preferences::parse(data)?;
-        assert!(prefs.keep_microphone_on("one".into(), 2).is_err());
-        for enabled in [true, false] {
-            prefs.keep_microphone_on("one".into(), u8::from(enabled))?;
-            prefs = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
-            let current = |pair| serde_json::to_value(prefs.get(Some(pair))).unwrap();
-            assert_eq!(current("one")["hd_keep_on"], enabled);
-            assert!(current("two").get("hd_keep_on").is_none());
-        }
-        Ok(())
-    }
-
-    #[test]
     fn new_pairs_never_inherit_proximity_sharing_or_automatic_writes() {
         let data = br#"{"pause":true,"popup":false,"proximity":true,"auto_connect":true,
             "export_battery":true,"preset":{"mode":3}}"#;
@@ -778,91 +441,6 @@ mod tests {
         assert!(!other.proximity && !other.auto_connect && !other.export_battery);
         assert!(other.preset.is_none());
         assert!(other.pause && !other.popup);
-    }
-
-    #[test]
-    fn invalid_pinned_values_do_not_hide_saved_choices() {
-        for (level, mode) in [(101, 9), (-1, 256)] {
-            let data = serde_json::json!({
-                "pause": true, "popup": false,
-                "devices": {
-                    "buds": {"pause": true, "popup": false,
-                        "preset": {"mode": 4, "level": level, "personal": 1, "future": true}},
-                    "other": {"pause": true, "popup": false, "preset": {"mode": mode}}
-                },
-                "controls": {"buds": {"level": 0, "personal": 0}, "other": {"mode": 3}}
-            });
-            let prefs = Preferences::parse(&serde_json::to_vec(&data).unwrap()).unwrap();
-            assert_eq!(
-                prefs.controls(Some("buds")),
-                Controls::from([("level".into(), 0)])
-            );
-            assert!(prefs.get(Some("other")).preset.is_none());
-            assert_eq!(prefs.controls(Some("other"))["mode"], 3);
-        }
-    }
-
-    #[test]
-    fn malformed_pin_can_be_replaced_without_losing_other_choices() -> Result<()> {
-        let mut prefs = Preferences::parse(
-            br#"{"pause":true,"popup":false,"language":2,
-                "devices":{
-                    "buds":{"pause":false,"popup":true,"preset":[{"mode":4}]},
-                    "other":{"pause":true,"popup":false,"preset":{"mode":2,"level":0}}
-                },
-                "controls":{"buds":{"level":0}}
-            }"#,
-        )?;
-        assert!(prefs.get(Some("buds")).preset.is_none());
-        assert_eq!(prefs.controls(Some("buds"))["level"], 0);
-        prefs.set_preset("buds".into(), Some(Preset::capture(&listening_session())?));
-        let saved = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
-        assert_eq!(saved.language, 2);
-        assert!(!saved.get(Some("buds")).pause);
-        assert_eq!(saved.get(Some("buds")).preset.unwrap().mode, 3);
-        assert_eq!(saved.get(Some("other")).preset.unwrap().level, Some(0));
-        Ok(())
-    }
-
-    #[test]
-    fn malformed_profile_settings_release_only_their_app() -> Result<()> {
-        let mut prefs = Preferences::parse(
-            br#"{"pause":true,"popup":false,"profiles":{"buds":[
-                {"settings":false,"app":"music"},
-                {"settings":{"mode":4,"level":0},"app":"work"},{},{}
-            ]}}"#,
-        )?;
-        let profiles = prefs.profiles.get_mut("buds").unwrap();
-        assert!(profiles.get(1).is_err());
-        profiles.save(1, &listening_session())?;
-        let saved = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
-        let profiles = &saved.profiles["buds"];
-        assert_eq!(profiles.get(1)?.mode, 3);
-        assert!(profiles.for_app("music").is_none());
-        assert_eq!(profiles.for_app("work").unwrap().level, Some(0));
-        Ok(())
-    }
-
-    #[test]
-    fn invalid_listening_profiles_release_their_apps() {
-        let data = br#"{"pause":true,"popup":false,"profiles":{"buds":[
-            {"settings":{"mode":-1},"app":"music"},
-            {"settings":{"mode":9},"app":"work"},
-            {"settings":null,"app":"game"},
-            {"settings":{"mode":4,"level":0,"personal":3}}
-        ]}}"#;
-        let mut prefs = Preferences::parse(data).unwrap();
-        let profiles = prefs.profiles.get_mut("buds").unwrap();
-        assert!(!profiles.automated());
-        for id in 1..=3 {
-            assert!(profiles.get(id).is_err());
-        }
-        for app in ["music", "work", "game"] {
-            profiles.bind(&format!("4:{app}")).unwrap();
-            let saved = profiles.for_app(app).unwrap();
-            assert_eq!(saved.level, Some(0));
-            assert_eq!(saved.personal, None);
-        }
     }
 
     #[test]
@@ -1033,144 +611,5 @@ mod tests {
             let error = Preferences::default().update(None, key, value).unwrap_err();
             assert_eq!(error.to_string(), "Invalid value");
         }
-    }
-
-    #[test]
-    fn a_preset_keeps_only_confirmed_values() {
-        let mut session = plasmapods::Session::new("ready", false);
-        session.device.model = plasmapods::Model::lookup("A3048");
-        session
-            .device
-            .settings
-            .extend([("mode", 3), ("level", 0), ("personal", 1)]);
-        session.device.mark_sent("personal", 0);
-        let preset = Preset::capture(&session).unwrap();
-        assert_eq!((preset.level, preset.personal), (Some(0), None));
-        let device = &mut session.device;
-        device.settings.clear();
-        device.pending_edits = Default::default();
-        device.settings.insert("mode", 3);
-        assert!(preset.profile_changes(device).is_empty());
-    }
-
-    fn listening_session() -> plasmapods::Session {
-        let mut session = plasmapods::Session::new("ready", false);
-        session.device.model = plasmapods::Model::lookup("A3048");
-        session
-            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
-            .unwrap();
-        session
-    }
-
-    const ON: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x28, 1, 0, 0, 0];
-    const OFF: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x28, 2, 0, 0, 0];
-    const SPEECH: [u8; 10] = [4, 0, 4, 0, 0x4b, 0, 1, 1, 0, 1];
-
-    #[test]
-    fn late_on_after_expiry_cannot_resume_speech_or_enter_a_preset() {
-        let mut session = listening_session();
-        session.sent("conversation", 1);
-        session.sent("conversation", 0);
-        session.expire_edits(session.edit_deadline().unwrap());
-        session.report(&ON).unwrap();
-        assert_eq!(session.device.conversation(&SPEECH, 25), None);
-        assert_eq!(Preset::capture(&session).unwrap().conversation, None);
-        let snapshot = serde_json::to_value(&session).unwrap();
-        assert_eq!(snapshot["device"]["sent"]["conversation"], 0);
-        assert_eq!(
-            snapshot["device"]["pendingEdits"]["conversation"]["state"],
-            "unconfirmed"
-        );
-        session.report(&OFF).unwrap();
-        assert_eq!(Preset::capture(&session).unwrap().conversation, Some(0));
-    }
-
-    #[test]
-    fn earlier_off_blocks_speech_and_capture_until_on_is_confirmed() {
-        let mut session = listening_session();
-        session.sent("conversation", 0);
-        session.sent("conversation", 1);
-        assert_eq!(session.device.conversation(&SPEECH, 25), None);
-        session.report(&OFF).unwrap();
-        assert_eq!(session.device.conversation(&SPEECH, 25), None);
-        assert_eq!(Preset::capture(&session).unwrap().conversation, None);
-        session.report(&ON).unwrap();
-        assert_eq!(session.device.conversation(&SPEECH, 25), Some(25));
-        assert_eq!(Preset::capture(&session).unwrap().conversation, Some(1));
-    }
-
-    #[test]
-    fn only_profile_apply_reverses_pending_zero_after_an_earlier_reading() {
-        let mut session = listening_session();
-        let reading = [4, 0, 4, 0, 9, 0, 0x2e, 49, 0, 0, 0];
-        session.report(&reading).unwrap();
-        let pinned = Preset::capture(&session).unwrap();
-        session.sent("level", 49);
-        session.sent("level", 0);
-        session.report(&reading).unwrap();
-        assert_eq!(Preset::capture(&session).unwrap().level, None);
-        for level in [49, 80] {
-            let preset = Preset {
-                level: Some(level),
-                ..pinned
-            };
-            assert_eq!(preset.profile_changes(&session.device), [("level", level)]);
-        }
-        session
-            .report(&[4, 0, 4, 0, 9, 0, 0x2e, 0, 0, 0, 0])
-            .unwrap();
-        assert_eq!(Preset::capture(&session).unwrap().level, Some(0));
-    }
-
-    #[test]
-    fn preset_reverses_an_opposite_pending_command_only_on_apply() {
-        let mut session = listening_session();
-        session
-            .device
-            .settings
-            .extend([("level", 49), ("personal", 1)]);
-        let preset = Preset::capture(&session).unwrap();
-        let device = &mut session.device;
-        assert!(preset.profile_changes(device).is_empty());
-        device.mark_sent("level", 0);
-        device.mark_sent("personal", 0);
-        for level in [49, 80] {
-            let preset = Preset {
-                level: Some(level),
-                ..preset
-            };
-            assert_eq!(
-                preset.profile_changes(device),
-                [("personal", 1), ("level", level)]
-            );
-        }
-    }
-
-    #[test]
-    fn unconfirmed_mode_cannot_be_captured_from_stale_reading() {
-        let mut session = listening_session();
-        session.sent("mode", 2);
-        assert_eq!(
-            Preset::capture(&session).err().unwrap().to_string(),
-            "Listening mode change in progress"
-        );
-        session.expire_edits(session.edit_deadline().unwrap());
-        assert_eq!(
-            Preset::capture(&session).err().unwrap().to_string(),
-            "Listening mode unavailable"
-        );
-        session
-            .report(&[4, 0, 4, 0, 9, 0, 0x0d, 2, 0, 0, 0])
-            .unwrap();
-        assert_eq!(Preset::capture(&session).unwrap().mode, 2);
-
-        session.sent("mode", 3);
-        session.expire_edits(session.edit_deadline().unwrap());
-        assert_eq!(
-            Preset::capture(&session).err().unwrap().to_string(),
-            "Listening mode unavailable"
-        );
-        session.keep_mode();
-        assert_eq!(Preset::capture(&session).unwrap().mode, 2);
     }
 }
