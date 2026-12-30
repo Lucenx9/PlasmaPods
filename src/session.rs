@@ -114,7 +114,7 @@ pub async fn run(
             ..State::default()
         },
         tx,
-        rx,
+        rx: rx.into(),
         bus,
         last_notice: None,
         preferred: None,
@@ -176,7 +176,7 @@ struct Startup {
 struct App<'a> {
     state: State,
     tx: watch::Sender<Published>,
-    rx: mpsc::Receiver<Request>,
+    rx: commands::Requests,
     bus: &'a zbus::Connection,
     history: crate::history::History,
     playback: audio::Playback,

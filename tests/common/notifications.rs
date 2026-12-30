@@ -25,7 +25,7 @@ async fn control_retries_keep_alerts_preset_and_app_profile_until_disconnect() -
         Some("music")
     );
     let (tx, rx) = mpsc::channel(1);
-    app.rx = rx;
+    app.rx = rx.into();
     let (refresh, reply) = request("refresh", 1);
     tx.send(refresh).await?;
     app.retry_bluez_read(

@@ -72,7 +72,7 @@ async fn reconnect_during_bluez_retry_rearms_the_pair() -> Result<()> {
     claim(&mut app.restore, "demo-1");
     app.pair_restore().trigger.change(Some("music".into()));
     let (tx, rx) = tokio::sync::mpsc::channel(1);
-    app.rx = rx;
+    app.rx = rx.into();
     let mut state = app.tx.subscribe();
     let during_retry = async {
         state.changed().await?;
