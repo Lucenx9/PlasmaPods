@@ -178,18 +178,25 @@ impl App<'_> {
         retry: &mut LinkRetry,
     ) -> Result<()> {
         tokio::pin!(catalog_changed);
+        self.publish()?;
         loop {
-            self.publish()?;
             let deadline = retry.deadline();
             tokio::select! {
                 _ = &mut catalog_changed => return Ok(()),
                 _ = retry.device_ready() => {},
                 _ = super::wait_until(deadline) => retry.clear_backoff(),
-                _ = self.nearby.changed() => continue,
+                _ = self.nearby.changed() => {
+                    self.publish()?;
+                    continue;
+                }
                 req = super::next_request(&mut self.rx, &mut self.queued) => {
-                    let retry_requested = self.idle(req.context("Bus closed")?).await?;
-                    if retry_requested {
+                    let req = req.context("Bus closed")?;
+                    let global = req.global_preference();
+                    if self.idle(req).await? {
                         retry.clear_backoff();
+                    } else if global {
+                        // idle already published the edit. Keep the existing catalog subscription.
+                        continue;
                     }
                 }
             }

@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Battery history shows time left in hours and minutes below the chart and asks before deleting saved readings for a pair ([#524](https://github.com/Lucenx9/PlasmaPods/pull/524)).
 - Set up or turn off the HD microphone directly in **Audio and playback**. Its status now appears beside the control, separate from the microphone side menu ([#516](https://github.com/Lucenx9/PlasmaPods/pull/516)).
 - A smaller battery summary in AirPods Settings brings **Language** and **Disconnect AirPods** into view at the default text size ([#519](https://github.com/Lucenx9/PlasmaPods/pull/519)).
+- Changing widget preferences in quick succession is faster when AirPods are disconnected or their controls are unavailable, especially on systems with many Bluetooth devices ([#553](https://github.com/Lucenx9/PlasmaPods/pull/553)).
 - When disconnected, click a pair’s name to connect and use its three-dot menu to disable proximity or forget the pair ([#498](https://github.com/Lucenx9/PlasmaPods/pull/498)).
 - First HD setup suggests keeping the microphone on for 60 seconds between recordings and while playback continues. Default input and Superwhisper dictation are under **Advanced options** ([#482](https://github.com/Lucenx9/PlasmaPods/pull/482)).
 - The HD microphone now has one **Enable HD microphone** button. PlasmaPods tries to keep stereo when possible and respects previously saved headset switching preferences ([#454](https://github.com/Lucenx9/PlasmaPods/pull/454)).
@@ -44,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Stem presses no longer wait for slow media players when your AirPods have no active audio streams or only remote ones ([#539](https://github.com/Lucenx9/PlasmaPods/pull/539)).
 - While Bluetooth connects, you can change the language, toggle the panel battery percentage or dismiss setup unless another device command is waiting ([#555](https://github.com/Lucenx9/PlasmaPods/pull/555)).
 - Switches, checkboxes and sliders use the Plasma button accent. Switch knobs stay the same size in both positions, and slider handles stand out on light and dark themes ([#534](https://github.com/Lucenx9/PlasmaPods/pull/534)).
 - Reduce gaps in HD microphone recordings when the service falls behind and play the first words sooner when an app reopens the input from standby ([#532](https://github.com/Lucenx9/PlasmaPods/pull/532)).
