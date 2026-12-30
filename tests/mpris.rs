@@ -112,6 +112,22 @@ async fn kde_connect_player_is_never_controlled_even_under_another_alias() -> Re
 }
 
 #[tokio::test]
+async fn auto_pause_needs_no_player_discovery_for_a_remote_stream() -> Result<()> {
+    let (mut daemon, _player, client, _calls) = mpris::setup(true).await?;
+    client.clone().close().await?;
+    let (sink, local) = route();
+    let remote = json!({"index":8,"sink":42,"corked":false,"properties":{
+        "application.id":"org.kde.kdeconnect","application.process.id":std::process::id().to_string()
+    }});
+    let inputs = [remote, local];
+    assert!(pause_routed(&client, &sink, &inputs[..1]).await?.is_none());
+    assert!(pause_routed(&client, &sink, &inputs).await?.is_none());
+    assert!(pause_routed(&client, &sink, &inputs[1..]).await.is_err());
+    daemon.kill().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn mixed_audio_blocks_autopause_but_stem_can_target_one_player() -> Result<()> {
     let (mut daemon, _player, client, mut calls) = mpris::setup(true).await?;
     let (sink, stream) = route();
