@@ -213,22 +213,31 @@ jobs:
         with:
           name: plasmapods-release
           path: target/dist
-      - name: Verify the release and install repository tools
+      - name: Verify the release and run the Arch smoke test while installing repository tools
         env:
           MACHINE: ${{ matrix.machine }}
         run: |
           test "$(uname -m)" = "$MACHINE"
           (cd target/dist && sha256sum --strict --check SHA256SUMS)
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends apt-utils createrepo-c gnupg2 rpm makepkg pacman-package-manager libarchive-tools zstd
-      # Reuse the same verified Arch Linux ARM image for the CLI and Pacman.
-      - name: Import the signed Arch Linux ARM root filesystem
-        if: matrix.machine == 'aarch64'
-        run: |
-          ./scripts/archlinux-arm-image
-          echo 'ARCHLINUX_ARM_IMAGE=archlinuxarm:verified' >> "$GITHUB_ENV"
-      - name: Run the packaged service and CLI on Arch
-        run: ./scripts/distro-check arch "target/dist/plasmapods-linux-$(uname -m).tar.gz"
+          # Only the signed repository tests need these host tools.
+          (
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends apt-utils createrepo-c gnupg2 rpm makepkg pacman-package-manager libarchive-tools zstd
+          ) &
+          tools=$!
+          (
+            if [[ "$MACHINE" == aarch64 ]]; then
+              ./scripts/archlinux-arm-image
+              export ARCHLINUX_ARM_IMAGE=archlinuxarm:verified
+              echo "ARCHLINUX_ARM_IMAGE=$ARCHLINUX_ARM_IMAGE" >> "$GITHUB_ENV"
+            fi
+            ./scripts/distro-check arch "target/dist/plasmapods-linux-$MACHINE.tar.gz"
+          ) &
+          arch=$!
+          status=0
+          wait "$tools" || status=1
+          wait "$arch" || status=1
+          exit "$status"
       - name: Test signed APT, DNF and Pacman upgrades and withdrawal with disposable keys
         run: bash tests/repositories.sh
 

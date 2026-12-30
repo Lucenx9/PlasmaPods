@@ -68,13 +68,9 @@ Item {
                 probeAfterFailure(code === 78 && !partial ? 1 : code || 1)
                 return
             }
-            // Avoid a second Wait while one is in flight. Otherwise wake the idle bridge now.
             running = "connecting"
             timeout.restart()
-            if (api.retry.running) {
-                api.retry.stop()
-                api.watch()
-            }
+            api.retryNow()
         }
     }
 

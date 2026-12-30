@@ -78,25 +78,26 @@ TestCase {
 
     function cleanup() { calls = [] }
 
-    function firstForgetAction() {
-        const menu = openMenu(0)
-        return {button: menu.itemAt(1), dialog: findChild(row(0), "confirmForget")}
-    }
-
     function test_forget_long_pair_name() {
         failOnWarning(/Binding loop detected|Detected recursive rearrange/)
         const name = "AirPods Pro ".repeat(8).trim()
         bridge.state = {status:"multiple", pairs:[{id:"one", name}, {id:"two", name}]}
-        const {button, dialog} = firstForgetAction()
+        const button = openMenu(0).itemAt(1)
         const nameLabel = findChild(row(0), "pairName")
         nameLabel.font.pixelSize = 32
-        dialog.font.pixelSize = 32
         waitForRendering(panel, 100)
         compare(button.Accessible.name, bridge.translate("Forget pair…") + " · " + name + " (1)")
         verify(nameLabel.truncated)
         compare(nameLabel.elide, Text.ElideMiddle)
         verify(nameLabel.text.endsWith(" (1)"))
         mouseClick(button)
+        const dialog = findChild(row(0), "confirmForget")
+        tryCompare(dialog, "opened", true)
+        keyClick(Qt.Key_Escape)
+        tryCompare(dialog, "visible", false)
+        compare(calls, [])
+        dialog.font.pixelSize = 32
+        openMenu(0).itemAt(1).Accessible.pressAction()
         tryCompare(dialog, "opened", true)
         try {
             waitForRendering(panel, 100)
@@ -124,10 +125,11 @@ TestCase {
         const second = {id:"two", name:"Buds"}
         bridge.state = {status:"multiple", language:1, pairs:[first, second]}
         waitForRendering(panel, 100)
-        const {button, dialog} = firstForgetAction()
+        const button = openMenu(0).itemAt(1)
         verify(button.visible)
         compare(button.Accessible.name, "Forget pair… · Buds (1)")
         button.Accessible.pressAction()
+        const dialog = findChild(row(0), "confirmForget")
         tryCompare(dialog, "opened", true)
         bridge.state = {status:"multiple", language:1, pairs:[second, first]}
         tryCompare(dialog, "visible", false)
