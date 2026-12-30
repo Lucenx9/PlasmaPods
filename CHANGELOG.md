@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When PlasmaPods cannot save an HD standby opt-out for a new pair, forgetting another pair no longer discards it or offers HD standby again after the service restarts ([#500](https://github.com/Lucenx9/PlasmaPods/pull/500)).
 - Turning off **Connection Notification** now closes the connection card and cancels any pending desktop notification for that pair ([#497](https://github.com/Lucenx9/PlasmaPods/pull/497)).
 - Clicking or tapping the newest battery reading now keeps it selected when another reading arrives. Select it again to follow new readings ([#496](https://github.com/Lucenx9/PlasmaPods/pull/496)).
+- Stem presses and Auto Pause can respond even when a media player is slow to report its display name ([#559](https://github.com/Lucenx9/PlasmaPods/pull/559)).
 - Auto Pause keeps working when several unrelated media players fail to respond ([#493](https://github.com/Lucenx9/PlasmaPods/pull/493)).
 - Long settings titles now wrap beside the microphone and Back buttons in narrow panels ([#491](https://github.com/Lucenx9/PlasmaPods/pull/491)).
 - The HD microphone fades the last voice before a gap even when the audio runs out exactly between two reads, and after a quick mute and unmute, instead of cutting it off with a possible click ([#492](https://github.com/Lucenx9/PlasmaPods/pull/492)).
