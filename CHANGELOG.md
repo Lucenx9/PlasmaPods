@@ -109,6 +109,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When Bluetooth drops up to 60 ms of HD microphone audio, PlasmaPods usually fills the gap with the last sound, so the voice no longer speeds up around it ([#444](https://github.com/Lucenx9/PlasmaPods/pull/444)).
 - Keyboard focus on the AirPods selector is now visible even with themes that leave flat controls unchanged ([#479](https://github.com/Lucenx9/PlasmaPods/pull/479)).
 
+### Security
+
+- Updated the D-Bus library to prevent malformed local messages from disconnecting the service or exhausting its memory ([#548](https://github.com/Lucenx9/PlasmaPods/pull/548)).
+
 ## [0.1.0-beta.8] - 2026-12-25
 
 ### Added
