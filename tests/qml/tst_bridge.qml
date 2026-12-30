@@ -17,7 +17,6 @@ TestCase {
         function call(method, args, callback) {
             test.calls++
             test.deliver = callback
-            return null
         }
     }
 
@@ -101,6 +100,8 @@ TestCase {
         tryVerify(() => owner.waits.length === 2)
         owner.serviceWatcher.watchedService = "org.freedesktop.DBus"
         owner.serviceWatcher.watchedService = ""
+        owner.serviceWatcher.watchedService = "org.freedesktop.DBus"
+        compare(owner.waits.length, 2)
         const old = owner.payload
         owner.payload = '{"status":"ready","revision":1}'
         owner.respond({value: old})
@@ -108,6 +109,27 @@ TestCase {
         tryVerify(() => owner.waits.length >= 4)
         compare(owner.waits[2], "")
         compare(owner.state.revision, 1)
+    }
+
+    function test_service_returns_during_retry() {
+        const owner = createTemporaryObject(language, test).api
+        tryVerify(() => owner.waits.length === 2)
+        const initial = owner.payload
+        owner.respond({isError: true})
+        owner.serviceWatcher.watchedService = ""
+        verify(owner.retry.running)
+
+        owner.payload = "" // Hold the new Wait until the service responds.
+        owner.serviceWatcher.watchedService = "org.freedesktop.DBus"
+        compare(owner.waits, ["", initial, ""])
+        verify(!owner.retry.running)
+
+        owner.respond({isError: true})
+        verify(owner.retry.running)
+        owner.retry.interval = 10
+        tryVerify(() => owner.waits.length === 4)
+        owner.respond({value: readyReply})
+        verify(owner.ready)
     }
 
     function test_recover() {

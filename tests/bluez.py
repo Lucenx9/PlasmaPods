@@ -12,6 +12,9 @@ import dbus.service
 from dbus.mainloop.glib import DBusGMainLoop
 from gi.repository import GLib
 
+if not __debug__:
+    raise SystemExit("Run these tests with Python assertions enabled")
+
 if __name__ == "__main__":
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     with tempfile.TemporaryDirectory() as data:

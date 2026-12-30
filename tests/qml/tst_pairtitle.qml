@@ -103,7 +103,8 @@ TestCase {
     }
 
     function checkFocus(picker) {
-        findChild(panel, "preferences").forceActiveFocus(Qt.TabFocusReason)
+        // A focused button can open its tooltip over the next title image.
+        panel.forceActiveFocus()
         waitForRendering(panel, 250)
         const before = grabImage(panel)
         picker.forceActiveFocus(Qt.TabFocusReason)
@@ -111,7 +112,7 @@ TestCase {
         waitForRendering(panel, 250)
         const changed = changedPixels(before, grabImage(panel), picker)
         verify(changed > picker.width, "The focus frame must stay visible, changed pixels " + changed)
-        findChild(panel, "preferences").forceActiveFocus(Qt.TabFocusReason)
+        panel.forceActiveFocus()
         waitForRendering(panel, 250)
         verify(!picker.visualFocus)
         return before

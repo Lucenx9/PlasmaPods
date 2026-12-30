@@ -228,8 +228,10 @@ mod tests {
             ..Observation::new(&WORN, true)
         };
         assert!(recovery.observe(PAIR, report));
+        recovery.lost(Address([2; 6]));
+        assert_eq!(recovery.due(), Some(Duration::from_secs(8)));
         recovery.lost(WORN.source.0);
-        assert_eq!(recovery.take(Duration::from_secs(8)), None);
+        assert_eq!(recovery.due(), None);
         assert!(!recovery.observe(PAIR, report));
         tokio::time::advance(Duration::from_secs(7)).await;
         assert_eq!(recovery.take(Duration::from_secs(9)), Some(PAIR));

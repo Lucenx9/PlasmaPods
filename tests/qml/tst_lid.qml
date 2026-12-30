@@ -10,9 +10,20 @@ TestCase {
     visible: true
 
     Pods.Bridge { id: bridge }
+    Pods.Bridge {
+        id: events
+        property var calls: []
+        function watch() {}
+        function call(method, args) { calls.push([method, args]) }
+    }
     Pods.LidPopup { id: popup; api: bridge }
     SignalSpy { id: announcements; target: popup; signalName: "announced" }
     Pods.NearbyReadings { id: offline; api: bridge; width: parent.width }
+
+    function initTestCase() {
+        tryCompare(bridge, "ready", true)
+        verify(bridge.state.demo === true, "This test requires the demo service")
+    }
 
     function cleanup() {
         popup.dismiss()
@@ -20,7 +31,6 @@ TestCase {
     }
 
     function test_connection() {
-        tryCompare(bridge, "ready", true)
         verify(!popup.visible)
         bridge.send("disconnect", 1)
         tryCompare(bridge, "ready", false)
@@ -61,12 +71,10 @@ TestCase {
     }
 
     function test_connection_events(data) {
-        tryCompare(bridge, "ready", true)
-        const original = bridge.state
         const pairs = [{id: "one", name: "One"}, {id: "two", name: "Two"}]
         let model
         function report(connectedAt, levels, current = "one", session = 1, revision = 1) {
-            bridge.state = {
+            events.state = {
                 status: connectedAt === null ? "offline" : data.status ?? "ready",
                 current, pairs, popup: data.popup, sessionRevision: session, revision,
                 connectedAt: data.field === false ? undefined : connectedAt,
@@ -74,14 +82,15 @@ TestCase {
             }
         }
         try {
-            bridge.state = {}
+            events.calls = []
+            events.state = {}
+            popup.api = events
             if (!data.first) report(null, [null, null, null])
             const at = Date.now() - (data.age ?? 0)
-            const calls = bridge.pending.size
             report(at, [null, null, null])
             compare(popup.visible, !!data.shown)
             // The answer stops the service from sending its own notification.
-            compare(bridge.pending.size, calls + (data.shown ? 1 : 0))
+            compare(events.calls, data.shown ? [["SetFor", ["one", "connectionShown", String(at)]]] : [])
             if (!data.shown) return
             // Nothing tells Max from earbuds yet.
             verify(!popup.shapeKnown)
@@ -105,12 +114,12 @@ TestCase {
                 verify(!popup.visible)
             }
         } finally {
-            bridge.state = original
+            events.state = {}
+            popup.api = bridge
         }
     }
 
     function test_opened_case_becomes_connected() {
-        tryCompare(bridge, "ready", true)
         const original = bridge.state
         function report(openedAt, connectedAt) {
             bridge.state = {
@@ -138,7 +147,6 @@ TestCase {
     }
 
     function test_long_pair_names(data) {
-        tryCompare(bridge, "ready", true)
         const original = bridge.state
         const name = "AirPods Pro ".repeat(8).trim()
         const pairs = [{id: "one", name}, {id: "two", name}]
@@ -167,7 +175,6 @@ TestCase {
     }
 
     function test_ignore_cached_and_stale_events() {
-        tryCompare(bridge, "ready", true)
         const original = bridge.state
         const seen = Date.now()
         function report(opened, language) {
@@ -227,7 +234,6 @@ TestCase {
     }
 
     function test_connection_announcement() {
-        tryCompare(bridge, "ready", true)
         const original = bridge.state
         const pairs = [{id: "one", name: "Work Buds"}, {id: "two", name: "Home Buds"}]
         function report(updates) {

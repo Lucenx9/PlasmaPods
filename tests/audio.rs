@@ -378,16 +378,15 @@ async fn retried_unchanged_read() -> Result<()> {
     let mut sink = monitor("00:11:22:33:44:55".parse()?);
     timeout(Duration::from_secs(3), sink.wait_for(Output::stereo)).await??;
     assert!(fs::exists("failed-default")?);
-    assert_eq!(
-        sink.borrow().sink.as_ref().unwrap().default_output,
-        Some(false)
-    );
+    let before = sink.borrow().sink.clone().unwrap();
+    assert_eq!(before.default_output, Some(false));
     // A mixer can undo a widget command before the retry reads the output.
     fs::write("fail-read", "")?;
     fs::write("event", "")?;
     timeout(Duration::from_secs(3), sink.changed()).await??;
     assert!(fs::exists("failed")?);
     assert_eq!(sink.borrow().stereo_losses, 0);
+    assert_eq!(sink.borrow().sink.as_ref(), Some(&before));
     Ok(())
 }
 
@@ -402,8 +401,9 @@ async fn partial_stereo_read() -> Result<()> {
     fs::write("default", "alsa_output.builtin\n")?;
     let mut sink = monitor("00:11:22:33:44:55".parse()?);
     timeout(Duration::from_secs(3), sink.wait_for(Output::stereo)).await??;
-    fs::write("volume", "32768\n")?;
-    fs::write("fail-default-twice", "")?;
+    // Both partial reads see stereo, but the volume changes before the retry.
+    fs::write("volume", "16384\n")?;
+    fs::write("fail-default-twice", "32768\n")?;
     fs::write("event", "")?;
     timeout(Duration::from_secs(3), sink.changed()).await??;
     assert!(fs::exists("failed")?);

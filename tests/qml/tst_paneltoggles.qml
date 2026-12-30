@@ -309,7 +309,12 @@ TestCase {
     }
 
     function test_hold_across_restart_data() {
-        return [{tag: "mouse", mouse: true}, {tag: "keyboard"}]
+        return [
+            {tag: "mouse", mouse: true, pause: true},
+            {tag: "keyboard", pause: true},
+            {tag: "mouse and changed value", mouse: true, pause: false},
+            {tag: "keyboard and changed value", pause: false}
+        ]
     }
 
     function test_hold_across_restart(data) {
@@ -319,7 +324,7 @@ TestCase {
         if (data.mouse) mousePress(button)
         else keyPress(Qt.Key_Space)
         verify(button.pressed)
-        report({revision: 1, pause: false})
+        report({revision: 1, pause: data.pause})
         if (data.mouse) mouseRelease(button)
         else keyRelease(Qt.Key_Space)
         compare(commands, [])

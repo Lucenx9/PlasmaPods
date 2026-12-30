@@ -38,12 +38,17 @@ TestCase {
     }
 
     function test_indicators_data() {
-        return [{tag: "ring", view: ring}, {tag: "compact", view: compact}, {tag: "nearby", view: nearby}]
+        const rows = []
+        for (const [name, view] of [["ring", ring], ["compact", compact], ["nearby", nearby]])
+            for (const [slot, part] of ["left", "right", "case"].entries())
+                rows.push({tag: name + " " + part, view, slot})
+        return rows
     }
 
     function test_indicators(data) {
         failOnWarning(/TypeError/)
-        const label = findChild(data.view, data.view === nearby ? "bleLevel2" : "reading")
+        if (data.view !== nearby) data.view.slot = data.slot
+        const label = findChild(data.view, data.view === nearby ? "bleLevel" + data.slot : "reading")
         const bolt = data.view === nearby
             ? label.parent.children.find(item => item.Accessible.name === bridge.translate("Charging"))
             : findChild(data.view, "chargingBolt")
@@ -58,19 +63,22 @@ TestCase {
                 compare(status.visible ? status.text : "", optimized ? bridge.translate("Optimized") : "")
         }
 
-        check({levels: [null, null, 0], charging: [false, false, true]}, "0%", true)
-        check({levels: [null, null, 80], charging: [], optimized: [false, false, true]}, "80%", false, true)
-        check({levels: [0, 80, null], charging: [true, false, true], optimized: [false, true, true]}, "—", false)
+        const slots = (value, other) => [0, 1, 2].map(i => i === data.slot ? value : other)
+        check({levels: slots(0, null), charging: slots(true, false)}, "0%", true)
+        check({levels: slots(80, null), charging: [], optimized: slots(true, false)}, "80%", false, true)
+        check({levels: slots(null, 80), charging: slots(true, false), optimized: [true, true, true]}, "—", false)
         if (data.view !== nearby)
             compare(status.visible, data.view === ring, "Only the ring keeps space for the other AirPod's status")
-        check({levels: [0, 80], charging: [true, false, true]}, "—", false)
-        check({levels: [0, 80, 60]}, "60%", false)
+        check({levels: [0, 80].slice(0, data.slot), charging: slots(true, false)}, "—", false)
+        check({levels: slots(60, 80)}, "60%", false)
         check({}, "—", false)
     }
 
     function test_missing_level_does_not_reserve_an_optimized_row() {
         bridge.state = {device: {levels: [0, 80, null], charging: [], optimized: [false, false, true]}}
-        for (const view of [ring, compact])
+        for (const view of [ring, compact]) {
+            view.slot = 2
             verify(!findChild(view, "optimizedStatus").visible)
+        }
     }
 }

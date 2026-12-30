@@ -8,12 +8,15 @@ import sys
 import tempfile
 import time
 
+if not __debug__:
+    raise SystemExit("Run these tests with Python assertions enabled")
+
 KEY = "bluetooth.autoswitch-to-headset-profile"
 GUARD = Path(__file__).resolve().parents[1] / "src/microphone/autoswitch.sh"
 
 
-def setting(*args):
-    return sp.check_output(["wpctl", "settings", KEY, *args], text=True, stderr=sp.DEVNULL).strip()
+def setting():
+    return sp.check_output(["wpctl", "settings", KEY], text=True, stderr=sp.DEVNULL).strip()
 
 
 def expect(value):
@@ -269,9 +272,11 @@ def isolated():
     with sp.Popen(["pipewire"], stderr=sp.DEVNULL) as pw:
         try:
             for _ in range(50):
-                if Path(os.environ["PIPEWIRE_RUNTIME_DIR"], "pipewire-0").is_socket():
+                if Path(os.environ["PIPEWIRE_REMOTE"]).is_socket():
                     break
                 time.sleep(0.05)
+            else:
+                raise TimeoutError("Private PipeWire socket did not appear")
             with sp.Popen(["wireplumber", "-p", "policy"], stderr=sp.DEVNULL) as manager:
                 try:
                     exercise()
@@ -315,9 +320,11 @@ cat "$HOME/sources.json"
         pactl.chmod(0o700)
         # The private manager checks restoration, not the upstream fix.
         stub_manager(tmp, "0.5.22", shutil.which("wireplumber"))
+        # A relative remote can fall back to the system server if our server exits.
         env = dict(POLICY_TEST=test_bin, PLASMAPODS_POLICY_LAB=tmp, HOME=tmp,
                    XDG_RUNTIME_DIR=tmp, XDG_CONFIG_HOME=tmp, XDG_STATE_HOME=tmp,
-                   PIPEWIRE_RUNTIME_DIR=tmp, PIPEWIRE_REMOTE="pipewire-0", LC_ALL="C", PIPEWIRE_DEBUG="0",
+                   PIPEWIRE_RUNTIME_DIR=tmp, PIPEWIRE_REMOTE=str(Path(tmp, "pipewire-0").absolute()),
+                   LC_ALL="C", PIPEWIRE_DEBUG="0",
                    PATH=tmp + os.pathsep + os.environ["PATH"])
         if "--mic" in sys.argv:
             env["PLASMAPODS_MIC_LAB"] = tmp
