@@ -1,7 +1,7 @@
 use super::*;
 use crate::session::{
     Pair, isolated_bluez,
-    lifecycle::{app, claim, private_bus_address},
+    lifecycle::{app, claim, private_bus, private_bus_address, request},
 };
 
 pub const PATH: &str = "/org/bluez/hci0/dev_01_01_01_01_01_01";
@@ -183,6 +183,41 @@ async fn only_a_timeout_on_the_current_link_allows_recovery() -> Result<()> {
         }
         assert_eq!(retry.timed_out, expected, "{reason}, reconnect={reconnect}");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn global_preferences_keep_the_catalog_wait_and_retry_deadline() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    tokio::time::pause();
+    let mut app = app(&bus);
+    let (tx, rx) = tokio::sync::mpsc::channel(1);
+    app.rx = rx;
+    let mut retry = LinkRetry::default();
+    for (status, value) in [("offline", 1), ("unavailable", 0)] {
+        app.reset(status);
+        if status == "unavailable" {
+            retry.failed(false);
+            tokio::time::advance(Duration::from_millis(100)).await;
+        }
+        let deadline = retry.deadline;
+        let catalog = tokio::sync::Notify::new();
+        let mut wait = Box::pin(app.wait_for_change(catalog.notified(), &mut retry));
+        for key in ["language", "indicator", "setup"] {
+            let (req, mut reply) = request(key, value);
+            tx.try_send(req)?;
+            assert!(wait.as_mut().now_or_never().is_none(), "{status}: {key}");
+            reply.try_recv()??;
+        }
+        catalog.notify_one();
+        timeout(WAIT, wait).await??;
+        assert_eq!(retry.deadline, deadline);
+    }
+    let (refresh, mut reply) = request("refresh", 1);
+    tx.try_send(refresh)?;
+    timeout(WAIT, app.wait_for_change(pending(), &mut retry)).await??;
+    reply.try_recv()??;
+    assert!(retry.deadline.is_none());
     Ok(())
 }
 
