@@ -39,7 +39,9 @@ TestCase {
         for (let i = 0; i < pairs.length; i++) {
             const pair = row(i)
             verify(!!pair && pair.visible, "Show each pair before opening any menu")
-            verify(!findChild(pair, "forgetPair").visible)
+            verify(!findChild(pair, "forgetPair"))
+            verify(!findChild(pair, "confirmForget"))
+            verify(!findChild(pair, "retryKeys"))
             const connect = findChild(pair, "connectPair")
             verify(connect.visible && connect.enabled)
             compare(connect.Accessible.name, "Connetti · " + bridge.pairName(i))
@@ -94,6 +96,32 @@ TestCase {
         verify(waitForPolish(panel.Window.window))
         verify(!retry.visible)
         compare(row().height, row(1).height)
+    }
+    function test_removal_update() {
+        const original = {status:"multiple", pairs:[{id:"one",name:"Buds"}]}
+        bridge.state = original
+        const more = findChild(row(), "pairOptions")
+        more.forceActiveFocus(Qt.TabFocusReason)
+        more.Accessible.pressAction()
+        const menu = findChild(more, "pairMenu")
+        tryCompare(menu, "opened", true)
+        verify(!findChild(row(), "forgetStatus"))
+        bridge.state = Object.assign({}, original, {keyRemovals:{one:"pending"}})
+        const forget = menu.itemAt(1)
+        verify(forget.visible && !forget.enabled)
+        forget.Accessible.pressAction()
+        verify(!findChild(row(), "confirmForget").visible)
+        verify(findChild(row(), "forgetStatus").visible)
+        keyClick(Qt.Key_Escape)
+        tryCompare(menu, "visible", false)
+        tryVerify(() => more.visualFocus)
+
+        bridge.state = Object.assign({}, original, {keyRemovals:{one:"failed"}})
+        keyClick(Qt.Key_Tab)
+        const retry = findChild(row(), "retryKeys")
+        verify(retry.activeFocus && retry.visualFocus)
+        keyClick(Qt.Key_Space)
+        compare(commands, [["Set", ["retryKeys", "one"]]])
     }
     function test_idle_focus() {
         report(["one","two"])
@@ -171,13 +199,13 @@ TestCase {
         bridge.state = {status:"multiple", pairs, revision:42}
         const more = findChild(row(1), "pairOptions")
         const menu = findChild(more, "pairMenu")
-        const dialog = findChild(row(1), "confirmForget")
         const connect = findChild(row(1), "connectPair")
         const rest = String(connect.background.color)
         more.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Space)
         tryCompare(menu, "opened", true)
         verify(!menu.itemAt(0).visible)
+        verify(!findChild(row(1), "confirmForget"))
         verify(String(connect.background.color) !== rest, "Keep the menu’s pair highlighted")
         if (data.reorder || data.restart) {
             menu.exit = fade
@@ -190,6 +218,8 @@ TestCase {
         } else if (data.forget) {
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
+            const dialog = findChild(row(1), "confirmForget")
+            verify(!findChild(row(), "confirmForget"))
             tryCompare(dialog, "opened", true)
             compare(findChild(dialog, "forgetName").text, "Buds (2)")
             verify(findChild(dialog, "cancelForget").activeFocus)
@@ -198,7 +228,7 @@ TestCase {
             tryCompare(dialog, "visible", false)
         } else keyClick(Qt.Key_Escape)
         tryCompare(menu, "visible", false)
-        verify(!dialog.visible)
+        verify(!findChild(row(1), "confirmForget")?.visible)
         if (!data.restart && !data.reorder) tryVerify(() => more.visualFocus)
         compare(commands, data.forget ? [["Set", ["forgetPair", "two"]]] : [])
     }
