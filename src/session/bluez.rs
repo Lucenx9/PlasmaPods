@@ -71,7 +71,8 @@ impl App<'_> {
         eprintln!("BlueZ unavailable: {error}");
         self.reset("radio");
         self.publish()?;
-        if let Ok(req) = timeout(Duration::from_secs(5), self.rx.recv()).await {
+        let next = super::next_request(&mut self.rx, &mut self.queued);
+        if let Ok(req) = timeout(Duration::from_secs(5), next).await {
             self.idle(req.context("Bus closed")?).await?;
         }
         Ok(())
@@ -85,7 +86,9 @@ impl App<'_> {
                 // A discovery request lets D-Bus start BlueZ on startup or explicit Retry.
                 let _ = timeout(Duration::from_secs(5), session.default_adapter()).await;
             }
-            let req = self.rx.recv().await.context("Bus closed")?;
+            let req = super::next_request(&mut self.rx, &mut self.queued)
+                .await
+                .context("Bus closed")?;
             activate = req.key == "refresh";
             self.idle(req).await?;
         }
