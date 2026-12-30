@@ -286,7 +286,8 @@ QtObject {
     function send(key, value, finished) {
         const id = ++commandId
         const perSlot = ["profileSave", "profileDelete", "profileDetect", "profileRule"].includes(key)
-        const command = perSlot ? key + "." + String(value).split(":")[0] : key
+        const perPair = ["forget", "forgetPair", "retryKeys"].includes(key)
+        const command = perSlot ? key + "." + String(value).split(":")[0] : perPair ? key + "." + value : key
         latestCommands.set(command, id)
         lastError = ""
         const remember = current && state.savedControls && supports(key) && key !== "microphone"
