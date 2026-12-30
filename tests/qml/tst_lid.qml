@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import org.kde.plasma.core as PlasmaCore
 import "../../plasmoid/contents/ui" as Pods
 
 TestCase {
@@ -16,7 +17,12 @@ TestCase {
         function watch() {}
         function call(method, args) { calls.push([method, args]) }
     }
-    Pods.LidPopup { id: popup; api: bridge }
+    QtObject {
+        id: desktop
+        property rect screenGeometry: Qt.rect(-1366, 80, 1366, 768)
+        property rect availableScreenRect: Qt.rect(0, 0, 1366, 720)
+    }
+    Pods.LidPopup { id: popup; api: bridge; containment: desktop }
     SignalSpy { id: announcements; target: popup; signalName: "announced" }
     Pods.NearbyReadings { id: offline; api: bridge; width: parent.width }
 
@@ -37,6 +43,11 @@ TestCase {
         bridge.send("connect", 1)
         tryCompare(popup, "visible", true)
         verify(popup.connected)
+        checkCardPosition(0, 800)
+        // Offscreen accepts coordinates even for OSDs that KWin repositions.
+        compare(popup.type, PlasmaCore.Dialog.Notification)
+        verify(popup.flags & Qt.WindowDoesNotAcceptFocus)
+        verify(popup.flags & Qt.WindowTransparentForInput)
         compare(findChild(popup.mainItem, "bleLevel0").text, bridge.state.device.levels[0] + "%")
         bridge.send("disconnect", 1)
         tryCompare(popup, "visible", false)
@@ -119,8 +130,32 @@ TestCase {
         }
     }
 
+    function checkCardPosition(right, bottom) {
+        const card = popup.mainItem.children[0]
+        tryVerify(() => popup.x + card.x + card.width === right - 24)
+        tryVerify(() => popup.y + card.y + card.height === bottom - 24)
+    }
+
+    function test_screen_change_during_connection() {
+        const screen = desktop.screenGeometry
+        const area = desktop.availableScreenRect
+        try {
+            popup.reveal(bridge.current, true)
+            // Plasma can publish the new screen before its panels are ready.
+            desktop.availableScreenRect = Qt.rect(0, 0, 0, 0)
+            desktop.screenGeometry = Qt.rect(1366, 0, 1920, 1080)
+            checkCardPosition(3286, 1080)
+            desktop.availableScreenRect = Qt.rect(48, 0, 1872, 1032)
+            checkCardPosition(3286, 1032)
+        } finally {
+            desktop.screenGeometry = screen
+            desktop.availableScreenRect = area
+        }
+    }
+
     function test_opened_case_becomes_connected() {
         const original = bridge.state
+        const area = desktop.availableScreenRect
         function report(openedAt, connectedAt) {
             bridge.state = {
                 status: connectedAt ? "ready" : "offline", current: "one", connectedAt,
@@ -134,10 +169,16 @@ TestCase {
             report(Date.now(), null)
             verify(popup.visible && !popup.connected)
             compare(findChild(popup.mainItem, "bleLevel0").text, "10%")
+            checkCardPosition(0, 800)
             report(null, Date.now())
             verify(popup.visible && popup.connected)
             compare(findChild(popup.mainItem, "bleLevel0").text, "80%")
+            checkCardPosition(0, 800)
+            // Move the panel to the right, with a second panel at the top.
+            desktop.availableScreenRect = Qt.rect(0, 32, 1318, 736)
+            checkCardPosition(-48, 848)
         } finally {
+            desktop.availableScreenRect = area
             bridge.state = original
         }
     }
