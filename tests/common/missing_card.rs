@@ -58,7 +58,9 @@ async fn a_card_with_its_profile_off_resets_the_grace_period() -> Result<()> {
             wait_for_file("observed-cards").await?;
             fs::remove_file("observed-cards")?;
             fs::write("cards", "[{\"name\":\"bluez_card.00_11_22_33_44_55\",\"properties\":{},\"active_profile\":\"off\"}]\n")?;
-            wait_for_file("observed-cards").await?;
+            // The first reply can still be in flight. The next query means recovery
+            // has seen the card and discarded the old grace period.
+            wait_for_file("rechecked-cards").await?;
             airpods.report(&REMOVED).await?;
             desktop.shows("/device/worn", json!(0)).await?;
             let start = Instant::now();
