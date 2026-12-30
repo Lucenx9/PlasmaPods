@@ -39,9 +39,27 @@ with tempfile.TemporaryDirectory() as tmp:
                 "results": [{"ruleId": "test"}]}
         Path(tmp, language + ".sarif").write_text(json.dumps({"runs": [data]}))
 
-    def scan(ok):
-        result = subprocess.run(["scripts/check-sarif", tmp], capture_output=True, text=True)
+    def scan(ok, *args):
+        result = subprocess.run(["scripts/check-sarif", tmp, *args], capture_output=True, text=True)
         assert result.returncode == (0 if ok else 1), result
+
+    def check_scan_group(group, *languages):
+        for language in languages:
+            report(language, "6.9")
+        scan(True, "--group", group)
+        scan(False)
+        for language in languages:
+            Path(tmp, language + ".sarif").unlink()
+            scan(False, "--group", group)
+            report(language, "7.0")
+            scan(False, "--group", group)
+            report(language, "6.9")
+            scan(True, "--group", group)
+        for language in languages:
+            Path(tmp, language + ".sarif").unlink()
+
+    check_scan_group("scripts", "actions", "python")
+    check_scan_group("rust", "rust")
 
     report("actions", "1.0")
     report("python", "6.9")
