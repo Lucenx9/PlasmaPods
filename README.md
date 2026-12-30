@@ -2,94 +2,84 @@
 
 AirPods battery levels, noise control and volume in your KDE Plasma panel.
 
-<p align="center">
-  <img width="330" src="docs/images/panel.png" alt="AirPods Pro 2 battery levels, listening modes, Auto Pause and volume in the Plasma panel">
-  <img width="330" src="docs/images/settings.png" alt="AirPods Settings with playback, device controls, battery history and About and updates">
-  <br>
-  <em>Beta 7 with simulated AirPods Pro 2 readings.</em>
-</p>
-
-**Public beta.** Features vary by model and firmware. No model has passed the full hardware checklist yet. [Check your model](docs/compatibility.md) or [report your results](https://github.com/Lucenx9/PlasmaPods/issues/new?template=hardware.yml).
-
-## Features
-
-- Battery levels for the buds and case, or for Max headphones, with optional battery history.
-- A card with the battery levels when your AirPods [connect](docs/compatibility.md#connection-card).
-- Listening modes, Auto Pause and volume from the panel.
-- [Keyboard shortcuts](docs/compatibility.md#keyboard-shortcuts) for listening modes, Conversation Awareness and connecting.
-- [Device controls](docs/compatibility.md#hardware-controls) such as press actions, call controls and tone volume, depending on the model.
-- Optional [nearby auto-connect](docs/compatibility.md#nearby-auto-connect) when you open the case or put your AirPods on.
-- An experimental [HD microphone](docs/microphone.md) designed to keep stereo playback. For a new compatible pair, PlasmaPods offers HD automatically and asks to make it the default input. On AirPods 1–3, Pro 1 and Max 1 you can [test compatibility for one connection](docs/microphone.md#try-hd-on-older-airpods).
-- Verified updates from the widget or your package manager.
+[Install Beta 8](#install-or-update) · [Check your model][models] · [Try the demo](CONTRIBUTING.md#run-the-widget-locally) · [Changelog](CHANGELOG.md)
 
 <p align="center">
-  <img width="480" src="docs/images/battery-history.png" alt="Battery history chart showing both AirPods recharging as the case level drops. At 11:20 the left AirPod has 26%, the right 44% and the case 75%.">
+  <img width="320" src="docs/images/panel.png" alt="AirPods Pro 2 battery levels for each earbud and the case, with noise control and volume below">
+  <img width="320" src="docs/images/battery-history.png" alt="Battery history showing both AirPods recharging as the case battery drops. At 11:40 the left AirPod has 22%, the right 47% and the case 77%.">
   <br>
-  <em>Battery history in Beta 7 with simulated AirPods Pro 2 readings.</em>
+  <em>Beta 8 with simulated AirPods Pro 2 readings.</em>
 </p>
 
-## Quick start
+## Install or update
+
+[Beta 8][release] runs on **x86-64 Linux with KDE Plasma 6.3 or later**. On ARM64, [build from source](#requirements). Controls vary by [model][models] and firmware. No model has passed the full hardware checklist yet.
+
+Choose one method below. Both need `curl`, Python 3 and either `gpgv` or `sqv`. Already installed? [Check for updates](#check-for-updates).
+
+### Install from Plasma
+
+1. Get [PlasmaPods from the KDE Store](https://store.kde.org/p/2384657/) or [install the widget from a local file](docs/packaging.md#kde-store-widget).
+2. Open **Add Widgets** and add **PlasmaPods** to your panel.
+3. Open the widget and install the service with the suggested package manager. For a per-user install without administrator access, choose **Only for me → Install for me**.
+
+### Install from a terminal
+
+Run the [installer](scripts/get) as your desktop user, without `sudo`. It installs the widget and service together.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Lucenx9/PlasmaPods/main/scripts/get | bash
 ```
 
-Run the [installer](scripts/get) as your desktop user on **64-bit Linux with KDE Plasma 6.3 or later**. Start without `sudo`. You need `curl`, Python 3 and either `gpgv` or `sqv`.
+If prompted with `[Y/n]`, press **Enter** to install a system package with `sudo` and add a signed repository. Choose **n** for a per-user install. To skip the prompt and install for your account only, replace `| bash` with `| bash -s -- --user`.
 
-The same command detects x86-64 and ARM64 (AArch64). Beta 8 downloads are x86-64 only. ARM64 downloads become available when the [ARM64 release list](packaging/aarch64/releases.sha256) has an entry. Until then, [build from source](docs/packaging.md#user-installation) on ARM64.
+On Fedora, [verify the key fingerprint](docs/packaging.md#verify-the-signing-key) before confirming with **y**. [Pacman](docs/packaging.md#arch-linux-and-derivatives) trusts the key system-wide.
 
-Prefer to install without a terminal? [Get PlasmaPods on the KDE Store](https://store.kde.org/p/2384657/) and [finish setup in Plasma](#install-from-plasma).
+Add **PlasmaPods** in **System Tray Settings** or **Add Widgets**.
 
-Then pair your AirPods in Plasma, close other apps using the AirPods control channel, and add **PlasmaPods** in **System Tray Settings** or **Add Widgets**.
+## Quick start
 
-When disconnected, click a pair’s name to connect. Open the three-dot menu beside it to disable proximity or choose **Forget pair…**. Forgetting a pair deletes its local data and leaves Bluetooth pairing intact.
+1. Pair and connect your AirPods in Plasma’s Bluetooth settings.
+2. Open PlasmaPods. You’ll see separate battery levels for each AirPod and the case when available. AirPods Max show a single level.
+3. If you want PlasmaPods to connect when you open the case, choose [**Set up**](docs/images/setup-en.png). Turn on **Show nearby AirPods**, then **Connect automatically when nearby**. This saves the pair’s proximity keys in KWallet.
 
-On a new setup, the panel offers [**Set up**](docs/images/setup-en.png) when your AirPods connect. The page gathers a few options that start off, such as auto-connect. You can skip it and change them later in **AirPods Settings**.
+If you see **AirPods controls unavailable**, close other apps that control your AirPods and choose **Retry**.
 
-## Install or update
+## Features
 
-**[Beta 8](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.8)** adds keyboard shortcuts, shows a battery card when your AirPods connect, and offers a setup guide for new installations. [See what changed](CHANGELOG.md). Using Beta 4 or earlier? [Check the upgrade steps](docs/packaging.md#upgrading-from-an-older-beta) for your installation.
+- Check battery levels [when you connect](docs/images/connection-card-en.png). Turn on **Save battery history** to track battery use locally.
+- Take out an AirPod to pause playback with [Auto Pause](docs/compatibility.md#auto-pause).
+- Save a listening profile with noise cancellation on. Assign it to your music player so it applies when the app plays through your AirPods.
+- Switch listening modes with a [long press](docs/compatibility.md#hardware-controls) or a [keyboard shortcut](docs/compatibility.md#keyboard-shortcuts).
+- Try the experimental [HD microphone][beta-mic] for stereo playback during calls. It’s off by default in Beta 8.
 
-On a fresh install, if the installer asks `[Y/n]`, choose how to receive updates.
+## Check for updates
 
-| Choice | What happens |
+Find your version and update method under **AirPods Settings → About and updates**. When disconnected, open **About and updates** directly.
+
+Update the **KDE Store** widget through the Store. For a local install, use the new `plasmapods.plasmoid` from [Releases](https://github.com/Lucenx9/PlasmaPods/releases). In both cases, update the service separately.
+
+| Installation | How to update |
 | --- | --- |
-| **Enter** or **Y** | Install a system package with `sudo` and add a signed repository. Your package manager handles updates according to your system settings. |
-| **n** | Install for your account without `sudo`. A systemd user timer checks daily and installs verified updates. |
+| System package | [Use APT, DNF or Pacman](docs/packaging.md#system-installation) with `plasmapods` for the full package or `plasmapods-service` for the service alone. |
+| Per-user install | [Daily checks](docs/packaging.md#per-user-updates) install verified updates. Choose **Check for updates** to run one now. |
+| Source build | Rebuild from the updated source and restart the service. |
 
-The installer offers APT on Debian and Ubuntu, DNF on Fedora and Pacman on [Arch Linux, Arch Linux ARM and supported derivatives](docs/packaging.md#arch-linux-and-derivatives). On Fedora, verify the [key fingerprint](docs/packaging.md#verify-the-signing-key) and answer **y** at DNF’s confirmation prompts. Pacman trusts the signing key system-wide. Other distributions and Fedora Atomic use the per-user installer. To choose it explicitly, replace `| bash` with `| bash -s -- --user`. Existing per-user installations keep their update method.
-
-### Install from Plasma
-
-1. Install [PlasmaPods from the KDE Store](https://store.kde.org/p/2384657/).
-2. In Plasma, open **Add Widgets** and add **PlasmaPods** to your panel.
-3. Open the [standalone widget](docs/packaging.md#kde-store-widget) and choose the suggested package manager or **Only for me**. The widget installs and starts the service.
-
-To install from a local file instead, download `plasmapods.plasmoid` from the [Beta 8 release](https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.8), [verify it](CONTRIBUTING.md#verify-a-download) and choose **Install Widget From Local File** in Plasma. Continue with step 2.
-
-The full package and the terminal installer already include a widget. Use only one installation method.
-
-### Check for updates
-
-Open **AirPods Settings → About and updates** to find the running version and update method. When your AirPods are disconnected, open **About and updates** directly from the widget.
-
-- **Per-user install** — **Check for updates** installs a newer verified version if available, even when [daily checks are disabled](docs/packaging.md#per-user-updates).
-- **System package** — Use the [update command for your distribution](docs/packaging.md#system-installation). On Arch, `paru -Syu` and `yay -Syu` also work through the Pacman repository.
-- **Source build** — Rebuild from the updated source and restart the service.
-
-Log out and back in after upgrading to reload the widget. See [troubleshooting](docs/packaging.md#troubleshoot-updates) if a check fails or the version stays unchanged.
+Log out and back in to reload the widget. See [upgrades from Beta 4 or earlier](docs/packaging.md#upgrading-from-an-older-beta) or [troubleshooting](docs/packaging.md#troubleshoot-updates).
 
 ## Requirements
 
-- **Desktop** — KDE Plasma 6.3 or later, Kirigami, Qt Quick Controls, Qt SVG and the Plasma workspace D-Bus QML module.
+- **Desktop** — KDE Plasma 6.3 or later, Kirigami, Qt Quick Controls, Qt SVG and the Plasma workspace D-Bus QML module. Store setup also needs the Plasma5Support executable engine.
 - **Services** — BlueZ and a systemd user session. Volume control uses PipeWire Pulse and `pactl` with JSON support. Alerts use `notify-send`.
-- **Building from source** — Git, Rust with Cargo, a C compiler and linker, pkg-config and libdbus headers. See the [build instructions](docs/packaging.md#user-installation).
+- **[Build from source](docs/packaging.md#user-installation)** — Git, Rust with Cargo, a C compiler and linker, pkg-config and libdbus headers. Run `./scripts/install` from the checkout and follow the printed instructions.
+
+**On `main`**, PlasmaPods enables the [HD microphone](docs/microphone.md) automatically for new compatible pairs and asks the system to make it the default input. Apps that use the default input may record from your AirPods.
 
 ## Uninstall
 
-Disable proximity for each pair and wait for KWallet to confirm removal. Remove the widget from Plasma. Your preferences and battery history stay on disk.
+Turn off **Show nearby AirPods** for each pair and wait for KWallet to confirm key removal. Remove the widget from Plasma, then remove the service. Your preferences and battery history stay on disk.
 
-For a **system package**, follow the [package removal instructions](docs/packaging.md#remove-a-system-package). For a **per-user install**, run these commands from the source directory or extracted release archive.
+[Remove the system package](docs/packaging.md#remove-a-system-package) or, for a **per-user install**, run these commands from the source directory or extracted release archive.
 
 ```sh
 systemctl --user disable --now plasmapods.service &&
@@ -99,17 +89,22 @@ systemctl --user daemon-reload
 
 ## Documentation
 
-- [Compatibility](docs/compatibility.md): supported models, controls and test status.
-- [Installing and packaging](docs/packaging.md): installation methods, updates and troubleshooting.
-- [HD microphone](docs/microphone.md): setup, supported models and diagnostics.
-- [Glossary](GLOSSARY.md): terms used in the code and documentation.
+- **Beta 8** — [Models and controls][models] · [HD microphone setup][beta-mic]
+- **Development version** — [Models and controls](docs/compatibility.md) · [HD microphone](docs/microphone.md) · [Unreleased changes](CHANGELOG.md#unreleased)
+- [Installing and packaging](docs/packaging.md) · [Glossary](GLOSSARY.md)
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). [Report security issues privately](SECURITY.md). Protocol credits are in [NOTICE](NOTICE).
+[Report a bug](https://github.com/Lucenx9/PlasmaPods/issues/new?template=bug.yml) or [share hardware results](https://github.com/Lucenx9/PlasmaPods/issues/new?template=hardware.yml). [Report security issues privately](SECURITY.md).
+
+See the [contribution guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-PlasmaPods is licensed under the [GNU Affero General Public License v3.0 only](LICENSE).
+[GNU Affero General Public License v3.0 only](LICENSE). See [NOTICE](NOTICE) for protocol credits.
 
 AirPods is a trademark of Apple Inc. PlasmaPods is independent of Apple and KDE.
+
+[release]: https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.8
+[models]: https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.8/docs/compatibility.md
+[beta-mic]: https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.8/docs/microphone.md#try-it
