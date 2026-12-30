@@ -207,6 +207,7 @@ TestCase {
         page.visible = false
         page.visible = true
         serialReply({isError:false, value:'["DEMO123"]'})
+        compare(commands, [[], ["demo-0", "rename", "New"]])
         compare(page.serials.length, 0)
         compare(page.sentName, "New")
     }

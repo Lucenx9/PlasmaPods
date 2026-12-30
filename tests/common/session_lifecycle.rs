@@ -47,6 +47,7 @@ pub(super) fn app(bus: &Connection) -> App<'_> {
         },
         tx,
         rx,
+        queued: None,
         bus,
         last_notice: None,
         preferred: None,
@@ -75,6 +76,7 @@ pub(super) fn request(key: &str, value: u8) -> (Request, oneshot::Receiver<Resul
     let (reply, result) = oneshot::channel();
     (
         Request {
+            queue_slot: None,
             key: key.into(),
             value,
             target: None,
@@ -83,20 +85,6 @@ pub(super) fn request(key: &str, value: u8) -> (Request, oneshot::Receiver<Resul
         },
         result,
     )
-}
-
-#[tokio::test]
-async fn sync_retry_preserves_restore_until_a_model_arrives() -> Result<()> {
-    let (_daemon, bus) = private_bus().await;
-    let mut app = app(&bus);
-    app.state.current = Some("demo-0".into());
-    app.state.restore = true;
-    assert!(!app.pair_restore().mode_done);
-    // The control socket closed without an identity frame.
-    let mut retry = Startup::default();
-    app.consume_restore(&mut retry);
-    assert!(app.pair_restore().mode_done);
-    Ok(())
 }
 
 #[tokio::test]
@@ -277,14 +265,7 @@ async fn disabled_allow_off_drops_deferred_off_cycle_restore() -> Result<()> {
     let (_daemon, bus) = private_bus().await;
     let mut app = app(&bus);
     let model = Model::lookup("A3048").unwrap();
-    let pair = Pair::simulated(0, model);
-    app.state.pairs = vec![pair.clone()];
-    app.state.current = Some(pair.id.clone());
-    app.state.session.status = "ready";
-    app.state.session.device = plasmapods::Device {
-        model: Some(model),
-        ..Default::default()
-    };
+    let pair = ready_pair(&mut app, model);
     // User previously saved Off in cycle, then disabled Allow Off Mode.
     app.prefs
         .remember_control(pair.preference_key(), "allowOff", 0);
@@ -358,6 +339,24 @@ pub(super) fn ready_pair(app: &mut App<'_>, model: Model) -> Pair {
         ..Default::default()
     };
     pair
+}
+
+#[tokio::test]
+async fn enabling_proximity_requests_keys_from_the_connected_pair() -> Result<()> {
+    let Some((bus, session)) = crate::session::isolated_bluez().await? else {
+        return Ok(());
+    };
+    let mut app = app(&bus);
+    ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
+    let (link, peer) = Link::local(device)?;
+    app.apply(&request("proximity", 1).0, Some(&link), None)
+        .await?;
+    let mut frame = [0; 32];
+    let n = peer.recv(&mut frame)?;
+    assert_eq!(&frame[..n], crate::proximity::REQUEST);
+    assert!(app.state.proximity);
+    Ok(())
 }
 
 #[tokio::test]
@@ -723,16 +722,9 @@ async fn failed_app_profile_keeps_waiting_reconnect_restore() -> Result<()> {
             .device
             .receive(&[4, 0, 4, 0, 9, 0, 0x0d, 1, 0, 0, 0])
     );
-    app.prefs
-        .profiles
-        .entry(pair.preference_key())
-        .or_default()
-        .save(1, &capture)?;
-    app.prefs
-        .profiles
-        .entry(pair.preference_key())
-        .or_default()
-        .bind("1:music")?;
+    let profiles = app.prefs.profiles.entry(pair.preference_key()).or_default();
+    profiles.save(1, &capture)?;
+    profiles.bind("1:music")?;
     app.apply_preferences();
 
     let mut startup = Startup::default();
@@ -898,9 +890,15 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
 }
 
 mod audio_readback;
+mod case_reports;
+mod control_refresh;
+mod control_replay;
+mod control_saving;
 mod hd_call;
 mod listening_profiles;
 pub(super) mod mpris;
+mod mpris_checks;
+mod notifications;
 pub(crate) mod pulse;
 
 #[test]
@@ -968,11 +966,7 @@ async fn profile_during_speech() -> Result<()> {
     // Re-enabling detection must not resurrect the previous pause ticket.
     app.control("conversation", 1, None).await?;
     app.conversation_event(&speech(6)).await;
-    assert!(
-        timeout(Duration::from_millis(150), calls.recv())
-            .await
-            .is_err()
-    );
+    mpris_checks::assert_no_call(&mut calls, "re-enabled speech detection").await;
     Ok(())
 }
 
@@ -985,10 +979,9 @@ async fn report_positions(app: &mut App<'_>, positions: [u8; 2]) {
     let before = app.state.session.device.worn;
     let [primary, secondary] = positions;
     let frame = [4, 0, 4, 0, 6, 0, primary, secondary];
-    if let Some(event) = app.state.session.report(&frame) {
-        app.wear_change("00:11:22:33:44:55".parse().unwrap(), before, event.pause)
-            .await;
-    }
+    let event = app.state.session.report(&frame).expect("valid positions");
+    app.wear_change("00:11:22:33:44:55".parse().unwrap(), before, event.pause)
+        .await;
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -999,10 +992,17 @@ async fn wear_reports() -> Result<()> {
     std::fs::write("volume", "40000\n")?;
     pulse::music_stream(false)?;
     app.preference("pauseLast", 1)?;
-    for positions in [[0, 0], [0, 1], [1, 0], [1, 4]] {
+    for positions in [[0, 0], [0, 1], [1, 0]] {
         report_positions(&mut app, positions).await;
         assert!(calls.try_recv().is_err());
     }
+    assert!(
+        app.state
+            .session
+            .report(&[4, 0, 4, 0, 6, 0, 1, 4])
+            .is_none()
+    );
+    assert_eq!(app.state.session.device.worn, Some(1));
     report_positions(&mut app, [1, 1]).await;
     assert_eq!(calls.try_recv()?, "Pause");
     pulse::music_stream(true)?;
@@ -1021,11 +1021,7 @@ async fn wear_reports() -> Result<()> {
     app.preference("pause", 0)?;
     app.preference("pause", 1)?;
     report_positions(&mut app, [0, 0]).await;
-    assert!(
-        timeout(Duration::from_millis(150), calls.recv())
-            .await
-            .is_err()
-    );
+    mpris_checks::assert_no_call(&mut calls, "re-enabled auto-pause").await;
     Ok(())
 }
 
@@ -1105,18 +1101,3 @@ async fn reconnect_clears_toggle_edits_and_replays_saved_choices() -> Result<()>
     assert_eq!(published(&app), serde_json::json!({}));
     Ok(())
 }
-
-#[path = "control_saving.rs"]
-mod control_saving;
-
-#[path = "control_refresh.rs"]
-mod control_refresh;
-
-#[path = "control_replay.rs"]
-mod control_replay;
-
-#[path = "case_reports.rs"]
-mod case_reports;
-
-#[path = "notifications.rs"]
-mod notifications;

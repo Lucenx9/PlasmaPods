@@ -18,9 +18,9 @@ impl App<'_> {
         }
     }
 
-    fn mode_available(&self, preset: crate::preferences::Preset) -> bool {
+    pub(super) fn mode_available(&self, mode: u8) -> bool {
         let device = &self.state.session.device;
-        device.settings.contains_key("mode") && device.command("mode", preset.mode).is_some()
+        device.settings.contains_key("mode") && device.command("mode", mode).is_some()
     }
 
     pub(super) async fn apply_preset(
@@ -29,7 +29,10 @@ impl App<'_> {
         link: Option<&Link>,
     ) -> Result<()> {
         self.state.session.ensure_mode_idle()?;
-        ensure!(self.mode_available(preset), "Listening mode unavailable");
+        ensure!(
+            self.mode_available(preset.mode),
+            "Listening mode unavailable"
+        );
         let changes = preset.profile_changes(&self.state.session.device);
         for (key, value) in changes {
             self.control(key, value, link).await?;
@@ -52,7 +55,7 @@ impl App<'_> {
         };
         let session = &self.state.session;
         // `profile_changes` ignores a mode that is unavailable or still pending.
-        if !self.mode_available(preset) || session.pending_mode().is_some() {
+        if !self.mode_available(preset.mode) || session.pending_mode().is_some() {
             return;
         }
         // After a control retry the mode can arrive before the other Readings.
@@ -146,7 +149,8 @@ impl App<'_> {
 
     fn rule_failed(&mut self, preset: crate::preferences::Preset) {
         // Never retry a failed write or a rule that met a pending manual mode.
-        let blocked = self.state.session.pending_mode().is_none() && !self.mode_available(preset);
+        let blocked =
+            self.state.session.pending_mode().is_none() && !self.mode_available(preset.mode);
         // A blocked rule can still apply controls whose first Reading arrives later.
         let settings = &self.state.session.device.settings;
         let failed =
@@ -166,7 +170,7 @@ mod tests {
     use anyhow::Result;
 
     #[tokio::test]
-    async fn failed_profile_batch_preserves_earlier_writes() -> Result<()> {
+    async fn a_rejected_mode_change_preserves_an_earlier_manual_level() -> Result<()> {
         let (_daemon, bus) = private_bus().await;
         let mut app = app(&bus);
         app.state.current = Some("demo-0".into());
@@ -176,7 +180,6 @@ mod tests {
         let restore = app.pair_restore();
         restore.replayed = true;
         restore.waiting = [("level".into(), 0)].into();
-        // Reject the second write of the batch without a Bluetooth socket.
         app.state.session.sent("mode", 3);
         app.control("level", 80, None).await?;
         let result = app.control("mode", 2, None).await;

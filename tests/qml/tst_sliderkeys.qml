@@ -13,15 +13,6 @@ TestCase {
     Pods.Bridge { id: bridge }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
 
-    function sliderFor(item, label) {
-        if (item instanceof QQC.Slider && item.Accessible.name === label) return item
-        for (const child of item.children) {
-            const found = sliderFor(child, label)
-            if (found) return found
-        }
-        return null
-    }
-
     function test_arrow_steps_data() {
         return [
             {tag: "volume", label: "AirPods volume", up: Qt.Key_Right, down: Qt.Key_Left},
@@ -34,7 +25,9 @@ TestCase {
     function test_arrow_steps(data) {
         tryCompare(bridge, "ready", true)
         verify(bridge.state.demo)
-        const slider = sliderFor(panel, bridge.translate(data.label))
+        const slider = findChild(panel, data.tag === "level" ? "noiseAllowed" : "volume")
+        verify(slider instanceof QQC.Slider)
+        compare(slider.Accessible.name, bridge.translate(data.label))
         tryCompare(slider, "visible", true)
         slider.LayoutMirroring.enabled = data.up === Qt.Key_Left
         const reported = () => data.tag.startsWith("volume") ? bridge.state.volume : 100 - bridge.settings.level

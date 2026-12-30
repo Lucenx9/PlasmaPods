@@ -19,7 +19,8 @@ SHARED = {
 ERRORS = {
     "AirPods did not confirm the listening mode", "AirPods disconnected",
     "AirPods output unavailable", "AirPods selected a different listening mode",
-    "Application already assigned", "Audio output unavailable", "Bluetooth connection failed",
+    "Application already assigned", "Audio output unavailable", "Battery history unavailable",
+    "Bluetooth connection failed",
     "Command unavailable", "Connection timed out", "Controls unavailable",
     "Could not apply listening profile", "Could not check for updates.", "Could not disconnect",
     "Could not request proximity keys",
@@ -64,7 +65,7 @@ QML_STRINGS = re.compile(
 
 def widget_keys():
     # Also cover labels translated indirectly through repeaters, menus and arrays.
-    keys = {"in ear", "out of ear", "in case", "disconnected"}
+    keys = {"in ear", "out of ear", "in case", "disconnected", "unconfirmed", "widget default"}
     for path in UI.glob("*.qml"):
         for match in QML_STRINGS.finditer(path.read_text(encoding="utf-8")):
             if match["literal"] is None:  # Comment

@@ -18,9 +18,6 @@ TestCase {
     }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
 
-    // Keyboard focus on Settings can show its tooltip across the next title capture.
-    function cleanup() { forceActiveFocus() }
-
     function show(name, others) {
         const pairs = [{id: "a", name}].concat(others.map((other, i) => ({id: "b" + i, name: other})))
         bridge.state = {status: "ready", current: "a", name, pairs, volume: 60, muted: false,
@@ -106,7 +103,8 @@ TestCase {
     }
 
     function checkFocus(picker) {
-        findChild(panel, "preferences").forceActiveFocus(Qt.TabFocusReason)
+        // A focused button can open its tooltip over the next title image.
+        panel.forceActiveFocus()
         waitForRendering(panel, 250)
         const before = grabImage(panel)
         picker.forceActiveFocus(Qt.TabFocusReason)
@@ -114,7 +112,7 @@ TestCase {
         waitForRendering(panel, 250)
         const changed = changedPixels(before, grabImage(panel), picker)
         verify(changed > picker.width, "The focus frame must stay visible, changed pixels " + changed)
-        findChild(panel, "preferences").forceActiveFocus(Qt.TabFocusReason)
+        panel.forceActiveFocus()
         waitForRendering(panel, 250)
         verify(!picker.visualFocus)
         return before
