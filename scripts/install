@@ -45,7 +45,8 @@ if (( $# == 0 )); then
 elif [[ ${2:-} == --no-auto-update ]]; then
     auto=disable
 else
-    if [[ ! -f $timer ]]; then auto=enable; fi
+    # Restoring a missing timer must preserve the user's systemd enablement links.
+    if [[ ! -f $timer && ! -f $update_unit && -z ${PLASMAPODS_UPDATE_FROM:-} ]]; then auto=enable; fi
     if ! command -v gpgv >/dev/null && ! command -v sqv >/dev/null; then
         echo "Install gpgv or sqv to verify updates." >&2
         exit 1

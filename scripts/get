@@ -69,6 +69,7 @@ ART
         [[ -s $data/kglobalaccel/$id.desktop &&
             ( $metadata == "$data/plasmapods-service.json" || -s ${metadata%/*}/contents/ui/main.qml ) &&
             -f $units/plasmapods.service && -f $units/plasmapods-update.service &&
+            -f $units/plasmapods-update.timer &&
             ( ( -f $data/plasmapods-update.gpg && -s $data/plasmapods-update.gpg ) ||
                 $current == 0.1.0-beta.[34] ) ]]
     }
@@ -131,6 +132,13 @@ ART
         exit 1
     fi
     if [[ $mode == repair ]]; then
+        # Until Beta 9 is promoted, the published Beta 8 installer would re-enable
+        # a missing timer even if daily checks were disabled.
+        if [[ ! -f $units/plasmapods-update.timer &&
+            $digest == 6c486e86a90d66c1785336efc99d2cb42408d3e5e6e9038cda31d213c6a98f5e ]]; then
+            echo "No valid PlasmaPods release available. Please retry later." >&2
+            exit 1
+        fi
         # Reuse the verified updater's ordering without requiring an installed key.
         /usr/bin/python3 -I - "${path%/*}" <<'PY'
 import runpy, sys
