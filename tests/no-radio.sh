@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+unset PYTHONOPTIMIZE
 cd "$(dirname "$0")/.."
 exec dbus-run-session --config-file=tests/session.conf -- bash -euo pipefail -s <<'TEST'
 name=io.github.Lucenx9.PlasmaPods

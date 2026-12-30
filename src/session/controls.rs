@@ -206,13 +206,6 @@ impl App<'_> {
         }
     }
 
-    fn mode_ready(&self, mode: u8) -> Option<u8> {
-        let device = &self.state.session.device;
-        device.settings.get("mode")?;
-        device.command("mode", mode)?;
-        Some(mode)
-    }
-
     pub(super) fn restore_mode(&self) -> Option<u8> {
         let mode = self
             .prefs
@@ -220,7 +213,7 @@ impl App<'_> {
             .preset
             .map(|preset| preset.mode)
             .or_else(|| self.state.saved_controls.get("mode").copied())?;
-        self.mode_ready(mode)
+        self.mode_available(mode).then_some(mode)
     }
 
     // An AACP retry on the same Bluetooth link keeps profile and device changes.

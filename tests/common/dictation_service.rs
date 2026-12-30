@@ -185,7 +185,7 @@ async fn dictation_does_not_rule_out_opus_after_a_failed_or_truncated_read() -> 
 }
 
 use crate::microphone::{
-    Phase, START, STOP, Start,
+    Demand, Microphone, Phase, START, STOP, Start,
     tests::{Radio, armed},
 };
 use std::sync::Arc;
@@ -195,7 +195,7 @@ use tokio::sync::watch;
 async fn hd_trial_prepares_doap_only_with_fresh_consent() -> Result<()> {
     use crate::{
         bluetooth::Link,
-        microphone::{Microphone, Request, pipewire::Capture},
+        microphone::{Request, pipewire::Capture},
     };
     let Some((_bus, session)) = crate::session::isolated_bluez().await? else {
         return Ok(());
@@ -317,16 +317,21 @@ async fn dictation_does_not_restart_the_discovery_deadline_when_a_reader_arrives
     Ok(())
 }
 
+fn request_dictation(mic: &mut Microphone, service: Arc<Service>) -> watch::Sender<Demand> {
+    let (demand, requested) = watch::channel(Some(Arc::new(Start {
+        dictation: Some(service),
+        ..Default::default()
+    })));
+    mic.worker.as_mut().unwrap().demand = Some(requested);
+    demand
+}
+
 #[tokio::test]
 async fn dictation_stop_precedes_mode_reset_and_fallback() -> Result<()> {
     let (service, peer) = Service::simulated()?;
     let (mut mic, _packets) = armed();
     let radio = Radio::default();
-    let (demand, requested) = watch::channel(Some(Arc::new(Start {
-        dictation: Some(service.clone()),
-        ..Default::default()
-    })));
-    mic.worker.as_mut().unwrap().demand = Some(requested);
+    let demand = request_dictation(&mut mic, service.clone());
     mic.advance(Phase::Starting, &radio).await;
     assert_eq!(*radio.sent.borrow(), [MODE_ON]);
     assert!(mic.input().sender.is_none());
@@ -353,11 +358,7 @@ async fn dictation_shutdown_during_settle_restores_the_stem() -> Result<()> {
     let (service, peer) = Service::simulated()?;
     let (mut mic, _packets) = armed();
     let radio = Radio::default();
-    let (_demand, requested) = watch::channel(Some(Arc::new(Start {
-        dictation: Some(service),
-        ..Default::default()
-    })));
-    mic.worker.as_mut().unwrap().demand = Some(requested);
+    let _demand = request_dictation(&mut mic, service);
     mic.advance(Phase::Starting, &radio).await;
     mic.pause(&radio).await;
     assert_eq!(*radio.sent.borrow(), [MODE_ON, MODE_OFF]);
@@ -373,11 +374,7 @@ async fn dictation_ends_lingering_hd_before_turning_on() -> Result<()> {
     mic.advance(Phase::Starting, &radio).await;
     mic.advance(Phase::Active, &radio).await;
     mic.advance(Phase::Standby, &radio).await;
-    let (_tx, request) = watch::channel(Some(Arc::new(Start {
-        dictation: Some(service),
-        ..Default::default()
-    })));
-    mic.worker.as_mut().unwrap().demand = Some(request);
+    let _demand = request_dictation(&mut mic, service);
     mic.advance(Phase::Starting, &radio).await;
     assert_eq!(*radio.sent.borrow(), [START, STOP, MODE_ON]);
     mic.stop(&radio).await;
@@ -400,11 +397,7 @@ async fn dictation_never_starts_aac_when_mode_reset_fails() -> Result<()> {
     let (service, _peer) = Service::simulated()?;
     let (mut mic, _packets) = armed();
     let radio = Radio::default();
-    let (_tx, request) = watch::channel(Some(Arc::new(Start {
-        dictation: Some(service),
-        ..Default::default()
-    })));
-    mic.worker.as_mut().unwrap().demand = Some(request);
+    let _demand = request_dictation(&mut mic, service);
     mic.advance(Phase::Starting, &radio).await;
     mic.advance(Phase::Ready, &FailsReset).await;
     assert!(mic.worker.is_none());
@@ -437,11 +430,7 @@ async fn dictation_does_not_block_off_while_stereo_recovers() -> Result<()> {
     let (service, _peer) = Service::simulated()?;
     let (mut mic, _packets) = armed();
     let radio = Radio::default();
-    let (_tx, request) = watch::channel(Some(Arc::new(Start {
-        dictation: Some(service),
-        ..Default::default()
-    })));
-    mic.worker.as_mut().unwrap().demand = Some(request);
+    let _demand = request_dictation(&mut mic, service);
     mic.reopening.push(Reopening {
         pair: "00:11:22:33:44:55".parse()?,
         cancel: Arc::default(),

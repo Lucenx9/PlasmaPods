@@ -13,16 +13,6 @@ TestCase {
     Pods.Bridge { id: bridge }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
 
-    function outputSlider(item) {
-        if (item instanceof QQC.Slider && item.Accessible.name === bridge.translate("AirPods volume"))
-            return item
-        for (const child of item.children) {
-            const slider = outputSlider(child)
-            if (slider) return slider
-        }
-        return null
-    }
-
     function test_switch_during_drag_data() {
         return [{tag: "volume"}, {tag: "noiseAllowed"}]
     }
@@ -30,7 +20,9 @@ TestCase {
     function test_switch_during_drag(data) {
         tryVerify(() => bridge.ready && bridge.current === "demo-0")
         verify(bridge.state.demo)
-        const slider = data.tag === "volume" ? outputSlider(panel) : findChild(panel, data.tag)
+        const slider = findChild(panel, data.tag)
+        verify(slider instanceof QQC.Slider)
+        if (data.tag === "volume") compare(slider.Accessible.name, bridge.translate("AirPods volume"))
         tryCompare(slider, "visible", true)
         waitForRendering(slider, 200)
         const original = bridge.state

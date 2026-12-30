@@ -403,15 +403,7 @@ async fn the_same_reader_waits_for_an_airpod_to_be_worn() -> Result<()> {
     let mut mic = armed(&radio).await?;
     let mut requested = mic.worker.as_ref().unwrap().demand.clone().unwrap();
     let mut reader = consumer(48000).await?;
-    let mut pcm = reader.stdout.take().unwrap();
-    let (heard, heard_so_far) = watch::channel(0);
-    let drain = tokio::spawn(async move {
-        let mut block = [0; 4096];
-        while let n @ 1.. = pcm.read(&mut block).await? {
-            heard.send_modify(|total| *total += n);
-        }
-        std::io::Result::Ok(())
-    });
+    let (recording, mut drain) = recording::record(&mut reader);
     // One is back in before the first request times out. Its silence is explained.
     expect_phase(&mut mic, &radio, Phase::Starting).await?;
     mic.report_worn(Some(0));
@@ -421,10 +413,21 @@ async fn the_same_reader_waits_for_an_airpod_to_be_worn() -> Result<()> {
     // keeps getting silence, and the request is never sent.
     drop(requested.wait_for(Option::is_some).await?);
     mic.report_worn(Some(0));
-    let before = *heard_so_far.borrow();
+    drop(drain());
     sleep(Duration::from_millis(1500)).await;
-    let silence = *heard_so_far.borrow() - before;
-    assert!(silence > 96_000, "only {silence} bytes in 1.5 seconds");
+    let silence = drain();
+    assert!(
+        silence.len() > 96_000,
+        "only {} bytes in 1.5 seconds",
+        silence.len()
+    );
+    assert!(
+        silence
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|&s| i16::from_le_bytes(s).unsigned_abs() < 100)
+    );
     assert_eq!(mic.changed().await, Phase::Starting);
     mic.advance(Phase::Starting, &radio).await;
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
@@ -449,7 +452,7 @@ async fn the_same_reader_waits_for_an_airpod_to_be_worn() -> Result<()> {
         mic.report_worn(Some(1));
     }
     reader.kill().await?;
-    drain.await??;
+    recording.await?;
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
     assert_eq!(*radio.sent.borrow(), [START, STOP].repeat(4));
     // An app that opens the input before an AirPod is worn waits as well.

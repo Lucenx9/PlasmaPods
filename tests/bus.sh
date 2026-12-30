@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+unset PYTHONOPTIMIZE
 cd "$(dirname "$0")/.."
 exec dbus-run-session --config-file=tests/session.conf -- bash -euo pipefail -s <<'TEST'
 name=io.github.Lucenx9.PlasmaPods
@@ -7,10 +8,12 @@ name=io.github.Lucenx9.PlasmaPods
 test "$(busctl --user call org.freedesktop.DBus / org.freedesktop.DBus ListActivatableNames)" = 'as 1 "org.freedesktop.DBus"'
 cli=target/debug/plasmapods-cli
 # Invalid arguments must show usage even when the service is stopped.
+usage=$("$cli" --help)
+test -n "$usage"
 expect_usage() {
     local error
     if error=$("$cli" "$@" 2>&1); then exit 1; fi
-    [[ $error == *"$("$cli" --help)"* ]] || { echo "$error" >&2; exit 1; }
+    [[ $error == *"$usage"* ]] || { echo "$error" >&2; exit 1; }
 }
 expect_usage mode unknown
 expect_usage rule music bad/id

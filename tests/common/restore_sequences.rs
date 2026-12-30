@@ -532,6 +532,12 @@ async fn random_sequences_restore_each_saved_choice_once() -> Result<()> {
         // A saved mode that already matched must leave a later stem change alone.
         let other_mode = if world.airpods["mode"] == 2 { 3 } else { 2 };
         world.change("mode", other_mode).await;
+        if world.saved().contains_key("mode") {
+            world.check(
+                world.airpods["mode"] == other_mode,
+                "stem change was skipped",
+            );
+        }
         world.retry();
         world.finish().await;
     }
