@@ -6,6 +6,7 @@ import org.kde.kirigami as K
 ColumnLayout {
     id: view
     required property Bridge api
+    readonly property bool supported: api.state.device?.model != null && !api.headphones
     // Keep newer edits through a delayed off report, but require reported consent for clicks.
     // Read enabledValue first. While the page loads, reading it sets reported, and a binding
     // that has already read reported would then loop.
@@ -16,6 +17,7 @@ ColumnLayout {
         id: proximity
         api: view.api
         setting: "proximity"
+        enabled: enabledValue || view.supported
         symbol: Qt.resolvedUrl("../images/bluetooth.svg")
         text: view.api.translate("Show nearby AirPods")
         onAccepted: (value, published) => {

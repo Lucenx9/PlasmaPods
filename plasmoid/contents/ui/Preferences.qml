@@ -121,7 +121,7 @@ ColumnLayout {
                 bottomPadding: 5
                 visible: (modelData[0] !== "Profiles" || settings.api.supports("mode")) &&
                          (modelData[0] !== "Hardware" || settings.api.supports("press")) &&
-                         (modelData[0] !== "Nearby" || (settings.api.state.device?.model != null && !settings.api.headphones))
+                         (modelData[0] !== "Nearby" || nearby.supported || !!settings.api.state.proximity)
                 enabled: visible
                 text: settings.api.translate(modelData[1])
                 background: Rectangle {
@@ -224,8 +224,7 @@ ColumnLayout {
         id: nearby
         api: settings.api
         enabled: visible
-        visible: settings.page === "Nearby" ||
-                 (settings.setup && settings.api.state.device?.model != null && !settings.api.headphones)
+        visible: settings.page === "Nearby" || (settings.setup && nearby.supported)
         Layout.fillWidth: true
     }
     CommandButton {

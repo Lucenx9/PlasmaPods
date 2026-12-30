@@ -69,6 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Superwhisper dictation retries automatically on a later recording after a temporary startup failure. The current recording stays on regular HD ([#514](https://github.com/Lucenx9/PlasmaPods/pull/514)).
 - Invalid HD microphone preferences stay off without blocking settings for other AirPods ([#512](https://github.com/Lucenx9/PlasmaPods/pull/512)).
 - Battery percentages stay centered when the charging icon appears or disappears on the case and connection cards and in nearby readings ([#511](https://github.com/Lucenx9/PlasmaPods/pull/511)).
+- After a restart or reconnect, you can turn off **Show nearby AirPods** while the widget waits to identify the model. Turning it on requires a supported model ([#581](https://github.com/Lucenx9/PlasmaPods/pull/581)).
 - An invalid saved language, conversation mode or volume no longer prevents PlasmaPods from loading and saving your other preferences ([#510](https://github.com/Lucenx9/PlasmaPods/pull/510)).
 - You can still load and save your other preferences if a pinned preset or listening profile contains invalid settings ([#526](https://github.com/Lucenx9/PlasmaPods/pull/526)).
 - An invalid microphone side in the settings file no longer prevents PlasmaPods from loading your other preferences ([#509](https://github.com/Lucenx9/PlasmaPods/pull/509)).
