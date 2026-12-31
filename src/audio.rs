@@ -672,6 +672,8 @@ async fn listen(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<(
 async fn refresh(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<Option<Instant>> {
     let (sink, retried) =
         read_output(|| Sink::monitored(address), |s| s.default_output.is_some()).await?;
+    // Keep stereo available while the default is unknown. Its recovery can be silent.
+    let retry_default = sink.as_ref().is_some_and(|s| s.default_output.is_none());
     // The session may have read back a command's result during the retries. If the
     // output has since changed back, it equals the last one sent here.
     let has_sink = sink.is_some();
@@ -682,14 +684,13 @@ async fn refresh(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<
         output.update(sink) || retried
     });
     // Never delay an output loss (and HD teardown) for the extra card query.
+    let retry = || Instant::now() + Duration::from_secs(8);
     if has_sink {
-        return Ok(None);
+        return Ok(retry_default.then(retry));
     }
     let missing = card_missing(address).await;
     tx.send_if_modified(|output| output.observe_card(matches!(missing, Ok(true))));
-    Ok(missing
-        .is_err()
-        .then(|| Instant::now() + Duration::from_secs(8)))
+    Ok(missing.is_err().then(retry))
 }
 
 // Reads can fail while the computer is busy. Also returns whether one was retried.
