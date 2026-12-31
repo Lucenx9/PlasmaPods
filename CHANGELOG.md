@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Volume, automatic pause, app profiles and the HD microphone find your AirPods’ output on systems with WirePlumber 0.5.13, such as Ubuntu 26.04 ([#586](https://github.com/Lucenx9/PlasmaPods/pull/586)).
 - If the audio server temporarily cannot report the default output, the widget checks again even when no other mixer setting changes ([#603](https://github.com/Lucenx9/PlasmaPods/pull/603)).
 - Turning off proximity for a pair hides its cached battery levels and case opening alert throughout the widget ([#605](https://github.com/Lucenx9/PlasmaPods/pull/605)).
+- A damaged application ID in one listening profile no longer prevents loading preferences or removing another profile’s rule ([#607](https://github.com/Lucenx9/PlasmaPods/pull/607)).
 
 ## [0.1.0-beta.9] - 2026-12-30
 

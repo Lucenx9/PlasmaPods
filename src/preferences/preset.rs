@@ -168,6 +168,46 @@ mod tests {
     }
 
     #[test]
+    fn malformed_saved_apps_leave_the_profiles_and_other_pairs_usable() -> Result<()> {
+        let mut prefs = Preferences::parse(
+            br#"{"pause":true,"popup":false,"language":2,"profiles":{
+                "buds":[{"settings":{"mode":3,"level":0},"app":false},
+                        {"settings":{"mode":2},"app":[]},
+                        {"settings":{"mode":1},"app":{}},
+                        {"settings":{"mode":4},"app":7}],
+                "other":[{"settings":{"mode":2},"app":"player"},{},{},{}]
+            }}"#,
+        )?;
+        let profiles = prefs.profiles.get_mut("buds").unwrap();
+        assert!(!profiles.automated());
+        profiles.bind("1:music")?;
+        let saved = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
+        assert_eq!(saved.language, 2);
+        assert_eq!(
+            saved.profiles["buds"].for_app("music").unwrap().level,
+            Some(0)
+        );
+        assert_eq!(saved.profiles["other"].for_app("player").unwrap().mode, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_saved_app_ids_do_not_block_removing_a_valid_rule() -> Result<()> {
+        let mut prefs = Preferences::parse(
+            br#"{"pause":true,"popup":false,"profiles":{"buds":[
+                {"settings":{"mode":3},"app":""},
+                {"settings":{"mode":4},"app":"player"},
+                {"settings":{"mode":1},"app":" player.desktop "},
+                {"settings":{"mode":2},"app":"invalid id"}
+            ]}}"#,
+        )?;
+        let profiles = prefs.profiles.get_mut("buds").unwrap();
+        profiles.bind("2:")?;
+        assert!(!profiles.automated());
+        Ok(())
+    }
+
+    #[test]
     fn invalid_listening_profiles_release_their_apps() {
         let data = br#"{"pause":true,"popup":false,"profiles":{"buds":[
             {"settings":{"mode":-1},"app":"music"},
