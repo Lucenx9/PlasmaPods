@@ -26,6 +26,12 @@ ColumnLayout {
             lidPopup.acceptReset(published)
             autoConnect.acceptReset(published)
         }
+        onObserved: value => {
+            // This snapshot already includes both resets. Do not wait for another one.
+            if (value) return
+            lidPopup.discardRequests()
+            autoConnect.discardRequests()
+        }
     }
     QQC.Label {
         Layout.fillWidth: true

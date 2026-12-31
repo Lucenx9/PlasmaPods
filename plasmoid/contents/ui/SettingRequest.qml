@@ -18,6 +18,7 @@ Timer {
     readonly property int value: caughtUp() ? reported : latest?.value ?? reported
     readonly property bool sending: requests.some(item => !item.accepted)
     signal accepted(int value, double published)
+    signal observed(int value)
 
     onRevisionChanged: settle()
     function settle() {
@@ -30,8 +31,11 @@ Timer {
     onReportedChanged: {
         if (revision || reported < 0 || !latest) return
         const index = requests.findIndex(request => Number(request.value) === reported)
+        const matched = requests[index]
         // Wait can predate an unanswered call. If that call fails, show this snapshot.
         requests = requests.slice((index < 0 ? requests.indexOf(lastAccepted) : index) + 1)
+        // The late reply can no longer reset dependent toggles.
+        if (matched && !matched.accepted) observed(reported)
     }
 
     function track(value) {
