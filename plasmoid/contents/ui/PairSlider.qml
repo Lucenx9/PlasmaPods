@@ -12,6 +12,7 @@ QQC.Slider {
     readonly property string pair: api.ready && available ? api.current : ""
     property var inputSession: pair
     property bool canceled: false
+    property int pressValue: 0
     property bool modified: false
     signal selected(int amount)
     // Qt's own accessible actions move by stepSize, which is zero here. Use the arrow keys' step.
@@ -98,6 +99,7 @@ QQC.Slider {
         if (pressed) {
             // Detach the binding so a Reading cannot move the handle under the pointer.
             value = targetValue
+            pressValue = Math.round(value)
             canceled = false
         } else {
             if (modified && !canceled) commit(Math.round(value))
@@ -106,8 +108,8 @@ QQC.Slider {
             canceled = false
         }
     }
-    // A click on the handle can move it by a fraction of a step.
-    onMoved: if (pressed && Math.round(valueAt(position)) !== targetValue) modified = true
+    // A Reading can change the target while a click moves the handle by a fraction of a step.
+    onMoved: if (pressed && Math.round(valueAt(position)) !== pressValue) modified = true
     onValueChanged: {
         // AT-SPI writes value directly. Bound Readings already match targetValue.
         if (pressed || value === targetValue) return
