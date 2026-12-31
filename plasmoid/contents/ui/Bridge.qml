@@ -55,7 +55,7 @@ QtObject {
     // Display hints only. Capabilities and profile capture require real reports.
     readonly property var defaults: ({
         press: 0, hold: 0, calls: 0, swipeInterval: 1, swipe: 1, crown: 0,
-        cycle: 6, chime: 75, level: 50, one: 0, allowOff: 0, personal: 0, conversation: 0
+        cycle: 6, chime: 75, level: 50, one: 0, allowOff: 0, conversation: 0
     })
     readonly property var settings: {
         const values = {}

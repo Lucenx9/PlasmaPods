@@ -57,7 +57,6 @@ impl State {
             ("level", 42),
             ("conversation", 1),
             ("one", 0),
-            ("personal", 0),
             ("microphone", 0),
             ("hold", 0),
             ("allowOff", 1),

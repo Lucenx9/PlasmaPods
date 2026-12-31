@@ -15,13 +15,13 @@ async fn profile_before_retry(automatic: bool) -> Result<()> {
     let mut app = app(&bus);
     let model = Model::lookup("A3048").unwrap();
     let pair = ready_pair(&mut app, model);
-    for key in ["level", "personal", "conversation", "press"] {
+    for key in ["level", "conversation", "press"] {
         app.prefs.remember_control(pair.preference_key(), key, 0);
     }
     app.apply_preferences();
     let session = &mut app.state.session;
     let frame = |id, value| [4, 0, 4, 0, 9, 0, id, value, 0, 0, 0];
-    for (id, value) in [(0x0d, 4), (0x2e, 80), (0x26, 1), (0x28, 1)] {
+    for (id, value) in [(0x0d, 4), (0x2e, 80), (0x28, 1)] {
         session.report(&frame(id, value)).unwrap();
     }
     app.state.profiles.save(1, session)?;
@@ -48,12 +48,7 @@ async fn profile_before_retry(automatic: bool) -> Result<()> {
     assert_eq!(app.state.session.device.settings["level"], 80);
 
     app.retry_waiting(&mut startup, None).await;
-    for (key, expected) in [
-        ("level", 80),
-        ("personal", 1),
-        ("conversation", 0),
-        ("press", 0),
-    ] {
+    for (key, expected) in [("level", 80), ("conversation", 0), ("press", 0)] {
         assert_eq!(app.state.session.device.settings[key], expected, "{key}");
     }
     assert_eq!(app.state.saved_controls["level"], 0);
@@ -61,9 +56,7 @@ async fn profile_before_retry(automatic: bool) -> Result<()> {
     app.state.session.device.model = Some(model);
     app.replay_saved(None, &mut Startup::default()).await;
     let readings = &app.state.session.device.settings;
-    for key in ["level", "personal"] {
-        assert!(!readings.contains_key(key), "{key}");
-    }
+    assert!(!readings.contains_key("level"));
     Ok(())
 }
 
@@ -165,7 +158,7 @@ async fn pinned_settings_return_once_while_their_mode_waits() -> Result<()> {
     app.schedule_restore(&mut startup);
     assert!(startup.restore_at.is_none());
     let settings = &app.state.session.device.settings;
-    for (key, pinned) in [("level", 50), ("personal", 1), ("conversation", 0)] {
+    for (key, pinned) in [("level", 50), ("conversation", 0)] {
         assert_eq!(settings.get(key), Some(&pinned), "{key}");
     }
     assert_eq!(settings["mode"], 3);

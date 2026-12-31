@@ -560,30 +560,30 @@ TestCase {
     }
 
     function test_pinned_settings_preserve_individual_choices() {
-        const original = bridge.settings.personal
+        const original = bridge.settings.conversation
         const preferred = 1 - original
         try {
-            bridge.send("personal", preferred)
-            tryVerify(() => bridge.settings.personal === preferred)
+            bridge.send("conversation", preferred)
+            tryVerify(() => bridge.settings.conversation === preferred)
             bridge.send("restore", 1)
             tryVerify(() => bridge.state.restore)
-            bridge.send("personal", original)
-            tryVerify(() => bridge.settings.personal === original)
+            bridge.send("conversation", original)
+            tryVerify(() => bridge.settings.conversation === original)
             bridge.send("restore", 0)
             tryVerify(() => !bridge.state.restore)
             bridge.send("disconnect", 1)
             tryVerify(() => !bridge.ready)
             bridge.send("connect", 1)
             tryVerify(() => bridge.ready)
-            compare(bridge.state.device.settings.personal, preferred)
+            compare(bridge.state.device.settings.conversation, preferred)
         } finally {
-            bridge.send("personal", original)
-            tryVerify(() => bridge.settings.personal === original)
+            bridge.send("conversation", original)
+            tryVerify(() => bridge.settings.conversation === original)
         }
     }
     function test_widget_choices_per_pair() {
         const choices = {press:2, hold:1, calls:1, chime:0, swipe:0, swipeInterval:3,
-                         one:1, allowOff:0, cycle:14, personal:1, conversation:0, level:21, mode:3}
+                         one:1, allowOff:0, cycle:14, conversation:0, level:21, mode:3}
         const initial = bridge.settings
         const stem = findChild(panel, "stem")
         const forwarding = bridge.state.device.stem
@@ -632,13 +632,13 @@ TestCase {
             verify(!toggle.enabledValue)
             compare(findChild(panel, "adaptiveLevel").visible, true)
             compare(findChild(panel, "noiseAllowed").value, 50)
-            for (const key of ["personal", "allowOff", "one"]) {
+            for (const key of ["allowOff", "one"]) {
                 const control = findChild(panel, key)
                 verify(!control.enabledValue)
                 compare(control.text, control.title)
             }
             verify(!findChild(panel, "mode1").enabled)
-            bridge.state = Object.assign({}, bridge.state, {savedControls:{one:1, personal:0, conversation:1}})
+            bridge.state = Object.assign({}, bridge.state, {savedControls:{one:1, conversation:1}})
             verify(toggle.enabledValue)
             verify(findChild(panel, "one").enabledValue)
             verify(!findChild(panel, "mode2").enabled)

@@ -30,7 +30,7 @@ async fn save_failure_after_control_write() -> Result<()> {
     }
     let (_daemon, bus) = private_bus().await;
     for (command, key, opcode) in [
-        ("remember.personal", "personal", 0x26),
+        ("remember.conversation", "conversation", 0x28),
         ("microphone", "microphone", 1),
     ] {
         let mut app = app(&bus);
@@ -153,7 +153,7 @@ async fn scheduled_mode_restore_keeps_the_microphone_save_warning() -> Result<()
 }
 
 #[tokio::test]
-async fn choosing_a_saved_level_keeps_the_personal_volume_save_warning() -> Result<()> {
+async fn choosing_a_saved_level_keeps_the_conversation_save_warning() -> Result<()> {
     if !using_unwritable_store().await? {
         return Ok(());
     }
@@ -164,7 +164,7 @@ async fn choosing_a_saved_level_keeps_the_personal_volume_save_warning() -> Resu
     app.prefs
         .remember_control(pair.preference_key(), "level", 33);
     app.apply_preferences();
-    app.choose_control("personal", 0, None).await?;
+    app.choose_control("conversation", 0, None).await?;
     app.choose_control("level", 33, None).await?;
     let state = serde_json::to_value(&app.state)?;
     assert_eq!(state["savedControls"], serde_json::json!({"level": 33}));
@@ -379,9 +379,9 @@ async fn recovered_store_clears_only_choices_it_persisted() -> Result<()> {
     let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
     app.state.demo = false;
     let id = pair.preference_key();
-    app.prefs.remember_control(id.clone(), "personal", 1);
+    app.prefs.remember_control(id.clone(), "conversation", 1);
     app.apply_preferences();
-    app.choose_control("personal", 0, None).await?;
+    app.choose_control("conversation", 0, None).await?;
     app.choose_microphone_side(0, None).await?;
     fs::remove_file(blocker)?;
 
@@ -390,7 +390,7 @@ async fn recovered_store_clears_only_choices_it_persisted() -> Result<()> {
     let persisted = Preferences::load();
     persisted.ensure_loaded()?;
     assert!(!persisted.get(Some(&id)).pause);
-    assert_eq!(persisted.controls(Some(&id))["personal"], 1);
+    assert_eq!(persisted.controls(Some(&id))["conversation"], 1);
     assert_eq!(persisted.get(Some(&id)).microphone_side, None);
     assert_eq!(app.state.session.error, "Could not save settings");
 
@@ -400,10 +400,10 @@ async fn recovered_store_clears_only_choices_it_persisted() -> Result<()> {
     app.commit_preferences(next)?;
     assert_eq!(app.state.session.error, "Could not save settings");
     let mut next = app.prefs.clone();
-    next.remember_control(id.clone(), "personal", 0);
+    next.remember_control(id.clone(), "conversation", 0);
     app.commit_preferences(next)?;
     let persisted = Preferences::load();
-    assert_eq!(persisted.controls(Some(&id))["personal"], 0);
+    assert_eq!(persisted.controls(Some(&id))["conversation"], 0);
     assert_eq!(persisted.get(Some(&id)).microphone_side, Some(0));
     app.publish()?;
     let state: serde_json::Value = serde_json::from_str(&app.tx.borrow().json)?;
@@ -463,10 +463,10 @@ async fn forgetting_the_pair_clears_its_save_warnings() -> Result<()> {
     app.state.pairs[0].id = id.into();
     app.state.current = Some(id.into());
     app.state.demo = false;
-    app.choose_control("personal", 0, None).await?;
+    app.choose_control("conversation", 0, None).await?;
     app.state
         .session
-        .report(&[4, 0, 4, 0, 9, 0, 0x26, 2, 0, 0, 0])
+        .report(&[4, 0, 4, 0, 9, 0, 0x28, 2, 0, 0, 0])
         .unwrap();
     let (mut req, reply) = request("forgetPair", 0);
     req.target = Some(id.into());

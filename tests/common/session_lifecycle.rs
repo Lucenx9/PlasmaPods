@@ -324,7 +324,6 @@ fn preset_for(model: Model, mode: u8) -> Result<crate::preferences::Preset> {
     for frame in [
         [4, 0, 4, 0, 9, 0, 0x0d, mode, 0, 0, 0],
         [4, 0, 4, 0, 9, 0, 0x2e, 50, 0, 0, 0],
-        [4, 0, 4, 0, 9, 0, 0x26, 1, 0, 0, 0],
         [4, 0, 4, 0, 9, 0, 0x28, 2, 0, 0, 0],
     ] {
         assert!(capture.device.receive(&frame));
@@ -801,7 +800,7 @@ async fn unrelated_requests_keep_pending_listening_restore() -> Result<()> {
         ("clearHistory", 1, None),
         ("select", 0, Some(pair.id.clone())),
         ("remember.level", 80, None),
-        ("remember.personal", 0, None),
+        ("remember.conversation", 0, None),
         ("conversation", 0, None),
     ] {
         let (mut req, reply) = request(key, value);
@@ -894,12 +893,7 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
     let mut app = app(&bus);
     let model = Model::lookup("A3048").unwrap();
     ready_pair(&mut app, model);
-    for (key, value) in [
-        ("mode", 3),
-        ("personal", 1),
-        ("conversation", 0),
-        ("level", 0),
-    ] {
+    for (key, value) in [("mode", 3), ("conversation", 0), ("level", 0)] {
         app.control(key, value, None).await?;
     }
     app.preference("restore", 1)?;
@@ -911,7 +905,6 @@ async fn pinned_settings_survive_partial_reconnect_reports() -> Result<()> {
     assert!(startup.restore_at.is_some());
     app.restore_listening(&mut startup, None).await;
     let settings = &app.state.session.device.settings;
-    assert_eq!(settings.get("personal"), Some(&1));
     assert_eq!(settings.get("conversation"), Some(&0));
     assert_eq!(settings.get("level"), Some(&0));
     Ok(())

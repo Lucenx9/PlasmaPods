@@ -24,7 +24,7 @@ TestCase {
     function report(id) {
         bridge.state = {status:"ready", current:id, hdMic:"active", device:{
             levels:[60,40,50], charging:[false,false,false], settings:{microphone:0},
-            model:{name:"Buds", number:"A3048", controls:["microphone","conversation","personal"]}
+            model:{name:"Buds", number:"A3048", controls:["microphone","conversation"]}
         }}
     }
     function openMenu(button, menu) {

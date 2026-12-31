@@ -37,7 +37,7 @@ const PRO: &[&str] = &[
 macro_rules! adaptive_controls {
     ($($extra:literal),*) => {
         &["microphone", "press", "hold", "calls", "chime", "one", "mode", "cycle",
-          "level", "conversation", "personal", "stem", $($extra),*]
+          "level", "conversation", "stem", $($extra),*]
     };
 }
 const ADAPTIVE: &[&str] = adaptive_controls!();
@@ -55,7 +55,6 @@ const MAX_ADAPTIVE: &[&str] = &[
     "cycle",
     "level",
     "conversation",
-    "personal",
 ];
 
 struct Family {

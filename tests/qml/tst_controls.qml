@@ -64,7 +64,7 @@ TestCase {
         state.keyRemovals = {[id]: "failed"}
         state.nearby_ids = [id]
         if (variant === "offline") return Object.assign(state, {status: "offline", device: null})
-        const settings = {mode: 2, level: 40, personal: 0, conversation: 1}
+        const settings = {mode: 2, level: 40, conversation: 1}
         Object.assign(state, {
             proximity: true, duckMode: 2,
             rememberedHD: "stereo", hdMic: "failed", hdMicError: "noAudio",

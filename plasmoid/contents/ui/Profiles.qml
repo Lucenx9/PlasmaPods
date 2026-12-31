@@ -148,7 +148,7 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         opacity: 0.8
-        text: root.api.translate("Saves only confirmed values for mode, adaptive level, Personalized Volume and Conversation Awareness.")
+        text: root.api.translate("Saves only confirmed values for mode, adaptive level and Conversation Awareness.")
     }
     SettingsButton {
         objectName: "saveProfile"
