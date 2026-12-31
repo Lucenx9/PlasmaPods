@@ -169,6 +169,20 @@ TestCase {
         verify(!unavailable.visible)
         compare(page.serials.length, 0)
     }
+    function test_show_held_while_serial_numbers_arrive() {
+        const toggle = findChild(page, "serialToggle")
+        toggle.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        respond({value: '["FIXTURE"]'})
+        keyPress(Qt.Key_Space)
+        verify(toggle.pressed)
+        respond({value: JSON.stringify(bridge.state)})
+        compare(page.serials, ["FIXTURE"])
+        keyRelease(Qt.Key_Space)
+        compare(page.serials, ["FIXTURE"])
+        mouseClick(toggle)
+        compare(page.serials, [])
+    }
     function test_serial_numbers_before_pair_snapshot_data() {
         return [{tag: "same"}, {tag: "switched", switched: true}, {tag: "closed", closed: true},
                 {tag: "invalid", invalid: true}, {tag: "skipped pair change", revision: 2}]
