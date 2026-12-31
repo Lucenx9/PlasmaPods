@@ -255,12 +255,25 @@ QtObject {
         (state.device?.model || state.device?.levels?.some(n => n != null)) ? 3 : 0
     readonly property var nearbyTooltip: {
         if (state.status !== "offline" && state.status !== "multiple") return null
+        const nearby = state.nearby
+        const ids = state.nearby_ids
+        if (!nearby || ids?.length === 0) return null
+        // Older services omit nearby_ids. Index opted-in readings once when it is present.
+        let readings = nearby
+        if (ids) {
+            readings = Object.create(null)
+            for (const id of ids) {
+                const sample = nearby[id]
+                if (sample) readings[id] = sample
+            }
+        }
         // With no selected pair, show one complete reading. The popup lists them all.
         let latest = null
-        for (const [index, pair] of (state.pairs ?? []).entries()) {
-            if (current && pair.id !== current) continue
-            if (state.nearby_ids && !state.nearby_ids.includes(pair.id)) continue
-            const sample = state.nearby?.[pair.id]
+        const pairs = state.pairs ?? []
+        for (let index = 0; index < pairs.length; ++index) {
+            const id = pairs[index].id
+            if (current && id !== current) continue
+            const sample = readings[id]
             if (sample?.seenAt > (latest?.sample.seenAt ?? 0))
                 latest = {name: pairName(index), sample}
         }
