@@ -228,6 +228,99 @@ TestCase {
         quietReport(1)
     }
 
+    function duringSpeech(mode, volume, updates = {}) {
+        report(mode, Object.assign({
+            default_output: true, volume, duck: 25, duckMode: 0,
+            device: {settings: {mode, conversation: 1}}
+        }, updates))
+    }
+
+    function test_conversation_volume_osd() {
+        duringSpeech(4, 50)
+        duringSpeech(4, 38)
+        duringSpeech(3, 38)
+        wait(350)
+        compare(messages.count, 0)
+        duringSpeech(3, 25)
+        duringSpeech(2, 25)
+        wait(350)
+        const restored = Date.now()
+        duringSpeech(2, 50, {language: 2})
+        tryCompare(messages, "count", 1)
+        verify(Date.now() - restored >= 1600, "the last volume change restarts Plasma's OSD")
+        compare(messages.signalArguments[0][0], "Riduzione del rumore")
+        compare(volumeMessages.count, 0)
+    }
+
+    function test_mode_before_first_volume_reading() {
+        duringSpeech(4, 50)
+        duringSpeech(2, 50)
+        wait(150)
+        duringSpeech(3, 50)
+        wait(150)
+        duringSpeech(3, 44)
+        wait(350)
+        compare(messages.count, 0)
+        tryCompare(messages, "count", 1)
+        compare(messages.signalArguments[0][0], "Transparency")
+    }
+
+    function test_other_output_does_not_delay_mode() {
+        duringSpeech(4, 50, {default_output: false})
+        duringSpeech(3, 38, {default_output: false})
+        compare(osd.modeNotice.interval, 0)
+        tryCompare(messages, "count", 1)
+    }
+
+    function test_panel_volume_at_limit_extends_delay() {
+        duringSpeech(4, 50)
+        duringSpeech(3, 100)
+        wait(350)
+        const scrolled = Date.now()
+        bridge.volumeFeedback(100, false)
+        compare(volumeMessages.count, 1)
+        tryCompare(messages, "count", 1)
+        verify(Date.now() - scrolled >= 1600)
+    }
+
+    function test_pending_mode_returns_to_confirmed() {
+        duringSpeech(4, 50)
+        duringSpeech(3, 38)
+        duringSpeech(3, 25, {pending: 2})
+        verify(!osd.modeNotice.running)
+        duringSpeech(3, 25, {device: {settings: {mode: 2, conversation: 1},
+            pendingEdits: {mode: {value: 2, state: "sent"}}}})
+        verify(!osd.modeNotice.running)
+        duringSpeech(3, 25)
+        tryCompare(messages, "count", 1, 3000)
+        compare(messages.signalArguments[0][0], "Transparency")
+    }
+
+    function test_cancel_delayed_mode_data() {
+        return [
+            {tag: "disabled", next: {osd: false}},
+            {tag: "switch", next: {current: "max"}},
+            {tag: "offline", next: {status: "offline"}},
+            {tag: "restart", next: {revision: 1}},
+            {tag: "reconnect", next: {sessionRevision: 12}},
+            {tag: "press", next: {hdMicMuted: true}, text: "Microphone muted"},
+            {tag: "conversation", next: {device: {settings: {mode: 3, conversation: 0}}},
+                text: "Conversation Awareness off"}
+        ]
+    }
+
+    function test_cancel_delayed_mode(data) {
+        duringSpeech(4, 50, {revision: 10})
+        duringSpeech(3, 38, {revision: 11})
+        verify(osd.modeNotice.running)
+        duringSpeech(3, 25, Object.assign({revision: 12}, data.next))
+        verify(!osd.modeNotice.running)
+        compare(osd.modeNotice.label, "")
+        wait(10)
+        compare(messages.count, data.text ? 1 : 0)
+        if (data.text) compare(messages.signalArguments[0][0], data.text)
+    }
+
     function test_volume_feedback() {
         report(3, {osd: false, name: "My AirPods", pairs: [{id: "buds", name: "My AirPods", connected: true}]})
         bridge.volumeFeedback(55, false)

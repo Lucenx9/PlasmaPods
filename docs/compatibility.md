@@ -27,6 +27,8 @@ A battery status of 5 preserves the reported charge and marks optimized charging
 
 Adaptive includes ANC, Transparency, Adaptive Audio, Personalized Volume and Conversation Awareness. Max uses a single battery gauge. An unknown device retains available readings and host audio controls. Device settings stay hidden until the service receives a recognized model number. The Bluetooth name never selects a profile. Support requires BlueZ to advertise AACP and the headphones to answer the handshake.
 
+PlasmaPods does not tell the AirPods that it handles Personalized Volume, called Adaptive Volume in protocol notes. LibrePods users reported AirPods Pro 2 [stuck at full volume](https://github.com/librepods-org/librepods/issues/27) while it did, and [clearing those two bits](https://github.com/librepods-org/librepods/pull/192) fixed it there. The bits for Conversation Awareness and Adaptive stay set. This has synthetic coverage only.
+
 The model list and Adaptive features follow Apple’s [model guide](https://support.apple.com/en-us/109525) and [listening feature guide](https://support.apple.com/en-us/104979). The exact Max controls, microphone selection and press duration on AirPods 3–5 are inferred. Older firmware may ignore commands. D-Bus rejects unavailable modes even if the last reported mode matches the request.
 
 ### Choosing a pair and an audio output
@@ -158,6 +160,8 @@ Assign keys in **System Settings → Keyboard → Shortcuts → PlasmaPods**. No
 - **Connect AirPods** and **Disconnect AirPods** do nothing if that is already the case. With several pairs in Plasma and none connected, choose one in the panel first.
 
 With **Show listening mode changes on screen** on, Plasma also shows Conversation Awareness once the AirPods confirm it. [Some AirPods never do](#hardware-controls).
+
+If the volume bar is on screen, PlasmaPods waits to show the latest confirmed listening mode. Each volume change on the default output or scroll on the panel icon restarts the wait. Plasma provides [no signal when the bar disappears](https://github.com/KDE/plasma-workspace/blob/v6.8.4/shell/osd.h), so the widget uses the [standard 1.8 seconds](https://github.com/KDE/plasma-workspace/blob/v6.8.4/shell/qml/OsdItem.qml#L18-L19) even if you hide the bar. With conversation volume reduction enabled, the widget allows a quarter of a second for the first volume change to arrive.
 
 [Before Plasma 6.5](https://github.com/KDE/kglobalacceld/blob/v6.4.0/src/kserviceactioncomponent.cpp#L56), a held key runs its shortcut again and again. PlasmaPods ignores a second Conversation Awareness or disconnect press within one second and a second mode press within a quarter of a second. A key held for more than half a second can therefore advance the mode twice.
 
