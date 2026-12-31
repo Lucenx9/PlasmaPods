@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC
 import QtQuick.Layouts
 import org.kde.kirigami as K
+import "batterytext.js" as BatteryText
 
 ColumnLayout {
     id: root
@@ -138,6 +139,7 @@ ColumnLayout {
                         else if (keyboardReason !== Qt.OtherFocusReason) focusReason = keyboardReason
                     }
                     background: ControlSurface {
+                        id: surface
                         control: choice
                         radius: 8
                         down: choice.down
@@ -150,7 +152,9 @@ ColumnLayout {
                             Layout.alignment: Qt.AlignHCenter | Qt.AlignBottom
                             symbol: Qt.resolvedUrl("../images/"+choice.modelData[2]+".svg")
                             size: 23
-                            color: choice.selected ? root.K.Theme.linkColor : root.K.Theme.textColor
+                            color: choice.selected
+                                ? BatteryText.readable(root.K.Theme.linkColor, surface.color, root.K.Theme.textColor)
+                                : root.K.Theme.textColor
                         }
                         QQC.Label {
                             id: label
