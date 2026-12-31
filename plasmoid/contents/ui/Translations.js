@@ -89,6 +89,7 @@ const italian = {
     "For a report without names or serial numbers, run plasmapods-cli diagnostics.": "Per un rapporto senza nomi o numeri di serie esegui plasmapods-cli diagnostics.",
     "Pause only when the last AirPod is removed": "Pausa solo quando togli l’ultimo AirPod",
     "During conversations": "Durante le conversazioni",
+    "To use these options, turn on Conversation Awareness in the main panel.": "Per usare queste opzioni, attiva «Rilevamento conversazione» nel pannello principale.",
     "Volume cap": "Limite volume",
     "Relative volume": "Volume relativo",
     "Pause playback": "Pausa",

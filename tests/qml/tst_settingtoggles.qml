@@ -825,6 +825,31 @@ TestCase {
         compare(commands[2], ["demo-0", "resume", "0"])
     }
 
+    function test_conversation_options_explain_when_they_apply() {
+        report({duckMode: 0, duck: 25, device: {settings: {conversation: 0}}})
+        const mode = open("Audio", "duckMode")
+        const volume = findChild(panel, "duck")
+        const hint = findChild(panel, "conversationHint")
+        verify(hint?.visible, "Explain how to enable Conversation Awareness")
+        verify(hint.text.includes(bridge.translate("Conversation Awareness")))
+        verify(volume.enabled)
+        compare(volume.displayText, "25%")
+        verify(mode.Accessible.description.includes(mode.displayText))
+        verify(mode.Accessible.description.includes(hint.text))
+
+        report({duckMode: 0, duck: 25, device: {settings: {conversation: 1}}})
+        verify(!hint.visible)
+        compare(mode.Accessible.description, mode.displayText)
+
+        // A second pair can offer Pause playback before its first Reading.
+        report({current: "demo-1", duckMode: 2})
+        open("Audio", "duckResume")
+        verify(hint.visible)
+        report({current: "demo-1", device: {model: {number: "A2096", controls: ["mode"]}}})
+        verify(!hint.visible)
+        compare(commands, [])
+    }
+
     function test_volume_menu_follows_conversation_mode_data() {
         return [{tag: "cap to relative", from: 0, to: 1}, {tag: "relative to cap", from: 1, to: 0},
                 {tag: "pause", from: 0, to: 2}]
