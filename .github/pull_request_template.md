@@ -1,14 +1,14 @@
 ## Change
 
-Closes #
-
-Describe the symptom, the cause and the smallest fix.
+<!-- Use Closes #N for a claimed issue. Describe the symptom, cause and smallest fix.
+If the change adds a control or stores state, what fails without it?
+Mention new waits, changed defaults and differences on older supported versions. -->
 
 ## Verification
 
-- [ ] Added a regression test and observed the failure before applying the fix.
-- [ ] Ran `./scripts/check` in isolation and checked CodeScene for Rust changes.
-- [ ] Checked all supported languages for UI changes.
-- [ ] Removed personal data from logs and screenshots.
-
-Record the exact test, its before and after results, hardware limitations and rollback steps. Use demo images for visible changes.
+<!-- For bugs, name the regression and show the failing and passing results.
+Report ./scripts/check for every change. For Rust, also report CodeScene.
+Separate hardware tests from simulation. Note any gaps.
+Remove personal data from log excerpts and screenshots. Omit full logs.
+For UI changes, check English and Italian. Attach demo captures or note that the maintainer has them for upload.
+Keep review-only images out of Git. Explain rollback if reverting alone is insufficient. -->
