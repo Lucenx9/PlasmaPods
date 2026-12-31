@@ -159,8 +159,15 @@ Item {
                 }
                 RowLayout {
                     visible: !panel.preferences
-                    Rectangle { implicitWidth: 7; implicitHeight: 7; radius: 4; color: K.Theme.positiveTextColor }
+                    Rectangle {
+                        implicitWidth: 7; implicitHeight: 7; radius: 4
+                        color: K.Theme.positiveTextColor
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: Math.round((statusFont.height - implicitHeight) / 2)
+                    }
                     QQC.Label {
+                        id: status
+                        FontMetrics { id: statusFont; font: status.font }
                         objectName: "connectionStatus"
                         text: panel.sub
                         font.pixelSize: 12

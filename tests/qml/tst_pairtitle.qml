@@ -28,14 +28,27 @@ TestCase {
 
     // Bounds of the drawn title, above the status line and clear of the menu arrow.
     function ink(others) {
-        // Compare with a blank name so the style's background and arrow don't count as text.
-        show(" ", others)
-        const blank = grabImage(panel)
+        // A blank name would move the arrow into the area being measured.
+        const picker = findChild(panel, "pairPicker")
+        let blank
+        try {
+            picker.title.opacity = 0
+            show(" ", others)
+            blank = grabImage(panel)
+        } finally {
+            picker.title.opacity = 1
+        }
         show("AirPods Pro 2", others)
-        compare(findChild(panel, "pairPicker").visible, others.length > 0)
+        compare(picker.visible, others.length > 0)
         const status = findChild(panel, "connectionStatus")
         const bottom = Math.floor(status.mapToItem(panel, 0, 0).y)
-        const right = Math.floor(findChild(panel, "preferences").mapToItem(panel, 0, 0).x) - 40
+        let right = Math.floor(findChild(panel, "preferences").mapToItem(panel, 0, 0).x)
+        if (picker.visible) {
+            const arrow = picker.title.children.find(item => item.source !== undefined)
+            const gap = arrow.x - picker.title.contentWidth
+            verify(gap >= 0 && gap <= picker.title.font.pixelSize, "Gap after pair name: " + gap)
+            right = Math.floor(arrow.mapToItem(panel, 0, 0).x)
+        }
         const image = grabImage(panel)
         const box = {left: right, right: 0, top: bottom, bottom: 0}
         for (let x = 0; x < right; x++)

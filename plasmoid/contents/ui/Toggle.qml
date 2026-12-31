@@ -86,7 +86,7 @@ QQC.AbstractButton {
             radius: 11
             color: root.enabledValue ? K.Theme.highlightColor : Qt.alpha(root.K.Theme.textColor, 0.12)
             border.width: root.enabledValue ? 0 : 1
-            border.color: Qt.alpha(root.K.Theme.textColor, 0.24)
+            border.color: Qt.alpha(root.K.Theme.textColor, 0.55)
             Behavior on color {
                 enabled: knob.animated
                 ColorAnimation { duration: K.Units.shortDuration; easing.type: Easing.OutCubic }

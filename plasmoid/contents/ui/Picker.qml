@@ -58,7 +58,8 @@ QQC.ComboBox {
         id: valueLabel
         anchors.fill: parent
         anchors.leftMargin: field.leftPadding
-        anchors.rightMargin: 8
+        // Keep the arrow beside a flat title without shrinking the button or its menu.
+        anchors.rightMargin: field.flat ? Math.max(8, field.width - field.leftPadding - Math.ceil(implicitWidth)) : 8
         text: field.displayText
         expanded: field.popup.visible
         font: field.font
