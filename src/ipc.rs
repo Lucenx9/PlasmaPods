@@ -16,7 +16,7 @@ pub struct Published {
 }
 
 pub struct Request {
-    // Reading ahead during Connect must not free a place for a ninth queued command.
+    // Reading ahead while BlueZ is busy must not free a place for a ninth queued command.
     pub queue_slot: Option<OwnedSemaphorePermit>,
     pub target: Option<String>,
     pub text: Option<String>,

@@ -190,7 +190,7 @@ struct App<'a> {
     state: State,
     tx: watch::Sender<Published>,
     rx: mpsc::Receiver<Request>,
-    // A BlueZ owner change can cancel Connect after it has seen the next command.
+    // A BlueZ owner change can cancel a scan or Connect after reading ahead.
     queued: Option<Request>,
     bus: &'a zbus::Connection,
     history: crate::history::History,
