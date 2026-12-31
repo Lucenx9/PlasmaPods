@@ -159,7 +159,6 @@ const CONTROLS: &[(&str, u8, Format)] = &[
     ("swipeInterval", SWIPE_INTERVAL, SwipeInterval),
     ("calls", 0x24, Calls),
     ("swipe", 0x25, Flag),
-    ("personal", 0x26, Flag),
     ("conversation", 0x28, Flag),
     ("level", 0x2e, Number(0, 100)),
     ("allowOff", 0x34, Flag),

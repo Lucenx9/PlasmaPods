@@ -25,7 +25,9 @@ If BlueZ still reports the device as connected while controls are unavailable, P
 
 A battery status of 5 preserves the reported charge and marks optimized charging. Only AirPods Pro 3 expose the charge limit control and only after a valid report for 0x3B. Pro 2 can display the optimized state. See [Apple’s charging guide](https://support.apple.com/en-us/119912) and [protocol references](../NOTICE). This distinction has synthetic coverage only.
 
-Adaptive includes ANC, Transparency, Adaptive Audio, Personalized Volume and Conversation Awareness. Max uses a single battery gauge. An unknown device retains available readings and host audio controls. Device settings stay hidden until the service receives a recognized model number. The Bluetooth name never selects a profile. Support requires BlueZ to advertise AACP and the headphones to answer the handshake.
+Adaptive includes ANC, Transparency, Adaptive Audio and Conversation Awareness. Max uses a single battery gauge. An unknown device retains available readings and host audio controls. Device settings stay hidden until the service receives a recognized model number. The Bluetooth name never selects a profile. Support requires BlueZ to advertise AACP and the headphones to answer the handshake.
+
+Personalized Volume is not offered. AirPods accept the setting (`0x26`), but [podsd](https://github.com/madeitdisfar/podsd) at bbe1436 reports that they then send `0x4C` messages and leave the volume change to the host. No project we checked decodes them, including the [AACP dissector](https://github.com/pabloaul/apple-wireshark) at 2e98222. The AirPods keep whatever an Apple device set. PlasmaPods ignores values saved by Beta 9 and older.
 
 PlasmaPods does not tell the AirPods that it handles Personalized Volume, called Adaptive Volume in protocol notes. LibrePods users reported AirPods Pro 2 [stuck at full volume](https://github.com/librepods-org/librepods/issues/27) while it did, and [clearing those two bits](https://github.com/librepods-org/librepods/pull/192) fixed it there. The bits for Conversation Awareness and Adaptive stay set. This has synthetic coverage only.
 

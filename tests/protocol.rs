@@ -218,7 +218,7 @@ fn rapid_conversation_reversal_keeps_off_through_the_first_on_report() {
         session.sent("conversation", 1);
         session.sent("conversation", 0);
         session
-            .report(&[4, 0, 4, 0, 9, 0, 0x26, 1, 0, 0, 0])
+            .report(&[4, 0, 4, 0, 9, 0, 0x25, 1, 0, 0, 0])
             .unwrap();
         session.report(&on).unwrap();
         assert_eq!(session.device.settings["conversation"], 1);

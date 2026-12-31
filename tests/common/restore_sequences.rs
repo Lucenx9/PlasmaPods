@@ -32,7 +32,7 @@ const MODEL: &str = "A3063";
 pub(super) const SETTINGS: [(&str, u8, [u8; 2]); 9] = [
     ("mode", 0x0d, [2, 3]),
     ("press", 0x17, [0, 2]),
-    ("personal", 0x26, [0, 1]),
+    ("swipe", 0x25, [0, 1]),
     ("conversation", 0x28, [0, 1]),
     ("level", 0x2e, [0, 80]),
     ("optimized", 0x3b, [0, 1]),
@@ -41,17 +41,12 @@ pub(super) const SETTINGS: [(&str, u8, [u8; 2]); 9] = [
     ("one", 0x1b, [0, 1]),
 ];
 
-const MUSIC: [(&str, u8); 4] = [
-    ("personal", 1),
-    ("conversation", 0),
-    ("level", 80),
-    ("mode", 3),
-];
+const MUSIC: [(&str, u8); 3] = [("conversation", 0), ("level", 80), ("mode", 3)];
 
 // Flags encode On as 1 and Off as 2, in both directions.
 pub(super) fn wire_value(key: &str, value: u8) -> u8 {
     match key {
-        "personal" | "conversation" | "optimized" | "allowOff" | "one" => 2 - value,
+        "swipe" | "conversation" | "optimized" | "allowOff" | "one" => 2 - value,
         _ => value,
     }
 }

@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AirPods switches show only their name and state, and one click always turns them on or off. **Allow Off Mode** and **Noise Cancellation with One AirPod** unlock their listening modes at once instead of waiting for a confirmation that many AirPods never send. The “unconfirmed” and “Waiting for AirPods…” messages and **Refresh controls** are gone ([#631](https://github.com/Lucenx9/PlasmaPods/pull/631)).
 - The panel tooltip updates faster when many pairs have nearby battery readings enabled ([#598](https://github.com/Lucenx9/PlasmaPods/pull/598)).
 
+### Removed
+
+- **Personalized Volume**, because it never changed the volume on Linux. AirPods leave that to Apple devices, so they keep the setting your Apple device chose. Listening profiles skip it ([#632](https://github.com/Lucenx9/PlasmaPods/pull/632)).
+
 ### Fixed
 
 - PlasmaPods no longer tells your AirPods that it can adjust Personalized Volume. In LibrePods, the same message could leave AirPods Pro 2 stuck at full volume ([#634](https://github.com/Lucenx9/PlasmaPods/pull/634)).

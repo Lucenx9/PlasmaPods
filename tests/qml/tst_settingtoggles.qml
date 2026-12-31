@@ -16,7 +16,7 @@ TestCase {
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent }
 
     function report(changes = {}) {
-        const settings = {mode: 2, one: 0, allowOff: 0, personal: 1, swipe: 1, optimized: 0}
+        const settings = {mode: 2, one: 0, allowOff: 0, swipe: 1, optimized: 0}
         const model = {number: "A3063", controls: [...Object.keys(settings), "stem", "conversation"]}
         const device = {model, settings, levels: [], charging: [], stem: false}
         const state = {status: "ready", current: "demo-0", savedControls: {}, history_enabled: false,
@@ -57,7 +57,6 @@ TestCase {
             {tag: "duckResume", section: "Audio"},
             {tag: "restore", section: "Audio"},
             {tag: "stem", section: "Audio", saved: true},
-            {tag: "personal", section: "Audio", saved: true, on: true, hardware: true},
             {tag: "one", section: "Audio", saved: true, hardware: true},
             {tag: "allowOff", section: "Audio", saved: true, hardware: true},
             {tag: "swipe", section: "Hardware", saved: true, on: true, hardware: true},
@@ -267,13 +266,13 @@ TestCase {
     function test_unsaved_control(data) {
         const language = data.language
         report({revision: 1, language, device: {pendingEdits: {}}})
-        const button = open("Audio", "personal")
+        const button = open("Hardware", "swipe")
         mouseClick(button)
-        compare(commands, [["demo-0", "remember.personal", "0"]])
+        compare(commands, [["demo-0", "remember.swipe", "0"]])
         const error = "Could not save settings"
         replies[0]({value: "2"})
         verify(!button.enabledValue, "Off stays visible before Wait catches up")
-        const pendingEdits = {personal: {value: 0, state: "sent"}}
+        const pendingEdits = {swipe: {value: 0, state: "sent"}}
         report({revision: 2, language, error, device: {pendingEdits}})
         verify(!button.enabledValue)
         compare(button.text, button.title)
@@ -282,7 +281,7 @@ TestCase {
         compare(warning.text, data.warning)
         compare(warning.Accessible.role, Accessible.AlertMessage)
         compare(warning.Accessible.name, data.warning)
-        const device = {settings: {personal: 0}, pendingEdits: {}}
+        const device = {settings: {swipe: 0}, pendingEdits: {}}
         report({revision: 3, language, error, device})
         verify(!button.enabledValue)
         compare(button.text, button.title)
@@ -297,7 +296,7 @@ TestCase {
         bridge.send("clearHistory", 1)
         replies[2]({isError: false, value: "4"})
         compare(warning.text, data.warning)
-        report({revision: 5, language, error: "", device, pause: false, savedControls: {personal: 0}})
+        report({revision: 5, language, error: "", device, pause: false, savedControls: {swipe: 0}})
         verify(!warning.visible)
         compare(warning.text, "")
         verify(!button.enabledValue)
@@ -318,20 +317,20 @@ TestCase {
 
     function test_unsaved_control_reset(data) {
         const error = "Could not save settings"
-        const device = {settings: {personal: 0}, pendingEdits: {}}
+        const device = {settings: {swipe: 0}, pendingEdits: {}}
         report({revision: 41, error, device})
-        let button = open("Audio", "personal")
+        let button = open("Hardware", "swipe")
         const warning = findChild(panel, "commandError")
         verify(warning.visible)
         mouseClick(button)
         verify(button.enabledValue)
-        compare(commands, [["demo-0", "remember.personal", "1"]])
+        compare(commands, [["demo-0", "remember.swipe", "1"]])
         if (data.tag === "reconnect") {
             bridge.publish(test, {revision: 43, status: "offline", current: data.current, error: ""})
             verify(!warning.visible)
         }
         report({revision: 44, current: data.current, device, error: ""})
-        if (data.tag === "reconnect") button = open("Audio", "personal")
+        if (data.tag === "reconnect") button = open("Hardware", "swipe")
         verify(!button.enabledValue && !warning.visible)
         // The reply for the previous session arrives after the new Reading.
         replies[0]({value: "42"})
@@ -548,11 +547,12 @@ TestCase {
         compare(commands.length, 1)
     }
 
-    function test_apply_profile_over_pending_personal_volume() {
-        const profiles = [{settings: {mode: 2, personal: 1}}]
+    function test_apply_profile_over_pending_conversation() {
+        const model = {number: "A3048", controls: ["mode", "conversation"]}
+        const profiles = [{settings: {mode: 2, conversation: 1}}]
         function publish(revision, value) {
-            const pendingEdits = {personal: {value, state: "sent"}}
-            report({revision, profiles, modes: [2, 3, 4], savedControls: {personal: 0}, device: {pendingEdits}})
+            const pendingEdits = {conversation: {value, state: "sent"}}
+            report({revision, profiles, modes: [2, 3, 4], savedControls: {conversation: 0}, device: {model, pendingEdits}})
         }
         publish(41, 0)
         const apply = open("Profiles", "applyProfile")
@@ -560,14 +560,9 @@ TestCase {
         mouseClick(apply)
         compare(commands, [["demo-0", "profileApply", "1"]])
         replies[0]({value: "42"})
-
-        mouseClick(findChild(panel, "preferences"))
-        const personal = open("Audio", "personal")
-        verify(!personal.enabledValue)
-        compare(personal.text, personal.title)
+        compare(bridge.conversation.value, 0)
         publish(42, 1)
-        verify(personal.enabledValue)
-        compare(personal.text, personal.title)
+        compare(bridge.conversation.value, 1)
         compare(commands.length, 1)
     }
 
@@ -580,7 +575,7 @@ TestCase {
         verify(!save.enabled)
         verify(apply.enabled)
         mouseClick(findChild(panel, "preferences"))
-        open("Audio", "personal")
+        open("Audio", "one")
         const restore = findChild(panel, "restore")
         verify(!restore.enabled)
         report({revision: 2, restore: true, profiles, modes: [2, 3, 4],
@@ -594,7 +589,7 @@ TestCase {
         report({revision: 4, profiles, modes: [2, 3, 4], pending: 3, device: {settings: {mode: 2}}})
         verify(!findChild(panel, "saveProfile").enabled)
         mouseClick(findChild(panel, "preferences"))
-        open("Audio", "personal")
+        open("Audio", "one")
         verify(restore.visible && !restore.enabled)
         report({revision: 5, profiles, modes: [2, 3, 4], pending: null, device: {settings: {mode: 2}}})
         verify(restore.enabled)
@@ -603,31 +598,25 @@ TestCase {
     }
 
     function test_partial_pinned_reconnect() {
-        const model = {number: "A3048", controls: ["mode", "personal", "level", "conversation"]}
-        const settings = {mode: 3, personal: 1, level: 0, conversation: 0}
+        const model = {number: "A3048", controls: ["mode", "level", "conversation"]}
+        const settings = {mode: 3, level: 0, conversation: 0}
         report({revision: 1, restore: true, device: {model, settings, pendingEdits: {}}})
         bridge.publish(test, {revision: 2, status: "offline", current: "demo-0"})
-        const pendingEdits = {personal: {value: 1, state: "sent"}, conversation: {value: 0, state: "sent"},
-                              level: {value: 0, state: "sent"}}
+        const pendingEdits = {conversation: {value: 0, state: "sent"}, level: {value: 0, state: "sent"}}
         report({revision: 3, restore: true, device: {model, settings: {mode: 3}, pendingEdits}})
         const slider = findChild(panel, "noiseAllowed")
-        const personal = open("Audio", "personal")
-        verify(findChild(panel, "restore").enabledValue)
-        verify(personal.enabledValue)
-        compare(personal.text, personal.title)
+        const restore = open("Audio", "restore")
+        verify(restore.enabledValue)
         compare(slider.value, 0)
         compare(bridge.conversation.value, 0)
         compare(bridge.conversation.label, bridge.translate("Conversation Awareness"))
         verify(!bridge.isDefault("level"))
         report({revision: 4, current: "demo-1", device: {model, settings: {mode: 3}, pendingEdits: {}}})
-        verify(!findChild(panel, "restore").enabledValue)
-        verify(!personal.enabledValue && bridge.isDefault("personal"))
+        verify(!restore.enabledValue)
         compare(slider.value, 50)
         verify(bridge.conversation.label.endsWith(bridge.translate("widget default")))
         report({revision: 5, restore: true, device: {model, pendingEdits: {},
-                                                  settings: {mode: 3, personal: 0, level: 40, conversation: 1}}})
-        compare(personal.text, bridge.translate("Personalized Volume"))
-        verify(!personal.enabledValue)
+                                                  settings: {mode: 3, level: 40, conversation: 1}}})
         compare(slider.value, 40)
         compare(bridge.conversation.value, 1)
         compare(commands, [])
@@ -672,17 +661,17 @@ TestCase {
 
     function test_language_change() {
         report({language: 1})
-        mouseClick(open("Audio", "personal"))
-        const device = {pendingEdits: {personal: {value: 0, state: "sent"}}}
+        mouseClick(open("Hardware", "swipe"))
+        const device = {pendingEdits: {swipe: {value: 0, state: "sent"}}}
         report({language: 1, device})
         replies[0]({isError: false})
         report({language: 2, device})
-        const button = findChild(panel, "personal")
+        const button = findChild(panel, "swipe")
         tryVerify(() => button.visible && button.width > 0)
         waitForRendering(button, 150)
-        compare(button.text, "Volume personalizzato")
+        compare(button.text, "Scorri per regolare il volume")
         mouseClick(button)
-        compare(commands[1], ["demo-0", "remember.personal", "1"])
+        compare(commands[1], ["demo-0", "remember.swipe", "1"])
     }
 
     function test_pending_pause_off_data() {

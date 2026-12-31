@@ -164,7 +164,7 @@ async fn pinned_restore_preserves_pending_off_and_zero() -> Result<()> {
     let mut app = app(&bus);
     let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
     let session = &mut app.state.session;
-    for (id, value) in [(0x0d, 3), (0x26, 1), (0x2e, 49)] {
+    for (id, value) in [(0x0d, 3), (0x28, 1), (0x2e, 49)] {
         session
             .report(&[4, 0, 4, 0, 9, 0, id, value, 0, 0, 0])
             .unwrap();
@@ -173,14 +173,14 @@ async fn pinned_restore_preserves_pending_off_and_zero() -> Result<()> {
         pair.preference_key(),
         Some(crate::preferences::Preset::capture(session)?),
     );
-    session.sent("personal", 0);
+    session.sent("conversation", 0);
     session.expire_edits(session.edit_deadline().unwrap());
     session.sent("level", 0);
 
     app.restore_listening(&mut Startup::default(), None).await;
     let edits = &app.state.session.device.pending_edits;
-    assert_eq!(edits.control("personal"), Some(0));
-    assert!(edits.is_unconfirmed("personal"));
+    assert_eq!(edits.control("conversation"), Some(0));
+    assert!(edits.is_unconfirmed("conversation"));
     assert_eq!(edits.control("level"), Some(0));
     assert!(!edits.is_unconfirmed("level"));
     Ok(())
@@ -203,13 +203,12 @@ async fn switch_to_game(expired: bool) -> Result<()> {
     app.on_application(Some("music".into()), None, None).await;
     let session = &mut app.state.session;
     let frame = |id, value| [4, 0, 4, 0, 9, 0, id, value, 0, 0, 0];
-    for (id, value) in [(0x0d, 3), (0x26, 1), (0x28, 2), (0x2e, 49)] {
+    for (id, value) in [(0x0d, 3), (0x28, 1), (0x2e, 49)] {
         session.report(&frame(id, value)).unwrap();
     }
     app.state.profiles.save(1, session)?;
     app.state.profiles.bind("1:game")?;
-    session.device.settings.remove("conversation");
-    session.report(&frame(0x26, 2)).unwrap();
+    session.report(&frame(0x28, 2)).unwrap();
     session.sent("level", 49);
     session.sent("level", 0);
     session.report(&frame(0x2e, 49)).unwrap();
@@ -222,8 +221,7 @@ async fn switch_to_game(expired: bool) -> Result<()> {
     let device = &app.state.session.device;
     assert_eq!(device.pending_edits.control("level"), Some(0));
     assert_eq!(device.pending_edits.is_unconfirmed("level"), expired);
-    assert_eq!(device.settings["personal"], 1);
-    assert!(!device.settings.contains_key("conversation"));
+    assert_eq!(device.settings["conversation"], 1);
     Ok(())
 }
 
@@ -378,7 +376,7 @@ async fn retrying_a_blocked_rule_respects_manual_choices_and_newer_warnings() ->
     let setting = |id, value| [4, 0, 4, 0, 9, 0, id, value, 0, 0, 0];
     let session = &mut app.state.session;
     session.report(&setting(0x0d, 2));
-    session.report(&setting(0x26, 1));
+    session.report(&setting(0x28, 1));
     app.state.profiles.save(1, session)?;
     app.state.profiles.bind("1:music")?;
     session.report(&setting(0x0d, 3));
@@ -386,13 +384,13 @@ async fn retrying_a_blocked_rule_respects_manual_choices_and_newer_warnings() ->
     app.state.profiles.bind("2:game")?;
     session.report(&setting(0x0d, 4));
     session.report(&[4, 0, 4, 0, 6, 0, 0, 1]);
-    session.sent("personal", 0);
+    session.sent("conversation", 0);
     let play = |name: &str| Some(name.to_owned());
     app.on_application(play("music"), None, None).await;
 
     // The choice made before Music started settles while the rule waits.
     let session = &mut app.state.session;
-    session.report(&setting(0x26, 2));
+    session.report(&setting(0x28, 2));
     assert_eq!(shown_error(&mut app), "Could not apply listening profile");
     app.state.proximity = true;
     app.pair_restore().keys_failed = true;
@@ -405,7 +403,7 @@ async fn retrying_a_blocked_rule_respects_manual_choices_and_newer_warnings() ->
     app.on_application(play("music"), None, None).await;
     let session = &app.state.session;
     assert_eq!(session.pending_mode(), Some(2));
-    assert_eq!(session.device.pending_edits.control("personal"), None);
+    assert_eq!(session.device.pending_edits.control("conversation"), None);
 
     // The session waits for the manual choice before it polls the player again.
     app.state.session.report(&setting(0x0d, 4));
@@ -433,7 +431,7 @@ async fn cancelling_an_app_rule_clears_its_warning() -> Result<()> {
     for (action, value, blocked, expected) in [
         ("profileDelete", 1, true, ""),
         ("switch", 0, true, ""),
-        ("personal", 0, true, ""),
+        ("conversation", 0, true, ""),
         ("forgetPair", 1, true, ""),
         ("profileDelete", 1, true, keys),
         // A failed write is not retried, but its warning also belongs to the rule.

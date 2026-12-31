@@ -30,7 +30,7 @@ impl Request {
     pub(super) fn is_listening(&self) -> bool {
         matches!(
             self.control_key(),
-            "profileApply" | "mode" | "level" | "personal" | "conversation"
+            "profileApply" | "mode" | "level" | "conversation"
         )
     }
 

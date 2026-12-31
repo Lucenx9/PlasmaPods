@@ -35,12 +35,6 @@ ColumnLayout {
         title: api.translate("Allow Off Mode")
         symbol: Qt.resolvedUrl("../images/off.svg")
     }
-    HardwareToggle {
-        api: view.api
-        setting: "personal"
-        title: api.translate("Personalized Volume")
-        symbol: Qt.resolvedUrl("../images/volume.svg")
-    }
     Microphone { id: microphone; objectName: "microphone"; api: view.api }
     K.Separator { Layout.fillWidth: true; visible: microphone.visible }
     SettingToggle {

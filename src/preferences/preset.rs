@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 pub struct Preset {
     pub mode: u8,
     level: Option<u8>,
-    personal: Option<u8>,
     conversation: Option<u8>,
 }
 
@@ -23,14 +22,12 @@ impl Preset {
         Ok(settings.remove("mode").map(|mode| Self {
             mode,
             level: settings.remove("level"),
-            personal: settings.remove("personal"),
             conversation: settings.remove("conversation"),
         }))
     }
 
-    fn entries(self) -> [(&'static str, Option<u8>); 4] {
+    fn entries(self) -> [(&'static str, Option<u8>); 3] {
         [
-            ("personal", self.personal),
             ("conversation", self.conversation),
             ("level", self.level),
             ("mode", Some(self.mode)),
@@ -65,7 +62,6 @@ impl Preset {
         Ok(Self {
             mode: confirmed("mode").context("Listening mode unavailable")?,
             level: confirmed("level"),
-            personal: confirmed("personal"),
             conversation: confirmed("conversation"),
         })
     }
@@ -73,7 +69,6 @@ impl Preset {
     pub fn filter_optional_controls(self, keep: impl Fn(&str) -> bool) -> Self {
         Self {
             mode: self.mode,
-            personal: self.personal.filter(|_| keep("personal")),
             conversation: self.conversation.filter(|_| keep("conversation")),
             level: self.level.filter(|_| keep("level")),
         }
@@ -111,10 +106,10 @@ mod tests {
                 "pause": true, "popup": false,
                 "devices": {
                     "buds": {"pause": true, "popup": false,
-                        "preset": {"mode": 4, "level": level, "personal": 1, "future": true}},
+                        "preset": {"mode": 4, "level": level, "conversation": 1, "personal": 1, "future": true}},
                     "other": {"pause": true, "popup": false, "preset": {"mode": mode}}
                 },
-                "controls": {"buds": {"level": 0, "personal": 0}, "other": {"mode": 3}}
+                "controls": {"buds": {"level": 0, "conversation": 0, "personal": 0}, "other": {"mode": 3}}
             });
             let prefs = Preferences::parse(&serde_json::to_vec(&data).unwrap()).unwrap();
             assert_eq!(
@@ -240,7 +235,7 @@ mod tests {
             {"settings":{"mode":-1},"app":"music"},
             {"settings":{"mode":9},"app":"work"},
             {"settings":null,"app":"game"},
-            {"settings":{"mode":4,"level":0,"personal":3}}
+            {"settings":{"mode":4,"level":0,"conversation":3}}
         ]}}"#;
         let mut prefs = Preferences::parse(data).unwrap();
         let profiles = prefs.profiles.get_mut("buds").unwrap();
@@ -252,7 +247,7 @@ mod tests {
             profiles.bind(&format!("4:{app}")).unwrap();
             let saved = profiles.for_app(app).unwrap();
             assert_eq!(saved.level, Some(0));
-            assert_eq!(saved.personal, None);
+            assert_eq!(saved.conversation, None);
         }
     }
 
@@ -263,10 +258,10 @@ mod tests {
         session
             .device
             .settings
-            .extend([("mode", 3), ("level", 0), ("personal", 1)]);
-        session.device.mark_sent("personal", 0);
+            .extend([("mode", 3), ("level", 0), ("conversation", 1)]);
+        session.device.mark_sent("conversation", 0);
         let preset = Preset::capture(&session).unwrap();
-        assert_eq!((preset.level, preset.personal), (Some(0), None));
+        assert_eq!((preset.level, preset.conversation), (Some(0), None));
         let device = &mut session.device;
         device.settings.clear();
         device.pending_edits = Default::default();
@@ -349,12 +344,12 @@ mod tests {
         session
             .device
             .settings
-            .extend([("level", 49), ("personal", 1)]);
+            .extend([("level", 49), ("conversation", 1)]);
         let preset = Preset::capture(&session).unwrap();
         let device = &mut session.device;
         assert!(preset.profile_changes(device).is_empty());
         device.mark_sent("level", 0);
-        device.mark_sent("personal", 0);
+        device.mark_sent("conversation", 0);
         for level in [49, 80] {
             let preset = Preset {
                 level: Some(level),
@@ -362,7 +357,7 @@ mod tests {
             };
             assert_eq!(
                 preset.profile_changes(device),
-                [("personal", 1), ("level", level)]
+                [("conversation", 1), ("level", level)]
             );
         }
     }

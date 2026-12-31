@@ -571,13 +571,13 @@ mod tests {
     fn invalid_manual_controls_do_not_block_other_choices() -> Result<()> {
         let prefs = Preferences::parse(
             br#"{"pause":true,"popup":false,"language":2,
-            "controls":{"buds":{"level":-1,"chime":256,"microphone":1,"personal":0},
+            "controls":{"buds":{"level":-1,"chime":256,"microphone":1,"conversation":0},
                         "other":{"mode":3,"stem":"1"}}
         }"#,
         )?;
         assert_eq!(
             prefs.controls(Some("buds")),
-            Controls::from([("personal".into(), 0)])
+            Controls::from([("conversation".into(), 0)])
         );
         assert_eq!(
             prefs.controls(Some("other")),

@@ -60,12 +60,12 @@ TestCase {
                 after: {revision: 1, device: {model: null}}},
             {tag: "stem", page: "Audio", before: {revision: 42}, after: {revision: 1, device: {model: null}}},
             {tag: "restore", page: "Audio", before: {restore: true}, after: {device: {model: null}}},
-            ...["one", "allowOff", "personal", "micPicker"].map(tag => ({
+            ...["one", "allowOff", "micPicker"].map(tag => ({
                 tag, page: "Audio", before: {revision: 42, hdMic: "off"},
                 after: {revision: 1, device: {model: null}}, menu: tag === "micPicker"
             })),
-            {tag: "personal reading", control: "personal", page: "Audio", before: {revision: 42},
-                after: {revision: 1, device: {model: null, settings: {personal: 1}}}},
+            {tag: "one reading", control: "one", page: "Audio", before: {revision: 42},
+                after: {revision: 1, device: {model: null, settings: {one: 1}}}},
             {tag: "clearHistory", page: "History", before: {history: {unavailable: true}}, after: {history: {}}},
             {tag: "serialToggle", page: "Diagnostics", after: {device: {model: null}}},
             {tag: "nameEditor", page: "Diagnostics", key: Qt.Key_Return, before: {revision: 42},
@@ -81,7 +81,7 @@ TestCase {
 
     function test_hidden_action(data) {
         const model = {name: "AirPods", number: "A3048", controls: [
-            "conversation", "stem", "mode", "level", "microphone", "one", "allowOff", "personal",
+            "conversation", "stem", "mode", "level", "microphone", "one", "allowOff",
             "swipeInterval", "hold", "press", "calls", "chime"
         ]}
         const original = Object.assign({
