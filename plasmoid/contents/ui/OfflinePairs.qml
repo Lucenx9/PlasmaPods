@@ -63,6 +63,7 @@ ColumnLayout {
             onVisibleChanged: if (!visible) options.close()
 
             RowLayout {
+                id: actions
                 Layout.fillWidth: true
                 spacing: 4
                 CommandButton {
@@ -129,6 +130,8 @@ ColumnLayout {
                         QQC.Label {
                             id: actionLabel
                             objectName: "pairAction"
+                            // Reserve the menu column without shrinking the clickable row.
+                            Layout.rightMargin: more.visible ? 0 : more.Layout.minimumWidth + actions.spacing
                             text: list.api.translate(connect.busy ? "Connecting…" :
                                 row.command === "refresh" ? "Retry" : row.pair?.connected ? "Select" : "Connect")
                             color: BatteryText.readable(list.K.Theme.linkColor,

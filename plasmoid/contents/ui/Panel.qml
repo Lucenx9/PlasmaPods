@@ -121,8 +121,9 @@ Item {
         x: 16; y: panel.preferences ? 0 : 16
         // Leave the desktop style's scrollbar clear of the controls along the right edge.
         width: panel.width - 32 - (panel.preferences || panel.showOfflinePairs ? Math.max(0, scrollBar.implicitWidth - 10) : 0)
-        // Plasma's shared tray can allocate a taller page than the standalone popup.
-        height: panel.ready && !panel.preferences ? Math.max(implicitHeight, panel.height - 32) : implicitHeight
+        // Only the battery rings can use extra space in Plasma's shared tray.
+        height: panel.ready && !panel.preferences && panel.api.batteryCount > 0
+            ? Math.max(implicitHeight, panel.height - 32) : implicitHeight
         spacing: 9
         Item {
             id: scrollingHeader
@@ -206,28 +207,17 @@ Item {
                     }
                 }
             }
-            RowLayout {
+            QQC.Label {
+                objectName: "connectionStatus"
                 visible: !panel.preferences
                 Layout.fillWidth: true
-                Rectangle {
-                    implicitWidth: 7; implicitHeight: 7; radius: 4
-                    color: K.Theme.positiveTextColor
-                    Layout.alignment: Qt.AlignTop
-                    Layout.topMargin: Math.round((statusFont.height - implicitHeight) / 2)
-                }
-                QQC.Label {
-                    id: status
-                    FontMetrics { id: statusFont; font: status.font }
-                    objectName: "connectionStatus"
-                    text: panel.sub
-                    font.pixelSize: 12
-                    opacity: 0.85
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                }
+                text: panel.sub
+                font.pixelSize: 12
+                opacity: 0.85
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
             }
         }
         GridLayout {
@@ -379,11 +369,11 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: false
             }
-            K.Separator { Layout.fillWidth: true }
             // The switches form one list, so they sit closer than the sections around them.
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: false
+                Layout.topMargin: K.Units.largeSpacing
                 spacing: 2
                 Toggle {
                     id: conversationToggle

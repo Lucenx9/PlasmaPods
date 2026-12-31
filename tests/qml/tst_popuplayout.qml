@@ -318,6 +318,8 @@ TestCase {
         const titleX = picker.title.mapToItem(panel, 0, 0).x
         const mode = findChild(panel, "mode1")
         fuzzyCompare(titleX, mode.mapToItem(panel, 0, 0).x, 1)
+        const status = findChild(panel, "connectionStatus")
+        fuzzyCompare(titleX, status.mapToItem(panel, 0, 0).x, 1)
     }
 
     function test_dark_icons_data() {

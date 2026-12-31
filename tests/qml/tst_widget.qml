@@ -454,7 +454,13 @@ TestCase {
             // This test window also simulates a taller, fixed-size tray.
             tryVerify(() => findChild(panel, "art0").height > 48)
             const icon = findChild(panel, "preferences")
-            verify(icon.mapToItem(panel,0,0).y < 40)
+            const headerY = icon.mapToItem(panel, 0, 0).y
+            verify(headerY < 40)
+            bridge.state = Object.assign({}, base, {device: {}})
+            verify(waitForPolish(panel.Window.window))
+            compare(icon.mapToItem(panel, 0, 0).y, headerY)
+            const pause = findChild(panel, "pause")
+            verify(pause.mapToItem(panel, 0, pause.height).y <= panel.implicitHeight)
             show("max", ["mode"], true)
             compare(panel.implicitHeight, Math.ceil(panel.contentHeight))
             verify(panel.implicitHeight > basic && panel.implicitHeight < 500)
