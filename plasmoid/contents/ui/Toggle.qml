@@ -13,7 +13,6 @@ QQC.AbstractButton {
     property bool fallback: api.isDefault(objectName)
     readonly property bool asksChoice: !known || fallback
     property string explanation: ""
-    readonly property alias titleLabel: titleLabel
     signal change(bool value)
     Layout.fillWidth: true
     leftPadding: 6
@@ -59,7 +58,6 @@ QQC.AbstractButton {
             Layout.fillWidth: true
             spacing: 1
             QQC.Label {
-                id: titleLabel
                 objectName: "toggleTitle"
                 text: root.text
                 Layout.fillWidth: true

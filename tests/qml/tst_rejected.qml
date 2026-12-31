@@ -189,14 +189,14 @@ TestCase {
         bridge.state = Object.assign({}, original, {revision, device})
     }
 
-    function test_adaptive_feedback() {
+    function test_unconfirmed_level_only_visible_in_adaptive_mode() {
         showPage(listening)
         const original = bridge.state
         try {
             let revision = 1
             for (const mode of [4, 2, 3]) {
-                adaptiveSnapshot(original, revision++, mode, "sent")
-                compare(hasMessage("Adaptive level sent"), mode === 4)
+                adaptiveSnapshot(original, revision++, mode, "unconfirmed")
+                compare(findChild(listening, "listeningFeedback").visible, mode === 4)
             }
         } finally {
             bridge.state = original
@@ -207,15 +207,18 @@ TestCase {
         showPage(listening)
         const original = bridge.state
         const slider = findChild(listening, "noiseAllowed")
-        const marked = status => slider.Accessible.name.endsWith(" · " + bridge.translate(status))
+        const title = bridge.translate("Adaptive noise reduction")
+        const feedback = findChild(listening, "listeningFeedback")
         try {
             // A reconnect restores the level without a local edit or a device report.
             adaptiveSnapshot(original, 1, 4, "sent")
-            verify(marked("sent") && hasMessage("Adaptive level sent"))
+            compare(slider.value, 55)
+            verify(!feedback.visible, feedback.text)
+            compare(slider.Accessible.name, title)
             adaptiveSnapshot(original, 2, 4, "unconfirmed")
-            verify(marked("unconfirmed"))
-            verify(!hasMessage("Adaptive level sent"))
-            verify(listening.children.some(item => item.visible && item.text === slider.Accessible.name))
+            compare(slider.Accessible.name, title + " · " + bridge.translate("unconfirmed"))
+            verify(feedback.visible)
+            compare(feedback.text, slider.Accessible.name)
             compare(commands, 0)
         } finally {
             bridge.state = original

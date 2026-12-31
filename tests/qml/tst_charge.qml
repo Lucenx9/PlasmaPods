@@ -85,7 +85,7 @@ TestCase {
                 waitForRendering(ring, 100)
                 verify(toggle.visible)
                 verify(!toggle.enabledValue)
-                verify(toggle.text.endsWith(bridge.translate("sent")))
+                compare(toggle.text, bridge.translate("Optimized charge limit"))
                 compare(findChild(ring, "optimizedStatus").text, language === 2 ? "Ottimizzata" : "Optimized")
                 compare(ring.level, 80)
                 // Values share one column so the firmware table reads down a single edge.

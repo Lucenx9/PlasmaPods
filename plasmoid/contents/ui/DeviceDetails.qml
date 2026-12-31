@@ -196,7 +196,7 @@ ColumnLayout {
     QQC.Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        visible: !editor.valid || (details.awaitingName && !details.api.failure)
-        text: details.api.translate(editor.valid ? "Name sent. Waiting for AirPods." : "Invalid AirPods name")
+        visible: !editor.valid
+        text: details.api.translate("Invalid AirPods name")
     }
 }

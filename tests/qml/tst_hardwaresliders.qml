@@ -54,16 +54,15 @@ TestCase {
         compare(slider.value, amount)
         const title = bridge.translate(level ? "Adaptive noise reduction" : "Tone volume")
         const label = status ? title + " · " + bridge.translate(status) : title
-        compare(slider.Accessible.name, label)
         if (level) {
-            const message = bridge.translate("Adaptive level sent")
-            compare(listening.children.some(item => item.visible && item.text === message), status === "sent")
-            if (status === "unconfirmed")
-                verify(listening.children.some(item => item.visible && item.text === label))
+            const feedback = findChild(listening, "listeningFeedback")
+            compare(feedback.visible, !!status, feedback.text)
+            compare(feedback.text, status ? label : "")
         } else {
             compare(findChild(hardware, "toneTitle").text, label)
             compare(findChild(hardware, "chimePercent").text, amount + "%")
         }
+        compare(slider.Accessible.name, label)
     }
     function reject(index) {
         commands[index].reply({isError: true, error: {message: "Command failed"}})
@@ -75,13 +74,14 @@ TestCase {
         slider.value = 66
         compare(commands[0].method, "SetFor")
         compare(commands[0].args, ["demo-0", "remember." + setting, "66"])
+        check(66)
         commands[0].reply({value: "12"})
         snapshot(11, 55)
-        check(66, "sent")
+        check(66)
         keyClick(Qt.Key_Right)
         compare(commands[1].args[2], "67")
         reject(1)
-        check(66, "sent")
+        check(66)
         // An immediate Reading can be in the replied revision itself.
         // A pinned level has no saved choice to signal confirmation.
         snapshot(12, 66)
@@ -115,13 +115,13 @@ TestCase {
         commands[2].reply({value: "13"})
         snapshot(12, 52)
         commands[1].reply({value: "12"})
-        check(51, "sent")
+        check(51)
         snapshot(13, 52, {value: 51, state: "sent"})
         slider.step(-1, true)
         keyRelease(Qt.Key_Left)
         compare(commands.map(c => Number(c.args[2])), [51, 52, 51, 50])
         reject(3)
-        check(51, "sent")
+        check(51)
         snapshot(14, 51)
         check(51)
     }
@@ -151,7 +151,7 @@ TestCase {
         publish({status: "offline", current: "demo-1", revision: 14})
         snapshot(15, undefined, {value: 0, state: "sent"}, "demo-1")
         commands[1].reply({value: "13"})
-        check(0, "sent")
+        check(0)
         snapshot(16, undefined, {value: 0, state: "unconfirmed"}, "demo-1")
         check(0, "unconfirmed")
         snapshot(17, 35, null, "demo-1", {[setting]: 99})
@@ -164,7 +164,7 @@ TestCase {
         start(data)
         snapshot(11, undefined, null, "demo-0", {[setting]: 99})
         verify(bridge.isDefault(setting))
-        compare(slider.value, level ? 50 : 75)
+        check(level ? 50 : 75, "widget default")
         compare(commands.length, 0)
         slider.value = 99
         keyPress(Qt.Key_Right)
@@ -172,7 +172,7 @@ TestCase {
         slider.step(1, true)
         keyRelease(Qt.Key_Right)
         compare(commands.map(c => Number(c.args[2])), [99, 100])
-        check(100, "sent")
+        check(100)
     }
 
     function test_restart_data() { return rows() }
@@ -198,7 +198,7 @@ TestCase {
         const sent = {[setting]: 60}
         snapshot(undefined, 50, null, "demo-0", sent)
         commands[0].reply({value: "ok"})
-        check(60, "sent")
+        check(60)
         tryVerify(() => slider.Accessible.name.endsWith(bridge.translate("unconfirmed")), 5500)
         check(60, "unconfirmed")
         keyClick(Qt.Key_Right)
@@ -208,7 +208,7 @@ TestCase {
         reselect()
         compare(commands[2].args[2], "60")
         commands[2].reply({value: "ok"})
-        check(60, "sent")
+        check(60)
         snapshot(undefined, 59)
         check(59)
         compare(commands.length, 3)
@@ -229,6 +229,7 @@ TestCase {
         mouseRelease(slider, x, y)
         compare(commands[0].args[2], String(Math.round(position * 100)))
         reject(0)
+        compare(bridge.lastError, "Command failed")
         check(15)
         compare(commands.length, 1)
     }
@@ -331,7 +332,7 @@ TestCase {
         compare(commands[1].args[2], "50")
         commands[1].reply({value: "12"})
         snapshot(11, 50, {value: first, state: "sent"})
-        check(50, "sent")
+        check(50)
         snapshot(13, 50)
         check(50)
         compare(commands.length, 2)

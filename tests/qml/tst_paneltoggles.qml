@@ -69,7 +69,7 @@ TestCase {
         replies[0]({value: "2"})
         report({device: {settings: {conversation: 1}}})
         verify(!button.enabledValue && !conversation.checked)
-        verify(button.text.endsWith(bridge.translate("sent")))
+        compare(button.text, bridge.translate("Conversation Awareness"))
         report({device: {settings: {conversation: 1}, pendingEdits: {conversation: {value: 0, state: "sent"}}}})
         verify(!button.enabledValue && !conversation.checked)
         conversation.trigger()
@@ -87,7 +87,7 @@ TestCase {
         conversation.trigger()
         report({device: {settings: {}, pendingEdits: {conversation: {value: 1, state: "sent"}}}})
         replies[0]({value: "3"})
-        verify(conversation.text.endsWith(" · " + bridge.translate("sent")), conversation.text)
+        compare(conversation.text, bridge.translate("Conversation Awareness"))
         compare(conversation.text, button.text)
     }
 
@@ -266,7 +266,7 @@ TestCase {
         replies[0]({value: "3"})
         report({device: {settings: {}}})
         verify(button.enabledValue && conversation.checked)
-        verify(button.text.endsWith(bridge.translate("sent")))
+        compare(button.text, bridge.translate("Conversation Awareness"))
         report({revision: 4, device: {settings: {}, pendingEdits: {conversation: {value: 1, state: "unconfirmed"}}}})
         verify(button.enabledValue && conversation.checked)
         verify(button.text.endsWith(bridge.translate("unconfirmed")))

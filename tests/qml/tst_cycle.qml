@@ -73,9 +73,9 @@ TestCase {
         apply()
         replies[0]({value: "42"})
         snapshot(41, 10, {saved: 14})
-        check(14, false, "sent")
+        check(14, false)
         snapshot(42, 10, {pending: {value: 14, state: "sent"}})
-        check(14, false, "sent")
+        check(14, false)
         snapshot(43, 10, {pending: {value: 14, state: "unconfirmed"}})
         check(14, false, "unconfirmed")
         snapshot(44, 12, {sent: 14, saved: 14})
@@ -115,7 +115,7 @@ TestCase {
         page.visible = true
         check(14, false)
         replies[0]({value: "41"})
-        check(14, false, "sent")
+        check(14, false)
         compare(commands.length, 1)
     }
 
@@ -128,7 +128,7 @@ TestCase {
         apply()
         compare(commands[1], ["demo-0", "remember.cycle", "14"])
         replies[1]({value: "42"})
-        check(14, false, "sent")
+        check(14, false)
     }
 
     function test_rejected_second_apply_can_retry() {
@@ -139,11 +139,11 @@ TestCase {
         apply()
         snapshot(41, 6, {pending: {value: 14, state: "sent"}})
         replies[1]({isError: true, error: {message: "Service busy"}})
-        check(12, true, "sent")
+        check(12, true)
         apply()
         compare(commands[2], ["demo-0", "remember.cycle", "12"])
         replies[2]({value: "42"})
-        check(12, false, "sent")
+        check(12, false)
         snapshot(42, 12)
         check(12, false)
     }
@@ -159,7 +159,7 @@ TestCase {
         replies[1]({value: "42"})
         replies[0]({value: "41"})
         snapshot(41, 14)
-        check(6, false, "sent")
+        check(6, false)
         apply()
         compare(commands.length, 2)
         snapshot(42, 6)
@@ -188,7 +188,7 @@ TestCase {
         snapshot(41, 6, {pending: {value: 14, state: "sent"}})
         toggle(8)
         toggle(8)
-        check(14, false, "sent")
+        check(14, false)
         snapshot(42, 6, {pending: {value: 14, state: "unconfirmed"}})
         check(14, true, "unconfirmed")
         compare(commands.length, 0)
@@ -196,7 +196,7 @@ TestCase {
         apply()
         compare(commands, [["demo-0", "remember.cycle", "14"]])
         replies[0]({value: "43"})
-        check(14, false, "sent")
+        check(14, false)
     }
 
     function test_held_option_data() {
@@ -294,7 +294,7 @@ TestCase {
         apply()
         compare(commands[1], ["demo-1", "remember.cycle", "6"])
         replies[1]({value: "43"})
-        check(6, false, "sent")
+        check(6, false)
     }
 
     function test_reconnect() {
@@ -303,7 +303,7 @@ TestCase {
         snapshot(42, undefined, {status: "offline"})
         snapshot(43, undefined, {saved: 12, pending: {value: 12, state: "sent"}})
         replies[0]({value: "41"})
-        check(12, false, "sent")
+        check(12, false)
         snapshot(44, undefined, {saved: 12, pending: {value: 12, state: "unconfirmed"}})
         check(12, false, "unconfirmed")
         compare(commands.length, 1)
@@ -325,9 +325,9 @@ TestCase {
         toggle(8)
         apply()
         replies[0]({value: "ok"})
-        check(14, false, "sent")
+        check(14, false)
         snapshot(undefined, 6, {sent: 14})
-        check(14, false, "sent")
+        check(14, false)
         tryVerify(() => findChild(page, "cycleTitle").text.endsWith(bridge.translate("unconfirmed")), 5500)
         check(14, false, "unconfirmed")
         compare(commands.length, 1)
