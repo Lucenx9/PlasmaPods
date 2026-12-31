@@ -217,7 +217,7 @@ ColumnLayout {
             Layout.fillWidth: true
             objectName: "removeRule"
             api: root.api
-            target: root.profileTarget
+            target: root.profileTarget + ":" + root.activeRule?.requestedApp
             enabled: !!root.activeRule?.requestedApp
             text: root.api.translate("Unlink app")
             onClicked: root.saveApp(true)
