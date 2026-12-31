@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Turning off proximity for a pair hides its cached battery levels and case opening alert throughout the widget ([#605](https://github.com/Lucenx9/PlasmaPods/pull/605)).
 - A damaged application ID in one listening profile no longer prevents loading preferences or removing another profile’s rule ([#607](https://github.com/Lucenx9/PlasmaPods/pull/607)).
 - A damaged listening profile no longer blocks saving other settings or creates an unintended app rule ([#616](https://github.com/Lucenx9/PlasmaPods/pull/616)).
+- If a settings file links the same app to multiple listening profiles, automatic activation waits until only one link remains. You can still apply either profile manually ([#625](https://github.com/Lucenx9/PlasmaPods/pull/625)).
 
 ## [0.1.0-beta.9] - 2026-12-30
 

@@ -19,6 +19,8 @@ use zbus::{fdo::ObjectManager, object_server::SignalEmitter};
 
 mod automatic_hd;
 mod missing_card;
+#[path = "session_loop/reliability.rs"]
+mod reliability;
 mod restore_retry;
 mod resume_retry;
 
@@ -159,6 +161,16 @@ impl Desktop {
         Ok(())
     }
 
+    async fn replace_bluez(&mut self) -> Result<()> {
+        self.bluez.release_name("org.bluez").await?;
+        self.shows("/status", json!("radio")).await?;
+        let replacement = Connection::system().await?;
+        install_headset(&replacement).await?;
+        replacement.request_name("org.bluez").await?;
+        self.bluez = replacement;
+        Ok(())
+    }
+
     /// Wait until the published state holds `value` at `pointer`.
     async fn shows(&mut self, pointer: &str, value: Value) -> Result<()> {
         let matches = |published: &super::super::Published| {
@@ -191,6 +203,20 @@ impl Desktop {
     }
 }
 
+async fn install_headset(bluez: &Connection) -> Result<()> {
+    let server = bluez.object_server();
+    server
+        .at("/org/bluez/hci0", Adapter { responds: true })
+        .await?;
+    let headset = Headset {
+        alias: "Mine",
+        connected: true,
+    };
+    server.at(HEADSET, headset).await?;
+    server.at("/", ObjectManager).await?;
+    Ok(())
+}
+
 /// Run the service with one connected pair while `script` plays the user and the AirPods.
 async fn run(
     prepare: impl FnOnce(&mut crate::preferences::Preferences),
@@ -201,17 +227,8 @@ async fn run(
     };
     pulse::install(&std::env::current_dir()?)?;
     fs::write("volume", "32768\n")?;
-    let server = bluez.object_server();
-    server.remove::<Device, _>(PATH).await?;
-    server
-        .at("/org/bluez/hci0", Adapter { responds: true })
-        .await?;
-    let headset = Headset {
-        alias: "Mine",
-        connected: true,
-    };
-    server.at(HEADSET, headset).await?;
-    server.at("/", ObjectManager).await?;
+    bluez.object_server().remove::<Device, _>(PATH).await?;
+    install_headset(&bluez).await?;
 
     let (peers, links) = tokio::sync::mpsc::unbounded_channel();
     bluetooth::tests::AIRPODS.set(peers).unwrap();
