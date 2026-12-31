@@ -41,8 +41,11 @@ ColumnLayout {
     // a choice is saved again or the control session changes. Turning HD off does not.
     // Keep remembering opt-in on older services.
     property bool optedOut: false
+    // The latest rejection restores the saved choice in the chooser. An earlier
+    // Forget may still succeed, so wait for its reply before trusting a saved mode.
     readonly property bool remember: rememberChoice
-        ?? (rememberedHD ? !forgetting && api.revision >= forgetRevision : api.revision > 0 && !optedOut)
+        ?? (rememberedHD ? !pendingForgets.includes(forgetId) && api.revision >= forgetRevision
+                         : api.revision > 0 && !optedOut)
     // Older services cannot distinguish a saved opt-out from a new pair.
     readonly property bool offerStandby: keepStereo && !rememberedHD
         && api.state.hdMicOfferStandby === true && api.state.hdMicKeepOn === false
@@ -81,7 +84,8 @@ ColumnLayout {
         const limit = Math.min(top, view.contentHeight - view.height)
         view.contentY = Math.max(0, Math.min(limit, Math.max(view.contentY, bottom - view.height)))
     }
-    property bool forgetting: false
+    property var pendingForgets: []
+    readonly property bool forgetting: pendingForgets.length > 0
     property int forgetId: 0
     property int clearedThrough: 0
     property int acceptedForget: 0
@@ -460,9 +464,8 @@ ColumnLayout {
                 if (optedOut && api.revision) settleRemembered()
                 if (!done || older) return
                 // A newer Forget still counts, but not the ones before this save.
-                if (previous === forgetId) optedOut = forgetting = false
-                clearedThrough = Math.max(clearedThrough, previous)
-                forgetRevision = 0
+                if (previous === forgetId) optedOut = false
+                clearForget(0, previous)
             })
         } else {
             forget("sessionHD", mode, finishStandby)
@@ -472,9 +475,9 @@ ColumnLayout {
         optedOut = false
         forgetRevision = 0
     }
-    function clearForget(revision = 0) {
-        clearedThrough = forgetId
-        forgetting = false
+    function clearForget(revision = 0, through = forgetId) {
+        clearedThrough = Math.max(clearedThrough, through)
+        pendingForgets = pendingForgets.filter(id => id > through)
         // A rejected retry can still race a save after this clear.
         forgetRevision = revision
     }
@@ -485,7 +488,7 @@ ColumnLayout {
         observedSave = 0
         rememberChoice = null
         optedOut = true
-        forgetting = true
+        pendingForgets = pendingForgets.concat([id])
         api.send(command, value, (done, published, error) => {
             if (finishStandby) finishStandby(done, published)
             // A failed settings write still clears HD for this connection.
@@ -501,7 +504,8 @@ ColumnLayout {
                 else if (id === acceptedForget)
                     forgetRevision = published || Infinity
             }
-            if (id === forgetId) forgetting = false
+            // A successful retry supersedes earlier requests. A rejected one settles only itself.
+            pendingForgets = pendingForgets.filter(other => applied ? other > id : other !== id)
             // A write error has no revision. The service published the opt-out
             // before replying, so a fresh read also covers a skipped clear.
             // A rejected retry did not replace the opt-out we are measuring.

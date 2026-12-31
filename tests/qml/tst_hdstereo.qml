@@ -739,6 +739,26 @@ TestCase {
         compare(bridge.commands[2], ["first", "sessionHD", "1"])
     }
 
+    function test_forget_after_rejected_retry_data() {
+        return [{tag: "reply first"}, {tag: "snapshot first"}]
+    }
+
+    function test_forget_after_rejected_retry(data) {
+        publishChoice(10, "stereo")
+        const forget = findChild(mic, "forgetHD")
+        mouseClick(forget)
+        mouseClick(forget)
+        bridge.replies[1](failure)
+        // This saved mode predates the first Forget, whose reply is still on its way.
+        publishChoice(11, "stereo")
+        if (data.tag === "reply first") bridge.replies[0]({value: "12"})
+        publishChoice(12, null)
+        if (data.tag === "snapshot first") bridge.replies[0]({value: "12"})
+        mic.choosing = true
+        mic.start()
+        compare(bridge.commands[2], ["first", "sessionHD", "2"])
+    }
+
     function test_other_widget_stops_after_our_forget_data() {
         return [{tag: "reply first"}, {tag: "reply last"}]
     }
