@@ -285,7 +285,9 @@ TestCase {
         return [
             {tag: "reply first", revision: 13, intermediate: true},
             {tag: "wait first", revision: 13, late: true},
-            {tag: "newer rename", revision: 13, late: true, newer: true},
+            {tag: "newer rename after Wait", revision: 13, late: true, newer: "after"},
+            {tag: "newer rename before Wait", revision: 13, newer: "before"},
+            {tag: "Wait before both replies", revision: 13, late: true, newer: "before"},
             {tag: "old snapshot", revision: 11, pending: true},
             {tag: "old snapshot first", revision: 11, late: true, pending: true},
             {tag: "legacy", reply: "ok"}
@@ -295,16 +297,21 @@ TestCase {
         rename("New")
         respond({value: "11"})
         rename("Old")
+        const reverted = respond
         if (!data.late) respond({value: data.reply ?? "12"})
         if (data.intermediate) bridge.state = Object.assign({}, bridge.state, {revision: 12})
         verify(!page.awaitingName)
+        if (data.newer === "before") rename("Third")
         bridge.state = Object.assign({}, bridge.state, {revision: data.revision, name: "Changed elsewhere"})
         if (data.newer) {
-            const reverted = respond
-            rename("Third")
-            reverted({value: "12"})
+            if (data.newer === "after") rename("Third")
+            if (data.late) reverted({value: "12"})
             compare(page.sentName, "Third")
             respond({isError: true, error: {message: "Could not send command"}})
+            const editor = findChild(page, "nameEditor")
+            compare(editor.text, "Third")
+            editor.text = page.reportedName
+            verify(!findChild(page, "rename").enabled)
         } else if (data.late) respond({value: "12"})
         compare(page.awaitingName, !!data.pending)
         if (data.pending) bridge.state = Object.assign({}, bridge.state, {revision: 13, name: "Old"})
