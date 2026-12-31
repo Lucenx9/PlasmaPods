@@ -44,6 +44,30 @@ TestCase {
         compare(bridge.batteryTooltip, "Open PlasmaPods")
     }
 
+    function test_nearby_opt_ins_scale_with_the_list() {
+        const pairs = []
+        const nearby = {}
+        const ids = []
+        let reads = 0
+        for (let i = 0; i < 100; ++i) {
+            const id = "pair" + i
+            pairs.push({id, name:"Buds " + i})
+            nearby[id] = {seenAt:i + 1, levels:[i]}
+            // Count list reads instead of timing a refresh. The newest pair opted out.
+            if (i < 99)
+                Object.defineProperty(ids, i, {get() { ++reads; return id }})
+        }
+        bridge.state = {status:"multiple", pairs, nearby, nearby_ids:ids, revision:8}
+        compare(bridge.tooltipTitle, "Buds 98")
+        verify(reads < 10 * ids.length, reads + " opt-in reads")
+        bridge.state = {status:"multiple", pairs, nearby, nearby_ids:["pair0"], revision:1}
+        compare(bridge.tooltipTitle, "Buds 0")
+        bridge.state = {}
+        compare(bridge.nearbyTooltip, null)
+        bridge.state = {status:"multiple", pairs, nearby, nearby_ids:[], revision:1}
+        compare(bridge.nearbyTooltip, null)
+    }
+
     function test_pair_labels_scale_with_the_list() {
         // Count alias reads so this guards the work per refresh on any CPU.
         let reads = 0

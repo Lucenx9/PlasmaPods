@@ -31,6 +31,7 @@ async fn control_retries_keep_alerts_preset_and_app_profile_until_disconnect() -
     app.retry_bluez_read(
         anyhow::anyhow!("synthetic read timeout"),
         &mut connection::LinkRetry::default(),
+        std::future::ready(()),
     )
     .await?;
     reply.await??;
