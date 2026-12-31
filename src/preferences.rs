@@ -214,9 +214,6 @@ impl Preferences {
         prefs.defaults.hd_default = false;
         prefs.defaults.hd_dictation = false;
         prefs.defaults.microphone_side = None;
-        for profiles in prefs.profiles.values_mut() {
-            profiles.clear_orphaned_rules();
-        }
         if prefs.language > 2 {
             prefs.language = 0
         }
