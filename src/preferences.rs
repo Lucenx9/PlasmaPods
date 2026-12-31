@@ -156,6 +156,24 @@ fn saved_controls<'de, D: serde::Deserializer<'de>>(
         .collect())
 }
 
+fn saved_devices<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<BTreeMap<String, DevicePrefs>, D::Error> {
+    // Serde also reads a struct from an array. Require named fields so a
+    // boolean's position cannot grant proximity or microphone permissions.
+    #[derive(Deserialize)]
+    struct Named {
+        #[serde(flatten)]
+        prefs: DevicePrefs,
+    }
+
+    let pairs = BTreeMap::<String, Named>::deserialize(input)?;
+    Ok(pairs
+        .into_iter()
+        .map(|(id, pair)| (id, pair.prefs))
+        .collect())
+}
+
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Preferences {
     #[serde(skip)]
@@ -172,7 +190,7 @@ pub struct Preferences {
     /// Offer the optional setup until it is answered. Files from before it existed never do.
     #[serde(default)]
     pub setup: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_devices")]
     devices: BTreeMap<String, DevicePrefs>,
     #[serde(default, deserialize_with = "saved_controls")]
     controls: BTreeMap<String, Controls>,
