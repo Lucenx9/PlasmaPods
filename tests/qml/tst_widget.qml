@@ -253,6 +253,7 @@ TestCase {
             tryVerify(() => save.visible && save.enabled)
             mouseClick(save)
             tryVerify(() => !!bridge.state.profiles[0].settings)
+            verify(waitForPolish(panel.Window.window))
             mouseClick(findChild(panel, "detectApp"))
             tryVerify(() => bridge.state.profiles[0].app === "org.example.Music")
             const rule = findChild(panel,"appRule")
