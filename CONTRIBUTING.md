@@ -22,6 +22,8 @@ Reproduce the problem with a synthetic packet, private D-Bus service or demo wid
 4. To reproduce CI packaging run `./scripts/distribute` with [these dependencies](docs/packaging.md). Run `./scripts/audit` on Linux x86_64 with ShellCheck installed. These commands download pinned tools and update the RustSec database.
 5. For UI changes include demo screenshots. Identify real hardware tests separately. Never let a test write to a real device or change desktop audio settings.
 
+Development and test builds keep file names and line numbers for backtraces. For a debugger session with local variables and types, run `CARGO_PROFILE_DEV_DEBUG=full cargo build --locked` or `CARGO_PROFILE_TEST_DEBUG=full cargo test --locked --no-run`.
+
 ## Releases
 
 1. Set the intended version with `./scripts/version set 0.1.0-beta.9`, move the `Unreleased` entries in `CHANGELOG.md` under a heading with that version and today's date, update the comparison links, and review the changes through a PR. After [both native builds and the combined release](docs/packaging.md#assemble-one-release) pass the gate on main, a maintainer pushes the matching annotated tag. Never move a published tag.
