@@ -95,11 +95,12 @@ Item {
     Item {
         id: fixedHeader
         x: content.x; y: 16
-        width: content.width
+        // The scrollbar starts below this row. Keep Back in the same place as Settings.
+        width: panel.width - 2 * x
         height: header.height + content.spacing
         K.Separator {
             visible: panel.preferences && panel.contentY > 0
-            width: parent.width
+            width: content.width
             y: header.height + Math.floor(content.spacing / 2)
         }
     }
@@ -129,18 +130,17 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: header.height
         }
-        RowLayout {
+        ColumnLayout {
             id: header
             parent: panel.preferences ? fixedHeader : scrollingHeader
             visible: panel.ready || panel.preferences
             enabled: visible
-            width: content.width
-            height: Math.max(40, implicitHeight)
-            ColumnLayout {
+            width: parent.width
+            height: implicitHeight
+            spacing: 0
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: 3
                 PairPicker {
-                    id: titlePicker
                     api: panel.api
                     visible: panel.api.multiple && !panel.preferences
                     Layout.fillWidth: true
@@ -148,7 +148,6 @@ Item {
                     Layout.leftMargin: -title.anchors.leftMargin
                 }
                 QQC.Label {
-                    id: heading
                     visible: panel.preferences || !panel.api.multiple
                     Layout.fillWidth: true
                     font.pixelSize: 17; font.bold: true
@@ -157,78 +156,77 @@ Item {
                     wrapMode: panel.preferences ? Text.Wrap : Text.NoWrap
                     elide: Text.ElideRight
                 }
-                RowLayout {
-                    visible: !panel.preferences
-                    Rectangle {
-                        implicitWidth: 7; implicitHeight: 7; radius: 4
-                        color: K.Theme.positiveTextColor
-                        Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: Math.round((statusFont.height - implicitHeight) / 2)
-                    }
-                    QQC.Label {
-                        id: status
-                        FontMetrics { id: statusFont; font: status.font }
-                        objectName: "connectionStatus"
-                        text: panel.sub
-                        font.pixelSize: 12
-                        opacity: 0.85
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
+                IconButton {
+                    id: stopButton
+                    PairPressGuard { api: panel.api; button: stopButton }
+                    objectName: "settingsStopMic"
+                    visible: panel.preferences && panel.api.micEnabled
+                    enabled: visible
+                    onVisualFocusChanged: if (visualFocus && !panel.preferences) panel.contentY = 0
+                    icon.name: panel.api.micSymbol
+                    icon.color: panel.api.capturing ? K.Theme.negativeTextColor : K.Theme.textColor
+                    Accessible.role: Accessible.Button
+                    Accessible.onPressAction: if (visible && enabled) clicked()
+                    Accessible.name: turnOffHD.Accessible.name
+                    Accessible.description: turnOffHD.Accessible.description
+                    QQC.ToolTip.text: turnOffHD.text
+                    QQC.ToolTip.delay: K.Units.toolTipDelay
+                    QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus)
+                    onClicked: panel.api.stopMicrophone()
+                }
+                IconButton {
+                    id: backButton
+                    objectName: "preferences"
+                    onVisualFocusChanged: if (visualFocus && !panel.preferences) panel.contentY = 0
+                    implicitHeight: 40
+                    implicitWidth: implicitHeight
+                    icon.source: panel.preferences ? "../images/chevron.svg" : "../images/adjust.svg"
+                    iconSize: panel.preferences ? 18 : 22
+                    contentItem.rotation: !panel.preferences ? 0 : mirrored ? -90 : 90
+                    Accessible.name: panel.preferences ? panel.api.translate("Back") : panel.api.translate("AirPods Settings")
+                    QQC.ToolTip.text: Accessible.name
+                    QQC.ToolTip.delay: K.Units.toolTipDelay
+                    // Refresh the shared tooltip if the action changes during the delay.
+                    QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus) && QQC.ToolTip.text.length > 0
+                    onClicked: {
+                        if (!panel.ready) {
+                            const keyboard = visualFocus
+                            panel.preferences = false
+                            if (keyboard && offlineUpdates.visible) offlineUpdates.forceActiveFocus(Qt.BacktabFocusReason)
+                        } else if (settingsView.page && !settingsView.setup) {
+                            const entry = settingsView.previousEntry
+                            settingsView.page = ""
+                            if (visualFocus && entry?.visible) entry.forceActiveFocus(Qt.BacktabFocusReason)
+                        } else {
+                            // Moving the header between parents clears Qt's keyboard focus reason.
+                            const reason = focusReason
+                            panel.preferences = !panel.preferences
+                            focusReason = reason
+                        }
                     }
                 }
             }
-            IconButton {
-                id: stopButton
-                PairPressGuard { api: panel.api; button: stopButton }
-                objectName: "settingsStopMic"
-                visible: panel.preferences && panel.api.micEnabled
-                enabled: visible
-                onVisualFocusChanged: if (visualFocus && !panel.preferences) panel.contentY = 0
-                icon.name: panel.api.micSymbol
-                icon.color: panel.api.capturing ? K.Theme.negativeTextColor : K.Theme.textColor
-                Accessible.role: Accessible.Button
-                Accessible.onPressAction: if (visible && enabled) clicked()
-                Accessible.name: turnOffHD.Accessible.name
-                Accessible.description: turnOffHD.Accessible.description
-                QQC.ToolTip.text: turnOffHD.text
-                QQC.ToolTip.delay: K.Units.toolTipDelay
-                QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus)
-                onClicked: panel.api.stopMicrophone()
-            }
-            IconButton {
-                id: backButton
-                objectName: "preferences"
-                onVisualFocusChanged: if (visualFocus && !panel.preferences) panel.contentY = 0
-                Layout.alignment: panel.preferences ? Qt.AlignVCenter : Qt.AlignTop
-                // Align with the title even when the status below it spans two lines.
-                Layout.topMargin: panel.preferences ? 0 :
-                    Math.round(((titlePicker.visible ? titlePicker : heading).implicitHeight - implicitHeight) / 2)
-                icon.source: panel.preferences ? "../images/chevron.svg" : "../images/adjust.svg"
-                iconSize: panel.preferences ? 18 : 22
-                contentItem.rotation: !panel.preferences ? 0 : mirrored ? -90 : 90
-                Accessible.name: panel.preferences ? panel.api.translate("Back") : panel.api.translate("AirPods Settings")
-                QQC.ToolTip.text: Accessible.name
-                QQC.ToolTip.delay: K.Units.toolTipDelay
-                // Refresh the shared tooltip if the action changes during the delay.
-                QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus) && QQC.ToolTip.text.length > 0
-                onClicked: {
-                    if (!panel.ready) {
-                        const keyboard = visualFocus
-                        panel.preferences = false
-                        if (keyboard && offlineUpdates.visible) offlineUpdates.forceActiveFocus(Qt.BacktabFocusReason)
-                    } else if (settingsView.page && !settingsView.setup) {
-                        const entry = settingsView.previousEntry
-                        settingsView.page = ""
-                        if (visualFocus && entry?.visible) entry.forceActiveFocus(Qt.BacktabFocusReason)
-                    } else {
-                        // Moving the header between parents clears Qt's keyboard focus reason.
-                        const reason = focusReason
-                        panel.preferences = !panel.preferences
-                        focusReason = reason
-                    }
+            RowLayout {
+                visible: !panel.preferences
+                Layout.fillWidth: true
+                Rectangle {
+                    implicitWidth: 7; implicitHeight: 7; radius: 4
+                    color: K.Theme.positiveTextColor
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: Math.round((statusFont.height - implicitHeight) / 2)
+                }
+                QQC.Label {
+                    id: status
+                    FontMetrics { id: statusFont; font: status.font }
+                    objectName: "connectionStatus"
+                    text: panel.sub
+                    font.pixelSize: 12
+                    opacity: 0.85
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
                 }
             }
         }

@@ -66,7 +66,8 @@ TestCase {
         const several = ink(["Max"])
         fuzzyCompare(several.left, single.left, 1)
         fuzzyCompare(several.right, single.right, 2)
-        fuzzyCompare(several.bottom - several.top, single.bottom - single.top, 1)
+        fuzzyCompare(several.top, single.top, 1)
+        fuzzyCompare(several.bottom, single.bottom, 1)
     }
 
     function changedPixels(first, second, item) {
