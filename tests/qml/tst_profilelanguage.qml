@@ -93,6 +93,20 @@ TestCase {
         }
     }
 
+    function test_held_unlink_during_rejected_assignment() {
+        findChild(page, "appRule").text = "org.example.Work"
+        mouseClick(findChild(page, "saveRule"))
+        const unlink = findChild(page, "removeRule")
+        unlink.forceActiveFocus(Qt.TabFocusReason)
+        keyPress(Qt.Key_Space)
+        verify(unlink.pressed)
+        bridge.reply(false)
+        keyRelease(Qt.Key_Space)
+        compare(bridge.commands, [["profileRule", "1:org.example.Work"]])
+        mouseClick(unlink)
+        compare(bridge.commands[1], ["profileRule", "1:"])
+    }
+
     function test_delete_then_recreate_data() {
         return [{tag: "accepted"}, {tag: "rejected", reject: true}, {tag: "new draft", edit: true}]
     }
