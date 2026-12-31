@@ -314,7 +314,7 @@ TestCase {
         report({}, missing, "demo-1", {hold: 2}, {hold: {value: 2, state: "sent"}}, 5)
         delayedReply({isError: false, value: "3"})
         compare(field.currentIndex, 2)
-        compare(field.Accessible.name, bridge.translate("Press and Hold"))
+        compare(field.Accessible.name, bridge.translate("Press and hold duration"))
         report({}, missing, "demo-1", {hold: 2}, {hold: {value: 2, state: "unconfirmed"}}, 6)
         compare(field.currentIndex, 2)
         verify(field.Accessible.name.endsWith(bridge.translate("unconfirmed")))

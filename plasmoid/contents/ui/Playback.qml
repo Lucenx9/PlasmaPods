@@ -73,6 +73,10 @@ ColumnLayout {
         text: view.api.translate("Double press for next, triple for previous")
         reported: view.api.state.device?.stem ? 1 : 0
     }
+    K.Separator {
+        Layout.fillWidth: true
+        visible: speechMode.visible && (view.api.state.pause || view.api.supports("stem"))
+    }
     GridLayout {
         columns: view.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
         Layout.fillWidth: true
@@ -121,7 +125,7 @@ ColumnLayout {
             id: limitTitle
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: view.api.translate(view.duckMode === 1 ? "Share of original volume" : "Volume during conversations")
+            text: view.api.translate(view.duckMode === 1 ? "Share of original volume" : "Maximum volume")
         }
         SettingPicker {
             id: limitPicker
@@ -130,7 +134,7 @@ ColumnLayout {
             Layout.fillWidth: parent.columns === 1
             Layout.preferredWidth: Math.max(150, implicitWidth)
             objectName: "duck"
-            Accessible.name: limitTitle.text
+            Accessible.name: modeTitle.text + " · " + limitTitle.text
             readonly property var limits: [0,15,25,40,60]
             model: [view.api.translate("Unchanged"),"15%","25%","40%","60%"]
             request: SettingRequest {
@@ -150,21 +154,25 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         opacity: 0.8
-        text: view.api.translate("To use these options, turn on Conversation Awareness in the main panel.")
+        text: view.api.translate("Turn on Conversation Awareness in the main panel.")
     }
+    K.Separator { Layout.fillWidth: true; visible: speechMode.visible && restore.visible }
     SettingToggle {
+        id: restore
         api: view.api
         setting: "restore"
         visible: view.api.supports("mode")
         enabled: visible && (!!view.api.state.restore || view.api.modeConfirmed)
         symbol: Qt.resolvedUrl("../images/restore.svg")
-        text: view.api.translate("Restore these settings on reconnect")
+        text: view.api.translate("Pin listening settings")
+        Accessible.description: restoreHint.text
     }
     QQC.Label {
-        visible: view.api.supports("mode")
+        id: restoreHint
+        visible: restore.visible
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         opacity: 0.8
-        text: view.api.translate("Pin the confirmed listening settings for reconnects. While pinned, changes to those settings are temporary. Turn off to clear the snapshot.")
+        text: view.api.translate("Each reconnect restores the values confirmed when you turned this on. Later changes are temporary until you turn it off.")
     }
 }

@@ -30,13 +30,8 @@ ColumnLayout {
     QQC.Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: view.api.translate("Uses Bluetooth LE and saves this pair’s proximity keys in KWallet to show available battery readings. Turning it off requests key removal.")
-    }
-    QQC.Label {
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
         opacity: 0.8
-        text: view.api.translate("Nearby readings stay in memory for 15 minutes.")
+        text: view.api.translate("Uses Bluetooth LE to read battery levels. Readings stay in memory for 15 minutes. KWallet stores this pair’s proximity keys. Turning this off requests their removal.")
     }
     K.Separator { Layout.fillWidth: true }
     SettingToggle {
@@ -48,7 +43,6 @@ ColumnLayout {
         available: view.optionsAvailable
         enabled: view.optionsEnabled
     }
-    K.Separator { Layout.fillWidth: true }
     SettingToggle {
         id: autoConnect
         api: view.api
@@ -62,6 +56,6 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         opacity: 0.8
-        text: view.api.translate("Only for this pair. A Bluetooth connection may change the output selected by your system.")
+        text: view.api.translate("Only for this pair. Connecting may change your system’s audio output.")
     }
 }

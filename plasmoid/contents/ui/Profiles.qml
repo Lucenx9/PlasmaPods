@@ -113,24 +113,11 @@ ColumnLayout {
     QQC.Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: root.saved ? root.api.translate(root.labels[root.saved.mode]) : root.api.translate("No saved settings")
+        text: root.saved ? root.api.translate("Saved mode · %1").arg(root.api.translate(root.labels[root.saved.mode]))
+                         : root.api.translate("No saved settings")
         font.bold: true
     }
-    QQC.Label {
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        text: root.api.translate("Save your current mode, adaptive level, personalized volume and conversation setting. Only confirmed values are saved.")
-    }
     RowLayout {
-        CommandButton {
-            objectName: "saveProfile"
-            api: root.api
-            target: root.profileTarget
-            Layout.fillWidth: true
-            enabled: root.api.modeConfirmed
-            text: root.api.translate(root.saved ? "Replace" : "Save")
-            onClicked: root.api.send("profileSave", root.slot)
-        }
         CommandButton {
             objectName: "applyProfile"
             api: root.api
@@ -138,7 +125,7 @@ ColumnLayout {
             Layout.fillWidth: true
             enabled: !!root.saved && !!root.api.state.device?.settings?.mode && !root.api.modePending
                 && (root.api.state.modes ?? []).includes(root.saved.mode)
-            text: root.api.translate("Apply")
+            text: root.api.translate("Apply profile")
             onClicked: root.api.send("profileApply", root.slot)
         }
         IconButton {
@@ -155,23 +142,44 @@ ColumnLayout {
             onClicked: root.submitRule("profileDelete", root.slot, {app: ""})
         }
     }
+    QQC.Label {
+        id: saveHint
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        opacity: 0.8
+        text: root.api.translate("Saves only confirmed values for mode, adaptive level, Personalized Volume and Conversation Awareness.")
+    }
+    SettingsButton {
+        objectName: "saveProfile"
+        api: root.api
+        target: root.profileTarget
+        enabled: root.api.modeConfirmed
+        title: root.api.translate(root.saved ? "Replace with current settings" : "Save current settings")
+        Accessible.description: saveHint.text
+        onClicked: root.api.send("profileSave", root.slot)
+    }
     K.Separator { Layout.fillWidth: true }
     QQC.Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
         font.bold: true
-        text: root.api.translate("Application rule")
+        text: root.api.translate("Automatic activation")
     }
     QQC.Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: root.api.translate("Assign one app or enter its audio ID. The profile applies when that app starts playing on these AirPods.")
+        opacity: 0.8
+        text: root.api.translate(root.saved ? "The profile applies when the linked app plays audio on these AirPods."
+                                            : "Save the profile to link an app.")
     }
     SettingsButton {
         objectName: "detectApp"
         api: root.api
         target: root.profileTarget
-        title: root.api.translate("Assign the playing app")
+        title: root.api.translate("Link the playing app")
         icon.source: "../images/volume.svg"
-        enabled: !!root.saved
+        visible: !!root.saved
+        enabled: visible
         onClicked: root.submitRule("profileDetect", root.slot, {detect: true})
     }
     QQC.TextField {
@@ -183,12 +191,15 @@ ColumnLayout {
         // Match the service's normalization of application IDs.
         readonly property string appId: text.trim().replace(/(\.desktop)+$/, "")
         Layout.fillWidth: true
-        enabled: !!root.saved
+        visible: !!root.saved
+        enabled: visible
         Accessible.name: root.api.translate("Application ID")
-        placeholderText: "com.spotify.Client"
+        placeholderText: root.api.translate("App ID (e.g. org.kde.elisa)")
         onAccepted: if (saveRule.enabled) saveRule.clicked()
     }
     GridLayout {
+        visible: !!root.saved
+        enabled: visible
         columns: root.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2
         Layout.fillWidth: true
         CommandButton {
@@ -197,8 +208,8 @@ ColumnLayout {
             api: root.api
             target: root.profileTarget
             Layout.fillWidth: true
-            text: root.api.translate("Save rule")
-            enabled: !!root.saved && !!rule.appId && root.activeRule?.requestedApp !== rule.appId
+            text: root.api.translate("Link app")
+            enabled: !!rule.appId && root.activeRule?.requestedApp !== rule.appId
             onClicked: root.saveApp()
         }
         CommandButton {
@@ -207,7 +218,7 @@ ColumnLayout {
             api: root.api
             target: root.profileTarget
             enabled: !!root.activeRule?.requestedApp
-            text: root.api.translate("Remove rule")
+            text: root.api.translate("Unlink app")
             onClicked: root.saveApp(true)
         }
     }
