@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- While PlasmaPods checks for paired devices, you can change the language, toggle the panel battery percentage or dismiss setup unless a device command is ahead of you ([#600](https://github.com/Lucenx9/PlasmaPods/pull/600)).
 - In Adaptive mode, move the slider left to hear more of your surroundings or right for more noise reduction. Your saved level stays the same ([#589](https://github.com/Lucenx9/PlasmaPods/pull/589)).
 
 ### Fixed

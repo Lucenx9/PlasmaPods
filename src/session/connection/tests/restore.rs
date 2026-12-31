@@ -84,7 +84,10 @@ async fn reconnect_during_bluez_retry_rearms_the_pair() -> Result<()> {
     };
     let error = anyhow::anyhow!("synthetic read timeout");
     timeout(WAIT, async {
-        tokio::try_join!(app.retry_bluez_read(error, &mut retry), during_retry)
+        tokio::try_join!(
+            app.retry_bluez_read(error, &mut retry, std::future::ready(())),
+            during_retry
+        )
     })
     .await??;
     app.sync_restore(&mut retry).await?;

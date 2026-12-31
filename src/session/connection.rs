@@ -108,17 +108,21 @@ impl App<'_> {
 
     // A failed BlueZ read does not end the Bluetooth link. Show the radio state,
     // but keep the pair, its preset, app profile and automatic resume for the next read to judge.
-    pub(super) async fn retry_bluez_read(
+    pub(super) async fn retry_bluez_read<T>(
         &mut self,
         error: anyhow::Error,
         retry: &mut LinkRetry,
-    ) -> Result<()> {
+        next_read: impl Future<Output = T>,
+    ) -> Result<T> {
         let restore = std::mem::take(&mut self.restore);
         let current = self.state.current.take();
         let playback = std::mem::take(&mut self.playback);
         retry.attempt(self.retry_bluez(error)).await?;
+        // Preferences can publish during the next scan. Keep the previous pair
+        // out of the empty radio snapshot until the scan finishes.
+        let result = self.while_bluez_busy(next_read).await;
         (self.restore, self.state.current, self.playback) = (restore, current, playback);
-        Ok(())
+        result
     }
 
     async fn sync_restore(&mut self, retry: &mut LinkRetry) -> Result<()> {
