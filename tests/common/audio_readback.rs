@@ -13,12 +13,12 @@ async fn failed_audio_readback() -> Result<()> {
     std::fs::write("volume", "32768\n")?;
     app.read_back_audio(pair).await;
     assert_eq!(app.state.volume, Some(50));
-    // The monitor sends no update when the command left the output unchanged.
+    // A command that left the output unchanged may produce no mixer event.
     std::fs::write("fail-read", "")?;
     app.read_back_audio(pair).await;
     assert!(std::fs::exists("failed")?);
     assert_eq!(app.state.volume, Some(50));
-    // If the monitor never saw this output, it does not report the loss.
+    // A successful read can report a loss before any mixer event arrives.
     std::fs::write("gone", "")?;
     app.read_back_audio(pair).await;
     assert_eq!(app.state.volume, None);

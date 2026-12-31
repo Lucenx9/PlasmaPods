@@ -674,14 +674,14 @@ async fn refresh(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<
         read_output(|| Sink::monitored(address), |s| s.default_output.is_some()).await?;
     // Keep stereo available while the default is unknown. Its recovery can be silent.
     let retry_default = sink.as_ref().is_some_and(|s| s.default_output.is_none());
-    // The session may have read back a command's result during the retries. If the
-    // output has since changed back, it equals the last one sent here.
+    // The session can read back a command between monitor snapshots. If the mixer
+    // undoes it, even an identical snapshot must correct that reading.
     let has_sink = sink.is_some();
-    tx.send_if_modified(|output| {
+    tx.send_modify(|output| {
         if has_sink || retried {
             output.observe_card(false);
         }
-        output.update(sink) || retried
+        output.update(sink);
     });
     // Never delay an output loss (and HD teardown) for the extra card query.
     let retry = || Instant::now() + Duration::from_secs(8);
