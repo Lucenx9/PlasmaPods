@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When the volume changes during a conversation, the latest listening mode appears once after Plasma’s volume bar clears ([#630](https://github.com/Lucenx9/PlasmaPods/pull/630)).
 - A damaged list of values in a pair’s preferences can no longer turn on proximity, battery sharing or microphone features. The service leaves the file untouched until it is repaired ([#618](https://github.com/Lucenx9/PlasmaPods/pull/618)).
 - Listening profiles can identify the playing app when another app on the same AirPods output is muted ([#623](https://github.com/Lucenx9/PlasmaPods/pull/623)).
 - Editing a profile’s application ID keeps your draft if another widget or the CLI changes the saved rule ([#606](https://github.com/Lucenx9/PlasmaPods/pull/606)).
