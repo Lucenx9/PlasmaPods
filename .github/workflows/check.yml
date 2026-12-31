@@ -187,10 +187,22 @@ jobs:
           path: target/dist/
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+      # A just-finalized upload can briefly be missing from the artifact listing.
+      - id: roundtrip
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: &release-download
           name: plasmapods-release
           path: target/downloaded
+      - name: Discard any partial download and allow the listing to catch up
+        if: steps.roundtrip.outcome == 'failure'
+        run: |
+          rm -rf -- target/downloaded
+          sleep 5
+      - name: Retry the release download once
+        if: steps.roundtrip.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *release-download
       - name: Check that the uploaded release matches the verified files
         run: diff -qr target/dist target/downloaded
 
