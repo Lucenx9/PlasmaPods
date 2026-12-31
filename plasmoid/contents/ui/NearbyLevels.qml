@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
+import org.kde.kirigami as K
+import "batterytext.js" as BatteryText
 
 RowLayout {
     id: row
@@ -42,7 +44,7 @@ RowLayout {
                     visible: slot.level !== null && !!row.reading?.charging?.[slot.index]
                     symbol: Qt.resolvedUrl("../images/bolt.svg")
                     size: 16
-                    color: bar.ink
+                    color: BatteryText.readable(bar.ink, K.Theme.backgroundColor, K.Theme.textColor)
                     Accessible.name: row.api.translate("Charging")
                 }
             }

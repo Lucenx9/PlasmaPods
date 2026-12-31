@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Charging bolts are easier to see and sit beside the matching AirPod or case name in Settings ([#610](https://github.com/Lucenx9/PlasmaPods/pull/610)).
 - The pair selector arrow sits next to the AirPods name, the connection dot stays on the first line, and the selected listening mode icon and off switches stand out more clearly ([#609](https://github.com/Lucenx9/PlasmaPods/pull/609)).
 - When you choose how playback changes during conversations, the widget shows where to turn on Conversation Awareness if it’s off ([#608](https://github.com/Lucenx9/PlasmaPods/pull/608)).
 - While PlasmaPods checks for paired devices, you can change the language, toggle the panel battery percentage or dismiss setup unless a device command is ahead of you ([#600](https://github.com/Lucenx9/PlasmaPods/pull/600)).
