@@ -158,6 +158,21 @@ TestCase {
             verify(item.mapToItem(panel, item.width, 0).x <= panel.width)
     }
 
+    function test_opt_out_hides_cached_readings_data() {
+        return [{tag: "pair list", status: "multiple"}, {tag: "syncing", status: "sync"}]
+    }
+    function test_opt_out_hides_cached_readings(data) {
+        const sample = level => ({seenAt: Date.now(), levels: [level, null, null], charging: []})
+        const state = {status: data.status, pairs: [{id: "one", name: "One"}, {id: "two", name: "Two"}],
+                       nearby: {one: sample(50), two: sample(80)}, nearby_ids: ["one", "two"]}
+        bridge.state = state
+        tryVerify(() => findChild(panel, "bleLevel0")?.text === "50%")
+        bridge.state = Object.assign({}, state, {nearby_ids: ["two"]})
+        tryVerify(() => findChild(panel, "bleLevel0")?.text === "80%")
+        bridge.state = Object.assign({}, state, {nearby_ids: []})
+        tryVerify(() => !findChild(panel, "bleLevel0")?.visible)
+    }
+
     function test_reading_during_sync() {
         const reading = {seenAt:Date.now(), levels:[50,60,70], charging:[]}
         bridge.state = {status:"sync", pairs:[{id:"one",name:"Buds"}], nearby:{one:reading}}

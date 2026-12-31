@@ -52,7 +52,7 @@ ColumnLayout {
             readonly property string pairId: pair?.id ?? ""
             readonly property string pairName: list.api.pairName(index)
             readonly property bool proximity: list.api.state.nearby_ids?.includes(pairId) ?? false
-            readonly property var sample: list.api.state.nearby?.[pairId]
+            readonly property var sample: list.api.nearbyReadings?.[pairId]
             readonly property bool current: list.api.current === pairId
             readonly property bool canForget: !list.api.current || current
             readonly property string command: current && list.api.state.status === "unavailable" ? "refresh" :

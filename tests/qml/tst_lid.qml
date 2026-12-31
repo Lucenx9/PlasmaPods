@@ -240,6 +240,29 @@ TestCase {
         }
     }
 
+    function test_opt_out_hides_cached_opening() {
+        function report(ids, openedAt) {
+            events.state = {status: "offline", pairs: [{id: "one", name: "Buds"}], nearby_ids: ids,
+                            nearby: {one: {seenAt: Date.now(), openedAt, levels: [50, 60, 70], charging: []}}}
+        }
+        try {
+            events.state = {}
+            popup.api = events
+            report(["one"], null)
+            const opened = Date.now()
+            report(["one"], opened)
+            verify(popup.visible)
+            report([], opened)
+            verify(!popup.visible)
+            report([], null)
+            report([], Date.now())
+            verify(!popup.visible)
+        } finally {
+            events.state = {}
+            popup.api = bridge
+        }
+    }
+
     function test_open_then_forget() {
         tryCompare(bridge, "ready", true)
         verify(bridge.state.demo && !bridge.headphones)

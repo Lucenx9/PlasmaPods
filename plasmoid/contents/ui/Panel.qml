@@ -483,7 +483,7 @@ Item {
                 })[panel.state.status] ?? panel.api.translate("Start the plasmapods user service.")
             }
             Loader {
-                active: !panel.showOfflinePairs && !panel.ready && Object.keys(panel.state.nearby ?? {}).length > 0
+                active: !panel.showOfflinePairs && !panel.ready && Object.keys(panel.api.nearbyReadings ?? {}).length > 0
                 visible: active
                 Layout.fillWidth: true
                 sourceComponent: NearbyReadings { api: panel.api }

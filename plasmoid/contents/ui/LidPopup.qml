@@ -17,7 +17,7 @@ PlasmaCore.Dialog {
         if (area.width <= 0 || area.height <= 0) return screen
         return Qt.rect(screen.x + area.x, screen.y + area.y, area.width, area.height)
     }
-    readonly property var readings: api.state.nearby
+    readonly property var readings: api.nearbyReadings
     property var previous
     property string pairId: ""
     readonly property var sample: connected ? api.state.device : readings?.[pairId]

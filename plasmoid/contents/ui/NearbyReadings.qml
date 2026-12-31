@@ -11,10 +11,10 @@ ColumnLayout {
     spacing: 12
     Repeater {
         id: readings
-        model: (root.api.state.pairs ?? []).filter(pair => root.api.state.nearby?.[pair.id])
+        model: (root.api.state.pairs ?? []).filter(pair => root.api.nearbyReadings?.[pair.id])
         ColumnLayout {
             required property var modelData
-            readonly property var sample: root.api.state.nearby?.[modelData.id]
+            readonly property var sample: root.api.nearbyReadings?.[modelData.id]
             Layout.fillWidth: true
             spacing: 6
             K.Separator { Layout.fillWidth: true }

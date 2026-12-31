@@ -253,20 +253,23 @@ QtObject {
         : design === "open" ? Qt.resolvedUrl("../images/case-compact.svg") : Qt.resolvedUrl("../images/case.svg")
     readonly property int batteryCount: headphones ? 1 :
         (state.device?.model || state.device?.levels?.some(n => n != null)) ? 3 : 0
-    readonly property var nearbyTooltip: {
-        if (state.status !== "offline" && state.status !== "multiple") return null
+    // Apply the same per-pair opt-ins to the tooltip, battery rows and case popup.
+    readonly property var nearbyReadings: {
         const nearby = state.nearby
         const ids = state.nearby_ids
-        if (!nearby || ids?.length === 0) return null
-        // Older services omit nearby_ids. Index opted-in readings once when it is present.
-        let readings = nearby
-        if (ids) {
-            readings = Object.create(null)
-            for (const id of ids) {
-                const sample = nearby[id]
-                if (sample) readings[id] = sample
-            }
+        // Older services omit nearby_ids.
+        if (!nearby || !ids) return nearby
+        const readings = Object.create(null)
+        for (const id of ids) {
+            const sample = nearby[id]
+            if (sample) readings[id] = sample
         }
+        return readings
+    }
+    readonly property var nearbyTooltip: {
+        if (state.status !== "offline" && state.status !== "multiple") return null
+        const readings = nearbyReadings
+        if (!readings || state.nearby_ids?.length === 0) return null
         // With no selected pair, show one complete reading. The popup lists them all.
         let latest = null
         const pairs = state.pairs ?? []
