@@ -25,7 +25,7 @@ TestCase {
         height: 170
         y: 42
         slot: 0
-        device: ({ levels: [80], charging: [false], optimized: [true] })
+        device: ({ levels: [80], charging: [true], optimized: [true] })
     }
 
     function luminance(c) {
@@ -53,19 +53,24 @@ TestCase {
         verify(ratio >= 4.5, hint.text + " contrast " + ratio)
     }
 
-    function test_battery_text_on_breeze() {
+    function test_battery_indicators_on_breeze() {
         const level = findChild(button, "batteryPercentage")
         const status = findChild(gauge, "optimizedStatus")
+        const bolt = findChild(gauge, "chargingBolt")
         const background = luminance(view.K.Theme.backgroundColor)
         for (const label of [level, status]) {
             verify(label.visible)
             const ratio = (background + 0.05) / (luminance(label.color) + 0.05)
             verify(ratio >= 4.5, label.text + " contrast " + ratio)
         }
+        verify(bolt.visible)
+        const contrast = (background + 0.05) / (luminance(bolt.color) + 0.05)
+        verify(contrast >= 3, "Charging bolt contrast " + contrast)
         compare(gauge.ink, view.K.Theme.positiveTextColor)
         view.K.Theme.backgroundColor = "#202326"
         view.K.Theme.textColor = "#fcfcfc"
         compare(level.color, view.K.Theme.neutralTextColor)
         compare(status.color, view.K.Theme.positiveTextColor)
+        compare(bolt.color, view.K.Theme.positiveTextColor)
     }
 }

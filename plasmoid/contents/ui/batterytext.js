@@ -7,7 +7,7 @@ function luminance(color) {
     return 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
 }
 
-// Keep the theme's accent when possible. Only adjust small text, not the artwork.
+// Keep the theme's accent when it gives small text and icons enough contrast.
 function readable(accent, background, normal) {
     const base = luminance(background) + 0.05
     for (let step = 0; step < 10; ++step) {

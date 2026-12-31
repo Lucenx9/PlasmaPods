@@ -74,7 +74,7 @@ ColumnLayout {
         columns: width < 2 * caption.Layout.preferredWidth ? 1 : 2
         columnSpacing: 12
         rowSpacing: 0
-        RowLayout {
+        Row {
             id: caption
             visible: root.compact
             Layout.fillWidth: parent.columns === 1
@@ -82,7 +82,7 @@ ColumnLayout {
             spacing: 3
             QQC.Label {
                 id: part
-                Layout.fillWidth: true
+                width: Math.min(Math.ceil(implicitWidth), Math.max(0, caption.width - caption.spacing - bolt.size))
                 text: root.title
                 wrapMode: Text.Wrap
                 opacity: 0.85
@@ -113,10 +113,11 @@ ColumnLayout {
                 id: bolt
                 objectName: "chargingBolt"
                 parent: root.compact ? caption : readout
+                anchors.verticalCenter: parent === caption ? parent.verticalCenter : undefined
                 visible: root.charging
                 symbol: Qt.resolvedUrl("../images/bolt.svg")
                 size: root.compact ? 14 : 16
-                color: root.ink
+                color: BatteryText.readable(root.ink, K.Theme.backgroundColor, K.Theme.textColor)
                 Accessible.name: root.api.translate("Charging")
             }
         }
