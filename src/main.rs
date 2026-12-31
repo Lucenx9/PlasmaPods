@@ -2,6 +2,9 @@ mod battery_provider;
 mod bluetooth;
 mod history;
 mod ipc;
+#[cfg(test)]
+#[path = "../tests/common/measure.rs"]
+mod measure;
 mod microphone;
 mod preferences;
 mod profiles;

@@ -22,7 +22,7 @@ runner=$(cat <<'TEST'
 exec >"$(mktemp "$0/${1##*/}.XXXXXXXX")" 2>&1
 target/debug/plasmapods --demo A3048 A2096 A3454 &
 trap "kill $! 2>/dev/null || true" EXIT
-/usr/lib/qt6/bin/qmltestrunner -input "$1"
+"${QMLTESTRUNNER:-/usr/lib/qt6/bin/qmltestrunner}" -input "$1"
 TEST
 )
 run_files() {

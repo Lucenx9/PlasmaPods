@@ -24,6 +24,8 @@ Reproduce the problem with a synthetic packet, private D-Bus service or demo wid
 
 Development and test builds keep file names and line numbers for backtraces. For a debugger session with local variables and types, run `CARGO_PROFILE_DEV_DEBUG=full cargo build --locked` or `CARGO_PROFILE_TEST_DEBUG=full cargo test --locked --no-run`.
 
+See [isolated reliability tests](docs/reliability-testing.md) for stress workloads, release benchmarks and the widget and service version matrix.
+
 ## Releases
 
 1. Set the intended version with `./scripts/version set 0.1.0-beta.9`, move the `Unreleased` entries in `CHANGELOG.md` under a heading with that version and today's date, update the comparison links, and review the changes through a PR. After [both native builds and the combined release](docs/packaging.md#assemble-one-release) pass the gate on main, a maintainer pushes the matching annotated tag. Never move a published tag.

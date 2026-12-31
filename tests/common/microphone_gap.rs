@@ -1,3 +1,5 @@
+#[path = "microphone_gap/benchmark.rs"]
+mod benchmark;
 mod recording;
 
 use super::*;

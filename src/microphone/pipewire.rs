@@ -1112,6 +1112,46 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    #[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+    async fn suspend_stops_an_active_source_after_a_resume_signal() -> Result<()> {
+        let bus = lab().await?;
+        let (input, packets) = mpsc::channel(8);
+        let (events, mut rx) = mpsc::channel(4);
+        let (demand, requested) = watch::channel(None);
+        let worker = tokio::spawn(run(packets, events, None, worn(Some(demand))));
+        assert_eq!(rx.recv().await, Some(Phase::Ready));
+        for starting in [false, true] {
+            let mut reader = consumer(64000).await?;
+            assert_eq!(rx.recv().await, Some(Phase::Starting));
+            requested.borrow().as_ref().unwrap().notify_one();
+            let feed = stream(input.clone(), 400);
+            assert_eq!(rx.recv().await, Some(Phase::Active));
+            if starting {
+                suspend(&bus).await?;
+                assert_eq!(timeout(Duration::from_secs(2), rx.recv()).await?, None);
+                timeout(Duration::from_secs(2), feed).await??;
+            } else {
+                bus.emit_signal(
+                    None::<&str>,
+                    "/org/freedesktop/login1",
+                    "org.freedesktop.login1.Manager",
+                    "PrepareForSleep",
+                    &(false,),
+                )
+                .await?;
+                reader.kill().await?;
+                assert_eq!(rx.recv().await, Some(Phase::Ready));
+                feed.abort();
+                if let Err(error) = feed.await {
+                    assert!(error.is_cancelled(), "{error}");
+                }
+            }
+        }
+        assert_eq!(timeout(Duration::from_secs(2), worker).await???, Phase::Off);
+        Ok(())
+    }
+
     async fn link_consumer(source: &str) -> Result<()> {
         timeout(Duration::from_secs(2), async {
             loop {

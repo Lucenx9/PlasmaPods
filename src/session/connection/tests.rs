@@ -20,7 +20,12 @@ pub(crate) async fn isolated_bluez() -> Result<Option<(Connection, bluer::Sessio
     let (_daemon, address) = private_bus_address().await;
     // These sessions are not simulated, so they save the choices they receive.
     let settings = tempfile::tempdir()?;
-    let status = tokio::process::Command::new(std::env::current_exe()?)
+    let mut child = tokio::process::Command::new(std::env::current_exe()?);
+    if std::env::args().any(|arg| arg == "--nocapture") {
+        child.arg("--nocapture");
+    }
+    let status = child
+        .arg("--include-ignored")
         .arg("--exact")
         .arg(std::thread::current().name().unwrap())
         .env("PLASMAPODS_TEST_BLUEZ_BUS", &address)
