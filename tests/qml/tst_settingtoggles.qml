@@ -1062,6 +1062,7 @@ TestCase {
     function test_reverse_proximity_data() {
         return [{tag: "in-order", first: 1, last: 2}, {tag: "late-off", first: 2, last: 1},
                 {tag: "off snapshot before reply", first: 1, last: 2, earlyOff: true},
+                {tag: "external opt-in after early off", first: 1, last: 2, earlyOff: true, external: true},
                 {tag: "revision", first: 1, last: 2, versioned: true},
                 {tag: "late-off-revision", first: 2, last: 1, versioned: true}]
     }
@@ -1083,8 +1084,9 @@ TestCase {
         // Wait can skip both the autoConnect update and the proximity off state.
         report({revision: data.versioned ? 44 : undefined, proximity: true, autoConnect: false})
         verify(option.enabled && !option.enabledValue)
-        if (data.versioned) {
-            report({revision: 45, proximity: true, autoConnect: true})
+        if (data.versioned || data.external) {
+            // Another client can enable the option once the reset is visible.
+            report({revision: data.versioned ? 45 : undefined, proximity: true, autoConnect: true})
             verify(option.enabledValue)
             return
         }
