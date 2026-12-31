@@ -90,8 +90,9 @@ ColumnLayout {
                 const manual = submissions.findIndex(item => item.app === bindingId)
                 const match = manual >= 0 || !bindingId ? manual : submissions.findIndex(item => item.detect)
                 // Detect supersedes an earlier manual save. Its own report may follow a new edit.
-                const currentEdit = rule.submission === latest && (latest?.detect || latest?.app === bindingId)
-                const refresh = match < 0 || (latest.detect && manual >= 0) || currentEdit
+                const currentEdit = rule.submission === latest
+                const refresh = !latest || (latest.detect && manual >= 0)
+                    || (currentEdit && (match < 0 || latest.detect || latest.app === bindingId))
                 submissions = match < 0 ? [] : submissions.slice(match + 1)
                 if (selected && refresh) root.loadRule(bindingId)
             }

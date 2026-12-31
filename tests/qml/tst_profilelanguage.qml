@@ -114,15 +114,23 @@ TestCase {
         compare(rule.text, data.edit ? "org.example.New" : data.reject ? "org.example.Unsaved" : "")
     }
 
-    function test_edit_after_submit() {
+    function test_edit_after_submit_data() {
+        return [{tag: "confirmed", app: "org.example.Musicx"},
+                {tag: "replaced", app: "org.example.Other"},
+                {tag: "unlinked", app: null}]
+    }
+
+    function test_edit_after_submit(data) {
         const rule = findChild(page, "appRule")
         rule.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_X)
         keyClick(Qt.Key_Return)
         compare(bridge.commands, [["profileRule", "1:org.example.Musicx"]])
         keyClick(Qt.Key_Y)
-        report("org.example.Musicx")
+        // An older service can skip our change if another client edits the same rule.
+        report(data.app)
         compare(rule.text, "org.example.Musicxy")
+        compare(findChild(page, "removeRule").enabled, !!data.app)
         keyClick(Qt.Key_Return)
         compare(bridge.commands[1], ["profileRule", "1:org.example.Musicxy"])
     }

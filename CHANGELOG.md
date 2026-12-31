@@ -28,7 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A damaged list of values in a pair’s preferences can no longer turn on proximity, battery sharing or microphone features. The service leaves the file untouched until it is repaired ([#618](https://github.com/Lucenx9/PlasmaPods/pull/618)).
+- Listening profiles can identify the playing app when another app on the same AirPods output is muted ([#623](https://github.com/Lucenx9/PlasmaPods/pull/623)).
 - Editing a profile’s application ID keeps your draft if another widget or the CLI changes the saved rule ([#606](https://github.com/Lucenx9/PlasmaPods/pull/606)).
+- With an older service, a new application ID draft survives another client replacing or unlinking the app before the previous save appears ([#624](https://github.com/Lucenx9/PlasmaPods/pull/624)).
 - The widget shows the correct volume, mute and default output when the mixer immediately undoes your change ([#604](https://github.com/Lucenx9/PlasmaPods/pull/604)).
 - Clicking a slider without changing the displayed percentage no longer overwrites a new volume, tone or adaptive level reading ([#617](https://github.com/Lucenx9/PlasmaPods/pull/617)).
 - After you change the AirPods name back, a later rename elsewhere clears the waiting message even if the service replies late ([#602](https://github.com/Lucenx9/PlasmaPods/pull/602)).
@@ -40,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Turning off proximity for a pair hides its cached battery levels and case opening alert throughout the widget ([#605](https://github.com/Lucenx9/PlasmaPods/pull/605)).
 - A damaged application ID in one listening profile no longer prevents loading preferences or removing another profile’s rule ([#607](https://github.com/Lucenx9/PlasmaPods/pull/607)).
 - A damaged listening profile no longer blocks saving other settings or creates an unintended app rule ([#616](https://github.com/Lucenx9/PlasmaPods/pull/616)).
+- If a settings file links the same app to multiple listening profiles, automatic activation waits until only one link remains. You can still apply either profile manually ([#625](https://github.com/Lucenx9/PlasmaPods/pull/625)).
 
 ## [0.1.0-beta.9] - 2026-12-30
 
