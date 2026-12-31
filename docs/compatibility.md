@@ -163,6 +163,8 @@ Assign keys in **System Settings → Keyboard → Shortcuts → PlasmaPods**. No
 
 With **Show listening mode changes on screen** on, Plasma also shows Conversation Awareness once the AirPods confirm it. [Some AirPods never do](#hardware-controls).
 
+If the volume bar is on screen, PlasmaPods waits to show the latest confirmed listening mode. Each volume change on the default output or scroll on the panel icon restarts the wait. Plasma provides [no signal when the bar disappears](https://github.com/KDE/plasma-workspace/blob/v6.8.4/shell/osd.h), so the widget uses the [standard 1.8 seconds](https://github.com/KDE/plasma-workspace/blob/v6.8.4/shell/qml/OsdItem.qml#L18-L19) even if you hide the bar. With conversation volume reduction enabled, the widget allows a quarter of a second for the first volume change to arrive.
+
 [Before Plasma 6.5](https://github.com/KDE/kglobalacceld/blob/v6.4.0/src/kserviceactioncomponent.cpp#L56), a held key runs its shortcut again and again. PlasmaPods ignores a second Conversation Awareness or disconnect press within one second and a second mode press within a quarter of a second. A key held for more than half a second can therefore advance the mode twice.
 
 ## Nearby auto-connect
