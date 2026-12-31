@@ -280,6 +280,31 @@ TestCase {
         verify(!save.enabled)
     }
 
+    function test_external_rule_during_draft_data() {
+        return [{tag: "assignment", app: "org.example.Other"}, {tag: "removal", app: null},
+                {tag: "older service", app: "org.example.Other", legacy: true}]
+    }
+
+    function test_external_rule_during_draft(data) {
+        if (!data.legacy) report("org.example.Music", 41)
+        const rule = findChild(page, "appRule")
+        rule.forceActiveFocus()
+        keyClick(Qt.Key_X)
+        // A second widget or the CLI edits the same saved profile.
+        report(data.app, data.legacy ? undefined : 42)
+        compare(rule.text, "org.example.Musicx")
+        verify(findChild(page, "saveRule").enabled)
+        compare(findChild(page, "removeRule").enabled, !!data.app)
+
+        // A new session always loads the saved rule, even for the same pair.
+        if (data.legacy) bridge.state = Object.assign({}, bridge.state, {current: "demo-1"})
+        else report(data.app, 1)
+        compare(rule.text, data.app ?? "")
+        verify(!findChild(page, "saveRule").enabled)
+        report("org.example.Next", data.legacy ? undefined : 2)
+        compare(rule.text, "org.example.Next")
+    }
+
     function test_draft_across_revision_data() {
         return [{tag:"manual"}, {tag:"detection", detect:true},
                 {tag:"manual-early", early:true}, {tag:"detection-early", detect:true, early:true}]

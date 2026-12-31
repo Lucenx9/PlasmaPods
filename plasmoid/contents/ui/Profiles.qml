@@ -63,7 +63,7 @@ ColumnLayout {
             property string bindingId: ""
             // Read the app and revision together. Wait can skip a change back to the same ID.
             onSnapshotChanged: {
-                bindingId = snapshot.profiles?.[index]?.app ?? ""
+                updateBinding(snapshot.profiles?.[index]?.app ?? "")
                 settle()
             }
             readonly property int session: profile?.settings ? root.api.pickerSession : -1
@@ -81,8 +81,12 @@ ColumnLayout {
                 submissions = []
                 if (selected) root.loadRule(bindingId)
             }
-            onBindingIdChanged: {
-                if (snapshot.revision && latest) return
+            function updateBinding(app) {
+                if (app === bindingId) return
+                // An external rule can change while the user is typing a different ID.
+                const drafting = selected && !latest && rule.text !== bindingId
+                bindingId = app
+                if (drafting || (snapshot.revision && latest)) return
                 const manual = submissions.findIndex(item => item.app === bindingId)
                 const match = manual >= 0 || !bindingId ? manual : submissions.findIndex(item => item.detect)
                 // Detect supersedes an earlier manual save. Its own report may follow a new edit.
