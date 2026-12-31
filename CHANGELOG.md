@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Editing a profile’s application ID keeps your draft if another widget or the CLI changes the saved rule ([#606](https://github.com/Lucenx9/PlasmaPods/pull/606)).
 - The widget shows the correct volume, mute and default output when the mixer immediately undoes your change ([#604](https://github.com/Lucenx9/PlasmaPods/pull/604)).
 - After you change the AirPods name back, a later rename elsewhere clears the waiting message even if the service replies late ([#602](https://github.com/Lucenx9/PlasmaPods/pull/602)).
-- If another rename fails after you restore the original name, the widget no longer offers to resend the current name reported by another device ([#621](https://github.com/Lucenx9/PlasmaPods/pull/621)).
+- After a failed rename, the widget no longer offers to resend the current AirPods name ([#621](https://github.com/Lucenx9/PlasmaPods/pull/621)).
 - Volume, automatic pause, app profiles and the HD microphone find your AirPods’ output on systems with WirePlumber 0.5.13, such as Ubuntu 26.04 ([#586](https://github.com/Lucenx9/PlasmaPods/pull/586)).
 - If the audio server temporarily cannot report the default output, the widget checks again even when no other mixer setting changes ([#603](https://github.com/Lucenx9/PlasmaPods/pull/603)).
 - Turning off proximity for a pair hides its cached battery levels and case opening alert throughout the widget ([#605](https://github.com/Lucenx9/PlasmaPods/pull/605)).

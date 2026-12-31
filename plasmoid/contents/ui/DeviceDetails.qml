@@ -43,15 +43,17 @@ ColumnLayout {
         previousName = reportedName
         let index = renames.findIndex(request => request.name === reportedName)
         if (index < 0) {
-            // Wait can skip both sides of a completed reversal. A different alias
-            // must not bring back a request that already matched the visible name.
-            const reverted = renames.map(request => request.name).lastIndexOf(previous)
-            if (reverted < 0) return
-            const request = renames[reverted]
-            // A newer rename may still fail. Retire only the superseded requests.
-            if (!request.accepted) request.changedAt = api.state.revision
-            else if (!request.published || api.state.revision > request.published)
-                renames = renames.slice(reverted + 1)
+            // Wait can skip several reversals. If a newer one fails, an older
+            // return to the previous name must not reappear after this alias.
+            for (let i = renames.length - 1; i >= 0; --i) {
+                const request = renames[i]
+                if (request.name !== previous) continue
+                if (!request.accepted) request.changedAt = api.state.revision
+                else if (!request.published || api.state.revision > request.published) {
+                    renames = renames.slice(i + 1)
+                    break
+                }
+            }
             return
         }
         while (renames[index]?.name === reportedName) ++index
