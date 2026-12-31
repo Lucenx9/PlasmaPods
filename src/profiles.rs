@@ -7,7 +7,16 @@ use serde::{Deserialize, Serialize};
 pub struct Profile {
     #[serde(default, deserialize_with = "Preset::saved")]
     pub settings: Option<Preset>,
+    #[serde(default, deserialize_with = "saved_app")]
     pub app: Option<String>,
+}
+
+fn saved_app<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
+    let serde_json::Value::String(app) = serde_json::Value::deserialize(input)? else {
+        return Ok(None);
+    };
+    // bind stores canonical IDs. Normalizing a damaged rule could activate it for another app.
+    Ok((plasmapods::audio::application_id(&app) == Some(app.as_str())).then_some(app))
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
