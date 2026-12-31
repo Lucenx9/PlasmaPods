@@ -225,6 +225,7 @@ impl App<'_> {
         if restore.replayed {
             // Stem presses need local consent even when no write is due.
             self.state.session.device.stem = restore.stem;
+            self.keep_permissions();
         } else {
             let waiting = self.saved_device_controls();
             let restore = self.pair_restore();
@@ -242,6 +243,16 @@ impl App<'_> {
         self.retry_waiting(startup, link).await;
     }
 
+    // Not the saved choice: the AirPods may have refused it since.
+    fn keep_permissions(&mut self) {
+        for (key, value) in self.pair_restore().permissions.clone() {
+            let device = &mut self.state.session.device;
+            if !device.settings.contains_key(key) {
+                device.pending_edits.keep(key, value);
+            }
+        }
+    }
+
     pub(super) async fn restore_one(&mut self, startup: &mut Startup, link: Option<&Link>) {
         startup.one_at = None;
         if let Some((key, value)) = self.pair_restore().waiting.remove_entry("one")
@@ -252,6 +263,8 @@ impl App<'_> {
                 .await;
             self.pair_restore().waiting.extend(failed);
         }
+        // No frame has to follow this write to notice a mode it unlocked.
+        self.schedule_restore(startup);
     }
 
     // A pinned preset hides the manual choices it covers.
@@ -298,7 +311,7 @@ impl App<'_> {
             "optimized" => true,
             "cycle" if value & !device.cycle_mask() == CYCLE_OFF => {
                 // An initial Off-disabled report can precede the reply to a saved
-                // enable. Keep waiting in that case. Only command() can unlock Off.
+                // enable. Keep waiting in that case.
                 let permission = self
                     .state
                     .saved_controls
@@ -312,7 +325,7 @@ impl App<'_> {
 
     async fn replay_controls(&mut self, choices: Controls, link: Option<&Link>) -> Controls {
         let mut waiting = Controls::new();
-        // Sorted keys apply allowOff before cycle. Only a report can unlock Off or optimized.
+        // Sorted keys apply allowOff before cycle. Only a report can unlock optimized.
         for (key, value) in choices {
             let device = &self.state.session.device;
             if !device.supports(&key) || device.settings.get(key.as_str()) == Some(&value) {

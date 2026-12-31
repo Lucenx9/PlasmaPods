@@ -27,30 +27,6 @@ TestCase {
         verify(!button.activeFocus)
     }
 
-    Pods.Toggle {
-        id: unknown
-        api: bridge
-        known: false
-        enabledValue: false
-        symbol: "audio-volume-high"
-        visible: false
-    }
-
-    function test_unknown_menu() {
-        tryCompare(bridge, "ready", true)
-        unknown.visible = true
-        unknown.clicked()
-        const menu = findChild(unknown, "toggleOptions")
-        tryCompare(menu, "opened", true)
-        bridge.send("select", "demo-1")
-        tryCompare(bridge, "current", "demo-1")
-        tryCompare(menu, "visible", false, 500)
-        unknown.clicked()
-        tryCompare(menu, "opened", true)
-        unknown.visible = false
-        tryCompare(menu, "visible", false, 500)
-    }
-
     function test_hidden_disconnect() {
         tryCompare(bridge, "ready", true)
         panel.preferences = true

@@ -629,27 +629,22 @@ TestCase {
             verify(findChild(panel, "mode4").visible)
             verify(findChild(panel, "conversation").visible)
             const toggle = findChild(panel, "conversation")
-            verify(toggle.known && !toggle.enabledValue)
-            verify(toggle.text.endsWith(bridge.translate("widget default")))
-            toggle.clicked()
-            const options = findChild(toggle, "toggleOptions")
-            tryCompare(options, "opened", true)
-            options.close()
+            verify(!toggle.enabledValue)
             compare(findChild(panel, "adaptiveLevel").visible, true)
             compare(findChild(panel, "noiseAllowed").value, 50)
             for (const key of ["personal", "allowOff", "one"]) {
                 const control = findChild(panel, key)
-                verify(control.known && !control.enabledValue)
-                verify(control.text.endsWith(bridge.translate("widget default")))
+                verify(!control.enabledValue)
+                compare(control.text, control.title)
             }
             verify(!findChild(panel, "mode1").enabled)
             bridge.state = Object.assign({}, bridge.state, {savedControls:{one:1, personal:0, conversation:1}})
-            verify(toggle.enabledValue && toggle.text.endsWith(bridge.translate("saved")))
+            verify(toggle.enabledValue)
             verify(findChild(panel, "one").enabledValue)
             verify(!findChild(panel, "mode2").enabled)
             bridge.state = Object.assign({}, bridge.state, {device:Object.assign({}, bridge.state.device,
                 {settings:{mode:4, conversation:0}})})
-            verify(!toggle.enabledValue && !toggle.text.endsWith(bridge.translate("saved")))
+            verify(!toggle.enabledValue)
             const pendingEdits = {conversation: {value: 1, state: "sent"}}
             bridge.state = Object.assign({}, bridge.state, {revision: original.revision + 1,
                 device: Object.assign({}, bridge.state.device, {pendingEdits})})

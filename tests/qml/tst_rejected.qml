@@ -59,8 +59,8 @@ TestCase {
                 const model = { controls: ["mode", "allowOff"] }
                 bridge.state = {status:"ready", current:"pro2", language, modes:[2,3], device:{model, settings:{}}}
                 const toggle = findChild(playback, "allowOff")
-                compare(toggle.Accessible.description, bridge.translate(warning))
-                verify(toggle.text.endsWith(bridge.translate("widget default")))
+                compare(toggle.text, bridge.translate("Allow Off Mode"))
+                compare(toggle.Accessible.description, "")
                 verify(!findChild(listening, "mode1").enabled)
                 showPage(listening)
                 verify(!hasMessage(warning))
@@ -85,61 +85,28 @@ TestCase {
         }
     }
 
-    function test_unconfirmed_listening_permissions() {
-        const oneUnconfirmed = "AirPods haven’t confirmed noise cancellation with one AirPod."
-        const offUnconfirmed = "AirPods haven’t confirmed that Off mode is available."
+    function test_one_airpod_hint_follows_the_available_modes() {
+        const hint = "Wear both AirPods or turn on Noise Cancellation with One AirPod in Audio and playback."
         showPage(listening)
         const original = bridge.state
-        let revision = 1
-        const on = {value: 1, state: "sent"}
-        const off = {value: 0, state: "sent"}
-        function report(settings, pendingEdits, modes, canRefreshOne) {
-            bridge.state = {status:"ready", current:"demo-0", revision: revision++, modes, canRefreshOne, device:{
-                model:{controls:["mode","one","allowOff","level"]}, worn:1, settings, pendingEdits}}
+        function report(revision, one, state, modes) {
+            bridge.state = {status:"ready", current:"demo-0", revision, modes, device:{
+                model:{controls:["mode","one","allowOff","level"]}, worn:1, settings:{one:0, mode:3},
+                pendingEdits:{one:{value:one, state}, allowOff:{value:one, state}}}}
         }
         try {
-            report({one:0, mode:3}, {one:on}, [3])
-            verify(hasMessage(oneUnconfirmed))
-            verify(!findChild(listening, "mode2").enabled)
-            const reconnect = "Reconnect your AirPods to check noise cancellation with one AirPod."
-            const enable = {value:1, state:"unconfirmed"}
-            report({one:0, mode:3}, {one:enable}, [3])
-            verify(hasMessage(reconnect))
-            verify(!findChild(listening, "mode2").enabled)
-            report({one:0, mode:3}, {one:enable, level:{value:50, state:"sent"}}, [3], false)
-            verify(hasMessage("Waiting for AirPods…"))
-            compare(findChild(playback, "one").Accessible.description, bridge.translate("Waiting for AirPods…"))
-            report({one:0, mode:1}, {one:enable, mode:{value:3, state:"sent"}}, [1,3], false)
-            verify(hasMessage(oneUnconfirmed))
-            verify(findChild(listening, "modeStatus").visible)
-            report({one:0, mode:3}, {one:enable}, [3], true)
-            verify(hasMessage("Choose Refresh controls in Audio and playback to check noise cancellation with one AirPod."))
-            report({one:1, mode:3}, {one:{value:0, state:"unconfirmed"}, allowOff:enable}, [3], true)
-            verify(hasMessage(offUnconfirmed))
-            report({one:1, mode:3}, {}, [3,2,4])
-            verify(!hasMessage(reconnect))
-            verify(findChild(listening, "mode2").enabled)
-            verify(findChild(listening, "mode3").selected)
-            report({one:1, mode:3}, {allowOff:on}, [3,2,4])
-            verify(findChild(listening, "mode2").enabled)
-            verify(!findChild(listening, "mode1").enabled)
-            verify(hasMessage(offUnconfirmed))
-            report({one:1, mode:3}, {allowOff:on, mode:{value:2, state:"sent"}}, [3,2,4])
-            verify(hasMessage(offUnconfirmed))
-            report({one:1, allowOff:1, mode:3}, {}, [3,2,4,1])
-            verify(findChild(listening, "mode1").enabled)
-            verify(!hasMessage(offUnconfirmed))
-            // Rapid off/on can leave a previous positive report on screen.
-            const previous = {one:1, allowOff:1, mode:3}
-            report(previous, {one:off, allowOff:off}, [3])
-            verify(!findChild(listening, "mode2").enabled)
-            verify(!findChild(listening, "mode1").enabled)
-            report(previous, {one:on}, [3,1])
-            verify(hasMessage(oneUnconfirmed))
-            report(previous, {allowOff:on}, [3,2,4])
-            verify(hasMessage(offUnconfirmed))
-            report({one:0, allowOff:0, mode:3}, {}, [3])
-            verify(hasMessage("Wear both AirPods or turn on Noise Cancellation with One AirPod in Audio and playback."))
+            let revision = 1
+            for (const state of ["sent", "unconfirmed"]) {
+                report(revision++, 1, state, [3,2,4,1])
+                for (const mode of [1, 2, 4]) verify(findChild(listening, "mode" + mode).enabled)
+                verify(!findChild(listening, "listeningFeedback").visible)
+                // Beta 9 keeps ANC locked until a Reading. The switch is already on.
+                report(revision++, 1, state, [3])
+                verify(!findChild(listening, "listeningFeedback").visible)
+                report(revision++, 0, state, [3])
+                for (const mode of [1, 2, 4]) verify(!findChild(listening, "mode" + mode).enabled)
+                verify(hasMessage(hint))
+            }
             compare(commands, 0)
         } finally {
             bridge.state = original
@@ -147,15 +114,12 @@ TestCase {
     }
 
     function test_permission_after_reconnect_data() {
-        return [
-            {tag:"off", key:"allowOff", mode:1, message:"AirPods haven’t confirmed that Off mode is available."},
-            {tag:"anc", key:"one", mode:2, message:"AirPods haven’t confirmed noise cancellation with one AirPod."}
-        ]
+        return [{tag:"off", key:"allowOff", mode:1}, {tag:"anc", key:"one", mode:2}]
     }
 
     function test_permission_after_reconnect(data) {
         const original = bridge.state
-        const {key, mode, message} = data
+        const {key, mode} = data
         const model = {controls:["mode", key]}
         const saved = {[key]:1}
         function report(current, settings, modes, savedControls) {
@@ -163,20 +127,15 @@ TestCase {
         }
         try {
             showPage(listening)
-            report("first", {[key]:1, mode:3}, [3,mode], saved)
+            report("first", {mode:3}, [3,mode], saved)
             const toggle = findChild(playback, key)
             const choice = findChild(listening, "mode" + mode)
             verify(toggle.enabledValue && choice.enabled && !choice.selected)
-            bridge.state = {status:"offline", current:"first"}
-            report("first", {mode:3}, [3], saved)
-            verify(toggle.enabledValue && toggle.text.endsWith(bridge.translate("saved")))
-            verify(!choice.enabled && hasMessage(message), "A saved permission is still unconfirmed")
+            compare(toggle.text, toggle.title)
             report("second", {mode:3}, [3], {})
-            verify(!toggle.enabledValue && !choice.enabled && !hasMessage(message))
+            verify(!toggle.enabledValue && !choice.enabled)
             report("first", {[key]:0, mode:3}, [3], saved)
-            verify(!toggle.enabledValue && !choice.enabled && !hasMessage(message))
-            report("first", {[key]:1, mode:3}, [3,mode], saved)
-            verify(toggle.enabledValue && choice.enabled && !choice.selected && !hasMessage(message))
+            verify(!toggle.enabledValue && !choice.enabled)
             compare(commands, 0)
         } finally {
             bridge.state = original
@@ -189,36 +148,18 @@ TestCase {
         bridge.state = Object.assign({}, original, {revision, device})
     }
 
-    function test_unconfirmed_level_only_visible_in_adaptive_mode() {
-        showPage(listening)
-        const original = bridge.state
-        try {
-            let revision = 1
-            for (const mode of [4, 2, 3]) {
-                adaptiveSnapshot(original, revision++, mode, "unconfirmed")
-                compare(findChild(listening, "listeningFeedback").visible, mode === 4)
-            }
-        } finally {
-            bridge.state = original
-        }
-    }
-
-    function test_restored_adaptive_level_becomes_unconfirmed() {
+    function test_restored_adaptive_level_has_no_status() {
         showPage(listening)
         const original = bridge.state
         const slider = findChild(listening, "noiseAllowed")
-        const title = bridge.translate("Adaptive noise reduction")
-        const feedback = findChild(listening, "listeningFeedback")
         try {
             // A reconnect restores the level without a local edit or a device report.
-            adaptiveSnapshot(original, 1, 4, "sent")
-            compare(slider.value, 55)
-            verify(!feedback.visible, feedback.text)
-            compare(slider.Accessible.name, title)
-            adaptiveSnapshot(original, 2, 4, "unconfirmed")
-            compare(slider.Accessible.name, title + " · " + bridge.translate("unconfirmed"))
-            verify(feedback.visible)
-            compare(feedback.text, slider.Accessible.name)
+            for (const [revision, state] of [[1, "sent"], [2, "unconfirmed"]]) {
+                adaptiveSnapshot(original, revision, 4, state)
+                compare(slider.value, 55)
+                compare(slider.Accessible.name, bridge.translate("Adaptive noise reduction"))
+                verify(!findChild(listening, "listeningFeedback").visible)
+            }
             compare(commands, 0)
         } finally {
             bridge.state = original

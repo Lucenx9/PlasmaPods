@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you choose how playback changes during conversations, the widget shows where to turn on Conversation Awareness if it’s off ([#608](https://github.com/Lucenx9/PlasmaPods/pull/608)).
 - While PlasmaPods checks for paired devices, you can change the language, toggle the panel battery percentage or dismiss setup unless a device command is ahead of you ([#600](https://github.com/Lucenx9/PlasmaPods/pull/600)).
 - In Adaptive mode, move the slider left to hear more of your surroundings or right for more noise reduction. Your saved level stays the same ([#589](https://github.com/Lucenx9/PlasmaPods/pull/589)).
-- Changing AirPods settings or renaming your AirPods no longer shows a “sent” message. Errors and unconfirmed changes remain visible ([#615](https://github.com/Lucenx9/PlasmaPods/pull/615)).
+- Changing AirPods settings or renaming your AirPods no longer shows a “sent” message. Errors remain visible ([#615](https://github.com/Lucenx9/PlasmaPods/pull/615)).
+- AirPods switches show only their name and state, and one click always turns them on or off. **Allow Off Mode** and **Noise Cancellation with One AirPod** unlock their listening modes at once instead of waiting for a confirmation that many AirPods never send. The “unconfirmed” and “Waiting for AirPods…” messages and **Refresh controls** are gone ([#631](https://github.com/Lucenx9/PlasmaPods/pull/631)).
 - The panel tooltip updates faster when many pairs have nearby battery readings enabled ([#598](https://github.com/Lucenx9/PlasmaPods/pull/598)).
 
 ### Fixed

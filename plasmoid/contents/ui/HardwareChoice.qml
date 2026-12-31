@@ -19,10 +19,7 @@ ChoiceDraft {
     readonly property bool fallback: !inFlight.length && !pending && api.isDefault(setting)
     readonly property bool canReselect: fallback || (!inFlight.length && pending?.state === "unconfirmed")
     readonly property var value: draft ?? pending?.value ?? api.settings[setting]
-    readonly property string statusText: {
-        if (inFlight.length) return ""
-        if (!pending) return api.fallbackStatus(setting)
-        return pending.state === "unconfirmed" ? api.translate("unconfirmed") : ""
-    }
+    // Most AirPods never answer a change, so a missing confirmation is not worth showing.
+    readonly property string statusText: inFlight.length || pending ? "" : api.fallbackStatus(setting)
     readonly property string label: statusText ? title + " · " + statusText : title
 }

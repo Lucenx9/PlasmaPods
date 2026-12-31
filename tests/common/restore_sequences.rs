@@ -137,10 +137,8 @@ impl World<'_> {
             self.steps.push(format!("  AirPods receive {key}={value}"));
             self.airpods.insert(key, value);
             let device = &self.app.state.session.device;
-            let allowed = |name| {
-                device.settings.get(name) == Some(&1)
-                    && device.pending_edits.control(name).is_none()
-            };
+            // Check the order of the writes, not what the service knows once all are out.
+            let allowed = |name| self.airpods.get(name) == Some(&1);
             match (*key, value, device.worn) {
                 ("cycle", mask, _) if mask & 1 != 0 => {
                     self.check(allowed("allowOff"), "cycle includes Off without permission");

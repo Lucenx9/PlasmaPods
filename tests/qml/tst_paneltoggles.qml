@@ -82,7 +82,7 @@ TestCase {
     function test_quick_action_labels_conversation_like_the_panel() {
         const button = findChild(panel, "conversation")
         report({device: {settings: {}}})
-        verify(conversation.text.endsWith(" · " + bridge.translate("widget default")), conversation.text)
+        compare(conversation.text, bridge.translate("Conversation Awareness"))
         compare(conversation.text, button.text)
         conversation.trigger()
         report({device: {settings: {}, pendingEdits: {conversation: {value: 1, state: "sent"}}}})
@@ -148,40 +148,13 @@ TestCase {
         compare(commands.length, 2)
     }
 
-    function test_accessible_toggle_needs_explicit_choice_without_report() {
+    function test_accessible_toggle_without_report() {
         report({device: {settings: {}}})
         const button = findChild(panel, "conversation")
         verify(bridge.isDefault("conversation"))
         button.Accessible.toggleAction()
-        const menu = findChild(button, "toggleOptions")
-        tryCompare(menu, "opened", true)
-        compare(commands.length, 0)
-        menu.close()
-        tryCompare(menu, "visible", false)
-    }
-
-    function test_toggle_menu_returns_focus_data() {
-        return [{tag: "keyboard", keyboard: true}, {tag: "pointer", keyboard: false}]
-    }
-
-    function test_toggle_menu_returns_focus(data) {
-        report({device: {settings: {}}})
-        const button = findChild(panel, "conversation")
-        const menu = findChild(button, "toggleOptions")
-        findChild(panel, "pause").forceActiveFocus(Qt.MouseFocusReason)
-        if (data.keyboard) {
-            button.forceActiveFocus(Qt.TabFocusReason)
-            keyClick(Qt.Key_Space)
-        } else {
-            mouseClick(button)
-        }
-        tryCompare(menu, "opened", true)
-        // The menu opens below the toggle, not at the pointer.
-        compare(menu.y, button.height)
-        keyClick(Qt.Key_Escape)
-        tryVerify(() => !menu.visible && button.activeFocus)
-        compare(button.visualFocus, data.keyboard)
-        compare(commands.length, 0)
+        verify(button.Accessible.checked)
+        compare(commands, [["demo-0", "remember.conversation", "1"]])
     }
 
     function test_pause_after_coalesced_reversal_data() {
@@ -269,7 +242,7 @@ TestCase {
         compare(button.text, bridge.translate("Conversation Awareness"))
         report({revision: 4, device: {settings: {}, pendingEdits: {conversation: {value: 1, state: "unconfirmed"}}}})
         verify(button.enabledValue && conversation.checked)
-        verify(button.text.endsWith(bridge.translate("unconfirmed")))
+        compare(button.text, bridge.translate("Conversation Awareness"))
         compare(conversation.text, button.text)
         compare(commands.length, 1)
     }
@@ -302,7 +275,7 @@ TestCase {
         bridge.publish(test, {status: "offline", current: "demo-0"})
         report({savedControls: {conversation: 0}, device: {settings: {}}})
         verify(!button.enabledValue && !conversation.checked)
-        verify(button.text.endsWith(bridge.translate("saved")))
+        compare(button.text, bridge.translate("Conversation Awareness"))
         report({savedControls: {conversation: 0}, device: {settings: {conversation: 1}}})
         verify(button.enabledValue && conversation.checked)
         compare(commands.length, 1)
@@ -380,19 +353,7 @@ TestCase {
         compare(commands, [["demo-0", "remember.conversation", "1"]])
         replies[0]({value: String(bridge.revision + 2)})
         button.Accessible.toggleAction()
-        verify(!findChild(button, "toggleOptions").visible)
         compare(commands, [["demo-0", "remember.conversation", "1"],
                            ["demo-0", "remember.conversation", "0"]])
-    }
-
-    function test_held_default_conversation_cancels_when_off_reading_arrives() {
-        report({device: {settings: {}}})
-        const button = findChild(panel, "conversation")
-        verify(bridge.isDefault("conversation") && !button.enabledValue)
-        mousePress(button)
-        verify(button.pressed)
-        report({device: {settings: {conversation: 0}}})
-        mouseRelease(button)
-        compare(commands, [])
     }
 }

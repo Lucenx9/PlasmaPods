@@ -65,7 +65,7 @@ QML_STRINGS = re.compile(
 
 def widget_keys():
     # Also cover labels translated indirectly through repeaters, menus and arrays.
-    keys = {"in ear", "out of ear", "in case", "disconnected", "unconfirmed", "widget default"}
+    keys = {"in ear", "out of ear", "in case", "disconnected", "widget default"}
     for path in UI.glob("*.qml"):
         for match in QML_STRINGS.finditer(path.read_text(encoding="utf-8")):
             if match["literal"] is None:  # Comment

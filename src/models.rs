@@ -233,8 +233,19 @@ impl crate::Device {
         self.settings.get(key) == Some(&value) && self.pending_edits.control(key).is_none()
     }
 
+    /// Whether a permission is on. Many AirPods never answer a change, so the latest
+    /// choice counts until a Reading contradicts it. The mode itself is always reported.
+    pub fn allows(&self, key: &str) -> bool {
+        self.permission(key) == Some(1)
+    }
+
+    pub fn permission(&self, key: &str) -> Option<u8> {
+        let pending = self.pending_edits.control(key);
+        pending.or_else(|| self.settings.get(key).copied())
+    }
+
     fn off_allowed(&self) -> bool {
-        !self.supports("allowOff") || self.confirmed("allowOff", 1)
+        !self.supports("allowOff") || self.allows("allowOff")
     }
 
     pub fn cycle_mask(&self) -> u8 {
@@ -254,7 +265,7 @@ impl crate::Device {
             return Vec::new();
         }
         let single = !self.headphones && self.worn == Some(1);
-        let reduced = single && !self.confirmed("one", 1);
+        let reduced = single && !self.allows("one");
         let mut modes = vec![3];
         if !reduced {
             modes.push(2);

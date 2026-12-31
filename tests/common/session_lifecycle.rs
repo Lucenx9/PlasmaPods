@@ -672,15 +672,6 @@ async fn pinned_off_preset_waits_for_mode_and_allow_off() -> Result<()> {
             .receive(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
     );
     app.schedule_restore(&mut startup);
-    assert!(startup.restore_at.is_none());
-
-    assert!(
-        app.state
-            .session
-            .device
-            .receive(&[4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0])
-    );
-    app.schedule_restore(&mut startup);
     assert!(startup.restore_at.is_some());
 
     // Losing allowOff during the settling window cancels restore_at.

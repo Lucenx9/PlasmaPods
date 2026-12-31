@@ -4,7 +4,7 @@ pub(super) use link_retry::LinkRetry;
 use super::{App, Catalog, Link, Pair, Request, Startup, bluetooth};
 use crate::{preferences::Controls, profiles::Trigger};
 use anyhow::{Context, Result};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use tokio::time::{Duration, timeout};
 
 // Bluetooth sessions outlive AACP sockets. Only a new connection can apply a
@@ -41,6 +41,8 @@ pub(super) struct PairRestore {
     pub(super) audio_done: bool,
     /// Consent for stem presses is local. No Reading returns it after an AACP retry.
     pub(super) stem: bool,
+    /// Latest known permissions on this connection. Some AirPods never report them.
+    pub(super) permissions: BTreeMap<&'static str, u8>,
     pub(super) noticed: bool,
     pub(super) unannounced: bool,
     /// Dropping the Bluetooth connection also cancels its pending desktop notification.
@@ -52,6 +54,14 @@ pub(super) struct PairRestore {
 }
 
 impl PairRestore {
+    pub(super) fn note_permissions(&mut self, device: &plasmapods::Device) {
+        for key in ["allowOff", "one"] {
+            if let Some(value) = device.permission(key) {
+                self.permissions.insert(key, value);
+            }
+        }
+    }
+
     pub(super) fn mode_failed(&self) -> bool {
         self.mode_unsent && !self.mode_done
     }

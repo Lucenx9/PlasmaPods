@@ -62,7 +62,7 @@ TestCase {
             {tag: "restore", page: "Audio", before: {restore: true}, after: {device: {model: null}}},
             ...["one", "allowOff", "personal", "micPicker"].map(tag => ({
                 tag, page: "Audio", before: {revision: 42, hdMic: "off"},
-                after: {revision: 1, device: {model: null}}, menu: true
+                after: {revision: 1, device: {model: null}}, menu: tag === "micPicker"
             })),
             {tag: "personal reading", control: "personal", page: "Audio", before: {revision: 42},
                 after: {revision: 1, device: {model: null, settings: {personal: 1}}}},
@@ -102,8 +102,7 @@ TestCase {
         if (data.tag === "nameEditor") keyClick(Qt.Key_X)
         keyClick(data.key ?? Qt.Key_Space)
         if (data.menu) {
-            const menu = data.tag === "micPicker" ? findChild(root, "micOptions") : findChild(action, "toggleOptions")
-            verify(!menu.visible)
+            verify(!findChild(root, "micOptions").visible)
         }
         compare(commands.length, 0)
         compare(panel.preferences, !!(data.page || data.preferences))

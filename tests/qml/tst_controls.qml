@@ -66,7 +66,7 @@ TestCase {
         if (variant === "offline") return Object.assign(state, {status: "offline", device: null})
         const settings = {mode: 2, level: 40, personal: 0, conversation: 1}
         Object.assign(state, {
-            canRefresh: true, canRefreshOne: true, proximity: true, duckMode: 2,
+            proximity: true, duckMode: 2,
             rememberedHD: "stereo", hdMic: "failed", hdMicError: "noAudio",
             hdMicDefault: variant === "chooser",
             history_enabled: true, history: {samples: [{at: 1700000000, levels: [81, 92, 63]}]},
@@ -123,8 +123,6 @@ TestCase {
     // The replacement service reports the same pair from a lower revision.
     function restart(view) { bridge.state = snapshot(view.variant, 1) }
     function each(view, items, use) {
-        if (view.variant === "full" && ["Audio", "Hardware"].includes(view.page))
-            verify(items.some(item => item.objectName === "refreshOne"), "Missing Refresh controls")
         for (let i = 0; i < items.length; i++) {
             // Drop what the previous control left behind. It can also open another page or rebuild this one.
             restart(view)

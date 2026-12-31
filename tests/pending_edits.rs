@@ -92,6 +92,49 @@ fn an_earlier_enable_cannot_unlock_anc_with_one_airpod() {
     }
 }
 
+#[test]
+fn an_unanswered_permission_works_until_the_airpods_refuse_it() {
+    for expired in [false, true] {
+        let mut session = session();
+        session.report(&[4, 0, 4, 0, 6, 0, 0, 1]).unwrap();
+        assert_eq!(session.device.available_modes(), [3]);
+        session.sent("one", 1);
+        session.sent("allowOff", 1);
+        if expired {
+            session.expire_edits(after(4));
+        }
+        assert_eq!(session.device.available_modes(), [3, 2, 4, 1]);
+        assert_eq!(session.device.cycle_mask() & 1, 1);
+        session
+            .report(&[4, 0, 4, 0, 9, 0, 0x1b, 2, 0, 0, 0])
+            .unwrap();
+        session.report(&OFF_BLOCKED).unwrap();
+        assert_eq!(session.device.available_modes(), [3]);
+    }
+}
+
+#[test]
+fn a_late_enable_reading_cannot_unlock_off_after_an_expired_disable() {
+    let mut session = session();
+    session.sent("allowOff", 1);
+    session.sent("allowOff", 0);
+    session.expire_edits(after(4));
+    session.report(&OFF_ALLOWED).unwrap();
+    assert_eq!(published(&session)["allowOff"]["value"], 0);
+    assert!(!session.device.available_modes().contains(&1));
+}
+
+#[test]
+fn a_refusal_after_a_retry_is_not_taken_for_an_earlier_disable() {
+    let mut session = session();
+    // Known from an earlier control session, so no write is outstanding in this one.
+    session.device.pending_edits.keep("allowOff", 0);
+    session.sent("allowOff", 1);
+    session.report(&OFF_BLOCKED).unwrap();
+    assert_eq!(published(&session), json!({}));
+    assert!(!session.device.available_modes().contains(&1));
+}
+
 const OFF_ALLOWED: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x34, 1, 0, 0, 0];
 const OFF_BLOCKED: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x34, 2, 0, 0, 0];
 
@@ -127,19 +170,16 @@ fn a_blocked_reading_settles_allow_off_retries_and_reversals() {
 }
 
 #[test]
-fn an_enable_after_an_expired_disable_confirms_before_off_is_available() {
+fn an_enable_after_an_expired_disable_makes_off_available() {
     let mut session = session();
     session.sent("allowOff", 0);
     session.expire_edits(after(4));
-    session.sent("allowOff", 1);
-    session.report(&OFF_ALLOWED).unwrap();
-    assert_eq!(published(&session), json!({}));
-    assert_eq!(session.device.settings["allowOff"], 1);
-    session.expire_edits(after(4));
-    assert_eq!(published(&session), json!({}));
     assert!(!session.device.available_modes().contains(&1));
-    assert_eq!(session.device.cycle_mask() & 1, 0);
+    session.sent("allowOff", 1);
+    assert!(session.device.available_modes().contains(&1));
+    assert_eq!(session.device.cycle_mask() & 1, 1);
     session.report(&OFF_ALLOWED).unwrap();
+    assert_eq!(published(&session), json!({}));
     assert!(session.device.available_modes().contains(&1));
 }
 
@@ -433,24 +473,4 @@ fn older_widgets_keep_unanswered_controls_but_only_block_a_sent_mode() {
         json!({})
     );
     assert!(!session.device.pending_edits.has_controls());
-}
-
-#[test]
-fn an_earlier_burst_cannot_extend_a_new_allow_off_reversal() {
-    let mut session = session();
-    session.sent("allowOff", 1);
-    session.sent("allowOff", 1);
-    session.report(&OFF_ALLOWED).unwrap();
-    assert_eq!(published(&session), json!({}));
-    assert!(!session.device.available_modes().contains(&1));
-
-    session.sent("allowOff", 1);
-    session.sent("allowOff", 0);
-    session.report(&OFF_ALLOWED).unwrap();
-    assert_eq!(published(&session)["allowOff"]["value"], 0);
-    session.report(&OFF_ALLOWED).unwrap();
-    assert_eq!(published(&session), json!({}));
-    assert!(!session.device.available_modes().contains(&1));
-    session.report(&OFF_ALLOWED).unwrap();
-    assert!(session.device.available_modes().contains(&1));
 }

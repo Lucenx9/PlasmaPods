@@ -382,7 +382,7 @@ TestCase {
         const pendingEdits = {microphone: {value: 2, state: "unconfirmed"}}
         bridge.publish(test, Object.assign({}, state, {revision: 3, microphoneSide: 2, device: {model, pendingEdits}}))
         compare(picker.text, bridge.translate("Left"))
-        verify(label.text.endsWith(bridge.translate("unconfirmed")))
+        compare(label.text, bridge.translate("Microphone side"))
         // Saving the side does not prove that the AirPods received it.
         selectSide(2)
         compare(bridge.commands, [["first", "microphone", "2"], ["first", "microphone", "2"]])

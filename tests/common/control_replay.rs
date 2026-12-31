@@ -318,7 +318,7 @@ async fn refresh_paused_pair() -> Result<()> {
     let transparency = [4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0];
     app.state.session.report(&transparency).unwrap();
     assert_eq!(app.state.session.device.settings["one"], 0);
-    assert_eq!(app.state.session.device.available_modes(), [3]);
+    assert_eq!(app.state.session.device.available_modes(), [3, 2, 4]);
 
     let (mut req, reply) = request("refreshOne", 1);
     req.target = Some(id.clone());
@@ -343,7 +343,7 @@ async fn refresh_paused_pair() -> Result<()> {
     let mut retry = Startup::default();
     app.replay_saved(None, &mut retry).await;
     assert!(app.pair_restore().waiting.is_empty());
-    assert_eq!(app.state.session.device.pending_edits.control("one"), None);
+    assert!(app.state.session.device.allows("one"));
     assert!(!app.state.session.device.settings.contains_key("one"));
     app.state.session.report(&ONE_ON).unwrap();
     assert!(app.state.readback_at.is_none());
