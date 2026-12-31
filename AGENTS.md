@@ -5,7 +5,7 @@ AirPods widget for KDE Plasma 6.3+. A Rust 1.94 user service (`src/`, edition 20
 ## Commands
 
 - Build: `cargo build --locked`.
-- Focused loop: `cargo test --locked --test <file>` or `cargo test --locked <name>`. The widget suite runs with `LANGUAGE=en bash tests/qml.sh` and needs a debug build first.
+- Focused loop: `cargo test --locked --test <file>` or `cargo test --locked <name>`. After a debug build, use `LANGUAGE=en bash tests/qml.sh tests/qml/tst_lid.qml` for one or more widget files. Omit the paths for the full suite.
 - Before every commit: `./scripts/check`. It runs the Rust, D-Bus, translation and resource checks and the widget in English and Italian; CI adds packaging, audit, CodeQL and distro tests. A green check is the definition of done; report failures verbatim.
 - Before committing Rust: run the CodeScene MCP tool `pre_commit_code_health_safeguard` on the staged changes, then resolve every flagged regression. The CLI equivalent is `./scripts/codescene --staged`.
 - Try the widget: `./scripts/demo` (a simulated pair on a private bus).
