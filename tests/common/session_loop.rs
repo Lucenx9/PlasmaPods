@@ -417,6 +417,28 @@ async fn leaving_a_pair_between_control_channels_replies_with_the_result() -> Re
 }
 
 #[tokio::test]
+async fn the_mixer_can_undo_a_command_before_the_monitor_sees_it() -> Result<()> {
+    run(
+        |_| {},
+        async |desktop| {
+            fs::write("default", "alsa_output.builtin\n")?;
+            let airpods = desktop.airpods().await?;
+            airpods.report(&identity()).await?;
+            desktop.shows("/status", json!("ready")).await?;
+            desktop.shows("/volume", json!(50)).await?;
+            desktop.set("mute", 1).await?;
+            desktop.shows("/muted", json!(true)).await?;
+
+            // The only event the monitor gets already reflects the external unmute.
+            fs::write("mute", "false\n")?;
+            fs::write("event", "")?;
+            desktop.shows("/muted", json!(false)).await
+        },
+    )
+    .await
+}
+
+#[tokio::test]
 async fn a_live_session_follows_the_catalog_and_the_audio_monitor() -> Result<()> {
     let saved = |prefs: &mut crate::preferences::Preferences| {
         prefs.remember_hd(ADDRESS.into(), Some(crate::microphone::Mode::Plain));

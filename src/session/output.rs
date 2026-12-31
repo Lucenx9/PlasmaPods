@@ -233,8 +233,8 @@ impl App<'_> {
     }
 
     pub(super) async fn read_back_audio(&mut self, address: bluer::Address) {
-        // Keep the last values after a failed read. The monitor sends no
-        // correction if the command left the output unchanged.
+        // Keep the last values after a failed read. A command that changed
+        // nothing may produce no mixer event.
         if let Ok(sink) = Sink::monitored(address).await {
             self.sync_audio(sink.as_ref());
         }
