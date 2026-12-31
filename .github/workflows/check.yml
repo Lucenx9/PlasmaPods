@@ -108,18 +108,22 @@ jobs:
     env: *native-env
     steps:
       - *checkout
-      - name: Install build and offscreen Qt dependencies
+      - name: Build the demo while installing offscreen Qt dependencies
         run: |
           test "$(uname -m)" = "$MACHINE"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           apt-get update
-          apt-get install -y --no-install-recommends build-essential pkg-config libdbus-1-dev \
-            dbus-daemon systemd fonts-dejavu-core git \
+          apt-get install -y --no-install-recommends build-essential pkg-config libdbus-1-dev
+          cargo build --locked &
+          build=$!
+          status=0
+          apt-get install -y --no-install-recommends dbus-daemon systemd fonts-dejavu-core git \
             qt6-declarative-dev-tools qt6-svg-plugins qml6-module-qttest qml6-module-qtquick \
             qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window \
             qml6-module-qtquick-templates qml6-module-qtqml-workerscript \
-            qml6-module-org-kde-kirigami plasma-workspace
-      - run: cargo build --locked
+            qml6-module-org-kde-kirigami plasma-workspace || status=$?
+          wait "$build" || status=$?
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
       - name: Verify the widget on a private D-Bus
         env:
           LANGUAGE: ${{ matrix.language }}
@@ -134,15 +138,20 @@ jobs:
     env: *native-env
     steps:
       - *checkout
-      - name: Install build, packaging and desktop dependencies
+      - name: Build the release while installing packaging and desktop dependencies
         run: |
           test "$(uname -m)" = "$MACHINE"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           apt-get update
-          apt-get install -y --no-install-recommends build-essential pkg-config libdbus-1-dev \
-            dbus-daemon systemd python3 git plasma-workspace kglobalacceld xvfb xauth \
+          apt-get install -y --no-install-recommends build-essential pkg-config libdbus-1-dev
+          cargo build --target-dir target --release --locked &
+          build=$!
+          status=0
+          apt-get install -y --no-install-recommends dbus-daemon systemd python3 git plasma-workspace kglobalacceld xvfb xauth \
             makepkg pacman-package-manager libarchive-tools zstd \
-            dpkg-dev gpg gpg-agent gpgv rpm rpm2cpio cpio binutils bluez pulseaudio-utils libnotify-bin
+            dpkg-dev gpg gpg-agent gpgv rpm rpm2cpio cpio binutils bluez pulseaudio-utils libnotify-bin || status=$?
+          wait "$build" || status=$?
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
           # Initialize the empty local database before makepkg queries it as nobody.
           pacman -Dk
       - name: Package and verify upgrades and removal
