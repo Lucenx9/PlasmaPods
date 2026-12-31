@@ -45,7 +45,11 @@ ColumnLayout {
         if (index < 0) {
             // Wait can skip both sides of a completed reversal. A different alias
             // must not bring back a request that already matched the visible name.
-            if (latestRename?.accepted && sentName === previous) renames = []
+            if (latestRename && sentName === previous) {
+                // Wait can beat the reply. Only a later revision supersedes the reversal.
+                if (!latestRename.accepted) latestRename.changedAt = api.state.revision
+                else if (!latestRename.published || api.state.revision > latestRename.published) renames = []
+            }
             return
         }
         while (renames[index]?.name === reportedName) ++index
@@ -174,10 +178,15 @@ ColumnLayout {
                 const revision = editor.revision
                 const request = {name: editor.candidate}
                 details.renames = details.renames.concat([request])
-                details.api.send("rename", request.name, accepted => {
-                    details.renames = accepted
-                        ? details.renames.map(item => item === request ? {name: request.name, accepted: true} : item)
-                        : details.renames.filter(item => item !== request)
+                details.api.send("rename", request.name, (accepted, published) => {
+                    if (accepted && published && request.changedAt > published) {
+                        // Keep any newer rename, even if its reply is still on the way.
+                        details.renames = details.renames.slice(details.renames.indexOf(request) + 1)
+                    } else {
+                        details.renames = accepted
+                            ? details.renames.map(item => item === request ? {name: request.name, accepted, published} : item)
+                            : details.renames.filter(item => item !== request)
+                    }
                     if (accepted && id === details.renameId && editor.revision === revision &&
                             !editor.inputMethodComposing) editor.clear()
                 })

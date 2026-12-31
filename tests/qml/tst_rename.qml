@@ -281,15 +281,33 @@ TestCase {
         report("New")
         compare(page.sentName, "")
     }
-    function test_reverted_name_skipped_by_wait() {
+    function test_reverted_name_skipped_by_wait_data() {
+        return [
+            {tag: "reply first", revision: 13, intermediate: true},
+            {tag: "wait first", revision: 13, late: true},
+            {tag: "newer rename", revision: 13, late: true, newer: true},
+            {tag: "old snapshot", revision: 11, pending: true},
+            {tag: "old snapshot first", revision: 11, late: true, pending: true},
+            {tag: "legacy", reply: "ok"}
+        ]
+    }
+    function test_reverted_name_skipped_by_wait(data) {
         rename("New")
         respond({value: "11"})
         rename("Old")
-        respond({value: "12"})
-        bridge.state = Object.assign({}, bridge.state, {revision: 12})
+        if (!data.late) respond({value: data.reply ?? "12"})
+        if (data.intermediate) bridge.state = Object.assign({}, bridge.state, {revision: 12})
         verify(!page.awaitingName)
-        bridge.state = Object.assign({}, bridge.state, {revision: 13, name: "Changed elsewhere"})
-        verify(!page.awaitingName)
+        bridge.state = Object.assign({}, bridge.state, {revision: data.revision, name: "Changed elsewhere"})
+        if (data.newer) {
+            const reverted = respond
+            rename("Third")
+            reverted({value: "12"})
+            compare(page.sentName, "Third")
+            respond({isError: true, error: {message: "Could not send command"}})
+        } else if (data.late) respond({value: "12"})
+        compare(page.awaitingName, !!data.pending)
+        if (data.pending) bridge.state = Object.assign({}, bridge.state, {revision: 13, name: "Old"})
         compare(page.sentName, "")
     }
     function test_confirmed() {
