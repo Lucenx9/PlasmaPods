@@ -57,20 +57,24 @@ check_snapshot '{"pause":false,"resume":false,"alerts":false,"osd":false,"setup"
 stop_service
 rmdir "$prefs"
 
-echo '{' > "$prefs"
-start_service
-check_snapshot '{"pause":false,"resume":false,"alerts":false,"osd":false,"error":"Settings unavailable"}'
-# Repairing the file does not make the running daemon's fallback safe to save.
-for contents in '{' '{"pause":true,"popup":true,"controls":{"one":{"level":35},"two":{"level":0}}}'; do
-    echo "$contents" > "$prefs"
-    if busctl --user call "$name" /PlasmaPods "$name" Set ss language 2; then
-        echo "Saved startup fallback over unreadable or repaired preferences" >&2
-        exit 1
-    fi
-    test "$(cat "$prefs")" = "$contents"
-    check_snapshot '{"language":0}'
+# Only global [pause, popup] defaults used an array. A fifth boolean
+# in a pair's settings must not grant proximity by its position.
+for damaged in '{' '{"pause":true,"popup":false,"devices":{"buds":[false,false,false,false,true]}}'; do
+    echo "$damaged" > "$prefs"
+    start_service
+    check_snapshot '{"pause":false,"resume":false,"alerts":false,"osd":false,"error":"Settings unavailable"}'
+    # Repairing the file does not make the running daemon's fallback safe to save.
+    for contents in "$damaged" '{"pause":true,"popup":true,"controls":{"one":{"level":35},"two":{"level":0}}}'; do
+        echo "$contents" > "$prefs"
+        if busctl --user call "$name" /PlasmaPods "$name" Set ss language 2; then
+            echo "Saved startup fallback over unreadable or repaired preferences" >&2
+            exit 1
+        fi
+        test "$(cat "$prefs")" = "$contents"
+        check_snapshot '{"language":0}'
+    done
+    stop_service
 done
-stop_service
 start_service
 check_snapshot '{"error":""}'
 busctl --user call "$name" /PlasmaPods "$name" Set ss language 2

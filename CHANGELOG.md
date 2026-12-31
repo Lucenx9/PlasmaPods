@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A damaged list of values in a pair’s preferences can no longer turn on proximity, battery sharing or microphone features. The service leaves the file untouched until it is repaired ([#618](https://github.com/Lucenx9/PlasmaPods/pull/618)).
 - Editing a profile’s application ID keeps your draft if another widget or the CLI changes the saved rule ([#606](https://github.com/Lucenx9/PlasmaPods/pull/606)).
 - The widget shows the correct volume, mute and default output when the mixer immediately undoes your change ([#604](https://github.com/Lucenx9/PlasmaPods/pull/604)).
 - Clicking a slider without changing the displayed percentage no longer overwrites a new volume, tone or adaptive level reading ([#617](https://github.com/Lucenx9/PlasmaPods/pull/617)).
