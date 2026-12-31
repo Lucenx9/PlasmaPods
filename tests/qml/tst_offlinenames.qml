@@ -78,6 +78,17 @@ TestCase {
 
     function cleanup() { calls = [] }
 
+    function test_actions_align_with_and_without_a_menu() {
+        const pairs = [{id:"one", name:"Buds"}, {id:"two", name:"Max"}]
+        bridge.state = {status:"offline", current:"one", pairs}
+        verify(waitForPolish(panel.Window.window))
+        verify(findChild(row(0), "pairOptions").visible)
+        verify(!findChild(row(1), "pairOptions").visible)
+        const first = findChild(row(0), "pairAction")
+        const second = findChild(row(1), "pairAction")
+        compare(first.mapToItem(panel, first.width, 0).x, second.mapToItem(panel, second.width, 0).x)
+    }
+
     function test_forget_long_pair_name() {
         failOnWarning(/Binding loop detected|Detected recursive rearrange/)
         const name = "AirPods Pro ".repeat(8).trim()
