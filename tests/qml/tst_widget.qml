@@ -652,8 +652,8 @@ TestCase {
             const pendingEdits = {conversation: {value: 1, state: "sent"}}
             bridge.state = Object.assign({}, bridge.state, {revision: original.revision + 1,
                 device: Object.assign({}, bridge.state.device, {pendingEdits})})
-            compare(findChild(panel, "conversation").enabledValue, true)
-            verify(findChild(panel, "conversation").text.includes(italian ? "inviato" : "sent"))
+            verify(toggle.enabledValue)
+            compare(toggle.text, bridge.translate("Conversation Awareness"))
         } finally {
             bridge.state = original
         }

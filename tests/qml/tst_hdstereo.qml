@@ -270,7 +270,7 @@ TestCase {
         compare(label.text, "Lato microfono · salvato")
         const pendingEdits = {microphone: {value: 1, state: "sent"}}
         bridge.publish(test, Object.assign({}, bridge.state, {revision: 2, device: {model, pendingEdits}}))
-        compare(label.text, "Lato microfono · inviato")
+        compare(label.text, "Lato microfono")
         bridge.publish(test, Object.assign({}, bridge.state, {revision: 3, device: {model, pendingEdits: {}, settings: {microphone: 2}}}))
         compare(picker.text, "Sinistro")
         compare(label.text, "Lato microfono")
@@ -377,7 +377,7 @@ TestCase {
         const picker = findChild(mic, "micPicker")
         selectSide(2)
         bridge.replies[0]({value: "2"})
-        verify(label.text.endsWith(bridge.translate("sent")))
+        compare(label.text, bridge.translate("Microphone side"))
         compare(picker.text, bridge.translate("Left"))
         const pendingEdits = {microphone: {value: 2, state: "unconfirmed"}}
         bridge.publish(test, Object.assign({}, state, {revision: 3, microphoneSide: 2, device: {model, pendingEdits}}))

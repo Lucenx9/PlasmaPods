@@ -230,8 +230,6 @@ ColumnLayout {
                   root.api.translate("AirPods haven’t confirmed that Off mode is available.") :
               root.api.ready && root.api.supports("one") && !(root.api.state.modes ?? []).includes(2) ?
                   root.api.translate("Wear both AirPods or turn on Noise Cancellation with One AirPod in Audio and playback.") :
-              root.api.settings.mode === 4 && adaptive.pending?.state === "sent" ? root.api.translate("Adaptive level sent") :
-              root.api.settings.mode === 4 && (root.api.state.device?.settings?.level === undefined ||
-                                                adaptive.pending) ? adaptive.label : ""
+              root.api.settings.mode === 4 && adaptive.statusText ? adaptive.label : ""
     }
 }

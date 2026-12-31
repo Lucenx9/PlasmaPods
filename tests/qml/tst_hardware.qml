@@ -85,7 +85,7 @@ TestCase {
                 waitForRendering(page, 100)
                 const swipe = findChild(page, "swipe")
                 verify(swipe.enabledValue)
-                verify(swipe.text.endsWith(bridge.translate("sent")))
+                compare(swipe.text, bridge.translate("Swipe for volume"))
                 compare(findChild(page, "swipeInterval").currentIndex, 2)
                 for (const key of ["press", "hold", "calls"]) {
                     const field = findChild(page, key)

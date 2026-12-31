@@ -354,12 +354,12 @@ QtObject {
         return defaults[key] !== undefined && supports(key) && state.savedControls?.[key] === undefined &&
             state.device?.settings?.[key] === undefined && (state.device?.pendingEdits ?? sent)?.[key] === undefined
     }
-    function fallbackLabel(key, title) {
-        if (state.device?.settings?.[key] !== undefined || settings[key] === undefined) return title
-        if (state.savedControls?.[key] !== undefined) return title + " · " + translate("saved")
+    function fallbackStatus(key) {
+        if (state.device?.settings?.[key] !== undefined || settings[key] === undefined) return ""
+        if (state.savedControls?.[key] !== undefined) return translate("saved")
         // Apple documents the cycle for earbuds and Max 1, not for Max with Adaptive Audio.
         const documented = key === "calls" || key === "cycle" && !(headphones && supports("level"))
-        return title + " · " + translate(documented ? "default" : "widget default")
+        return translate(documented ? "default" : "widget default")
     }
     property string lastError: ""
     property string failedCommand: ""

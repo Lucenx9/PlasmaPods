@@ -311,11 +311,19 @@ TestCase {
         compare(page.sentName, "")
     }
     function test_confirmed() {
+        const editor = findChild(page, "nameEditor")
+        editor.text = "a".repeat(256)
+        const feedback = page.children.find(item => item.visible && item.text === bridge.translate("Invalid AirPods name"))
+        verify(!!feedback)
         rename("Accepted")
+        verify(!feedback.visible, feedback.text)
         respond({isError: false})
+        verify(!feedback.visible, feedback.text)
         compare(page.sentName, "Accepted")
         report("Accepted")
+        compare(editor.placeholderText, "Accepted")
         report("Changed elsewhere")
+        compare(editor.placeholderText, "Changed elsewhere")
         compare(page.sentName, "")
     }
     function test_late_failure() {
