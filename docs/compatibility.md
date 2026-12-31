@@ -27,6 +27,8 @@ A battery status of 5 preserves the reported charge and marks optimized charging
 
 Adaptive includes ANC, Transparency, Adaptive Audio, Personalized Volume and Conversation Awareness. Max uses a single battery gauge. An unknown device retains available readings and host audio controls. Device settings stay hidden until the service receives a recognized model number. The Bluetooth name never selects a profile. Support requires BlueZ to advertise AACP and the headphones to answer the handshake.
 
+PlasmaPods does not tell the AirPods that it handles Personalized Volume, called Adaptive Volume in protocol notes. LibrePods users reported AirPods Pro 2 [stuck at full volume](https://github.com/librepods-org/librepods/issues/27) while it did, and [clearing those two bits](https://github.com/librepods-org/librepods/pull/192) fixed it there. The bits for Conversation Awareness and Adaptive stay set. This has synthetic coverage only.
+
 The model list and Adaptive features follow Apple’s [model guide](https://support.apple.com/en-us/109525) and [listening feature guide](https://support.apple.com/en-us/104979). The exact Max controls, microphone selection and press duration on AirPods 3–5 are inferred. Older firmware may ignore commands. D-Bus rejects unavailable modes even if the last reported mode matches the request.
 
 ### Choosing a pair and an audio output

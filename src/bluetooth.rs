@@ -9,7 +9,9 @@ use tokio::time::{Duration, sleep, timeout};
 
 const AACP: Uuid = Uuid::from_u128(0x74ec2172_0bad_4d01_8f77_997b2be0722a);
 const HELLO: &[u8] = &[0, 0, 4, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-const FEATURES: &[u8] = &[4, 0, 4, 0, 0x4d, 0, 0xff, 0, 0, 0, 0, 0, 0, 0];
+/// LibrePods associates bits 0x28 with Adaptive Volume, which nothing here handles. With them
+/// AirPods Pro 2 could stay at full volume (librepods-org/librepods#27).
+const FEATURES: &[u8] = &[4, 0, 4, 0, 0x4d, 0, 0xd7, 0, 0, 0, 0, 0, 0, 0];
 const NOTIFY: &[u8] = &[4, 0, 4, 0, 0x0f, 0, 0xff, 0xff, 0xff, 0xff];
 
 use bluer::{AdapterEvent, AdapterProperty, DeviceEvent, DeviceProperty, ErrorKind};
