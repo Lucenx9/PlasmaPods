@@ -30,8 +30,11 @@ Timer {
     onReportedChanged: {
         if (revision || reported < 0 || !latest) return
         const index = requests.findIndex(request => Number(request.value) === reported)
+        const matched = requests[index]
         // Wait can predate an unanswered call. If that call fails, show this snapshot.
         requests = requests.slice((index < 0 ? requests.indexOf(lastAccepted) : index) + 1)
+        // A matching legacy snapshot retires the request. Its late reply can no longer reset dependent toggles.
+        if (matched && !matched.accepted) accepted(reported, 0)
     }
 
     function track(value) {

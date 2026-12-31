@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - If the audio server temporarily cannot report the default output, the widget checks again even when no other mixer setting changes ([#603](https://github.com/Lucenx9/PlasmaPods/pull/603)).
 - A rejected retry no longer undoes a successful request to forget automatic HD microphone activation when an older update arrives late ([#620](https://github.com/Lucenx9/PlasmaPods/pull/620)).
 - Turning off proximity for a pair hides its cached battery levels and case opening alert throughout the widget ([#605](https://github.com/Lucenx9/PlasmaPods/pull/605)).
+- With an older service, quickly turning proximity off and back on now shows that automatic connection and the case popup were reset ([#627](https://github.com/Lucenx9/PlasmaPods/pull/627)).
 - A damaged application ID in one listening profile no longer prevents loading preferences or removing another profile’s rule ([#607](https://github.com/Lucenx9/PlasmaPods/pull/607)).
 - A damaged listening profile no longer blocks saving other settings or creates an unintended app rule ([#616](https://github.com/Lucenx9/PlasmaPods/pull/616)).
 

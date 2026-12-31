@@ -1061,6 +1061,7 @@ TestCase {
 
     function test_reverse_proximity_data() {
         return [{tag: "in-order", first: 1, last: 2}, {tag: "late-off", first: 2, last: 1},
+                {tag: "off snapshot before reply", first: 1, last: 2, earlyOff: true},
                 {tag: "revision", first: 1, last: 2, versioned: true},
                 {tag: "late-off-revision", first: 2, last: 1, versioned: true}]
     }
@@ -1075,6 +1076,7 @@ TestCase {
         mouseClick(proximity)
         mouseClick(proximity)
         compare(commands[2], ["demo-0", "proximity", "1"])
+        if (data.earlyOff) report({proximity: false, autoConnect: false})
         reply(data.first)
         verify(!option.enabled)
         reply(data.last)
