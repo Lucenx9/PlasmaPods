@@ -15,6 +15,23 @@ Use a separate non-admin identity and an isolated checkout for each unattended a
 
 The owner can explicitly enable GitHub auto-merge for a PR. No workflow executes issue text, dispatches an agent or automatically approves changes. GitHub deletes a branch when its PR merges. The maintainer should delete an abandoned issue branch after checking for unpublished work. The queue skips existing branch names. An issue label change is evaluated on the next run. Close the PR or remove auto-merge immediately to withdraw approval.
 
+## Sharing a build host
+
+On a small Linux machine, several Rust builds can fill swap while each widget suite starts up to three demos at once. Keep the usual `target/` on disk in each worktree. A shared directory lets another branch replace the demo between building and testing it. Check `df -h . /tmp` before moving builds to temporary storage. Files on tmpfs compete for memory with the compilers.
+
+When agents run in linked worktrees of one clone, use util-linux `flock` in each worktree to queue full checks. Run this from the repository root.
+
+```sh
+lock="$(git rev-parse --git-common-dir)/plasmapods-check.lock"
+flock --close "$lock" ./scripts/check
+```
+
+On claimed branches, run `flock --close "$lock" ./scripts/agent verify` after committing. Both checks are still required there. The lock is advisory and only coordinates commands using that path. Separate clones need a common lock path on the same host. Leave the file in place. The lock releases when the command exits, including on failure.
+
+Keep editing and running focused tests while other agents check their changes. Target a single Rust binary with `cargo test --locked --bin plasmapods <name>` when the test lives there. For a one-off build in a disposable worktree, set `CARGO_INCREMENTAL=0` from the first Cargo command to avoid retaining incremental caches. Keep incremental builds for repeated edits.
+
+If a review service reports an exhausted quota, record the missing review and any reset time. Avoid repeating the same request before that reset. A quota notice is neither approval nor a finding. Keep required reviews and any reviewer the maintainer requested.
+
 ## Repository operations
 
 Preview managed labels and rulesets with `./scripts/github-settings`. Add `--security` to include workflow token permissions, SHA pinning, secret scanning, push protection, private reporting and Dependabot alerts and security updates. Add `--apply` to reconcile the selected settings from a trusted checkout as maintainer. Only administrators can bypass the gate requirement, and only when merging a PR. Nobody can push directly to main. The main history and release tag rules apply to administrators too.
