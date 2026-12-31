@@ -84,16 +84,43 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install build and private D-Bus dependencies
+      - &build-tools
+        name: Install build tools and cache compression
         run: |
           test "$(uname -m)" = "$MACHINE"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           apt-get update
-          apt-get install -y --no-install-recommends build-essential pkg-config libdbus-1-dev \
-            dbus-daemon systemd python3 python3-dbus python3-gi git
+          apt-get install -y --no-install-recommends build-essential pkg-config libdbus-1-dev zstd
+      # Both widget languages read the service job's debug cache. Tags build from scratch.
+      - &restore-cargo
+        name: Restore Rust dependencies
+        id: cargo
+        if: github.ref_type != 'tag'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &cargo-paths |
+            /usr/local/cargo/registry
+            target/${{ github.job == 'package' && 'release' || 'debug' }}
+          key: cargo-trixie-v1-${{ matrix.target.machine }}-${{ github.job == 'package' && 'release' || 'debug' }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config*') }}
+      - name: Install private D-Bus dependencies and Rust components
+        run: |
+          apt-get install -y --no-install-recommends dbus-daemon systemd python3 python3-dbus python3-gi git
           rustup component add clippy rustfmt
       - name: Verify Rust, private D-Bus and agent scenarios
         run: ./scripts/check-service
+      - &clean-workspace
+        name: Remove PlasmaPods builds before caching dependencies
+        if: &save-miss >-
+          github.ref_type == 'branch' && steps.cargo.outputs.cache-primary-key && steps.cargo.outputs.cache-hit != 'true' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
+        run: cargo clean --locked --workspace --profile ${{ github.job == 'package' && 'release' || 'dev' }}
+      - &save-cargo
+        name: Save Rust dependencies
+        if: *save-miss
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cargo-paths
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
 
   widget:
     name: widget (${{ matrix.target.machine }}, ${{ matrix.language }})
@@ -108,12 +135,10 @@ jobs:
     env: *native-env
     steps:
       - *checkout
+      - *build-tools
+      - *restore-cargo
       - name: Build the demo while installing offscreen Qt dependencies
         run: |
-          test "$(uname -m)" = "$MACHINE"
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          apt-get update
-          apt-get install -y --no-install-recommends build-essential pkg-config libdbus-1-dev
           cargo build --locked &
           build=$!
           status=0
@@ -138,12 +163,10 @@ jobs:
     env: *native-env
     steps:
       - *checkout
+      - *build-tools
+      - *restore-cargo
       - name: Build the release while installing packaging and desktop dependencies
         run: |
-          test "$(uname -m)" = "$MACHINE"
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          apt-get update
-          apt-get install -y --no-install-recommends build-essential pkg-config libdbus-1-dev
           cargo build --target-dir target --release --locked &
           build=$!
           status=0
@@ -162,6 +185,8 @@ jobs:
           path: target/dist/
           if-no-files-found: error
           retention-days: 14
+      - *clean-workspace
+      - *save-cargo
 
   assemble:
     needs: package
