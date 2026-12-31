@@ -107,7 +107,10 @@ impl AirPods {
 
     async fn expect_opcodes(&self, opcodes: &[u8]) -> Result<()> {
         for opcode in opcodes {
-            assert_eq!(self.frame().await?[4], *opcode);
+            let frame = self.frame().await?;
+            assert_eq!(frame[4], *opcode);
+            let adaptive_volume = *opcode == 0x4d && frame[6] & 0x28 != 0;
+            assert!(!adaptive_volume, "claims Adaptive Volume support");
         }
         Ok(())
     }
