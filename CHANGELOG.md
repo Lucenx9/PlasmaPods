@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- After you change the AirPods name back, a later rename elsewhere clears the waiting message even if the service replies late ([#602](https://github.com/Lucenx9/PlasmaPods/pull/602)).
 - Volume, automatic pause, app profiles and the HD microphone find your AirPods’ output on systems with WirePlumber 0.5.13, such as Ubuntu 26.04 ([#586](https://github.com/Lucenx9/PlasmaPods/pull/586)).
 
 ## [0.1.0-beta.9] - 2026-12-30
