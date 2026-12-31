@@ -531,6 +531,31 @@ async fn partial_stereo_read() -> Result<()> {
 }
 
 #[test]
+fn the_default_output_recovers_without_another_mixer_event() -> Result<()> {
+    pulse::isolated(recover_default_output)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn recover_default_output() -> Result<()> {
+    let default_output = |o: &Output| o.sink.as_ref().and_then(|s| s.default_output);
+    fs::write("volume", "32768\n")?;
+    let mut output = monitor("00:11:22:33:44:55".parse()?);
+    timeout(Duration::from_secs(3), output.wait_for(Output::stereo)).await??;
+    assert_eq!(default_output(&output.borrow()), None);
+    fs::write("default", "bluez_output.00_11_22_33_44_55.1\n")?;
+    // Skip the retry delay, then give the fake mixer real time to respond.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(10)).await;
+    tokio::time::resume();
+    let recovered = output.wait_for(|o| default_output(o) == Some(true));
+    timeout(Duration::from_secs(3), recovered)
+        .await
+        .context("the default output did not recover without another mixer event")??;
+    assert_eq!(output.borrow().stereo_losses, 0);
+    Ok(())
+}
+
+#[test]
 fn a_failed_output_read_is_not_a_lost_output() -> Result<()> {
     pulse::isolated(failed_output_read)
 }
