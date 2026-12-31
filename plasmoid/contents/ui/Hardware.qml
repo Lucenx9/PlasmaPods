@@ -15,7 +15,7 @@ ColumnLayout {
         // The charge limit has no fallback. Only a Reading makes it available.
         visible: api.supports(setting) && api.state.device?.settings?.optimized !== undefined
         title: api.translate("Optimized charge limit")
-        symbol: "battery-good-charging"
+        symbol: Qt.resolvedUrl("../images/bolt.svg")
     }
 
     ColumnLayout {

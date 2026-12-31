@@ -12,17 +12,17 @@ ColumnLayout {
     spacing: 5
     Repeater {
         model: [
-            ["indicator", "Show battery percentage in panel", "battery-full-symbolic"],
-            ["popup", "Connection Notification", Qt.resolvedUrl("../images/bell.svg")],
+            ["indicator", "Show battery percentage in panel", "percent"],
+            ["popup", "Connection Notification", "bell"],
             ["alerts", "Low battery alerts at 20%, 10% and 5%", "battery-low"],
-            ["osd", "Show listening mode changes on screen", "preferences-desktop-display-randr-symbolic"],
-            ["exportBattery", "Share battery level with Plasma", "battery-good"]
+            ["osd", "Show listening mode changes on screen", "display"],
+            ["exportBattery", "Share battery level with Plasma", "battery-share"]
         ]
         SettingToggle {
             required property var modelData
             api: view.api
             setting: modelData[0]
-            symbol: modelData[2]
+            symbol: Qt.resolvedUrl("../images/" + modelData[2] + ".svg")
             text: view.api.translate(modelData[1])
             available: setting !== "osd" || view.supportsModes
             visible: available && (!view.setup || setting === "exportBattery")

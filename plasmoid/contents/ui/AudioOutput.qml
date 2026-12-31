@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC
 import QtQuick.Layouts
 import org.kde.kirigami as K
+import "batterytext.js" as BatteryText
 
 ColumnLayout {
     id: sound
@@ -33,10 +34,11 @@ ColumnLayout {
             Layout.alignment: Qt.AlignRight
             Layout.minimumHeight: Math.max(32, makeDefault.implicitHeight)
             SymbolIcon {
+                objectName: "outputCheck"
                 visible: sound.choice.isDefault
                 symbol: Qt.resolvedUrl("../images/check.svg")
                 size: 16
-                color: K.Theme.positiveTextColor
+                color: BatteryText.readable(K.Theme.positiveTextColor, K.Theme.backgroundColor, K.Theme.textColor)
                 Accessible.ignored: true
             }
             QQC.Label {

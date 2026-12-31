@@ -18,6 +18,12 @@ TestCase {
 
     Pods.Bridge { id: bridge }
     Pods.PanelButton { id: button; vertical: false; level: 7 }
+    Pods.AudioOutput {
+        id: output
+        width: view.width
+        y: 220
+        api: ToggleBridge { state: ({volume: 62, default_output: true}) }
+    }
     Pods.Charge {
         id: gauge
         api: bridge
@@ -53,24 +59,28 @@ TestCase {
         verify(ratio >= 4.5, hint.text + " contrast " + ratio)
     }
 
-    function test_battery_indicators_on_breeze() {
+    function test_panel_indicators_on_breeze() {
         const level = findChild(button, "batteryPercentage")
         const status = findChild(gauge, "optimizedStatus")
         const bolt = findChild(gauge, "chargingBolt")
+        const check = findChild(output, "outputCheck")
         const background = luminance(view.K.Theme.backgroundColor)
         for (const label of [level, status]) {
             verify(label.visible)
             const ratio = (background + 0.05) / (luminance(label.color) + 0.05)
             verify(ratio >= 4.5, label.text + " contrast " + ratio)
         }
-        verify(bolt.visible)
-        const contrast = (background + 0.05) / (luminance(bolt.color) + 0.05)
-        verify(contrast >= 3, "Charging bolt contrast " + contrast)
+        for (const icon of [bolt, check]) {
+            verify(icon.visible)
+            const contrast = (background + 0.05) / (luminance(icon.color) + 0.05)
+            verify(contrast >= 3, icon.symbol + " contrast " + contrast)
+        }
         compare(gauge.ink, view.K.Theme.positiveTextColor)
         view.K.Theme.backgroundColor = "#202326"
         view.K.Theme.textColor = "#fcfcfc"
         compare(level.color, view.K.Theme.neutralTextColor)
         compare(status.color, view.K.Theme.positiveTextColor)
         compare(bolt.color, view.K.Theme.positiveTextColor)
+        compare(check.color, view.K.Theme.positiveTextColor)
     }
 }
