@@ -90,6 +90,7 @@ ColumnLayout {
             Layout.preferredWidth: Math.max(150, implicitWidth)
             objectName: "duckMode"
             Accessible.name: modeTitle.text
+            Accessible.description: displayText + (conversationHint.visible ? ". " + conversationHint.text : "")
             implicitContentWidthPolicy: QQC.ComboBox.WidestText
             model: ["Volume cap", "Relative volume", "Pause playback"].map(label => view.api.translate(label))
             request: SettingRequest {
@@ -141,6 +142,15 @@ ColumnLayout {
             displayText: currentIndex < 0 ? view.api.state.duck + "%" : currentText
             onActivated: i => submit(limits[i], i)
         }
+    }
+    QQC.Label {
+        id: conversationHint
+        objectName: "conversationHint"
+        visible: speechMode.visible && !view.api.conversation.value
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        opacity: 0.8
+        text: view.api.translate("To use these options, turn on Conversation Awareness in the main panel.")
     }
     SettingToggle {
         api: view.api
