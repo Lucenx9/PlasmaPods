@@ -662,11 +662,12 @@ pub(super) async fn confirmed_profile_app(
     if playback_changed(&mut playing.changes) {
         return Ok(None);
     }
+    let inputs = sink.profile_streams(inputs);
     let Some(input) = playing.matching_stream(sink, &players, &inputs) else {
         return Ok(None);
     };
     let props = &input["properties"];
-    if input["mute"] == true || super::has_process_identity(props) {
+    if super::has_process_identity(props) {
         return Ok(None);
     }
     Ok(props["application.icon_name"].as_str().map(str::to_owned))
