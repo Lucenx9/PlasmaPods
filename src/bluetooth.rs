@@ -77,7 +77,10 @@ impl Pair {
     pub async fn connect(&self, wait: bool) -> Result<bool> {
         let device = self.device.as_ref().context("Device unavailable")?;
         timeout(Duration::from_secs(9), async {
-            ensure!(supported(device).await?, "Device unavailable");
+            ensure!(
+                eligibility(device).await? == Eligibility::Supported,
+                "Device unavailable"
+            );
             if device.is_connected().await? {
                 return Ok(false);
             }
@@ -98,8 +101,22 @@ impl Pair {
     }
 }
 
-async fn supported(device: &Device) -> bluer::Result<bool> {
-    Ok(device.is_paired().await? && device.uuids().await?.is_some_and(|ids| ids.contains(&AACP)))
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Eligibility {
+    Unpaired,
+    NoAacp,
+    Supported,
+}
+
+async fn eligibility(device: &Device) -> bluer::Result<Eligibility> {
+    if !device.is_paired().await? {
+        return Ok(Eligibility::Unpaired);
+    }
+    if device.uuids().await?.is_some_and(|ids| ids.contains(&AACP)) {
+        Ok(Eligibility::Supported)
+    } else {
+        Ok(Eligibility::NoAacp)
+    }
 }
 
 pub struct Catalog<'a> {
@@ -198,25 +215,28 @@ async fn discover(session: &Session) -> Result<(Option<Vec<Pair>>, Changes)> {
 
 async fn observe_pair(device: Device, changes: &mut Changes) -> bluer::Result<Option<Pair>> {
     let events = device.events().await?;
-    let eligible = supported(&device).await;
+    let eligible = eligibility(&device).await;
     // Discovery skips vanished devices. Keep all triggers if the read failed.
-    let watch_details = !matches!(eligible, Ok(false));
+    let status = eligible.as_ref().ok().copied();
     changes.push(
         events
-            .filter_map(move |event| device_change(event, watch_details))
+            .filter_map(move |event| device_change(event, status))
             .boxed(),
     );
-    if !eligible? {
+    if eligible? != Eligibility::Supported {
         return Ok(None);
     }
     Pair::read(device).await.map(Some)
 }
 
-async fn device_change(event: DeviceEvent, watch_details: bool) -> Option<()> {
+async fn device_change(event: DeviceEvent, status: Option<Eligibility>) -> Option<()> {
     let DeviceEvent::PropertyChanged(property) = event;
     match property {
-        DeviceProperty::Paired(_) | DeviceProperty::Uuids(_) => Some(()),
-        DeviceProperty::Connected(_) | DeviceProperty::Alias(_) => watch_details.then_some(()),
+        DeviceProperty::Paired(_) => Some(()),
+        DeviceProperty::Uuids(_) => (status != Some(Eligibility::Unpaired)).then_some(()),
+        DeviceProperty::Connected(_) | DeviceProperty::Alias(_) => {
+            matches!(status, None | Some(Eligibility::Supported)).then_some(())
+        }
         _ => None,
     }
 }
@@ -437,27 +457,29 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn unsupported_device_details_do_not_refresh_the_catalog() {
-        for (property, unsupported, supported) in [
-            (DeviceProperty::Connected(true), false, true),
-            (DeviceProperty::Connected(false), false, true),
-            (DeviceProperty::Alias("Speaker".into()), false, true),
-            (DeviceProperty::Paired(true), true, true),
-            (DeviceProperty::Paired(false), true, true),
-            (DeviceProperty::Uuids([AACP].into()), true, true),
-            (DeviceProperty::Uuids(Default::default()), true, true),
-            (DeviceProperty::Trusted(true), false, false),
+        for (property, unpaired, unsupported, supported) in [
+            (DeviceProperty::Connected(true), false, false, true),
+            (DeviceProperty::Connected(false), false, false, true),
+            (DeviceProperty::Alias("Speaker".into()), false, false, true),
+            (DeviceProperty::Paired(true), true, true, true),
+            (DeviceProperty::Paired(false), true, true, true),
+            (DeviceProperty::Uuids([AACP].into()), false, true, true),
+            (DeviceProperty::Uuids(Default::default()), false, true, true),
+            (DeviceProperty::Trusted(true), false, false, false),
         ] {
             let event = DeviceEvent::PropertyChanged(property);
-            assert_eq!(
-                device_change(event.clone(), false).await.is_some(),
-                unsupported,
-                "{event:?}"
-            );
-            assert_eq!(
-                device_change(event.clone(), true).await.is_some(),
-                supported,
-                "{event:?}"
-            );
+            for (status, expected) in [
+                (Some(Eligibility::Unpaired), unpaired),
+                (Some(Eligibility::NoAacp), unsupported),
+                (Some(Eligibility::Supported), supported),
+                (None, supported),
+            ] {
+                assert_eq!(
+                    device_change(event.clone(), status).await.is_some(),
+                    expected,
+                    "{event:?} for {status:?}"
+                );
+            }
         }
     }
 

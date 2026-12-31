@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import queue
 import subprocess
 import tempfile
 import sys
@@ -157,6 +158,39 @@ def verify_overlapping_reads(bus, radio, uuids):
     assert snapshot["pairs"][1]["name"] == "Nearby 32"
 
 
+def verify_scan_preferences(bus, bud, command):
+    reads = queue.Queue()
+
+    class Delayed(Node):
+        @dbus.service.method(props, in_signature="ss", out_signature="v", async_callbacks=("reply", "error"))
+        def Get(self, interface, name, reply, error):
+            if name == "Paired" and self.delay:
+                reads.put((reply, error))
+            else:
+                reply(super().Get(interface, name))
+
+    slow = Delayed(bus, "/org/bluez/hci0/dev_00_11_22_33_44_03", device, Paired=False)
+    slow.delay = True
+    previous = expect("offline")
+    bud.change(Alias="Renamed")
+    for status, language in (("offline", 1), ("radio", 2)):
+        reply, error = reads.get(timeout=2)
+        # Keep the read pending until the edit is visible to Wait.
+        result = subprocess.run(command + ["language", str(language), "--json=short"], check=True,
+                                capture_output=True, timeout=2, text=True)
+        snapshot = expect(status, language=language, current=previous["current"], pairs=previous["pairs"],
+                          sessionRevision=previous["sessionRevision"])
+        assert snapshot["revision"] == int(json.loads(result.stdout)["data"][0]) > previous["revision"]
+        if status == "offline":
+            error(dbus.exceptions.DBusException("Read failed", name="org.bluez.Error.Failed"))
+            previous = expect("radio", current=None, pairs=[])
+            subprocess.run(command + ["refresh", "1"], check=True, capture_output=True, timeout=2)
+        else:
+            slow.delay = False
+            reply(False)
+    expect("offline", name="Renamed", language=2)
+
+
 def verify_retry(bus, command):
     # Make activation possible only now. An in-flight query during daemon
     # replacement must not race the mock owner or satisfy the Retry test.
@@ -239,6 +273,7 @@ def run(startup, vanish):
                 expect("offline")
                 verify_power_cycle(root, radio)
                 if not vanish:
+                    verify_scan_preferences(replacement, buds[1], command)
                     verify_overlapping_reads(replacement, radio, buds[1].values["UUIDs"])
                 assert len(owners) == 1, owners
                 replacement.release_name("org.bluez")

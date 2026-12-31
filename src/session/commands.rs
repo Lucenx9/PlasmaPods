@@ -27,15 +27,15 @@ impl App<'_> {
         }
     }
 
-    async fn while_connecting(
+    pub(super) async fn while_bluez_busy<T>(
         &mut self,
-        connecting: impl Future<Output = Result<bool>>,
-    ) -> Result<bool> {
-        tokio::pin!(connecting);
+        operation: impl Future<Output = T>,
+    ) -> Result<T> {
+        tokio::pin!(operation);
         while self.queued.is_none() {
             let req = tokio::select! {
                 biased;
-                result = &mut connecting => return result,
+                result = &mut operation => return Ok(result),
                 Some(req) = self.rx.recv() => req,
             };
             if !req.global_preference() {
@@ -48,12 +48,12 @@ impl App<'_> {
                 self.finish_request(req, result, false)?;
             }
         }
-        connecting.await
+        Ok(operation.await)
     }
 
     async fn select(&mut self, req: &Request) -> Result<()> {
         let pair = self.pair(req.text.as_deref())?.clone();
-        if self.while_connecting(pair.connect(true)).await? {
+        if self.while_bluez_busy(pair.connect(true)).await?? {
             // The catalog can miss that an inactive pair left and came back.
             self.restore.rearm(&pair.id);
         }
@@ -96,7 +96,7 @@ impl App<'_> {
             }
             "connect" if self.state.session.status == "offline" => {
                 let pair = self.pair(req.target.as_deref())?.clone();
-                self.while_connecting(pair.connect(true)).await.map(drop)
+                self.while_bluez_busy(pair.connect(true)).await?.map(drop)
             }
             "refresh" => Ok(()),
             _ => Err(anyhow::anyhow!("AirPods disconnected")),
@@ -371,7 +371,11 @@ mod tests {
         tx.try_send(language).unwrap();
 
         // A BlueZ owner change cancels Connect. Resume through the normal idle loop.
-        assert!(app.while_connecting(pending()).now_or_never().is_none());
+        assert!(
+            app.while_bluez_busy(pending::<()>())
+                .now_or_never()
+                .is_none()
+        );
         assert_eq!(slots.available_permits(), 0);
         assert!(changed.try_recv().is_err());
         drop(tx);
