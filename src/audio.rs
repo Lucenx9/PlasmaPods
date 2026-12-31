@@ -617,6 +617,19 @@ pub fn monitor(address: bluer::Address) -> watch::Receiver<Output> {
     rx
 }
 
+fn mixer_event(event: &str) -> bool {
+    ["on sink #", "on card #", "on server"]
+        .iter()
+        .any(|kind| event.contains(kind))
+}
+
+// Leave incomplete lines and decoding errors to next_line.
+fn covered_line(buffer: &[u8], change: &str) -> Option<usize> {
+    let end = buffer.iter().position(|&b| b == b'\n')?;
+    let event = str::from_utf8(&buffer[..end]).ok()?;
+    (event == change || !mixer_event(event)).then_some(end + 1)
+}
+
 async fn listen(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<()> {
     let mut child = Command::new("pactl")
         .arg("subscribe")
@@ -631,23 +644,23 @@ async fn listen(address: bluer::Address, tx: &watch::Sender<Output>) -> Result<(
         let change = tokio::select! {
             line = events.next_line() => {
                 let Some(event) = line? else { return Ok(()) };
-                if !["on sink #", "on card #", "on server"].iter().any(|kind| event.contains(kind)) {
+                if !mixer_event(&event) {
                     continue;
                 }
-                event.starts_with("Event 'change' on sink #").then_some(event)
+                let changes = ["Event 'change' on sink #", "Event 'change' on server #"];
+                changes.iter().any(|kind| event.starts_with(kind)).then_some(event)
             }
             () = sleep_until(retry.unwrap_or_else(Instant::now)), if retry.is_some() => None
         };
         retry = refresh(address, tx).await?;
         // A loss or incomplete read needs the next change to observe recovery.
-        // Otherwise this snapshot covers identical changes already in the buffer.
-        if let Some(mut event) = change
+        // Otherwise one snapshot covers duplicates separated by ignored events.
+        if let Some(event) = change
             && tx.borrow().complete_stereo()
         {
-            event.push('\n');
             let reader = events.get_mut();
-            while reader.buffer().starts_with(event.as_bytes()) {
-                reader.consume(event.len());
+            while let Some(len) = covered_line(reader.buffer(), &event) {
+                reader.consume(len);
             }
         }
     }

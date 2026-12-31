@@ -408,14 +408,42 @@ fn a_recreated_stereo_output_counts_as_a_loss() {
 
 #[test]
 fn buffered_sink_changes_share_a_refresh_without_hiding_replacement() -> Result<()> {
-    pulse::isolated(buffered_changes)
+    pulse::isolated(|| buffered_changes(&"Event 'change' on sink #42\n".repeat(64), 1))
+}
+
+#[test]
+fn buffered_sink_changes_span_ignored_stream_events() -> Result<()> {
+    const CHANGES: &str = "Event 'change' on sink #42\nEvent 'change' on sink-input #7\n";
+    pulse::isolated(|| buffered_changes(&CHANGES.repeat(64), 1))
+}
+
+#[test]
+fn buffered_server_changes_share_a_refresh() -> Result<()> {
+    pulse::isolated(|| buffered_changes(&"Event 'change' on server #4294967295\n".repeat(64), 1))
+}
+
+#[test]
+fn buffered_changes_stop_at_other_events_and_unterminated_lines() -> Result<()> {
+    const BURST: &str = concat!(
+        "Event 'change' on sink #42\n",
+        "Event 'new' on client #57\n",
+        "Event 'change' on sink #42\n",
+        "Event 'change' on sink #59\n",
+        "Event 'change' on card #1\n",
+        "Event 'change' on server #4294967295\n",
+        "Event 'remove' on sink #42\n",
+        "Event 'new' on sink #42\n",
+        "Event 'change' on sink #42\n",
+        "Event 'change' on sink #42",
+    );
+    pulse::isolated(|| buffered_changes(BURST, 8))
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn buffered_changes() -> Result<()> {
+async fn buffered_changes(burst: &str, refreshes: usize) -> Result<()> {
     fs::write("volume", "40000\n")?;
     fs::write("default", "alsa_output.builtin\n")?;
-    fs::write("burst", "Event 'change' on sink #42\n".repeat(64))?;
+    fs::write("burst", burst)?;
     let mut sink = monitor("00:11:22:33:44:55".parse()?);
     timeout(Duration::from_secs(3), sink.wait_for(Output::stereo)).await??;
     fs::write("index", "43\n")?;
@@ -423,8 +451,11 @@ async fn buffered_changes() -> Result<()> {
     // EOF follows the burst. Both replacement and disconnect must count.
     timeout(Duration::from_secs(5), sink.wait_for(|s| s.sink.is_none())).await??;
     assert_eq!(sink.borrow().stereo_losses, 2);
-    // One subscription and two queries each for startup and the burst.
-    assert_eq!(fs::read_to_string("calls")?.lines().count(), 5);
+    // One subscription, two startup queries and two queries per refresh.
+    assert_eq!(
+        fs::read_to_string("calls")?.lines().count(),
+        3 + 2 * refreshes
+    );
     Ok(())
 }
 
