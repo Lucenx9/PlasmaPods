@@ -162,7 +162,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - &native-artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: plasmapods-linux-*
           path: target
@@ -177,6 +178,12 @@ jobs:
           path: target/dist/
           if-no-files-found: error
           retention-days: 14
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plasmapods-release
+          path: target/downloaded
+      - name: Check that the uploaded release matches the verified files
+        run: diff -qr target/dist target/downloaded
 
   smoke:
     name: smoke (${{ matrix.target.machine }})
@@ -196,7 +203,7 @@ jobs:
         run: ./scripts/distro-check fedora
 
   repositories:
-    needs: assemble
+    needs: package
     strategy:
       fail-fast: false
       matrix:
@@ -209,16 +216,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: plasmapods-release
-          path: target/dist
-      - name: Verify the release and run the Arch smoke test while installing repository tools
+      - *native-artifacts
+      - name: Assemble the release and run the Arch smoke test while installing repository tools
         env:
           MACHINE: ${{ matrix.machine }}
         run: |
           test "$(uname -m)" = "$MACHINE"
-          (cd target/dist && sha256sum --strict --check SHA256SUMS)
+          ./scripts/assemble-release target target/dist
           # Only the signed repository tests need these host tools.
           (
             sudo apt-get update
