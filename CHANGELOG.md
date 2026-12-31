@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The widget shows the correct volume, mute and default output when the mixer immediately undoes your change ([#604](https://github.com/Lucenx9/PlasmaPods/pull/604)).
 - Clicking a slider without changing the displayed percentage no longer overwrites a new volume, tone or adaptive level reading ([#617](https://github.com/Lucenx9/PlasmaPods/pull/617)).
 - After you change the AirPods name back, a later rename elsewhere clears the waiting message even if the service replies late ([#602](https://github.com/Lucenx9/PlasmaPods/pull/602)).
+- After a failed rename, the widget no longer offers to resend the current AirPods name ([#621](https://github.com/Lucenx9/PlasmaPods/pull/621)).
 - Volume, automatic pause, app profiles and the HD microphone find your AirPods’ output on systems with WirePlumber 0.5.13, such as Ubuntu 26.04 ([#586](https://github.com/Lucenx9/PlasmaPods/pull/586)).
 - If the audio server temporarily cannot report the default output, the widget checks again even when no other mixer setting changes ([#603](https://github.com/Lucenx9/PlasmaPods/pull/603)).
 - A rejected retry no longer undoes a successful request to forget automatic HD microphone activation when an older update arrives late ([#620](https://github.com/Lucenx9/PlasmaPods/pull/620)).
