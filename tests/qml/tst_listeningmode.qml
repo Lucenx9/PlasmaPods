@@ -48,9 +48,6 @@ TestCase {
         }
         compare(anc.checked, value === 2)
         compare(anc.enabled, !waiting)
-        const status = findChild(page, "modeStatus")
-        compare(status.visible, waiting)
-        if (waiting) compare(status.text, bridge.translate("Waiting for AirPods…"))
     }
 
     function choose() {
@@ -68,29 +65,6 @@ TestCase {
         checkMode(2, true)
         findChild(page, "mode1").Accessible.toggleAction()
         compare(commands.length, 1)
-    }
-
-    function test_wait_at_large_text_size() {
-        const status = findChild(page, "modeStatus")
-        const title = status.parent.children.find(item => item.text === bridge.translate("Noise Control"))
-        const message = bridge.translate("Waiting for AirPods…")
-        const pixels = status.font.pixelSize
-        try {
-            // The narrowest panel leaves 303 pixels between its margins.
-            width = 303
-            title.font.pixelSize = status.font.pixelSize = 21
-            verify(waitForPolish(page.Window.window))
-            const height = status.parent.height
-            choose()
-            verify(waitForPolish(page.Window.window))
-            verify(!title.visible)
-            compare(status.parent.height, height)
-            compare(status.lineCount, 1)
-            compare(status.Accessible.name, title.text + " · " + message)
-        } finally {
-            title.font.pixelSize = status.font.pixelSize = pixels
-            width = 380
-        }
     }
 
     function test_reply_first() {

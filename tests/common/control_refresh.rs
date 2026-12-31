@@ -110,6 +110,98 @@ async fn choosing_a_confirmed_value_again_saves_it_without_a_write() -> Result<(
     Ok(())
 }
 
+// AirPods Pro 3 can keep Allow Off without ever reporting it (docs/compatibility.md).
+#[tokio::test]
+async fn a_permission_survives_a_control_channel_retry_unless_the_airpods_refused_it() -> Result<()>
+{
+    if control_saving::private_store().await?.is_none() {
+        return Ok(());
+    }
+    for (case, before, session_only, between, after, available) in [
+        ("unanswered", None, None, None, None, true),
+        ("refused before the retry", Some(2), None, None, None, false),
+        (
+            "turned off for this session",
+            None,
+            Some(0),
+            None,
+            None,
+            false,
+        ),
+        (
+            "refused before identification",
+            None,
+            None,
+            Some(2),
+            None,
+            false,
+        ),
+        ("refused after the retry", None, None, None, Some(2), false),
+    ] {
+        let (_daemon, bus) = private_bus().await;
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3063").unwrap());
+        app.state.demo = false;
+        app.replay_saved(None, &mut Startup::default()).await;
+        app.choose_control("allowOff", 1, None).await?;
+        let reading = |byte| [4, 0, 4, 0, 9, 0, 0x34, byte, 0, 0, 0];
+        if let Some(byte) = before {
+            app.state.session.report(&reading(byte)).unwrap();
+        }
+        if let Some(value) = session_only {
+            app.control("allowOff", value, None).await?;
+        }
+        // The channel can fail again before the model is known.
+        app.reset("unavailable");
+        if let Some(byte) = between {
+            app.state.session.report(&reading(byte)).unwrap();
+        }
+        app.reset("sync");
+        app.state.session.device.model = Model::lookup("A3063");
+        app.replay_saved(None, &mut Startup::default()).await;
+        assert!(app.state.session.edit_deadline().is_none(), "sent again");
+        if let Some(byte) = after {
+            app.state.session.report(&reading(byte)).unwrap();
+        }
+        let modes = app.state.session.device.available_modes();
+        assert_eq!(modes.contains(&1), available, "{case}");
+        // The widget prefers a pending edit, then a Reading, over the saved choice.
+        app.publish()?;
+        let device = &published(&app)["device"];
+        let pending = &device["pendingEdits"]["allowOff"]["value"];
+        let shown = pending.as_u64().or(device["settings"]["allowOff"].as_u64());
+        assert_eq!(shown, Some(available.into()), "{case}");
+        assert_eq!(app.state.saved_controls["allowOff"], 1, "{case}");
+    }
+    Ok(())
+}
+
+// The permission goes out after the last frame, so no Reading follows to retry the mode.
+#[tokio::test]
+async fn restoring_one_airpod_permission_also_restores_its_mode() -> Result<()> {
+    let (_daemon, bus) = private_bus().await;
+    let mut app = app(&bus);
+    let pair = ready_pair(&mut app, Model::lookup("A3048").unwrap());
+    app.state.demo = false;
+    for (key, value) in [("one", 1), ("mode", 2)] {
+        app.prefs
+            .remember_control(pair.preference_key(), key, value);
+    }
+    app.apply_preferences();
+    let mut startup = Startup::default();
+    app.replay_saved(None, &mut startup).await;
+    let session = &mut app.state.session;
+    session.report(&[4, 0, 4, 0, 6, 0, 0, 1]).unwrap();
+    session
+        .report(&[4, 0, 4, 0, 9, 0, 0x0d, 3, 0, 0, 0])
+        .unwrap();
+    app.schedule_restore(&mut startup);
+    assert!(startup.restore_at.is_none());
+    app.restore_one(&mut startup, None).await;
+    assert!(startup.restore_at.is_some());
+    Ok(())
+}
+
 fn published(app: &App<'_>) -> serde_json::Value {
     serde_json::from_str(&app.tx.borrow().json).unwrap()
 }

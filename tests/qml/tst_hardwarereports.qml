@@ -124,7 +124,7 @@ TestCase {
         compare(field.currentIndex, 2)
         delayedReply({isError: true, error: {message: "Could not send command"}})
         compare(field.currentIndex, 1)
-        verify(field.Accessible.name.endsWith(bridge.translate("unconfirmed")))
+        compare(field.Accessible.name, bridge.translate("Press speed"))
         compare(commands.map(args => args[2]), ["1", "2"])
     }
 
@@ -182,7 +182,7 @@ TestCase {
         compare(field.currentIndex, 2)
         delayedReply({isError: true, error: {message: "Service busy"}})
         compare(field.currentIndex, 1)
-        compare(field.Accessible.name, bridge.translate("Press speed") + " · " + bridge.translate("unconfirmed"))
+        compare(field.Accessible.name, bridge.translate("Press speed"))
         compare(commands.length, 1)
     }
 
@@ -228,7 +228,6 @@ TestCase {
         snapshot({press: 1}, {press: 2})
         compare(field.currentIndex, 2)
         compare(field.Accessible.name, bridge.translate("Press speed"))
-        tryVerify(() => field.Accessible.name.endsWith(bridge.translate("unconfirmed")), 5500)
         field.forceActiveFocus()
         keyClick(Qt.Key_Up)
         compare(commands, [["demo-0", "remember.press", "2"], ["demo-0", "remember.press", "1"]])
@@ -250,9 +249,6 @@ TestCase {
         const field = findChild(popup, "press")
         compare(field.currentIndex, 2)
         compare(field.Accessible.name, bridge.translate("Press speed"))
-        tryVerify(() => field.Accessible.name.endsWith(bridge.translate("unconfirmed")), 5500)
-        compare(field.currentIndex, 2)
-        // Opening settings must not restart the old service's confirmation window.
         menu.visible = true
         findChild(menu, "openHardware").clicked()
         compare(findChild(menu, "press").Accessible.name, field.Accessible.name)
@@ -317,7 +313,7 @@ TestCase {
         compare(field.Accessible.name, bridge.translate("Press and hold duration"))
         report({}, missing, "demo-1", {hold: 2}, {hold: {value: 2, state: "unconfirmed"}}, 6)
         compare(field.currentIndex, 2)
-        verify(field.Accessible.name.endsWith(bridge.translate("unconfirmed")))
+        compare(field.Accessible.name, bridge.translate("Press and hold duration"))
         compare(commands.length, 2)
     }
 

@@ -8,7 +8,7 @@ PlasmaCore.Action {
     required property string title
     readonly property bool conversation: mode === 0
     readonly property bool selected: conversation ? !!api.conversation.value : api.listeningMode === mode
-    text: conversation ? api.conversation.label : api.translate(title)
+    text: conversation ? api.conversation.title : api.translate(title)
     priority: PlasmaCore.Action.LowPriority
     visible: api.ready && api.supports(conversation ? "conversation" : mode === 4 ? "level" : "mode")
     enabled: visible && (conversation || (!api.modePending && (api.state.modes ?? []).includes(mode)))

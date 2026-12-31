@@ -353,7 +353,8 @@ TestCase {
         compare(button.text, button.title)
         const pendingEdits = {crown: {value: 1, state: "unconfirmed"}}
         report({revision: 3, device: {model, settings: {}, pendingEdits}})
-        verify(button.enabledValue && button.text.endsWith(bridge.translate("unconfirmed")))
+        verify(button.enabledValue)
+        compare(button.text, button.title)
         report({revision: 4, device: {model, settings: {crown: 0}, pendingEdits: {}}})
         verify(!button.enabledValue)
         compare(commands.length, 2)
@@ -374,7 +375,7 @@ TestCase {
             const pendingEdits = {optimized: {value: 0, state}}
             report({revision, savedControls, device: {settings, pendingEdits}})
             verify(!button.enabledValue)
-            compare(button.text, state === "sent" ? button.title : button.title + " · " + bridge.translate("unconfirmed"))
+            compare(button.text, button.title)
         }
         report({revision: 4, savedControls, device: {settings, pendingEdits: {}}})
         verify(button.enabledValue, "A fresh Reading can repeat the previous value")
@@ -413,23 +414,6 @@ TestCase {
         compare(commands, [["demo-0", "remember." + data.key, "1"]])
     }
 
-    function test_allow_off_feedback_uses_pending_edits() {
-        const settings = {allowOff: 1, mode: 3}
-        const sent = {allowOff: 1}
-        const pendingEdits = {allowOff: {value: 1, state: "sent"}}
-        report({revision: 2, modes: [3, 2], device: {settings, sent, pendingEdits}})
-        const feedback = findChild(panel, "listeningFeedback")
-        compare(feedback.text, bridge.translate("AirPods haven’t confirmed that Off mode is available."))
-        // A matching Reading ends the edit even if the service still restricts Off.
-        report({revision: 3, modes: [3, 2], device: {settings, sent, pendingEdits: {}}})
-        compare(feedback.text, "")
-        verify(!findChild(panel, "mode1").enabled)
-        const button = open("Audio", "allowOff")
-        verify(button.enabledValue)
-        compare(button.text, bridge.translate("Allow Off Mode"))
-        compare(commands.length, 0)
-    }
-
     function test_allow_off_snapshot_before_reply() {
         report({revision: 1})
         const button = open("Audio", "allowOff")
@@ -456,10 +440,6 @@ TestCase {
         snapshot(1)
         verify(one.enabledValue)
         compare(one.text, one.title)
-        tryVerify(() => one.text.endsWith(bridge.translate("unconfirmed")), 5500)
-        compare(one.Accessible.description, bridge.translate("Reconnect your AirPods to check noise cancellation with one AirPod."))
-        snapshot(1)
-        verify(one.enabledValue && one.text.endsWith(bridge.translate("unconfirmed")))
         mouseClick(one)
         compare(commands, [["demo-0", "remember.one", "1"], ["demo-0", "remember.one", "0"]])
         snapshot(0)
@@ -469,55 +449,6 @@ TestCase {
         report()
         compare(one.text, bridge.translate("Noise Cancellation with One AirPod"))
         compare(commands.length, 2)
-    }
-
-    function test_refresh_unconfirmed_controls() {
-        const pendingEdits = {swipe: {value: 0, state: "unconfirmed"}}
-        const page = open("Hardware", "swipe").parent
-        const button = findChild(page, "refreshOne")
-        // An older service would reject the refresh.
-        report({canRefreshOne: false, device: {pendingEdits}})
-        verify(!button.visible)
-        report({canRefresh: false, canRefreshOne: false, device: {pendingEdits}})
-        verify(!button.visible)
-        report({canRefresh: true, canRefreshOne: false, device: {pendingEdits}})
-        tryVerify(() => button.visible && button.enabled && button.width > 0)
-        waitForRendering(button, 150)
-        mouseClick(button)
-        compare(commands, [["demo-0", "refreshOne", "1"]])
-        replies[0]({value: "4"})
-        report({revision: 4, status: "starting"})
-        verify(!button.visible)
-        report({revision: 5, canRefresh: false, device: {settings: {swipe: 0}}})
-        const swipe = open("Hardware", "swipe")
-        verify(!swipe.enabledValue && !button.visible)
-        compare(swipe.text, bridge.translate("Swipe for volume"))
-    }
-
-    function test_refresh_one_only_on_a_service_that_offers_it() {
-        const one = open("Audio", "one")
-        const button = findChild(panel, "refreshOne")
-        const device = {settings: {one: 0}, pendingEdits: {one: {value: 1, state: "unconfirmed"}}}
-        report({device})
-        verify(!button.visible)
-        report({device, canRefreshOne: true})
-        tryVerify(() => button.visible && button.enabled && button.width > 0)
-        waitForRendering(button, 150)
-        compare(one.Accessible.description, bridge.translate("Refresh the controls to check this setting."))
-        mousePress(button)
-        verify(button.pressed)
-        report({device, canRefreshOne: true, current: "demo-1"})
-        mouseRelease(button)
-        compare(commands.length, 0)
-        mouseClick(open("Audio", "refreshOne"))
-        compare(commands, [["demo-1", "refreshOne", "1"]])
-        replies[0]({value: "4"})
-        report({current: "demo-1", revision: 4, status: "starting"})
-        verify(!button.visible)
-        report({current: "demo-1", revision: 5, device: {settings: {one: 1}}})
-        verify(open("Audio", "one").enabledValue)
-        verify(!button.visible)
-        compare(commands.length, 1)
     }
 
     function test_unconfirmed_audio_choices() {
@@ -539,12 +470,9 @@ TestCase {
         replies[1]({value: "3"})
         const buttons = [off, one]
         for (const button of buttons) compare(button.text, button.title)
-        const hint = bridge.translate("To use it, select ANC under Noise Control.")
-        compare(one.Accessible.description, hint)
         publish(4, 0, "unconfirmed")
-        compare(one.Accessible.description, bridge.translate("Reconnect your AirPods to check noise cancellation with one AirPod."))
         report(Object.assign({}, bridge.state, {revision: 5, volume: 70}))
-        verify(buttons.every(button => button.text.endsWith(bridge.translate("unconfirmed"))))
+        verify(buttons.every(button => button.text === button.title && !button.Accessible.description))
         verify(buttons.every(button => !button.enabledValue))
         compare(commands, [["demo-0", "remember.one", "1"], ["demo-0", "remember.one", "0"]])
 
@@ -553,7 +481,6 @@ TestCase {
         compare(one.text, bridge.translate("Noise Cancellation with One AirPod"))
         compare(off.text, bridge.translate("Allow Off Mode"))
         verify(!one.enabledValue && off.enabledValue)
-        compare(one.Accessible.description, hint)
         compare(commands.length, 2)
     }
 
@@ -711,7 +638,6 @@ TestCase {
         report({device})
         const off = open("Audio", "allowOff")
         compare(off.text, off.title)
-        tryVerify(() => off.text.endsWith(bridge.translate("unconfirmed")), 5500)
         mouseClick(off)
         compare(commands, [["demo-0", "remember.allowOff", "1"]])
         report({device: {settings: {}, sent: {allowOff: 1}}})
@@ -722,34 +648,17 @@ TestCase {
         compare(off.text, off.title)
         bridge.publish(test, {status: "offline", current: "demo-1"})
         report({current: "demo-1", savedControls: {allowOff: 0}, device: {settings: {}}})
-        verify(!off.enabledValue && off.text.endsWith(bridge.translate("saved")))
+        verify(!off.enabledValue)
+        compare(off.text, off.title)
         compare(commands.length, 1)
-    }
-
-    function test_empty_pending_edits_keep_the_default_menu() {
-        const model = {number: "A3048", controls: ["one"]}
-        report({revision: 2, device: {model, settings: {}, pendingEdits: {}, sent: {one: 0}}})
-        const button = open("Audio", "one")
-        verify(button.text.endsWith(bridge.translate("widget default")))
-        mouseClick(button)
-        compare(commands, [])
-        const menu = findChild(button, "toggleOptions")
-        tryCompare(menu, "opened", true)
-        menu.close()
     }
 
     function test_missing_report() {
         report({device: {settings: {}}})
         const button = open("Audio", "one")
-        verify(button.text.endsWith(bridge.translate("widget default")))
-        compare(button.Accessible.description, bridge.translate("To use it, select ANC under Noise Control."))
+        compare(button.text, button.title)
+        compare(button.Accessible.description, "")
         mouseClick(button)
-        const options = findChild(button, "toggleOptions")
-        tryCompare(options, "opened", true)
-        compare(commands.length, 0)
-        verify(waitForPolish(options.contentItem))
-        mouseClick(options.itemAt(0))
-        tryCompare(options, "visible", false)
         compare(commands, [["demo-0", "remember.one", "1"]])
         report({device: {settings: {}, pendingEdits: {one: {value: 1, state: "sent"}}}})
         replies[0]({isError: false})
@@ -1165,42 +1074,15 @@ TestCase {
     }
 
     function test_reverse_from_widget_default_before_wait_data() {
-        return [
-            {tag: "in-flight enable", choice: 0, first: "1", second: "0"},
-            {tag: "waiting enable", choice: 0, first: "1", second: "0", reply: true},
-            {tag: "waiting disable", choice: 1, first: "0", second: "1", reply: true}
-        ]
+        return [{tag: "in flight"}, {tag: "waiting", reply: true}]
     }
 
     function test_reverse_from_widget_default_before_wait(data) {
         report({device: {settings: {}}})
         const button = open("Audio", "one")
         mouseClick(button)
-        const options = findChild(button, "toggleOptions")
-        tryCompare(options, "opened", true)
-        verify(waitForPolish(options.contentItem))
-        mouseClick(options.itemAt(data.choice))
-        tryCompare(options, "visible", false)
-        compare(commands, [["demo-0", "remember.one", data.first]])
         if (data.reply) replies[0]({value: String(bridge.revision + 2)})
-        // Before Wait catches up, clicking again must reverse the choice instead of reopening the menu.
         mouseClick(button)
-        verify(!options.visible)
-        compare(commands, [["demo-0", "remember.one", data.first],
-                           ["demo-0", "remember.one", data.second]])
-    }
-
-    function test_held_default_toggle_cancels_when_off_reading_arrives() {
-        report({device: {settings: {}}})
-        const button = open("Audio", "one")
-        verify(button.asksChoice && !button.enabledValue)
-        mousePress(button)
-        verify(button.pressed)
-        report({device: {settings: {one: 0}}})
-        mouseRelease(button)
-        compare(commands, [])
-        // A new click now enables the setting normally.
-        mouseClick(button)
-        compare(commands, [["demo-0", "remember.one", "1"]])
+        compare(commands, [["demo-0", "remember.one", "1"], ["demo-0", "remember.one", "0"]])
     }
 }

@@ -16,10 +16,9 @@ pub struct PendingEdits(BTreeMap<&'static str, PendingEdit>);
 struct PendingEdit {
     value: u8,
     state: State,
-    /// Oldest first. None holds a place for an Allow Off reply that can
-    /// still affect access but can no longer answer a new edit (ADR-0002).
+    /// Oldest first.
     #[serde(skip)]
-    writes: Vec<Option<u8>>,
+    writes: Vec<u8>,
     /// A newer write restarts the wait.
     #[serde(skip)]
     deadline: Instant,
@@ -38,7 +37,6 @@ impl PartialEq for PendingEdit {
 enum State {
     Sent,
     Unconfirmed,
-    Settled,
 }
 
 impl PendingEdit {
@@ -46,20 +44,7 @@ impl PendingEdit {
         if value == self.value {
             return None;
         }
-        self.writes.iter().position(|&write| write == Some(value))
-    }
-
-    // A Reading retires one possible reply for access to Off. For the toggle
-    // it answers the oldest active write in a reversal, or settles the edit.
-    fn read_allow_off(&mut self, earlier: bool) {
-        if earlier {
-            let oldest = self.writes.iter().position(Option::is_some).unwrap();
-            self.writes.remove(oldest);
-        } else {
-            self.writes.pop();
-            self.writes.fill(None);
-            self.state = State::Settled;
-        }
+        self.writes.iter().position(|&write| write == value)
     }
 }
 
@@ -74,8 +59,19 @@ impl PendingEdits {
         });
         edit.value = value;
         edit.state = State::Sent;
-        edit.writes.push(Some(value));
+        edit.writes.push(value);
         edit.deadline = deadline;
+    }
+
+    /// Carry a permission sent earlier on this Bluetooth connection into a new control
+    /// session. The AirPods keep it, but some never report it.
+    pub fn keep(&mut self, key: &'static str, value: u8) {
+        self.0.entry(key).or_insert(PendingEdit {
+            value,
+            state: State::Unconfirmed,
+            writes: Vec::new(),
+            deadline: Instant::now(),
+        });
     }
 
     /// Readings carry no request ID. One that equals the latest write confirms the
@@ -85,10 +81,7 @@ impl PendingEdits {
         let Some(edit) = self.0.get_mut(key) else {
             return;
         };
-        let earlier = edit.earlier_write(value);
-        if key == "allowOff" && edit.writes.len() > 1 {
-            edit.read_allow_off(earlier.is_some());
-        } else if let Some(index) = earlier {
+        if let Some(index) = edit.earlier_write(value) {
             edit.writes.drain(..=index);
         } else {
             self.0.remove(key);
@@ -118,7 +111,7 @@ impl PendingEdits {
     pub(crate) fn conversation_off(&self) -> bool {
         self.0
             .get("conversation")
-            .is_some_and(|edit| edit.writes.contains(&Some(0)))
+            .is_some_and(|edit| edit.writes.contains(&0))
     }
 
     pub fn has_controls(&self) -> bool {
@@ -142,33 +135,23 @@ impl PendingEdits {
     }
 
     /// Edits past their deadline keep the explicit choice but become unconfirmed.
-    /// A late On must not re-enable speech handling or one-AirPod ANC after a reversal.
+    /// A late On must not re-enable speech handling or a permission after a reversal.
     pub(crate) fn expire(&mut self, now: Instant) {
         for (&key, edit) in &mut self.0 {
             if edit.state != State::Sent || edit.deadline > now {
                 continue;
             }
             edit.state = State::Unconfirmed;
-            match key {
-                "conversation" | "one" => continue,
-                "allowOff" => {
-                    edit.writes.pop();
-                    edit.writes.fill(None);
-                }
-                _ => edit.writes.clear(),
+            if !matches!(key, "conversation" | "one" | "allowOff") {
+                edit.writes = vec![edit.value];
             }
-            edit.writes.push(Some(edit.value));
         }
     }
 }
 
 impl Serialize for PendingEdits {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(
-            self.0
-                .iter()
-                .filter(|(_, edit)| edit.state != State::Settled),
-        )
+        serializer.collect_map(&self.0)
     }
 }
 
@@ -192,7 +175,6 @@ pub(crate) fn publish_device<S: serde::Serializer>(
     let sent = edits
         .0
         .iter()
-        .filter(|(_, edit)| edit.state != State::Settled)
         .filter_map(|(&key, edit)| (key != "mode").then_some((key, edit.value)))
         .collect();
     Snapshot {

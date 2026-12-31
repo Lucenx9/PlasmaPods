@@ -217,20 +217,16 @@ TestCase {
         }
     }
 
-    function test_pending_and_missing_output() {
+    function test_missing_output() {
         const original = bridge.state
-        const title = bridge.translate("Waiting for AirPods…")
         try {
             mouseClick(findChild(panel, "openAudio"))
             const output = findChild(panel, "output")
             tryCompare(output, "visible", true)
-            const device = Object.assign({}, original.device, {pendingEdits: {mode: {value: 3, state: "sent"}}})
-            bridge.state = Object.assign({}, original, {device, volume: null})
+            bridge.state = Object.assign({}, original, {volume: null})
             verify(!output.enabled)
             compare(output.Accessible.name, bridge.translate("Output unavailable"))
-            verify(!!visibleText(panel, title))
             bridge.state = original
-            verify(!visibleText(panel, title))
             verify(output.enabled)
         } finally {
             bridge.state = original

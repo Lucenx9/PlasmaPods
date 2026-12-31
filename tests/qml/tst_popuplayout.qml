@@ -98,7 +98,7 @@ TestCase {
             const device = Object.assign({}, bridge.state.device, {model, settings, pendingEdits})
             bridge.state = Object.assign({}, bridge.state, {device, pending: waiting && data.legacy ? 2 : null})
             verify(waitForPolish(panel.Window.window))
-            compare(findChild(panel, "modeStatus").visible, waiting)
+            compare(bridge.modePending, waiting)
             return [panel.contentHeight, y("mode2"), y("conversation"), y("volume")]
         }
         const before = layout(data.mode)
@@ -109,87 +109,34 @@ TestCase {
         else verify(confirmed[0] < before[0])
     }
 
-    function oneAirPodLayout(mode, conversation, refresh = true, session = {}) {
-        const model = Object.assign({}, bridge.state.device.model, {controls: ["mode", "one", "allowOff", "conversation"]})
-        const settings = {mode: 3, one: 0, allowOff: 1, conversation: 0}
-        const pendingEdits = {one: {value: 1, state: "unconfirmed"}}
-        if (conversation) pendingEdits.conversation = {value: 1, state: "sent"}
-        if (mode) pendingEdits.mode = {value: 1, state: "sent"}
-        const device = Object.assign({}, bridge.state.device, {model, worn: 1, settings, pendingEdits})
-        const canRefreshOne = refresh && !mode && !conversation
-        bridge.publish(test, Object.assign({}, bridge.state, {device, modes: [1, 3], canRefreshOne}, session))
-        verify(waitForPolish(panel.Window.window))
-        return findChild(panel, "volume").mapToItem(panel, 0, 0).y
-    }
-
     function test_mode_wait_with_one_airpod_data() {
-        return [{tag: "refresh available", refresh: true}, {tag: "refresh unavailable", refresh: false},
-                {tag: "already waiting", refresh: false, other: true}]
+        return [{tag: "regular", size: 0}, {tag: "narrow large text", width: 335, size: 21}, {tag: "large text", size: 21}]
     }
 
     function test_mode_wait_with_one_airpod(data) {
-        const layout = (mode, other = data.other) => oneAirPodLayout(mode, other, data.refresh)
-        const before = layout(false)
-        const hint = findChild(panel, "listeningFeedback")
-        compare(hint.height, hint.implicitHeight)
-        compare(layout(true), before)
-        const status = findChild(panel, "modeStatus")
-        compare(status.visible, !data.other)
-        if (!data.other) {
-            // Either edit can start or settle first. Show the wait only once.
-            compare(layout(true, true), before)
-            verify(!status.visible)
-            compare(hint.text, bridge.translate("Waiting for AirPods…"))
-            compare(layout(true), before)
-            verify(status.visible)
-            compare(layout(false), before)
-            compare(layout(false, true), before)
-            compare(layout(true, true), before)
-            compare(layout(false, true), before)
-        } else {
-            compare(hint.text, bridge.translate("Waiting for AirPods…"))
-        }
-        compare(layout(false), before)
-        // A restart on the same pair must drop the previous hint's reserved height.
-        layout(true)
-        oneAirPodLayout(true, data.other, data.refresh, {sessionRevision: 10})
-        tryVerify(() => hint.text === bridge.translate("Waiting for AirPods…") && hint.height === hint.implicitHeight)
-    }
-
-    function test_overlapping_edits_at_large_text_size_data() {
-        return [{tag: "narrow", width: 335}, {tag: "regular", width: 402}]
-    }
-
-    function test_overlapping_edits_at_large_text_size(data) {
         const title = findChild(findChild(panel, "conversation"), "toggleTitle")
         const size = title.font.pixelSize
         const originalWidth = width
+        const model = Object.assign({}, bridge.state.device.model, {controls: ["mode", "one", "allowOff", "conversation"]})
+        const settings = {mode: 3, one: 0, allowOff: 1, conversation: 0}
+        function layout(pendingEdits) {
+            const device = Object.assign({}, bridge.state.device, {model, worn: 1, settings, pendingEdits})
+            bridge.publish(test, Object.assign({}, bridge.state, {device, modes: [1, 3]}))
+            verify(waitForPolish(panel.Window.window))
+            verify(findChild(panel, "listeningFeedback").visible)
+            return findChild(panel, "volume").mapToItem(panel, 0, 0).y
+        }
         try {
-            width = data.width
-            title.font.pixelSize = 21
-            const before = oneAirPodLayout(false, false)
-            compare(oneAirPodLayout(true, false), before)
-            compare(oneAirPodLayout(true, true), before)
-            compare(oneAirPodLayout(false, false), before)
+            width = data.width ?? width
+            if (data.size) title.font.pixelSize = data.size
+            const before = layout({})
+            const mode = {value: 1, state: "sent"}
+            const conversation = {value: 1, state: "sent"}
+            for (const edits of [{mode}, {mode, conversation}, {conversation}, {}]) compare(layout(edits), before)
         } finally {
             title.font.pixelSize = size
             width = originalWidth
         }
-    }
-
-    function test_new_session_with_pending_edits() {
-        const before = oneAirPodLayout(false, false)
-        const hint = findChild(panel, "listeningFeedback")
-        for (const session of [{current: "b"}, {sessionRevision: 11}]) {
-            const waiting = oneAirPodLayout(true, true, true, session)
-            compare(hint.height, hint.implicitHeight)
-            compare(oneAirPodLayout(true, false), waiting)
-            compare(oneAirPodLayout(true, true), waiting)
-            compare(oneAirPodLayout(false, false), before)
-        }
-        // Two pairs may show the same hint before the second starts waiting.
-        oneAirPodLayout(false, false, true, {current: "c"})
-        compare(oneAirPodLayout(true, true), before)
     }
 
     function test_mode_buttons_share_width_data() {

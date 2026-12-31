@@ -236,14 +236,14 @@ fn assert_off_available(device: &Device, enabled: bool) {
 }
 
 #[test]
-fn off_requires_confirmation_for_direct_and_stem_selection() {
+fn allowing_off_unlocks_direct_and_stem_selection_without_a_report() {
     for number in ["A3048", "A3063"] {
         let mut d = Device::default();
         assert!(d.receive(&info(number)));
         assert_off_available(&d, false);
         assert_eq!(d.command("allowOff", 1), Some(OFF_ALLOWED));
         d.mark_sent("allowOff", 1);
-        assert_off_available(&d, false);
+        assert_off_available(&d, true);
         assert!(d.receive(&OFF_ALLOWED));
         assert_off_available(&d, true);
         assert_eq!(d.command("allowOff", 0), Some(OFF_BLOCKED));
@@ -287,35 +287,18 @@ fn an_earlier_enable_report_cannot_unlock_off_after_disabling_it() {
 }
 
 #[test]
-fn off_permission_waits_for_the_latest_change_in_a_burst() {
-    let confirmed = serde_json::json!({});
-    let pending = serde_json::json!({"allowOff": {"value": 0, "state": "sent"}});
-    for (first, second, reports, expected, final_report) in [
-        // The first Reading matches the latest choice. Access to Off stays gated.
-        (1, 0, [OFF_ALLOWED, OFF_BLOCKED], &confirmed, OFF_ALLOWED),
-        (1, 0, [OFF_ALLOWED, OFF_BLOCKED], &confirmed, OFF_BLOCKED),
-        (0, 1, [OFF_BLOCKED, OFF_ALLOWED], &confirmed, OFF_BLOCKED),
-        // The first disable could have been rejected. Both earlier writes can read On.
-        (0, 1, [OFF_ALLOWED, OFF_ALLOWED], &pending, OFF_BLOCKED),
-    ] {
+fn off_follows_the_latest_choice_in_a_burst() {
+    for (latest, first_reading) in [(1, OFF_BLOCKED), (0, OFF_ALLOWED)] {
         let mut session = Session::new("ready", false);
         session.report(&info("A3063")).unwrap();
-        for value in [first, second, first] {
+        for value in [latest, 1 - latest, latest] {
             session.sent("allowOff", value);
         }
-        for report in reports {
-            session.report(&report).unwrap();
-            assert_eq!(
-                &serde_json::to_value(&session).unwrap()["device"]["pendingEdits"],
-                expected
-            );
-            assert_off_available(&session.device, false);
-        }
-        session.report(&final_report).unwrap();
-        assert_eq!(
-            serde_json::to_value(&session).unwrap()["device"]["pendingEdits"],
-            serde_json::json!({})
-        );
-        assert_off_available(&session.device, final_report == OFF_ALLOWED);
+        // An earlier write can explain this Reading, so the latest choice stands.
+        session.report(&first_reading).unwrap();
+        assert_off_available(&session.device, latest == 1);
+        // Repeating it means the AirPods use that value.
+        session.report(&first_reading).unwrap();
+        assert_off_available(&session.device, latest == 0);
     }
 }

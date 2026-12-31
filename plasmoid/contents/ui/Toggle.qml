@@ -9,9 +9,6 @@ QQC.AbstractButton {
     required property Bridge api
     required property string symbol
     required property bool enabledValue
-    property bool known: true
-    property bool fallback: api.isDefault(objectName)
-    readonly property bool asksChoice: !known || fallback
     property string explanation: ""
     signal change(bool value)
     Layout.fillWidth: true
@@ -25,26 +22,10 @@ QQC.AbstractButton {
     checked: enabledValue
     Accessible.checked: checked
     Accessible.onToggleAction: if (root.visible && root.enabled) root.clicked()
-    Accessible.description: known ? explanation : root.api.translate("Status unavailable")
-    Connections {
-        target: root.api
-        function onPickerSessionChanged() { options.close() }
-    }
-    onVisibleChanged: if (!visible) options.close()
-    // A press started on the old value or menu action would send the wrong choice.
-    PairPressGuard { api: root.api; button: root; target: root.asksChoice ? "menu" : String(root.enabledValue) }
-    onClicked: {
-        if (!asksChoice) return change(!enabledValue)
-        options.showMenu()
-    }
-    SettingsMenu {
-        id: options
-        trigger: root
-        objectName: "toggleOptions"
-        y: root.height
-        SettingsMenuItem { text: root.api.translate("Enable"); onTriggered: root.change(true) }
-        SettingsMenuItem { text: root.api.translate("Disable"); onTriggered: root.change(false) }
-    }
+    Accessible.description: explanation
+    // A press started on the old value would send the wrong choice.
+    PairPressGuard { api: root.api; button: root; target: String(root.enabledValue) }
+    onClicked: change(!enabledValue)
     background: Rectangle {
         color: Qt.alpha(K.Theme.highlightColor, root.down ? 0.28 : root.hovered ? 0.13 : 0)
         radius: 6
@@ -73,9 +54,7 @@ QQC.AbstractButton {
                 opacity: 0.8
             }
         }
-        QQC.Label { visible: !root.known; text: "—"; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 36 }
         Rectangle {
-            visible: root.known
             K.Theme.inherit: false
             K.Theme.colorSet: K.Theme.Button
             opacity: root.enabled ? 1 : 0.55

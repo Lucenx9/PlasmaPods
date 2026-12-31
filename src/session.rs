@@ -212,6 +212,11 @@ impl App<'_> {
             self.restore = Restore::default();
         }
         self.history.disconnect();
+        if let Some(id) = &self.state.current
+            && let Some(restore) = self.restore.pairs.get_mut(id)
+        {
+            restore.note_permissions(&self.state.session.device);
+        }
         if self.state.demo {
             self.pair_restore().trigger = Default::default();
         }

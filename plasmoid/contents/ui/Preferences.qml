@@ -172,12 +172,6 @@ ColumnLayout {
             onClicked: view.api.send("disconnect",1)
         }
     }
-    QQC.Label {
-        visible: settings.api.modePending && (settings.page === "Audio" || settings.page === "Profiles")
-        Layout.fillWidth: true
-        text: settings.api.translate("Waiting for AirPods…")
-        wrapMode: Text.Wrap
-    }
     // Keep visited pages alive for pending replies. A Loader adds a focus scope
     // that breaks focus restoration after closing the Forget pair dialog.
     component DeferredPage: Repeater {

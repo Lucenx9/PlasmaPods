@@ -16,40 +16,16 @@ ColumnLayout {
         title: root.api.translate("Adaptive noise reduction")
     }
 
-    function unconfirmedPermission(key) {
-        const pending = api.state.device?.pendingEdits?.[key]?.value ?? api.sent?.[key]
-        return api.ready && api.supports(key) && (pending ?? api.settings[key]) === 1
-            && (pending !== undefined || api.state.device?.settings?.[key] === undefined)
-    }
-
-    RowLayout {
-        id: heading
+    QQC.Label {
         Layout.fillWidth: true
-        spacing: 8
-        QQC.Label {
-            id: titleLabel
-            Layout.fillWidth: true
-            // At large font sizes give the waiting message the whole line.
-            visible: !waiting.visible ||
-                Math.ceil(implicitWidth) + heading.spacing + Math.ceil(waiting.implicitWidth) <= heading.width
-            wrapMode: Text.Wrap
-            font.bold: true
-            text: {
-                const title = root.api.translate("Noise Control")
-                const saved = root.api.state.savedControls?.mode
-                if (!saved || root.api.listeningMode !== undefined) return title
-                const names = ["", "Off", "Noise Cancellation", "Transparency", "Adaptive"]
-                return title + " · " + root.api.translate(names[saved]) + " · " + root.api.translate("saved")
-            }
-        }
-        QQC.Label {
-            id: waiting
-            objectName: "modeStatus"
-            visible: root.api.modePending && !feedback.waitBelow
-            Layout.fillWidth: !titleLabel.visible
-            wrapMode: Text.Wrap
-            text: root.api.translate("Waiting for AirPods…")
-            Accessible.name: titleLabel.visible ? text : titleLabel.text + " · " + text
+        wrapMode: Text.Wrap
+        font.bold: true
+        text: {
+            const title = root.api.translate("Noise Control")
+            const saved = root.api.state.savedControls?.mode
+            if (!saved || root.api.listeningMode !== undefined) return title
+            const names = ["", "Off", "Noise Cancellation", "Transparency", "Adaptive"]
+            return title + " · " + root.api.translate(names[saved]) + " · " + root.api.translate("saved")
         }
     }
     Rectangle {
@@ -195,40 +171,14 @@ ColumnLayout {
         QQC.Label { text: root.api.translate("Less noise"); font.pixelSize: 12 }
     }
     QQC.Label {
-        id: feedback
         objectName: "listeningFeedback"
         visible: text.length > 0
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        readonly property bool oneUnconfirmed: root.api.state.device?.worn === 1 && root.unconfirmedPermission("one")
-        readonly property bool needsRefresh: oneUnconfirmed && root.api.state.device?.pendingEdits?.one?.state === "unconfirmed"
-        // A different pending control may already show the same wait below the buttons.
-        readonly property bool alreadyWaiting: needsRefresh && root.api.state.canRefreshOne === false &&
-            Object.entries(root.api.state.device?.pendingEdits ?? {}).some(([key, edit]) => key !== "mode" && edit.state === "sent")
-        // Keep the hint's space until all overlapping writes settle, even if the wait moves below.
-        readonly property bool waitingForEdit: needsRefresh && root.api.state.canRefreshOne === false &&
-            (root.api.modePending || alreadyWaiting)
-        readonly property bool showingRefreshHint: needsRefresh && !waitingForEdit
-        // A session that starts mid-write only has the short waiting message to preserve.
-        property real hintHeight: 0
-        readonly property bool waitBelow: alreadyWaiting || (waitingForEdit && hintHeight === 0)
-        Layout.minimumHeight: hintHeight
-        function releaseHeight() { hintHeight = 0 }
-        onShowingRefreshHintChanged: if (!showingRefreshHint && waitingForEdit) hintHeight = height
-        onWaitingForEditChanged: if (!waitingForEdit) releaseHeight()
-        Connections {
-            target: root.api
-            // The new snapshot can also hide the hint. Clear its old height after both bindings run.
-            function onPickerSessionChanged() { Qt.callLater(feedback.releaseHeight) }
-        }
-        text: needsRefresh && root.api.state.canRefreshOne ?
-                  root.api.translate("Choose Refresh controls in Audio and playback to check noise cancellation with one AirPod.") :
-              waitBelow ? waiting.text :
-              showingRefreshHint ? root.api.oneRefreshUnavailable :
-              oneUnconfirmed ? root.api.translate("AirPods haven’t confirmed noise cancellation with one AirPod.") :
-              root.unconfirmedPermission("allowOff") ?
-                  root.api.translate("AirPods haven’t confirmed that Off mode is available.") :
-              root.api.ready && root.api.supports("one") && !(root.api.state.modes ?? []).includes(2) ?
+        // Beta 9 and older services wait for a Reading before they unlock ANC.
+        readonly property bool oneAllowed: (root.api.state.device?.pendingEdits?.one?.value ??
+            root.api.sent?.one ?? root.api.settings.one) === 1
+        text: root.api.ready && root.api.supports("one") && !oneAllowed && !(root.api.state.modes ?? []).includes(2) ?
                   root.api.translate("Wear both AirPods or turn on Noise Cancellation with One AirPod in Audio and playback.") :
               root.api.settings.mode === 4 && adaptive.statusText ? adaptive.label : ""
     }

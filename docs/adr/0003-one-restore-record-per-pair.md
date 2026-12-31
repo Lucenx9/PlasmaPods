@@ -13,6 +13,7 @@ That progress used to be split between maps kept for the Bluetooth connection an
 - **`save_pending_mode`** is a mode the user chose that is saved only when a Reading confirms it. It says nothing about what to restore, but it lasts as long. A Reading from a new AACP session on the same Bluetooth connection can still confirm the choice.
 - **`keys_failed`** says that the last request for proximity keys did not go out. It restores nothing either, but the next AACP session asks again, so its warning lasts across the retry.
 - **`audio_done`** records that the service asked BlueZ to connect missing profiles or the user asked to disconnect. Even a failed request prevents another attempt on this Bluetooth connection. The check for a missing audio card belongs to the live Session.
+- **`permissions`** holds the latest known values of Allow Off and Noise Cancellation with One AirPod from earlier AACP sessions on this connection. Some AirPods never report them, so the next session keeps each value without a write until a Reading arrives.
 - **`trigger`** follows the playing application: its rule and the manual choice that overrides it. **`alerts`** holds the low battery notices already shown. Neither is a restore, but both end with the connection at the latest. They used to belong to the active pair and were copied in and out of the record at every switch.
 
 `Startup` keeps only what ends with the AACP session: its timers, the subscription and the HD microphone restore.

@@ -27,17 +27,12 @@ ColumnLayout {
         api: view.api
         setting: "one"
         title: api.translate("Noise Cancellation with One AirPod")
-        explanation: !unconfirmed ? api.translate("To use it, select ANC under Noise Control.") :
-            api.state.canRefreshOne ? api.translate("Refresh the controls to check this setting.") :
-            api.oneRefreshUnavailable
         symbol: Qt.resolvedUrl("../images/headphones.svg")
     }
-    RefreshButton { api: view.api }
     HardwareToggle {
         api: view.api
         setting: "allowOff"
         title: api.translate("Allow Off Mode")
-        explanation: api.offModeWarning
         symbol: Qt.resolvedUrl("../images/off.svg")
     }
     HardwareToggle {
