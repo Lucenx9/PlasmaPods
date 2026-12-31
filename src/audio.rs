@@ -403,6 +403,14 @@ impl Sink {
         }
         Some(inputs)
     }
+
+    // Both samples used to identify a profile must ignore the same muted inputs.
+    // Keep streams on other outputs for the player's routing check.
+    fn profile_streams(&self, mut streams: Vec<Value>) -> Vec<Value> {
+        streams.retain(|stream| stream["sink"] != self.index || stream["mute"] != true);
+        streams
+    }
+
     pub fn routes_player(&self, streams: &[Value], player: &Player, unique: bool) -> bool {
         let mut active = false;
         for stream in streams {
@@ -469,15 +477,12 @@ fn has_process_identity(props: &Value) -> bool {
 /// Distinguish silence from inconclusive observations.
 pub async fn active_app(bus: &zbus::Connection, address: bluer::Address) -> Result<Option<String>> {
     let sink = Sink::find(address).await?;
-    let streams = streams().await?;
+    let streams = sink.profile_streams(streams().await?);
     let mut active = None;
     for stream in sink
         .active_inputs(&streams)
         .context("Unknown audio route")?
     {
-        if stream["mute"] == true {
-            continue;
-        }
         let props = &stream["properties"];
         if !has_process_identity(props) {
             // Labels alone need a single stream verified by its local MPRIS player.

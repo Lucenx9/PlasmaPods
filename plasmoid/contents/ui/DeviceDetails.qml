@@ -120,6 +120,7 @@ ColumnLayout {
     CommandButton {
         objectName: "serialToggle"
         api: details.api
+        target: details.serials.length ? "hide" : "show"
         text: details.api.translate(details.serials.length ? "Hide serial numbers" : "Show serial numbers")
         onClicked: {
             const id = ++details.requestId

@@ -198,6 +198,27 @@ mod tests {
     }
 
     #[test]
+    fn conflicting_saved_rules_wait_for_a_single_assignment() -> Result<()> {
+        let mut prefs = Preferences::parse(
+            br#"{"pause":true,"popup":false,"profiles":{"buds":[
+                {"settings":{"mode":2},"app":"music"},
+                {"settings":{"mode":3},"app":"music"},
+                {"settings":{"mode":4,"level":0},"app":"work"},{}
+            ]}}"#,
+        )?;
+        let profiles = prefs.profiles.get_mut("buds").unwrap();
+        assert!(profiles.for_app("music").is_none());
+        assert_eq!(profiles.get(1)?.mode, 2);
+        assert_eq!(profiles.for_app("work").unwrap().level, Some(0));
+        profiles.bind("3:")?;
+        assert!(!profiles.automated());
+        profiles.bind("1:")?;
+        assert!(profiles.automated());
+        assert_eq!(profiles.for_app("music").unwrap().mode, 3);
+        Ok(())
+    }
+
+    #[test]
     fn invalid_saved_app_ids_do_not_block_removing_a_valid_rule() -> Result<()> {
         let mut prefs = Preferences::parse(
             br#"{"pause":true,"popup":false,"profiles":{"buds":[
