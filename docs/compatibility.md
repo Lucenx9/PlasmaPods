@@ -158,7 +158,7 @@ The [LibrePods feature list](https://github.com/librepods-org/librepods#feature-
 Assign keys in **System Settings → Keyboard → Shortcuts → PlasmaPods**. No key is assigned by default.
 
 - **Next Listening Mode** follows the modes chosen for press and hold, in the order of the panel buttons, and skips those unavailable at the moment. Until the AirPods report that choice or you make one in PlasmaPods, it uses the [default cycle](#hardware-controls), Noise Cancellation and Transparency. While the AirPods have yet to confirm a mode, another press does nothing until the change is confirmed or times out.
-- **Toggle Conversation Awareness** switches from the state shown in the panel. PlasmaPods remembers this choice and the next mode for the pair, a mode only once the AirPods confirm it. Settings covered by **Restore these settings on reconnect** stay as pinned. The shortcuts for a single mode apply until the next connection.
+- **Toggle Conversation Awareness** switches from the state shown in the panel. PlasmaPods remembers this choice and the next mode for the pair, a mode only once the AirPods confirm it. With **Pin listening settings** on, the pair reconnects with the values confirmed when you turned it on. The shortcuts for a single mode apply until the next connection.
 - **Connect AirPods** and **Disconnect AirPods** do nothing if that is already the case. With several pairs in Plasma and none connected, choose one in the panel first.
 
 With **Show listening mode changes on screen** on, Plasma also shows Conversation Awareness once the AirPods confirm it. [Some AirPods never do](#hardware-controls).

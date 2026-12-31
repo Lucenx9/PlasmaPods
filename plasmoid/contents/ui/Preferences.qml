@@ -211,8 +211,9 @@ ColumnLayout {
     QQC.Label {
         visible: settings.setup
         Layout.fillWidth: true
-        text: settings.api.translate("These options apply to this pair. You can change them later in AirPods Settings.")
+        text: settings.api.translate("You can change this pair’s options later in AirPods Settings.")
         wrapMode: Text.Wrap
+        opacity: 0.8
     }
     DeferredPage {
         id: desktop

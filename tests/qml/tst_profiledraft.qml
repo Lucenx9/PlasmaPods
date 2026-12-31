@@ -24,8 +24,10 @@ TestCase {
         const submit = findChild(panel, "saveRule")
         try {
             tryCompare(save, "visible", true)
+            verify(!rule.visible && !submit.visible)
             mouseClick(save)
             tryCompare(rule, "enabled", true)
+            verify(rule.visible && submit.visible)
             rule.text = "org.example.Unsaved"
             verify(submit.enabled)
             bridge.send("mute", 1)
@@ -33,6 +35,7 @@ TestCase {
             compare(rule.text, "org.example.Unsaved")
             mouseClick(remove)
             tryCompare(rule, "enabled", false)
+            verify(!rule.visible && !submit.visible)
             mouseClick(save)
             tryCompare(rule, "enabled", true)
             compare(rule.text, "")
