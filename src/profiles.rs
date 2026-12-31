@@ -90,14 +90,17 @@ impl Profiles {
     }
 
     pub fn automated(&self) -> bool {
-        self.0.iter().any(|p| p.app.is_some())
+        self.0
+            .iter()
+            .filter_map(|p| p.app.as_deref())
+            .any(|app| self.for_app(app).is_some())
     }
 
     pub fn for_app(&self, app: &str) -> Option<Preset> {
-        self.0
-            .iter()
-            .find(|p| p.app.as_deref() == Some(app))?
-            .settings
+        // A damaged file can assign an app twice. Keep both links editable until one remains.
+        let mut matches = self.0.iter().filter(|p| p.app.as_deref() == Some(app));
+        let settings = matches.next()?.settings?;
+        matches.next().is_none().then_some(settings)
     }
 }
 

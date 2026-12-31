@@ -558,11 +558,19 @@ async fn check_profile_route(
         assert_eq!(fs::read_to_string("streams")?, format!("{changed}\n"));
         assert!(app.is_err(), "stale AirPods profile match: {app:?}");
     }
-    fs::write("streams", format!("{}\n", native_streams()))?;
+    let mut mix = serde_json::json!([
+        native_streams()[0],
+        {"index":8, "sink":42, "corked":false, "mute":true}
+    ]);
+    fs::write("streams", format!("{mix}\n"))?;
     assert_eq!(
         active_app(bus, pair).await?.as_deref(),
         Some("com.example.Music")
     );
+    // The second stream becomes audible while MPRIS confirms the first.
+    mix[1]["mute"] = false.into();
+    fs::write("moved", format!("{mix}\n"))?;
+    assert!(active_app(bus, pair).await.is_err());
     Ok(())
 }
 
