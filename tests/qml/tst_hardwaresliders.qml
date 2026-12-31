@@ -214,6 +214,23 @@ TestCase {
         compare(commands.length, 3)
     }
 
+    function test_first_reading_during_handle_click_data() { return rows() }
+    function test_first_reading_during_handle_click(data) {
+        start(data)
+        snapshot(11, undefined)
+        const initial = level ? 50 : 75
+        check(initial, "widget default")
+        const x = Math.round(slider.handle.x + slider.handle.width / 2)
+        const y = slider.height / 2
+        mousePress(slider, x, y)
+        snapshot(12, 15)
+        mouseMove(slider, x - 1, y)
+        compare(Math.round(slider.valueAt(slider.position)), initial)
+        mouseRelease(slider, x - 1, y)
+        compare(commands.length, 0)
+        check(15)
+    }
+
     function test_drag_data() { return rows() }
     function test_drag(data) {
         start(data)
