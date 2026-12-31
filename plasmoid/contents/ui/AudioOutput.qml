@@ -7,7 +7,7 @@ ColumnLayout {
     id: sound
     required property Bridge api
     readonly property var choice: api.outputChoice
-    spacing: 0
+    spacing: K.Units.smallSpacing
 
     GridLayout {
         id: route
