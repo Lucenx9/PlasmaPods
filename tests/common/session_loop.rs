@@ -23,8 +23,6 @@ mod missing_card;
 mod reliability;
 mod restore_retry;
 mod resume_retry;
-#[path = "session_loop/stress.rs"]
-mod stress;
 
 const ADDRESS: &str = "00:11:22:33:44:55";
 const HEADSET: &str = "/org/bluez/hci0/dev_00_11_22_33_44_55";

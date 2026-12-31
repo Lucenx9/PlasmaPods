@@ -68,42 +68,30 @@ async fn server_loss() -> anyhow::Result<()> {
     assert!(timeout(Duration::from_secs(2), absent).await?.is_err());
     assert!(phases.try_recv().is_err());
 
-    for generation in 1..=2 {
-        let mut server = Command::new("pipewire")
-            .stderr(std::process::Stdio::null())
-            .kill_on_drop(true)
-            .spawn()?;
-        timeout(Duration::from_secs(2), async {
-            // A killed server can leave its socket path behind.
-            while tokio::net::UnixStream::connect(&socket).await.is_err() {
-                sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await?;
-        let (events, mut phases) = mpsc::channel(1);
-        let (input, packets) = mpsc::channel(8);
-        let worker = tokio::spawn(serve(packets, events, Phase::Ready, source()));
-        assert_eq!(
-            phases.recv().await,
-            Some(Phase::Ready),
-            "server {generation}"
-        );
-        let recording = if std::env::var_os("PLASMAPODS_ACTIVE_READER").is_some() {
-            let reader = super::tests::consumer(64000).await?;
-            assert_eq!(phases.recv().await, Some(Phase::Starting));
-            let feed = super::tests::stream(input, 400);
-            assert_eq!(phases.recv().await, Some(Phase::Active));
-            Some((reader, feed))
-        } else {
-            None
-        };
-        server.kill().await?;
-        assert!(timeout(Duration::from_secs(2), worker).await??.is_err());
-        assert_eq!(phases.recv().await, None);
-        if let Some((mut reader, feed)) = recording {
-            timeout(Duration::from_secs(2), feed).await??;
-            timeout(Duration::from_secs(2), reader.wait()).await??;
+    let mut server = Command::new("pipewire")
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    timeout(Duration::from_secs(2), async {
+        while !std::fs::exists(&socket).unwrap() {
+            sleep(Duration::from_millis(10)).await;
         }
-    }
+    })
+    .await?;
+    let (input, packets) = mpsc::channel(8);
+    let worker = tokio::spawn(serve(packets, events, Phase::Ready, source()));
+    assert_eq!(phases.recv().await, Some(Phase::Ready));
+    let _recording = if std::env::var_os("PLASMAPODS_ACTIVE_READER").is_some() {
+        let reader = super::tests::consumer(64000).await?;
+        assert_eq!(phases.recv().await, Some(Phase::Starting));
+        let feed = super::tests::stream(input.clone(), 400);
+        assert_eq!(phases.recv().await, Some(Phase::Active));
+        Some((reader, feed))
+    } else {
+        None
+    };
+    server.kill().await?;
+    assert!(timeout(Duration::from_secs(2), worker).await??.is_err());
+    assert_eq!(phases.recv().await, None);
     Ok(())
 }

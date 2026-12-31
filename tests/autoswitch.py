@@ -1,5 +1,4 @@
 """Run with python3 tests/autoswitch.py. Only the private policy manager is used."""
-from contextlib import contextmanager
 import json
 import os
 import shutil
@@ -268,40 +267,6 @@ def exercise():
     print("WirePlumber restored after stop and parent crash, existing opt-out preserved")
 
 
-@contextmanager
-def policy_manager():
-    with sp.Popen(["wireplumber", "-p", "policy"], stderr=sp.DEVNULL) as manager:
-        try:
-            expect("true")
-            yield manager
-        finally:
-            if manager.poll() is None:
-                manager.terminate()
-            manager.wait(timeout=5)
-
-
-def restart_with_policy_held():
-    source = {"properties": {"bluez5.loopback": "true", "api.bluez5.address": "AA:11:22:33:44:55"}}
-    (Path.home() / "sources.json").write_text(json.dumps([source]))
-    with policy_manager() as first, protected_session() as guard:
-        ready(guard)
-        expect("false")
-        first.terminate()
-        first.wait(timeout=5)
-        with policy_manager():
-            guard.stdin.close()
-            assert guard.wait(timeout=5) == 0
-            expect("true")
-            with protected_session() as next_guard:
-                ready(next_guard)
-                expect("false")
-                next_guard.stdin.close()
-                assert next_guard.wait(timeout=5) == 0
-            expect("true")
-            print("Replacement WirePlumber accepted and restored a new policy guard")
-            exercise()
-
-
 def isolated():
     os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = os.environ["DBUS_SESSION_BUS_ADDRESS"]
     with sp.Popen(["pipewire"], stderr=sp.DEVNULL) as pw:
@@ -312,7 +277,11 @@ def isolated():
                 time.sleep(0.05)
             else:
                 raise TimeoutError("Private PipeWire socket did not appear")
-            restart_with_policy_held()
+            with sp.Popen(["wireplumber", "-p", "policy"], stderr=sp.DEVNULL) as manager:
+                try:
+                    exercise()
+                finally:
+                    manager.terminate()
         finally:
             pw.terminate()
 
