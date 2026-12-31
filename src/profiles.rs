@@ -4,11 +4,33 @@ use plasmapods::Session;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(from = "SavedProfile")]
 pub struct Profile {
-    #[serde(default, deserialize_with = "Preset::saved")]
     pub settings: Option<Preset>,
-    #[serde(default, deserialize_with = "saved_app")]
     pub app: Option<String>,
+}
+
+// Only named fields can authorize a rule. A positional array must not
+// become a profile, and a damaged slot must not hide the other three.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedProfile {
+    Named {
+        #[serde(default, deserialize_with = "Preset::saved")]
+        settings: Option<Preset>,
+        #[serde(default, deserialize_with = "saved_app")]
+        app: Option<String>,
+    },
+    Invalid(serde::de::IgnoredAny),
+}
+
+impl From<SavedProfile> for Profile {
+    fn from(slot: SavedProfile) -> Self {
+        match slot {
+            SavedProfile::Named { settings, app } if settings.is_some() => Self { settings, app },
+            _ => Self::default(),
+        }
+    }
 }
 
 fn saved_app<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
@@ -29,14 +51,6 @@ fn slot(id: u8) -> Result<usize> {
 }
 
 impl Profiles {
-    pub fn clear_orphaned_rules(&mut self) {
-        for profile in &mut self.0 {
-            if profile.settings.is_none() {
-                profile.app = None;
-            }
-        }
-    }
-
     pub fn get(&self, id: u8) -> Result<Preset> {
         self.0[slot(id)?]
             .settings

@@ -149,15 +149,21 @@ mod tests {
     }
 
     #[test]
-    fn malformed_profile_settings_release_only_their_app() -> Result<()> {
+    fn malformed_profiles_release_only_their_own_apps() -> Result<()> {
         let mut prefs = Preferences::parse(
             br#"{"pause":true,"popup":false,"profiles":{"buds":[
                 {"settings":false,"app":"music"},
-                {"settings":{"mode":4,"level":0},"app":"work"},{},{}
+                {"settings":{"mode":4,"level":0},"app":"work"},
+                [{"mode":2},"player"],null
             ]}}"#,
         )?;
         let profiles = prefs.profiles.get_mut("buds").unwrap();
-        assert!(profiles.get(1).is_err());
+        for slot in [1, 3, 4] {
+            assert!(
+                profiles.get(slot).is_err(),
+                "unexpected profile in slot {slot}"
+            );
+        }
         profiles.save(1, &listening_session())?;
         let saved = Preferences::parse(&serde_json::to_vec(&prefs)?)?;
         let profiles = &saved.profiles["buds"];
