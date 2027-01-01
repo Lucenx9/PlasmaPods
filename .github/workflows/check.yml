@@ -338,17 +338,31 @@ jobs:
       - *checkout
       - name: Fetch Rust dependencies while installing D-Bus headers
         if: matrix.group == 'rust'
+        id: rust
         run: |
+          source /etc/os-release
+          echo "ubuntu=$VERSION_ID" >> "$GITHUB_OUTPUT"
           cargo fetch --locked &
           fetch=$!
           sudo apt-get update
           sudo apt-get install -y libdbus-1-dev
           wait "$fetch"
-      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+      - id: init
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: ${{ matrix.languages }}
           build-mode: ${{ matrix.build-mode }}
+      # Keep Cargo outputs outside the source tree and the CodeQL database.
+      - name: Restore Rust extractor dependencies
+        if: matrix.group == 'rust' && github.ref_type != 'tag'
+        id: extractor
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &extractor-target ${{ runner.temp }}/codeql-cargo
+          key: codeql-cargo-v1-${{ runner.arch }}-${{ steps.rust.outputs.ubuntu }}-${{ steps.init.outputs.codeql-version }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config*') }}
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        env:
+          CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR: *extractor-target
         with:
           upload: never
           # The read-only token cannot upload databases on main. security-report publishes SARIF.
@@ -368,6 +382,17 @@ jobs:
           path: results/*.sarif
           if-no-files-found: error
           retention-days: 7
+      - name: Remove workspace outputs from the extractor cache
+        if: &save-extractor >-
+          github.job == 'codeql-main' && steps.extractor.outputs.cache-primary-key &&
+          steps.extractor.outputs.cache-hit != 'true'
+        run: cargo clean --locked --workspace --target-dir "$RUNNER_TEMP/codeql-cargo"
+      - name: Save Rust extractor dependencies
+        if: *save-extractor
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *extractor-target
+          key: ${{ steps.extractor.outputs.cache-primary-key }}
 
   # Only trusted main may read alert metadata for CodeQL status and feature requests.
   codeql-main:
