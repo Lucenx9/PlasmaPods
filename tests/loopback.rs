@@ -38,10 +38,19 @@ async fn loopback_output() -> Result<()> {
     }
     assert!(Sink::find("00:11:22:33:44:bb".parse()?).await.is_err());
 
-    // Without a profile this could be either one, so the reading fails and is retried.
+    // A missing or ambiguous profile must be retried before lowering the volume.
     let unknown =
         json!({"name":"bluez_card.00_11_22_33_44_AA","properties":{},"active_profile":null});
+    let renamed = |profile: &str| {
+        json!({"name":"custom", "properties":{"api.bluez5.address":"00:11:22:33:44:AA"},
+            "active_profile":profile})
+    };
+    let headset = renamed("headset-head-unit");
+    let stereo = card("00_11_22_33_44_AA", "a2dp-sink");
     for cards in [
+        json!([stereo, headset]).to_string(),
+        json!([headset, stereo]).to_string(),
+        json!([stereo, unknown]).to_string(),
         json!([other]).to_string(),
         json!([unknown]).to_string(),
         "[".into(),
@@ -50,6 +59,10 @@ async fn loopback_output() -> Result<()> {
         let error = Sink::find(address).await.unwrap_err();
         assert_eq!(error.to_string(), "Audio output unavailable", "{cards}");
     }
+
+    let cards = json!([stereo, renamed("a2dp-sink-sbc_xq")]);
+    fs::write("cards", format!("{cards}\n"))?;
+    assert!(Sink::find(address).await?.stereo_a2dp);
 
     // A call ends between the two reads. Its volume must not pass for the stereo one.
     fs::write("volume", "19661\n")?;
