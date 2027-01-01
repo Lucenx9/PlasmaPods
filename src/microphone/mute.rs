@@ -14,6 +14,8 @@ const SAME_PRESS: Duration = Duration::from_millis(350);
 // WirePlumber restores the saved mute of a new input. An unmute here would be undone
 // before that, and a saved unmute can be older than the mute held here.
 const RESTORE: Duration = Duration::from_secs(2);
+// Longer than the three seconds that opening the input can take.
+const OPENING: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 struct State {
@@ -138,16 +140,15 @@ impl Mute {
     }
 
     /// Call before the input exists, because its first changes do not wait for `follow`.
-    pub fn hold(&self) -> Instant {
-        let restored = Instant::now() + RESTORE;
-        self.update(|state| state.held = Some(restored));
-        restored
+    pub fn hold(&self) {
+        self.update(|state| state.held = Some(Instant::now() + OPENING));
     }
 
     /// Keeps the input's own mute like this one. Also ends a mute soon after its call,
     /// so that a mixer neither shows nor saves it for the next one.
     pub async fn follow(&self, apply: impl Fn(bool)) -> Infallible {
-        let restored = self.hold();
+        let restored = Instant::now() + RESTORE;
+        self.update(|state| state.held = Some(restored));
         let mut state = self.0.subscribe();
         loop {
             // `apply` can report back through `mixer`, so release the state first.
@@ -331,11 +332,12 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_old_unmute_can_arrive_before_the_mute_is_followed() {
+    #[tokio::test(start_paused = true)]
+    async fn an_old_unmute_can_arrive_while_the_input_opens() {
         let mute = Mute::default();
         mute.hold();
         mute.mixer(true);
+        tokio::time::advance(Duration::from_secs(3)).await;
         mute.mixer(false);
         assert!(mute.get());
     }
