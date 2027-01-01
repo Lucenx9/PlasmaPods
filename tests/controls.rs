@@ -103,6 +103,8 @@ fn multi_byte_controls_wait_for_a_valid_report_before_replacing_a_sent_value() {
             (0x24, 0, 0),
             (0x24, 2, 3),
             (0x24, 0, 4),
+            (0x24, 0x20, 4),
+            (0x24, 0x21, 3),
             (0x1f, 101, 0x50),
             (0x1f, 1, 0xff),
         ] {
@@ -116,6 +118,11 @@ fn multi_byte_controls_wait_for_a_valid_report_before_replacing_a_sent_value() {
         assert_eq!(d.settings["calls"], 1);
         assert_eq!(d.settings["chime"], 75);
         assert!(!d.pending_edits.has_controls());
+        // AirPods Pro 1 can send 0x20 as the first byte.
+        for (action, value) in [(3, 0), (2, 1)] {
+            assert!(d.receive(&[4, 0, 4, 0, 9, 0, 0x24, 0x20, action, 0, 0]));
+            assert_eq!(d.settings["calls"], value);
+        }
     }
     assert!(device("A2032").command("calls", 1).is_none());
     assert!(Device::default().command("chime", 0).is_none());

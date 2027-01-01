@@ -134,6 +134,8 @@ Apple documents [Noise Cancellation and Transparency](https://support.apple.com/
 
 By default, [one press mutes and two end the call](https://support.apple.com/guide/airpods/dev57e5b7e58/web). Switching one action also switches the other.
 
+AirPods report this choice with a first byte of 0 or 0x20. [CAPod at 60e5603](https://github.com/d4rken-org/capod/blob/60e560366443eb527559e85c80b90653d71e7bcc/app/src/main/java/eu/darken/capod/pods/core/apple/aap/protocol/DefaultAapDeviceProfile.kt#L533-L535) saw both on the same AirPods Pro 1 in different sessions. PlasmaPods reads both and writes 0. This has synthetic coverage only.
+
 ![AirPods Pro 3 demo in Italian with a single press set to end a call and a double press to mute](images/hardware-it.png)
 
 The other **widget defaults** follow the [demo](../src/session.rs) and [LibrePods accessibility controls](https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/android/app/src/main/java/me/kavishdevar/librepods/presentation/screens/AccessibilitySettingsScreen.kt#L130-L170). Press speed, hold duration and swipe interval start at Standard, tone volume at 75%, volume swipe on and crown reversal off. These hints never trigger a write.
