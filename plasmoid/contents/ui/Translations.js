@@ -99,6 +99,7 @@ const italian = {
     "Pause playback": "Pausa",
     "Share of original volume": "Percentuale del volume iniziale",
     "Resume if speech ends within 30 s": "Riprendi se la conversazione termina entro 30 s",
+    "Resume when the conversation ends": "Riprendi a fine conversazione",
 
     "Show battery popup when the case opens": "Mostra la carica all’apertura della custodia",
     "Last BLE reading": "Ultima lettura BLE",

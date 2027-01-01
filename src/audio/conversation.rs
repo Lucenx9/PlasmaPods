@@ -264,8 +264,8 @@ impl Conversation {
 }
 
 // AirPods send nothing while speech goes on, so silence does not mean that it ended.
-// Restore the volume this long after the last report only in case the end was lost.
-const LOST_END: Duration = Duration::from_secs(5 * 60);
+// Give up on the conversation this long after the last report in case the end was lost.
+pub const LOST_END: Duration = Duration::from_secs(5 * 60);
 // How long to wait for a missing output or a failing mixer.
 const GIVE_UP: Duration = Duration::from_secs(20);
 // How often to look for the stereo output while the headset profile is active.
