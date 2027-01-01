@@ -1,6 +1,6 @@
 # High-quality microphone over PipeWire
 
-For a new [compatible pair](#compatibility-and-transport), PlasmaPods makes the HD microphone available automatically when stereo is ready and asks the system to use it as the default input. **Apps that use the system default may start recording from your AirPods.** The AirPods begin transmitting when an app opens the input. After the last app closes it, [standby](#between-recordings) keeps the microphone transmitting for 60 seconds and while playback continues.
+For a new [compatible pair](#compatibility-and-transport), PlasmaPods makes the HD microphone available automatically when stereo is ready and asks the system to use it as the default input. **Apps that use the system default may start recording from your AirPods.** The AirPods begin transmitting when an app opens the input. After the last app closes it, [standby](#between-recordings) keeps the microphone transmitting for 60 seconds and, except on AirPods 5, while playback continues.
 
 ![HD input ready with the standby switch on and Turn off HD available in the demo](images/hd-auto-en.png)
 
