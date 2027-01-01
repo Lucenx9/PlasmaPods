@@ -61,13 +61,15 @@ impl App<'_> {
         }
     }
 
-    pub(super) async fn restore_hd(&mut self, link: &Link, pending: &mut bool) -> Result<()> {
+    /// Turns on HD when it is due, and keeps the stem press in step with recording.
+    pub(super) async fn sync_hd(&mut self, link: &Link, pending: &mut bool) -> Result<()> {
         if let Some(mode) = self.state.due_hd(pending) {
             self.state
                 .microphone
                 .set(HdRequest::Session(mode), Some((link, &self.state.name)))
                 .await?;
         }
+        self.state.sync_mute_press(link).await;
         Ok(())
     }
 

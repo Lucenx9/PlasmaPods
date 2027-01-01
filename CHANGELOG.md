@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The HD microphone has one mute in Plasma and PlasmaPods. Muting it in Plasma’s volume applet or with the microphone mute key now shows in the widget, and PlasmaPods no longer says it is on while Plasma still mutes it ([#644](https://github.com/Lucenx9/PlasmaPods/pull/644)).
 - The HD microphone appears in Plasma’s volume applet, so you can adjust its input level there without turning on **Show virtual devices** ([#640](https://github.com/Lucenx9/PlasmaPods/pull/640)).
 - **Single press on a call** shows what your AirPods use when they report it in a second format, seen on AirPods Pro 1 ([#636](https://github.com/Lucenx9/PlasmaPods/pull/636)).
 - The volume stays low for the whole conversation. It used to come back after one minute of talking without a pause ([#639](https://github.com/Lucenx9/PlasmaPods/pull/639)).

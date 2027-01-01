@@ -19,6 +19,7 @@ use zbus::{fdo::ObjectManager, object_server::SignalEmitter};
 
 mod automatic_hd;
 mod missing_card;
+mod mixer_mute;
 #[path = "session_loop/reliability.rs"]
 mod reliability;
 mod restore_retry;

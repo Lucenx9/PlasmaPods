@@ -283,6 +283,7 @@ impl App<'_> {
         let applications = crate::profiles::applications(self.bus, link.device.address());
         futures_util::pin_mut!(applications, updates);
         let sync_deadline = Instant::now() + Duration::from_secs(12);
+        let mut mute_changed = self.state.microphone.mute.watch();
         let mut startup = Startup {
             restore_hd: true,
             ..Startup::default()
@@ -306,6 +307,7 @@ impl App<'_> {
                     if self.request(req, Some(link), &mut startup).await? {return Ok(());}
                 }
                 change = self.state.microphone.changed() => self.state.advance_hd(change, link, &sink).await,
+                () = mute_changed() => {}
                 _ = &mut disconnected => return Ok(()),
                 Some(update) = updates.next() => if !self.refresh_pairs(update) {
                     return Ok(());
@@ -326,8 +328,7 @@ impl App<'_> {
             self.state
                 .refresh_hd_output(link, &sink, &mut stereo_losses, &mut startup.restore_hd)
                 .await?;
-            self.restore_hd(link, &mut startup.restore_hd).await?;
-            self.state.sync_mute_press(link).await;
+            self.sync_hd(link, &mut startup.restore_hd).await?;
             battery.update(self.state.export_battery, &self.state.session.device);
             self.publish()?;
         }

@@ -94,18 +94,92 @@ async fn a_mute_sends_silence_until_it_ends() -> Result<()> {
     for muted in [true, false, true] {
         mute.set(muted);
         send_tone(&input, 0, mute.changes()).await?;
-        // Let the buffer drain before judging this part of the recording.
-        sleep(Duration::from_millis(400)).await;
-        let loudest = drain()
-            .chunks_exact(2)
-            .map(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs())
-            .max()
-            .expect("the app got no samples");
-        assert_eq!(loudest < 100, muted, "peak {loudest}");
+        assert_eq!(silent(&mut drain).await, muted);
     }
     expect_phase(&mut mic, &radio, Phase::Active).await?;
     reader.kill().await?;
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
     recording.await?;
     Ok(())
+}
+
+// Lets the buffer drain before judging this part of the recording.
+async fn silent(drain: &mut impl FnMut() -> Vec<u8>) -> bool {
+    sleep(Duration::from_millis(400)).await;
+    let samples = drain();
+    let peak = samples
+        .chunks_exact(2)
+        .map(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs());
+    peak.max().expect("the app got no samples") < 100
+}
+
+#[tokio::test]
+#[ignore = "requires scripts/mic-lab's isolated PipeWire"]
+async fn the_mixer_and_plasmapods_share_one_mute() -> Result<()> {
+    let _bus = lab().await?;
+    let radio = Radio::default();
+    let mut mic = armed(&radio).await?;
+    let input = mic.worker.as_ref().unwrap().input.clone();
+    let mut reader = consumer(48000).await?;
+    expect_phase(&mut mic, &radio, Phase::Starting).await?;
+    let mute = mic.mute.clone();
+    let (recording, mut drain) = record(&mut reader);
+    for (in_mixer, muted) in [(true, true), (false, false), (false, true), (true, false)] {
+        if in_mixer {
+            let props = format!("{{ mute = {muted} }}");
+            let set = ["set-param", "PlasmaPods_HD", "Props", &props];
+            ensure!(
+                Command::new("pw-cli")
+                    .args(set)
+                    .output()
+                    .await?
+                    .status
+                    .success()
+            );
+        } else {
+            mute.press();
+        }
+        mutes_agree(&mute, muted)
+            .await
+            .with_context(|| format!("in the mixer: {in_mixer}, muted: {muted}"))?;
+        drain();
+        send_tone(&input, 0, mute.changes()).await?;
+        assert_eq!(silent(&mut drain).await, muted);
+    }
+    expect_phase(&mut mic, &radio, Phase::Active).await?;
+    reader.kill().await?;
+    recording.await?;
+
+    // Stereo can drop and return during a muted call.
+    mute.set(true);
+    mic.stop(&radio).await;
+    mic.worker = Some(Worker::new("AirPods".into(), None, true, &mic));
+    expect_phase(&mut mic, &radio, Phase::Ready).await?;
+    mutes_agree(&mute, true).await
+}
+
+async fn mutes_agree(mute: &crate::microphone::Mute, muted: bool) -> Result<()> {
+    let agree = async {
+        while mute.get() != muted || mixer_mute().await? != muted {
+            sleep(Duration::from_millis(20)).await;
+        }
+        Ok(())
+    };
+    timeout(Duration::from_secs(2), agree).await?
+}
+
+// The input's own mute, as a mixer sees it. The client that owns it has the same properties.
+async fn mixer_mute() -> Result<bool> {
+    let objects = Command::new("pw-dump").output().await?;
+    let objects: Vec<serde_json::Value> = serde_json::from_slice(&objects.stdout)?;
+    let mut nodes = objects
+        .iter()
+        .filter(|object| object["type"] == "PipeWire:Interface:Node")
+        .map(|node| &node["info"]);
+    let source = nodes
+        .find(|node| node["props"]["node.name"] == "PlasmaPods_HD")
+        .context("No input")?;
+    source["params"]["Props"][0]["mute"]
+        .as_bool()
+        .context("No mute")
 }
