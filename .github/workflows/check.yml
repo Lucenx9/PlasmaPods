@@ -99,7 +99,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: &cargo-paths |
-            /usr/local/cargo/registry
+            ${{ github.job == 'package' && 'target/registry' || '/usr/local/cargo/registry' }}
             target/${{ github.job == 'package' && 'release' || 'debug' }}
           key: cargo-trixie-v1-${{ matrix.target.machine }}-${{ github.job == 'package' && 'release' || 'debug' }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config*') }}
       - name: Install private D-Bus dependencies and Rust components
@@ -108,12 +108,11 @@ jobs:
           rustup component add clippy rustfmt
       - name: Verify Rust, private D-Bus and agent scenarios
         run: ./scripts/check-service
-      - &clean-workspace
-        name: Remove PlasmaPods builds before caching dependencies
+      - name: Remove PlasmaPods builds before caching dependencies
         if: &save-miss >-
           github.ref_type == 'branch' && steps.cargo.outputs.cache-primary-key && steps.cargo.outputs.cache-hit != 'true' &&
           ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
-        run: cargo clean --locked --workspace --profile ${{ github.job == 'package' && 'release' || 'dev' }}
+        run: cargo clean --locked --workspace --profile dev
       - &save-cargo
         name: Save Rust dependencies
         if: *save-miss
@@ -158,35 +157,58 @@ jobs:
     name: package (${{ matrix.target.machine }})
     strategy: *native
     runs-on: ${{ matrix.target.runner }}
-    container: rust:1.94.0-trixie
     timeout-minutes: 35
     env: *native-env
     steps:
       - *checkout
-      - *build-tools
-      - *restore-cargo
-      - name: Build the release while installing packaging and desktop dependencies
+      - name: Check native runner and select weekly image
+        id: week
         run: |
-          cargo build --target-dir target --release --locked &
-          build=$!
-          status=0
-          apt-get install -y --no-install-recommends dbus-daemon systemd python3 git plasma-workspace kglobalacceld xvfb xauth \
-            makepkg pacman-package-manager libarchive-tools zstd \
-            dpkg-dev gpg gpg-agent gpgv rpm rpm2cpio cpio binutils bluez pulseaudio-utils libnotify-bin || status=$?
-          wait "$build" || status=$?
-          if [ "$status" -ne 0 ]; then exit "$status"; fi
-          # Initialize the empty local database before makepkg queries it as nobody.
-          pacman -Dk
+          test "$(uname -m)" = "$MACHINE"
+          echo "value=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: Restore packaging image
+        id: image
+        if: github.ref_type != 'tag'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &image-path ${{ runner.temp }}/package.tar
+          key: package-image-${{ matrix.target.machine }}-${{ steps.week.outputs.value }}-${{ hashFiles('.github/package.Dockerfile') }}
+      - name: Load or build the packaging image without project files
+        run: |
+          if [[ "${{ steps.image.outputs.cache-hit }}" == true ]]; then
+            docker load -i "$RUNNER_TEMP/package.tar"
+          else
+            docker build -t plasmapods-package - < .github/package.Dockerfile
+          fi
+      - *restore-cargo
       - name: Package and verify upgrades and removal
-        run: ./scripts/distribute
+        run: |
+          docker run --rm --pull=never -e LANG -e DEBIAN_FRONTEND \
+            -v "$PWD:/workspace" -w /workspace \
+            -v "$PWD/target/registry:/usr/local/cargo/registry" \
+            plasmapods-package bash -ec '
+              git config --global --add safe.directory /workspace
+              ./scripts/distribute
+              cargo clean --locked --workspace --profile release
+            '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plasmapods-linux-${{ matrix.target.machine }}
           path: target/dist/
           if-no-files-found: error
           retention-days: 14
-      - *clean-workspace
       - *save-cargo
+      - name: Export a fresh packaging image on main
+        if: &save-image >-
+          github.ref == 'refs/heads/main' && github.event_name == 'push' &&
+          steps.image.outputs.cache-primary-key && steps.image.outputs.cache-hit != 'true'
+        run: docker save -o "$RUNNER_TEMP/package.tar" plasmapods-package
+      - name: Save packaging image
+        if: *save-image
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *image-path
+          key: ${{ steps.image.outputs.cache-primary-key }}
 
   assemble:
     needs: package
