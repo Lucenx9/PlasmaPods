@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
 import org.kde.kirigami as K
+import "batterytext.js" as BatteryText
 
 ColumnLayout {
     id: root
@@ -22,20 +23,19 @@ ColumnLayout {
     property int requestId: 0
     readonly property var update: info.update
     readonly property bool busy: starting || ["checking", "retry"].includes(update?.status)
+    readonly property string displayStatus: failed ? "failed" : starting ? "checking" : update?.status ?? ""
     readonly property string message: {
-        if (failed) return api.translate("Could not check for updates.")
-        if (starting) return api.translate("Checking for updates…")
         switch (info.method) {
         case "system": return api.translate("Updates are managed by your package manager.")
         case "source": return api.translate("Rebuild from source to update PlasmaPods.")
         case "demo": return api.translate("Updates are disabled in demo mode.")
         }
-        switch (update?.status) {
+        switch (displayStatus) {
         case "current": return api.translate("PlasmaPods is up to date.")
         case "updated": return api.storeWidget ? api.translate("Service updated.")
             : api.translate("Updated. Log out and back in to reload the widget.")
         case "paused": return api.translate("Updates are temporarily paused.")
-        case "failed": return api.translate("The last update check failed.")
+        case "failed": return api.translate(failed ? "Could not check for updates." : "The last update check failed.")
         case "retry": return api.translate("Update check delayed. Will retry automatically.")
         case "checking": return api.translate("Checking for updates…")
         case "idle": return api.translate("No check recorded in this session.")
@@ -96,66 +96,73 @@ ColumnLayout {
         interval: !root.busy || root.update?.status === "retry" ? 30000 : 2000
         onTriggered: if (root.visible) root.refresh(true)
     }
-    RowLayout {
+    ColumnLayout {
         Layout.fillWidth: true
-        spacing: 12
+        Layout.topMargin: 8
+        spacing: 2
         SymbolIcon {
             objectName: "logo"
+            Layout.alignment: Qt.AlignHCenter
+            Layout.bottomMargin: 4
             symbol: Qt.resolvedUrl("../images/coppia.svg")
-            size: 42
+            size: 64
             color: K.Theme.textColor
             Accessible.ignored: true
         }
-        ColumnLayout {
+        QQC.Label {
             Layout.fillWidth: true
-            QQC.Label {
-                text: "PlasmaPods"
-                font.bold: true
-                font.pointSize: K.Theme.defaultFont.pointSize * 1.12
-            }
-            QQC.Label {
-                objectName: "installedVersion"
-                text: root.api.translate("Version") + " " + (root.info.version ?? "—")
-                textFormat: Text.PlainText
-                opacity: 0.8
-            }
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: "PlasmaPods"
+            font.bold: true
+            font.pointSize: K.Theme.defaultFont.pointSize * 1.5
+        }
+        QQC.Label {
+            objectName: "installedVersion"
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: root.api.translate("Version") + " " + (root.info.version ?? "—")
+            textFormat: Text.PlainText
+            opacity: 0.8
         }
     }
-    K.Separator { Layout.fillWidth: true }
-    QQC.Label {
-        objectName: "automaticUpdates"
-        Layout.fillWidth: true
-        visible: !!root.update
-        wrapMode: Text.Wrap
-        text: root.api.translate(root.update?.automatic ? "Automatic updates enabled" : "Automatic updates disabled")
-        font.bold: true
+    RowLayout {
+        Layout.alignment: Qt.AlignHCenter
+        Layout.maximumWidth: implicitWidth
+        Layout.topMargin: 8
+        spacing: 4
+        SymbolIcon {
+            visible: root.displayStatus === "current"
+            symbol: Qt.resolvedUrl("../images/check.svg")
+            size: 18
+            color: BatteryText.readable(K.Theme.positiveTextColor, K.Theme.backgroundColor, K.Theme.textColor)
+            Accessible.ignored: true
+        }
+        QQC.Label {
+            objectName: "updateStatus"
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: root.message
+            color: root.displayStatus === "failed"
+                ? BatteryText.readable(K.Theme.negativeTextColor, K.Theme.backgroundColor, K.Theme.textColor)
+                : K.Theme.textColor
+            font.weight: root.info.method === "user" ? Font.DemiBold : Font.Normal
+        }
     }
-    QQC.Label {
-        objectName: "updateStatus"
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        text: root.message
-    }
-    QQC.Label {
-        objectName: "lastCheck"
-        Layout.fillWidth: true
-        visible: !!root.update?.last && !root.busy
-        text: root.api.translate("Last check") + " · " + (root.update?.last ?? "")
-        textFormat: Text.PlainText
-        wrapMode: Text.Wrap
-        opacity: 0.8
-    }
-    CommandButton {
+    SettingsButton {
         objectName: "checkUpdates"
         api: root.api
         // Updates belong to the service, not to the selected pair. A lower revision hides the button.
         session: root.serviceAvailable ? 1 : 0
-        Layout.fillWidth: true
-        Layout.minimumHeight: 38
+        Layout.alignment: Qt.AlignHCenter
+        Layout.maximumWidth: implicitWidth
+        minimumButtonHeight: 40
         icon.name: "view-refresh"
         visible: root.info.method === "user"
         enabled: visible && !root.busy
-        text: root.api.translate("Check for updates")
+        title: root.api.translate("Check for updates")
         onClicked: {
             poll.stop()
             root.starting = true
@@ -172,5 +179,54 @@ ColumnLayout {
                 }
             }, root.updateInterface)
         }
+    }
+    K.Separator {
+        Layout.fillWidth: true
+        Layout.topMargin: 6
+        visible: !!root.update
+    }
+    component Detail: GridLayout {
+        id: row
+        required property string label
+        required property string value
+        required property string valueName
+        Layout.fillWidth: true
+        readonly property real requiredWidth: title.implicitWidth + reading.implicitWidth + columnSpacing
+        columnSpacing: 12
+        rowSpacing: 2
+        QQC.Label {
+            id: title
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: row.label
+            opacity: 0.8
+            Accessible.ignored: true
+        }
+        QQC.Label {
+            id: reading
+            objectName: row.valueName
+            Layout.fillWidth: row.columns === 1
+            wrapMode: Text.Wrap
+            text: row.value
+            textFormat: Text.PlainText
+            Accessible.name: row.label + " " + text
+        }
+    }
+    Detail {
+        id: automatic
+        valueName: "automaticUpdates"
+        // Hiding the timestamp while checking should not move the automatic update value.
+        columns: Math.max(requiredWidth, last.requiredWidth) <= width ? 2 : 1
+        visible: !!root.update
+        label: root.api.translate("Automatic updates")
+        value: root.api.translate(root.update?.automatic ? "Enabled" : "Disabled")
+    }
+    Detail {
+        id: last
+        valueName: "lastCheck"
+        columns: automatic.columns
+        visible: !!root.update?.last && !root.busy
+        label: root.api.translate("Last check")
+        value: root.update?.last ?? ""
     }
 }
