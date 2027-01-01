@@ -216,6 +216,48 @@ TestCase {
         }
     }
 
+    function test_diagnostics_identify_the_pair_and_select_the_report_command() {
+        findChild(panel, "openDiagnostics").clicked()
+        const original = bridge.state
+        try {
+            verify(visibleText(panel, original.name))
+            const name = "Pods <work> & home"
+            bridge.state = Object.assign({}, original, {name})
+            verify(visibleText(panel, name))
+            verify(visibleText(panel, original.device.model.name + " · " + original.device.model.number))
+            const serials = findChild(panel, "serialToggle")
+            serials.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Tab)
+            const command = findChild(panel, "reportCommand")
+            verify(command.activeFocus && command.readOnly)
+            compare(command.selectedText, "plasmapods-cli diagnostics")
+            keyClick(Qt.Key_Tab)
+            verify(findChild(panel, "forgetPair").activeFocus)
+        } finally {
+            bridge.state = original
+        }
+    }
+
+    function test_diagnostics_keep_the_codec_with_its_label() {
+        const original = bridge.state
+        const codec = "AAC".repeat(26)
+        try {
+            findChild(panel, "openDiagnostics").clicked()
+            bridge.state = Object.assign({}, original, {codec, volume: 0})
+            verify(waitForPolish(panel.Window.window))
+            const reading = visibleText(panel, codec)
+            const label = visibleText(panel, bridge.translate("Audio output"))
+            verify(reading && label)
+            verify(reading.lineCount > 1 && reading.paintedWidth <= reading.width + 1,
+                   "A long codec must wrap without pushing the label out of the panel")
+            verify(label.paintedWidth <= label.width + 1 && label.width > 0)
+            compare(reading.Accessible.name, label.text + " " + codec)
+            verify(label.Accessible.ignored)
+        } finally {
+            bridge.state = original
+        }
+    }
+
     function test_missing_output() {
         const original = bridge.state
         try {
