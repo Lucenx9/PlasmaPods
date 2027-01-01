@@ -52,7 +52,7 @@ fn properties(pair: &str, instance: Option<&str>, dictation: Option<&str>) -> St
     // The link group lets the last reader pause an otherwise unlinked
     // source even when it shares a running driver on PipeWire 1.6.
     format!(
-        "{{ media.class = Audio/Source node.virtual = true node.name = {node}
+        "{{ media.class = Audio/Source node.virtual = false node.name = {node}
           node.autoconnect = false node.slow-resume = true node.rate = 1/64000 node.latency = 1024/44100
           node.description = {label} node.link-group = PlasmaPods_HD priority.session = 1
           adapter.auto-port-config = {{ mode = dsp monitor = false position = preserve }} }}"
@@ -843,6 +843,17 @@ mod tests {
         }
         assert!(super::properties(&"é".repeat(200_000), None, None).len() < 1000);
         assert!(properties.contains("node.name = PlasmaPods_HD\n"));
+    }
+
+    // pipewire-pulse reports other inputs as virtual, which Plasma's volume applet hides.
+    #[test]
+    fn plasmas_volume_applet_lists_every_input() {
+        for instance in [None, Some("1")] {
+            for dictation in [None, Some("1")] {
+                let properties = properties(NAME, instance, dictation);
+                assert!(properties.contains("node.virtual = false"), "{properties}");
+            }
+        }
     }
 
     #[tokio::test]
