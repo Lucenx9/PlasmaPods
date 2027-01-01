@@ -733,7 +733,7 @@ async fn pause_confirmed(
 struct Interrupted {
     /// The AirPods in ear when the channel closed.
     worn: u8,
-    goes_on: bool,
+    ended: Option<bool>,
 }
 
 #[derive(Default)]
@@ -817,7 +817,7 @@ impl Playback {
             let earlier = self.interrupted.take().map(|speech| speech.worn);
             self.interrupted = Some(Interrupted {
                 worn: earlier.or(worn).unwrap_or(0),
-                goes_on: false,
+                ended: None,
             });
         }
     }
@@ -828,8 +828,8 @@ impl Playback {
             return;
         };
         match status {
-            1..=3 => interrupted.goes_on = true,
-            4 | 6 | 7 => interrupted.goes_on = false,
+            1..=3 => interrupted.ended = Some(false),
+            4 | 6 | 7 => interrupted.ended = Some(true),
             8 | 9 => self.cancel_conversation(),
             _ => {}
         }
@@ -845,7 +845,12 @@ impl Playback {
         if let Some(Wear::Removed { before, resume }) = removal {
             self.await_reinsertion(before, resume);
         }
-        worn > 0 && !interrupted.goes_on
+        match interrupted.ended {
+            Some(true) => self.extend_speech_ticket(),
+            Some(false) => return false,
+            None => {}
+        }
+        worn > 0
     }
 
     /// A player that speech already paused now waits for the AirPod instead.
