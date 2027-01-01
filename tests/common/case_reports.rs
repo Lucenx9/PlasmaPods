@@ -328,6 +328,49 @@ async fn speech_resume() -> Result<()> {
 }
 
 #[test]
+fn speech_before_identification_keeps_only_an_unexpired_pause() -> Result<()> {
+    pulse::isolated(early_speech)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn early_speech() -> Result<()> {
+    let speech = |status| [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
+    for (seconds, expected) in [(200, Some("Play")), (301, None)] {
+        let (_daemon, _player, bus, mut calls) = mpris::setup(true).await?;
+        let mut app = app(&bus);
+        ready_pair(&mut app, Model::lookup("A3048").unwrap());
+        app.preference("duckMode", 2)?;
+        app.preference("duckResume", 1)?;
+        std::fs::write("volume", "40000\n")?;
+        pulse::music_stream(false)?;
+        let pair = "00:11:22:33:44:55".parse()?;
+        app.start_conversation(pair);
+        report_positions(&mut app, [EAR, EAR]).await;
+        app.conversation_event(&speech(1)).await;
+        assert_eq!(calls.try_recv()?, "Pause");
+        pulse::music_stream(true)?;
+
+        // Both updates are needed to stay within five minutes of the last speech.
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(seconds)).await;
+        app.reset("unavailable");
+        app.start_conversation(pair);
+        app.conversation_event(&speech(3)).await;
+        report_positions(&mut app, [EAR, EAR]).await;
+        tokio::time::advance(Duration::from_secs(200)).await;
+        app.conversation_event(&speech(2)).await;
+        tokio::time::advance(Duration::from_secs(200)).await;
+        tokio::time::resume();
+
+        assert!(calls.try_recv().is_err());
+        app.conversation_event(&speech(6)).await;
+        let call = timeout(Duration::from_millis(500), calls.recv()).await;
+        assert_eq!(call.ok().flatten(), expected, "first update at {seconds}s");
+    }
+    Ok(())
+}
+
+#[test]
 fn speech_after_a_removal_keeps_the_automatic_resume() -> Result<()> {
     pulse::isolated(speech_after_removal)
 }

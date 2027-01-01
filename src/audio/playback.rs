@@ -916,22 +916,25 @@ impl Playback {
         Ok(())
     }
 
+    /// Only ongoing speech can refresh the five-minute wait for a reported end.
+    pub fn continue_speech(&mut self, now: Instant) -> bool {
+        if let Some((last, _)) = &mut self.speech
+            && now.duration_since(*last) < LOST_END
+        {
+            *last = now;
+            return true;
+        }
+        false
+    }
+
     async fn pause_speech(
         &mut self,
         bus: &Connection,
         address: bluer::Address,
         speech: Speech,
     ) -> Result<()> {
-        // Count inactivity from the latest speech report. Only the reported end extends the
-        // resume ticket.
         let now = Instant::now();
-        if let Some((last, _)) = &mut self.speech
-            && now.duration_since(*last) < LOST_END
-        {
-            *last = now;
-            return Ok(());
-        }
-        if !speech.start {
+        if self.continue_speech(now) || !speech.start {
             return Ok(());
         }
         // An interrupted lookup must not suppress the next speech start.
