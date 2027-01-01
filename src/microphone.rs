@@ -662,12 +662,13 @@ impl Microphone {
         } else if let Some(input) = &self.shutdown_link {
             // Process queued reports and discard old voice before START.
             // Fresh voice may arrive before the next socket read.
+            let changes = self.mute.changes();
             if !input.drained() {
                 self.resume_postponed_reopening();
                 self.awaiting_input = Some(Arc::default());
                 return;
             }
-            self.mute.caught_up();
+            self.mute.caught_up(changes);
         }
         self.phase = Some(Phase::Starting);
         self.startup = Some(Arc::default());
@@ -861,8 +862,9 @@ impl Input {
     pub async fn control(self, link: &Link, frame: &mut [u8]) -> Result<Option<usize>> {
         loop {
             // A slow request can leave audio from before an unmute unread.
+            let changes = self.mute.changes();
             if link.drained() {
-                self.mute.caught_up();
+                self.mute.caught_up(changes);
                 if let Some(start) = &self.awaiting_input {
                     start.notify_one();
                 }
@@ -1101,7 +1103,7 @@ mod tests {
         for (muted, before, after) in [(false, 0, 0), (true, 0, 1), (true, 1, 1), (false, 1, 2)] {
             mic.mute.set(muted);
             assert_eq!(arrive(), before, "read late");
-            mic.mute.caught_up();
+            mic.mute.caught_up(mic.mute.changes());
             assert_eq!(arrive(), after);
         }
     }

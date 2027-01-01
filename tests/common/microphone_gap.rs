@@ -142,7 +142,7 @@ async fn recordings_share_one_start_and_reopen_within_100_ms() -> Result<()> {
         if call > 0 {
             // Until the link drains, a packet can predate the second reader.
             assert!(mute::silences(mic.mute.changes(), mic.mute.arriving()));
-            mic.mute.caught_up();
+            mic.mute.caught_up(mic.mute.changes());
             assert!(!mute::silences(mic.mute.changes(), mic.mute.arriving()));
         }
         let (recording, mut drain) = recording::record(&mut reader);

@@ -55,6 +55,10 @@ async fn a_mute_made_in_the_mixer_is_published() -> Result<()> {
         desktop.shows("/hdMicMuted", json!(false)).await?;
         // Without audio, the next attempt to record would also publish it, seconds later.
         for muted in [true, false] {
+            if !muted {
+                // An earlier unmute could be an old one that WirePlumber restores.
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
             let props = format!("{{ mute = {muted} }}");
             let set = ["set-param", "PlasmaPods_HD", "Props", &props];
             assert!(
