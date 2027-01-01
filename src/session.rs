@@ -551,6 +551,34 @@ mod tests {
         }
     }
 
+    #[test]
+    fn playback_keeps_the_microphone_on_except_on_airpods_5() {
+        let sink = |state| {
+            let data = serde_json::json!({"index":42,"name":"bluez_output.00_11_22_33_44_55.1",
+                "state":state,"properties":{"bluetooth.protocol":"a2dp_sink"},"mute":false,
+                "volume":{"left":{"value":100},"right":{"value":100}}});
+            Sink::select(&[data], "00:11:22:33:44:55").unwrap()
+        };
+        let mut state = State::default();
+        for (number, expected) in [
+            ("A3531", false),
+            ("A3532", false),
+            ("A3533", false),
+            ("A3439", false),
+            ("A3440", false),
+            ("A3441", false),
+            ("A3053", true),
+            ("A3056", true),
+            ("A3048", true),
+            ("A3064", true),
+        ] {
+            state.session.device.model = Some(Model::lookup(number).unwrap());
+            let holds = [Some(sink("RUNNING")), Some(sink("SUSPENDED")), None]
+                .map(|sink| state.playback_holds_hd(sink.as_ref()));
+            assert_eq!(holds, [expected, false, false], "{number}");
+        }
+    }
+
     #[tokio::test]
     async fn hd_trial_requires_a_known_older_model_and_stereo() -> Result<()> {
         for number in [
