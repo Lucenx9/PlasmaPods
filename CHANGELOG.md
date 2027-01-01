@@ -56,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A damaged listening profile no longer blocks saving other settings or creates an unintended app rule ([#616](https://github.com/Lucenx9/PlasmaPods/pull/616)).
 - If a settings file links the same app to multiple listening profiles, automatic activation waits until only one link remains. You can still apply either profile manually ([#625](https://github.com/Lucenx9/PlasmaPods/pull/625)).
 
+### Security
+
+- Updated the D-Bus library to a version without a deadlock that could stop a service from answering. PlasmaPods does not appear to be affected ([#641](https://github.com/Lucenx9/PlasmaPods/pull/641)).
+
 ## [0.1.0-beta.9] - 2026-12-30
 
 ### Added
