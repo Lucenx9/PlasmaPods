@@ -131,6 +131,7 @@ async fn serve(
     let io = Input::pipe()?;
     capture.input = Some(io.1.clone());
     let mute = capture.mute.clone();
+    mute.hold();
     let (source, states) =
         Stream::open(capture.properties(), capture.input.clone(), mute.clone()).await?;
     let card = capture.card.take();

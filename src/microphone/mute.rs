@@ -137,11 +137,17 @@ impl Mute {
         });
     }
 
+    /// Call before the input exists, because its first changes do not wait for `follow`.
+    pub fn hold(&self) -> Instant {
+        let restored = Instant::now() + RESTORE;
+        self.update(|state| state.held = Some(restored));
+        restored
+    }
+
     /// Keeps the input's own mute like this one. Also ends a mute soon after its call,
     /// so that a mixer neither shows nor saves it for the next one.
     pub async fn follow(&self, apply: impl Fn(bool)) -> Infallible {
-        let restored = Instant::now() + RESTORE;
-        self.update(|state| state.held = Some(restored));
+        let restored = self.hold();
         let mut state = self.0.subscribe();
         loop {
             // `apply` can report back through `mixer`, so release the state first.
@@ -323,6 +329,15 @@ mod tests {
                 () = steps => {}
             }
         }
+    }
+
+    #[test]
+    fn an_old_unmute_can_arrive_before_the_mute_is_followed() {
+        let mute = Mute::default();
+        mute.hold();
+        mute.mixer(true);
+        mute.mixer(false);
+        assert!(mute.get());
     }
 
     #[test]
