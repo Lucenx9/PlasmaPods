@@ -14,6 +14,8 @@ const SAME_PRESS: Duration = Duration::from_millis(350);
 // WirePlumber restores the saved mute of a new input. An unmute here would be undone
 // before that, and a saved unmute can be older than the mute held here.
 const RESTORE: Duration = Duration::from_secs(2);
+// Longer than the three seconds that opening the input can take.
+const OPENING: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 struct State {
@@ -39,7 +41,11 @@ impl State {
     // The mute itself works without the marker, so a failure only matters if the
     // service then restarts during this call.
     fn change(&mut self, muted: bool, in_mixer: bool) {
-        self.changes += u64::from(muted != self.muted());
+        // A repeat must not decide again when the mute ends.
+        if muted == self.muted() {
+            return;
+        }
+        self.changes += 1;
         self.in_mixer = muted && in_mixer;
         let Some(marker) = &self.marker else { return };
         if muted && !in_mixer {
@@ -127,11 +133,15 @@ impl Mute {
             let held = state.held.is_some_and(|end| end > Instant::now());
             // Without a change, `follow` mutes the input again.
             if muted || !held {
-                state.held = None;
                 state.change(muted, true);
             }
             true
         });
+    }
+
+    /// Call before the input exists, because its first changes do not wait for `follow`.
+    pub fn hold(&self) {
+        self.update(|state| state.held = Some(Instant::now() + OPENING));
     }
 
     /// Keeps the input's own mute like this one. Also ends a mute soon after its call,
@@ -160,9 +170,10 @@ impl Mute {
         self.0.borrow().arriving
     }
 
-    /// Nothing is left to read, so what comes next was said after the last change.
-    pub fn caught_up(&self) {
-        self.update(|state| state.arriving = state.changes);
+    /// Nothing was left to read after this many changes. Count them before looking,
+    /// because a mixer can change the mute in between.
+    pub fn caught_up(&self, changes: u64) {
+        self.update(|state| state.arriving = changes);
     }
 
     /// The app stopped reading.
@@ -239,6 +250,8 @@ mod tests {
         let mute = Mute::restored(marker.clone());
         mute.opened();
         mute.mixer(true);
+        // A widget that has not seen it yet can repeat it.
+        mute.set(true);
         assert!(!marker.exists(), "WirePlumber restores this one");
         mute.closed();
         tokio::time::advance(KEEP).await;
@@ -292,13 +305,17 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn restoring_an_old_unmute_cannot_open_the_microphone() {
-        for muted_before in [true, false] {
+        for (before, in_mixer) in [(true, false), (false, false), (false, true)] {
             let mute = Mute::default();
-            mute.set(muted_before);
+            mute.set(before);
             let input = std::cell::Cell::new(false);
             let steps = async {
                 tokio::time::sleep(Duration::from_millis(1)).await;
-                mute.set(true);
+                if in_mixer {
+                    mute.mixer(true);
+                } else {
+                    mute.set(true);
+                }
                 for (seconds, muted) in [(1, true), (2, false)] {
                     tokio::time::sleep(Duration::from_secs(seconds)).await;
                     assert!(input.get());
@@ -313,5 +330,26 @@ mod tests {
                 () = steps => {}
             }
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_old_unmute_can_arrive_while_the_input_opens() {
+        let mute = Mute::default();
+        mute.hold();
+        mute.mixer(true);
+        tokio::time::advance(Duration::from_secs(3)).await;
+        mute.mixer(false);
+        assert!(mute.get());
+    }
+
+    #[test]
+    fn an_unmute_after_the_link_was_empty_does_not_count_for_what_follows() {
+        let mute = Mute::default();
+        mute.mixer(true);
+        let empty = mute.changes();
+        // Words arrive here, and the mixer unmutes before the session goes on.
+        mute.mixer(false);
+        mute.caught_up(empty);
+        assert!(silences(mute.changes(), mute.arriving()));
     }
 }

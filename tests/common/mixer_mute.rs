@@ -51,6 +51,9 @@ async fn a_mute_made_in_the_mixer_is_published() -> Result<()> {
         airpods.report(&[4, 0, 4, 0, 6, 0, 0, 0]).await?;
         airpods.report(&identity()).await?;
         desktop.shows("/hdMic", json!("ready")).await?;
+        // An unmute in the input's first two seconds is refused. Wait before recording,
+        // because without audio the worker gives up after 2.5 seconds.
+        tokio::time::sleep(Duration::from_millis(2100)).await;
         let _reader = record().await?;
         desktop.shows("/hdMicMuted", json!(false)).await?;
         // Without audio, the next attempt to record would also publish it, seconds later.
