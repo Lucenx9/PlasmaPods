@@ -1,11 +1,15 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
+import org.kde.kirigami as K
+import "batterytext.js" as BatteryText
 
 ColumnLayout {
     id: details
     required property Bridge api
     objectName: "details"
+    spacing: 8
+    readonly property real actionWidth: Math.max(save.implicitWidth, reveal.implicitWidth, 8 * editor.font.pixelSize)
     property var serials: []
     property int requestId: 0
     readonly property int session: api.pickerSession
@@ -24,6 +28,40 @@ ColumnLayout {
         } catch (error) {
             return false
         }
+    }
+    function toggleSerials() {
+        const id = ++details.requestId
+        if (details.serials.length) {
+            details.serials = []
+            return
+        }
+        const pair = details.api.current
+        const revision = details.api.revision
+        const session = details.api.state.sessionRevision
+        details.api.call("SerialNumbers", [], reply => {
+            if (details.requestId !== id || !details.visible) return
+            const serials = reply.isError ? [null] : JSON.parse(reply.value)
+            if (!serials.some(sn => sn)) {
+                details.serials = serials
+                return
+            }
+            // SerialNumbers has no pair ID. An empty cursor reads the service's
+            // current snapshot immediately, even when the long poll is behind.
+            details.api.call("Wait", [""], state => {
+                if (details.requestId !== id || !details.visible) return
+                let snapshot
+                try {
+                    snapshot = state.isError ? null : JSON.parse(String(state.value))
+                } catch (error) {
+                    snapshot = null
+                }
+                const next = snapshot?.revision ?? 0
+                const unchanged = session === undefined ? next === revision
+                    : snapshot?.sessionRevision === session && next >= revision
+                details.serials = unchanged && snapshot?.current === pair && snapshot.status === "ready"
+                    ? serials : [null]
+            })
+        })
     }
     function clearEditor() {
         requestId++
@@ -59,105 +97,11 @@ ColumnLayout {
         while (renames[index]?.name === reportedName) ++index
         renames = renames.slice(index)
     }
-    QQC.Label {
-        objectName: "earPositions"
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        readonly property var positions: details.api.state.device?.positions
-        visible: !!positions && !details.api.headphones
-        readonly property var labels: ({
-            inEar: "in ear", outOfEar: "out of ear", inCase: "in case", disconnected: "disconnected"
-        })
-        text: !visible ? "" : positions.map((position, index) =>
-            details.api.translate(index ? "Secondary" : "Primary") + " · " +
-            details.api.translate(labels[position])).join("    ")
-        font.pixelSize: 12
-        opacity: 0.85
-    }
-    // One table keeps every value on one edge, whatever the label width.
     GridLayout {
-        id: versions
-        objectName: "versions"
+        id: nameRow
         Layout.fillWidth: true
-        columns: 2
-        columnSpacing: 12
-        rowSpacing: 0
-        readonly property var serialRows: details.serials.map((sn, i) => [["AirPods",
-            details.api.translate("Left"), details.api.translate("Right")][i], sn]).filter(row => row[1])
-        readonly property var rows: {
-            const device = details.api.state.device
-            const values = [device?.firmware || "—", ...(device?.extra_firmware ?? [])]
-            const labels = ["Firmware", "Firmware 2", "Software", details.api.translate("Version 3")]
-            return values.map((value, i) => [labels[i], value]).filter(row => row[1]).concat(serialRows)
-        }
-        readonly property var cells: [].concat(...rows)
-        Repeater {
-            model: versions.cells
-            QQC.Label {
-                required property string modelData
-                required property int index
-                readonly property bool value: index % 2 === 1
-                objectName: value ? "value" : ""
-                // Read each row as one node so a value never loses its label.
-                Accessible.ignored: !value
-                Accessible.name: value ? versions.cells[index - 1] + " " + modelData : modelData
-                text: modelData
-                textFormat: Text.PlainText
-                opacity: value ? 1 : 0.8
-                wrapMode: value ? Text.WrapAnywhere : Text.NoWrap
-                Layout.fillWidth: value
-                Layout.alignment: Qt.AlignTop
-            }
-        }
-    }
-    QQC.Label {
-        objectName: "serialUnavailable"
-        Layout.fillWidth: true
-        visible: details.serials.length > 0 && !versions.serialRows.length
-        wrapMode: Text.Wrap
-        text: details.api.translate("Serial number unavailable")
-    }
-    CommandButton {
-        objectName: "serialToggle"
-        api: details.api
-        target: details.serials.length ? "hide" : "show"
-        text: details.api.translate(details.serials.length ? "Hide serial numbers" : "Show serial numbers")
-        onClicked: {
-            const id = ++details.requestId
-            if (details.serials.length) {
-                details.serials = []
-                return
-            }
-            const pair = details.api.current
-            const revision = details.api.revision
-            const session = details.api.state.sessionRevision
-            details.api.call("SerialNumbers", [], reply => {
-                if (details.requestId !== id || !details.visible) return
-                const serials = reply.isError ? [null] : JSON.parse(reply.value)
-                if (!serials.some(sn => sn)) {
-                    details.serials = serials
-                    return
-                }
-                // SerialNumbers has no pair ID. An empty cursor reads the service's
-                // current snapshot immediately, even when the long poll is behind.
-                details.api.call("Wait", [""], state => {
-                    if (details.requestId !== id || !details.visible) return
-                    let snapshot
-                    try {
-                        snapshot = state.isError ? null : JSON.parse(String(state.value))
-                    } catch (error) {
-                        snapshot = null
-                    }
-                    const next = snapshot?.revision ?? 0
-                    const unchanged = session === undefined ? next === revision
-                        : snapshot?.sessionRevision === session && next >= revision
-                    details.serials = unchanged && snapshot?.current === pair && snapshot.status === "ready"
-                        ? serials : [null]
-                })
-            })
-        }
-    }
-    RowLayout {
+        columns: width < editor.font.pixelSize * 20 ? 1 : 2
+        columnSpacing: 6
         QQC.TextField {
             id: editor
             objectName: "nameEditor"
@@ -166,13 +110,15 @@ ColumnLayout {
             onTextChanged: ++revision
             readonly property string candidate: text.trim()
             readonly property bool valid: details.validName(candidate)
-            placeholderText: details.reportedName || details.api.translate("AirPods name")
+            placeholderText: details.api.translate("New name")
             Accessible.name: details.api.translate("AirPods name")
             onAccepted: if (save.enabled) save.clicked()
         }
         CommandButton {
             id: save
             objectName: "rename"
+            Layout.preferredWidth: details.actionWidth
+            Layout.fillWidth: parent.columns === 1
             api: details.api
             text: details.api.translate("Rename")
             enabled: editor.valid && editor.candidate.length > 0 &&
@@ -202,6 +148,77 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         visible: !editor.valid
+        Accessible.role: Accessible.AlertMessage
+        color: BatteryText.readable(K.Theme.negativeTextColor, K.Theme.backgroundColor, K.Theme.textColor)
         text: details.api.translate("Invalid AirPods name")
+    }
+    // One table keeps every value on one edge, whatever the label width.
+    GridLayout {
+        id: versions
+        objectName: "versions"
+        Layout.fillWidth: true
+        columns: 2
+        columnSpacing: 12
+        rowSpacing: 4
+        readonly property var serialRows: details.serials.map((sn, i) => [["AirPods",
+            details.api.translate("Left"), details.api.translate("Right")][i], sn]).filter(row => row[1])
+        readonly property var firmwareRows: {
+            const device = details.api.state.device
+            const values = [device?.firmware || "—", ...(device?.extra_firmware ?? [])]
+            const labels = ["Firmware", "Firmware 2", "Software", details.api.translate("Version 3")]
+            return values.map((value, i) => [labels[i], value]).filter(row => row[1])
+        }
+        component Fields: Repeater {
+            id: fields
+            required property var entries
+            model: [].concat(...entries)
+            QQC.Label {
+                required property string modelData
+                required property int index
+                readonly property bool value: index % 2 === 1
+                objectName: value ? "value" : ""
+                // Read each row as one node so a value never loses its label.
+                Accessible.ignored: !value
+                Accessible.name: value ? fields.model[index - 1] + " " + modelData : modelData
+                text: modelData
+                textFormat: Text.PlainText
+                horizontalAlignment: value ? Text.AlignRight : Text.AlignLeft
+                opacity: value ? 1 : 0.8
+                wrapMode: value ? Text.WrapAnywhere : Text.NoWrap
+                Layout.fillWidth: value
+                Layout.alignment: Qt.AlignTop
+            }
+        }
+        Fields { entries: versions.firmwareRows }
+        RowLayout {
+            Layout.columnSpan: 2
+            Layout.fillWidth: true
+            QQC.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: details.api.translate("Serial numbers")
+                opacity: 0.8
+                Accessible.ignored: true
+            }
+            CommandButton {
+                id: reveal
+                objectName: "serialToggle"
+                Layout.preferredWidth: nameRow.columns === 1 ? implicitWidth : details.actionWidth
+                api: details.api
+                target: details.serials.length ? "hide" : "show"
+                icon.name: details.serials.length ? "view-hidden" : "view-visible"
+                text: details.api.translate(details.serials.length ? "Hide" : "Show")
+                Accessible.name: details.api.translate(details.serials.length ? "Hide serial numbers" : "Show serial numbers")
+                onClicked: details.toggleSerials()
+            }
+        }
+        Fields { entries: versions.serialRows }
+    }
+    QQC.Label {
+        objectName: "serialUnavailable"
+        Layout.fillWidth: true
+        visible: details.serials.length > 0 && !versions.serialRows.length
+        wrapMode: Text.Wrap
+        text: details.api.translate("Serial number unavailable")
     }
 }

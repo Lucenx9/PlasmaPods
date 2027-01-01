@@ -6,7 +6,7 @@ import org.kde.kirigami as K
 ColumnLayout {
     id: settings
     required property Bridge api
-    spacing: 5
+    spacing: page === "" ? 3 : 5
     property string page: ""
     readonly property var pages: [
         ["Audio", "Audio and playback", "volume"],
@@ -28,6 +28,51 @@ ColumnLayout {
         target: settings.api
         function onCurrentChanged() { if (settings.page !== "Updates") settings.page = "" }
     }
+    RowLayout {
+        Layout.fillWidth: true
+        visible: settings.page === "" || diagnostics.selected
+        spacing: 8
+        Row {
+            spacing: 1
+            Repeater {
+                model: settings.api.headphones ? 1 : 2
+                Image {
+                    required property int index
+                    objectName: "settingsArt" + index
+                    source: settings.api.earpiece
+                    width: settings.api.headphones ? 26 : 17
+                    height: 23
+                    sourceSize: Qt.size(width * 2, height * 2)
+                    fillMode: Image.PreserveAspectFit
+                    mirror: index === 1
+                }
+            }
+        }
+        GridLayout {
+            Layout.fillWidth: true
+            columns: pair.implicitWidth + modelLabel.implicitWidth + columnSpacing <= width ? 2 : 1
+            rowSpacing: 0
+            QQC.Label {
+                id: pair
+                Layout.fillWidth: true
+                text: settings.api.currentPairName
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+                font.bold: true
+                font.pointSize: K.Theme.defaultFont.pointSize * 1.12
+            }
+            QQC.Label {
+                id: modelLabel
+                Layout.fillWidth: parent.columns === 1
+                readonly property var profile: settings.api.state.device?.model
+                text: !profile ? settings.api.translate("Unknown model") :
+                    profile.name === settings.api.state.name ? profile.number : profile.name + " · " + profile.number
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                opacity: 0.8
+            }
+        }
+    }
     ColumnLayout {
         id: view
         readonly property Bridge api: settings.api
@@ -35,51 +80,6 @@ ColumnLayout {
         enabled: visible
         Layout.fillWidth: true
         spacing: 1
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.bottomMargin: 2
-            spacing: 8
-            Row {
-                spacing: 1
-                Repeater {
-                    model: view.api.headphones ? 1 : 2
-                    Image {
-                        required property int index
-                        objectName: "settingsArt" + index
-                        source: view.api.earpiece
-                        width: view.api.headphones ? 26 : 17
-                        height: 23
-                        sourceSize: Qt.size(width * 2, height * 2)
-                        fillMode: Image.PreserveAspectFit
-                        mirror: index === 1
-                    }
-                }
-            }
-            GridLayout {
-                Layout.fillWidth: true
-                columns: pair.implicitWidth + modelLabel.implicitWidth + columnSpacing <= width ? 2 : 1
-                rowSpacing: 0
-                QQC.Label {
-                    id: pair
-                    Layout.fillWidth: true
-                    text: view.api.currentPairName
-                    textFormat: Text.PlainText
-                    elide: Text.ElideMiddle
-                    font.bold: true
-                    font.pointSize: K.Theme.defaultFont.pointSize * 1.12
-                }
-                QQC.Label {
-                    id: modelLabel
-                    Layout.fillWidth: parent.columns === 1
-                    readonly property var profile: view.api.state.device?.model
-                    text: !profile ? view.api.translate("Unknown model") :
-                        profile.name === view.api.state.name ? profile.number : profile.name + " · " + profile.number
-                    wrapMode: Text.Wrap
-                    textFormat: Text.PlainText
-                    opacity: 0.8
-                }
-            }
-        }
         GridLayout {
             Layout.fillWidth: true
             Layout.bottomMargin: 4

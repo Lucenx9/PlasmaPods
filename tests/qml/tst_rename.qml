@@ -348,9 +348,7 @@ TestCase {
         verify(!feedback.visible, feedback.text)
         compare(page.sentName, "Accepted")
         report("Accepted")
-        compare(editor.placeholderText, "Accepted")
-        report("Changed elsewhere")
-        compare(editor.placeholderText, "Changed elsewhere")
+        compare(editor.text, "")
         compare(page.sentName, "")
     }
     function test_late_failure() {

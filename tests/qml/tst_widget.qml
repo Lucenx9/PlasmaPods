@@ -301,12 +301,13 @@ TestCase {
             verify(!panel.sub.includes(italian ? "Sinistro" : "Left"))
             panel.preferences = true
             mouseClick(findChild(panel,"openDiagnostics"))
-            const positions = findChild(panel, "earPositions")
-            verify(positions.text.includes(italian ? "Secondario · nella custodia" : "Secondary · in case"))
-            for (const [status, label] of [["outOfEar", italian ? "non indossato" : "out of ear"],
-                                          ["disconnected", italian ? "disconnesso" : "disconnected"]]) {
+            const secondary = findChild(panel, "earPosition1")
+            compare(secondary.label, italian ? "Auricolare secondario" : "Secondary AirPod")
+            compare(secondary.value, italian ? "Nella custodia" : "In case")
+            for (const [status, label] of [["outOfEar", italian ? "Non indossato" : "Out of ear"],
+                                          ["disconnected", italian ? "Disconnesso" : "Disconnected"]]) {
                 bridge.state = Object.assign({}, original, {device:Object.assign({}, original.device, {positions:["inEar",status]})})
-                verify(positions.text.endsWith(label))
+                compare(secondary.value, label)
             }
             bridge.state = original
             mouseClick(findChild(panel,"preferences"))
