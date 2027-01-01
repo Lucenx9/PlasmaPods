@@ -212,7 +212,9 @@ call Set ss profileSave 2
 call Set ss profileRule "1:org.example.Music"
 call Set ss demoApp org.example.Music
 call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["device"]["settings"]["mode"] == 2'
-# Switch profiles in both directions while the same application keeps playing.
+# Relink Music before the first app poll after reconnecting, then switch back while it plays.
+call Set ss disconnect 1
+call Set ss connect 1
 call Set ss mode 3
 call Set ss profileRule "1:"
 call Set ss profileDetect 2

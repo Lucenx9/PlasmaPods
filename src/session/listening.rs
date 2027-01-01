@@ -107,9 +107,7 @@ impl App<'_> {
         if rule_changed {
             self.cancel_rule();
         }
-        if newly_assigned {
-            self.pair_restore().trigger = Default::default();
-        }
+        self.pair_restore().trigger.new_links = newly_assigned;
         Ok(())
     }
 
