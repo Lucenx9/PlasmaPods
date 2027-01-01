@@ -1,16 +1,19 @@
 //! Mute the HD microphone. The worker sends silence, so nothing else can fail.
-use std::{
-    fs,
-    path::PathBuf,
-    sync::{Arc, Mutex, PoisonError},
+//! The input's own mute follows, and a mute made in a mixer counts here too.
+use std::{convert::Infallible, fs, path::PathBuf};
+use tokio::{
+    sync::watch,
+    time::{Duration, Instant},
 };
-use tokio::time::{Duration, Instant};
 
 // An app can close and reopen its input during a call, and stereo can drop for a
 // moment. Neither may unmute. EarPort also waits ten seconds.
 const KEEP: Duration = Duration::from_secs(10);
 // The AirPods can report one press twice. Track changes wait as long.
 const SAME_PRESS: Duration = Duration::from_millis(350);
+// WirePlumber restores the saved mute of a new input. An unmute here would be undone
+// before that, and a saved unmute can be older than the mute held here.
+const RESTORE: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 struct State {
@@ -20,7 +23,11 @@ struct State {
     arriving: u64,
     closed: Option<Instant>,
     pressed: Option<Instant>,
-    /// Exists while muted, so that a restart does not unmute a call.
+    /// Muted in a mixer. The end of a call does not undo it.
+    in_mixer: bool,
+    /// Until then, only WirePlumber unmutes the input.
+    held: Option<Instant>,
+    /// Exists while muted here, so that a restart does not unmute a call.
     marker: Option<PathBuf>,
 }
 
@@ -31,86 +38,147 @@ impl State {
 
     // The mute itself works without the marker, so a failure only matters if the
     // service then restarts during this call.
-    fn change(&mut self, muted: bool) {
+    fn change(&mut self, muted: bool, in_mixer: bool) {
         self.changes += u64::from(muted != self.muted());
+        self.in_mixer = muted && in_mixer;
+        self.held = None;
         let Some(marker) = &self.marker else { return };
-        if muted {
+        if muted && !in_mixer {
             let _ = fs::File::create(marker);
         } else {
             let _ = fs::remove_file(marker);
+        }
+    }
+
+    /// When the call is over and its mute ends.
+    fn ends(&self) -> Option<Instant> {
+        let closed = self.closed.filter(|_| self.muted() && !self.in_mixer);
+        closed.map(|closed| closed + KEEP)
+    }
+
+    fn end_call(&mut self) {
+        if self.ends().is_some_and(|end| end <= Instant::now()) {
+            self.change(false, false);
         }
     }
 }
 
 /// Shared by the session, which sets it, and the worker, which applies it.
 #[derive(Clone, Default)]
-pub struct Mute(Arc<Mutex<State>>);
+pub struct Mute(watch::Sender<State>);
 
 impl Mute {
     /// The marker tells when the mute began, not when the app stopped reading, so a
     /// restart counts as the end of the recording.
     pub fn restored(marker: PathBuf) -> Self {
-        Self(Arc::new(Mutex::new(State {
+        Self(watch::Sender::new(State {
             changes: marker.exists().into(),
-            arriving: 0,
             closed: Some(Instant::now()),
-            pressed: None,
             marker: Some(marker),
-        })))
+            ..State::default()
+        }))
     }
 
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    fn update(&self, change: impl FnOnce(&mut State)) {
+        self.0.send_if_modified(|state| {
+            let before = (state.changes, state.ends());
+            change(state);
+            before != (state.changes, state.ends())
+        });
+    }
+
+    /// Wakes the session after a change it did not make.
+    pub fn watch(&self) -> impl AsyncFnMut() + use<> {
+        let mut state = self.0.subscribe();
+        async move || {
+            if state.changed().await.is_err() {
+                std::future::pending().await
+            }
+        }
     }
 
     pub fn get(&self) -> bool {
-        self.state().muted()
+        self.0.borrow().muted()
     }
 
     /// How often the mute changed. Audio that arrived at another count stays silent.
     pub fn changes(&self) -> u64 {
-        self.state().changes
+        self.0.borrow().changes
     }
 
     pub fn set(&self, muted: bool) {
-        self.state().change(muted);
+        self.update(|state| state.change(muted, false));
     }
 
     pub fn press(&self) {
-        let mut state = self.state();
-        if state.pressed.is_none_or(|at| at.elapsed() >= SAME_PRESS) {
-            state.pressed = Some(Instant::now());
-            let muted = !state.muted();
-            state.change(muted);
+        self.update(|state| {
+            if state.pressed.is_none_or(|at| at.elapsed() >= SAME_PRESS) {
+                state.pressed = Some(Instant::now());
+                state.change(!state.muted(), false);
+            }
+        });
+    }
+
+    /// The input's own mute changed.
+    pub fn mixer(&self, muted: bool) {
+        self.0.send_if_modified(|state| {
+            let changed = muted != state.muted();
+            // Without a change, `follow` mutes the input again.
+            if changed && state.held.is_none_or(|end| end <= Instant::now()) {
+                state.change(muted, true);
+            }
+            changed
+        });
+    }
+
+    /// Keeps the input's own mute like this one. Also ends a mute soon after its call,
+    /// so that a mixer neither shows nor saves it for the next one.
+    pub async fn follow(&self, apply: impl Fn(bool)) -> Infallible {
+        let restored = Instant::now() + RESTORE;
+        self.update(|state| state.held = state.muted().then_some(restored));
+        let mut state = self.0.subscribe();
+        loop {
+            // `apply` can report back through `mixer`, so release the state first.
+            let (muted, ends) = {
+                let state = state.borrow_and_update();
+                (state.muted(), state.ends())
+            };
+            apply(muted);
+            let end = ends.map(|end| tokio::time::sleep_until(end.max(restored)));
+            tokio::select! {
+                // The sender is this one, so it cannot close.
+                _ = state.changed() => {}
+                () = async { end.unwrap().await }, if ends.is_some() => self.update(State::end_call),
+            }
         }
     }
 
     pub fn arriving(&self) -> u64 {
-        self.state().arriving
+        self.0.borrow().arriving
     }
 
     /// Nothing is left to read, so what comes next was said after the last change.
     pub fn caught_up(&self) {
-        let mut state = self.state();
-        state.arriving = state.changes;
+        self.update(|state| state.arriving = state.changes);
     }
 
     /// The app stopped reading.
     pub fn closed(&self) {
-        self.state().closed.get_or_insert_with(Instant::now);
+        self.update(|state| {
+            state.closed.get_or_insert_with(Instant::now);
+        });
     }
 
-    /// An app started reading. A new call starts unmuted.
+    /// An app started reading. A new call starts unmuted, except after a mute in a mixer.
     pub fn opened(&self) {
-        let mut state = self.state();
-        if let Some(closed) = state.closed.take() {
-            // The socket may still contain audio from the previous reader,
-            // even after a STOP. Preserve the mute bit until the link drains.
-            state.changes += 2;
-            if closed.elapsed() >= KEEP {
-                state.change(false);
+        self.update(|state| {
+            state.end_call();
+            if state.closed.take().is_some() {
+                // The socket may still contain audio from the previous reader,
+                // even after a STOP. Preserve the mute bit until the link drains.
+                state.changes += 2;
             }
-        }
+        });
     }
 }
 
@@ -158,6 +226,85 @@ mod tests {
         for muted in [true, false] {
             start().set(muted);
             assert_eq!(start().get(), muted);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_mute_made_in_the_mixer_outlives_the_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("muted");
+        let mute = Mute::restored(marker.clone());
+        mute.opened();
+        mute.mixer(true);
+        assert!(!marker.exists(), "WirePlumber restores this one");
+        mute.closed();
+        tokio::time::advance(KEEP).await;
+        mute.opened();
+        assert!(mute.get());
+        // The stem can undo it. The next mute then ends with the call as usual.
+        mute.press();
+        assert!(!mute.get());
+        mute.set(true);
+        // The mixer repeats what it was told.
+        mute.mixer(true);
+        mute.closed();
+        tokio::time::advance(KEEP).await;
+        mute.opened();
+        assert!(!mute.get());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_mixer_shows_the_mute_until_the_call_is_over() {
+        let mute = Mute::default();
+        let shown = watch::Sender::new(None);
+        // The call ended long before the input came back, so only the restore counts.
+        mute.set(true);
+        mute.closed();
+        tokio::time::advance(KEEP * 2).await;
+        let steps = async {
+            let after = async |seconds, expected| {
+                tokio::time::sleep(Duration::from_secs(seconds)).await;
+                assert_eq!(*shown.borrow(), Some(expected));
+                assert_eq!(mute.get(), expected);
+            };
+            after(1, true).await;
+            after(2, false).await;
+            mute.opened();
+            mute.press();
+            after(60, true).await;
+            mute.closed();
+            after(9, true).await;
+            mute.opened();
+            after(60, true).await;
+            mute.closed();
+            after(11, false).await;
+            mute.mixer(true);
+            after(60, true).await;
+        };
+        tokio::select! {
+            never = mute.follow(|muted| { shown.send_replace(Some(muted)); }) => match never {},
+            () = steps => {}
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn restoring_an_old_unmute_cannot_open_the_microphone() {
+        let mute = Mute::default();
+        mute.set(true);
+        let input = std::cell::Cell::new(false);
+        let steps = async {
+            for (seconds, muted) in [(1, true), (2, false)] {
+                tokio::time::sleep(Duration::from_secs(seconds)).await;
+                assert!(input.get());
+                input.set(false);
+                mute.mixer(false);
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                assert_eq!((mute.get(), input.get()), (muted, muted));
+            }
+        };
+        tokio::select! {
+            never = mute.follow(|muted| input.set(muted)) => match never {},
+            () = steps => {}
         }
     }
 }

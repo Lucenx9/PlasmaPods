@@ -33,7 +33,12 @@ async fn refused_stream() -> anyhow::Result<()> {
 
     let (_output, input) = Input::pipe()?;
     for source in [Some(input), None] {
-        let result = Stream::open(properties("Lab", None, None), source).await;
+        let result = Stream::open(
+            properties("Lab", None, None),
+            source,
+            crate::microphone::Mute::default(),
+        )
+        .await;
         let error = result.err().expect("unsafe stream opened");
         assert_eq!(
             error.to_string(),

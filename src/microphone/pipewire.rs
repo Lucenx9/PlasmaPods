@@ -63,7 +63,7 @@ fn properties(pair: &str, instance: Option<&str>, dictation: Option<&str>) -> St
 /// the player even while waiting for WirePlumber to link it to the output.
 pub(super) async fn keep_stereo_awake(pair: bluer::Address) -> Result<()> {
     let props = audio::silence_properties(pair).await?;
-    let (_player, mut states) = Stream::open(props, None).await?;
+    let (_player, mut states) = Stream::open(props, None, Mute::default()).await?;
     loop {
         timeout(
             Duration::from_secs(3),
@@ -130,13 +130,21 @@ async fn serve(
 ) -> Result<Phase> {
     let io = Input::pipe()?;
     capture.input = Some(io.1.clone());
-    let (mut source, states) = Stream::open(capture.properties(), capture.input.clone()).await?;
+    let mute = capture.mute.clone();
+    let (source, states) =
+        Stream::open(capture.properties(), capture.input.clone(), mute.clone()).await?;
     let card = capture.card.take();
     let calls = record_calls(io, states, (events, ready), (packets, capture));
-    if let Some(card) = card {
-        return with_card(card, |id| source.set_card(id), calls).await;
+    let calls = async {
+        match card {
+            Some(card) => with_card(card, |id| source.set_card(id), calls).await,
+            None => calls.await,
+        }
+    };
+    tokio::select! {
+        result = calls => result,
+        never = mute.follow(|muted| source.set_mute(muted)) => match never {},
     }
-    calls.await
 }
 
 async fn with_card(
@@ -1262,8 +1270,12 @@ mod tests {
     async fn a_fast_reopen_cannot_read_until_the_worker_discards_old_audio() -> Result<()> {
         let _bus = lab().await?;
         let (mut output, input) = Input::pipe()?;
-        let (_source, mut states) =
-            Stream::open(properties(NAME, None, None), Some(input.clone())).await?;
+        let (_source, mut states) = Stream::open(
+            properties(NAME, None, None),
+            Some(input.clone()),
+            Mute::default(),
+        )
+        .await?;
         let mut first = consumer(64000).await?;
         wait_for_transition(&mut states, State::Streaming).await?;
         input.opened();

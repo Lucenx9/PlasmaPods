@@ -54,6 +54,7 @@ api! {
     pw_stream_dequeue_buffer: unsafe extern "C" fn(Handle) -> *mut Buffer,
     pw_stream_queue_buffer: unsafe extern "C" fn(Handle, *mut Buffer) -> c_int,
     pw_stream_update_properties: unsafe extern "C" fn(Handle, *const Dict) -> c_int,
+    pw_stream_set_param: unsafe extern "C" fn(Handle, u32, *const Props) -> c_int,
     pw_stream_flush: unsafe extern "C" fn(Handle, bool) -> c_int,
     pw_stream_destroy: unsafe extern "C" fn(Handle),
 }
@@ -98,9 +99,43 @@ pub(super) struct Events {
     pub version: u32,
     pub destroy: Unused,
     pub state_changed: unsafe extern "C" fn(Handle, c_int, c_int, Text),
-    pub control_io_param_add_remove: [Unused; 5],
+    pub control_info: unsafe extern "C" fn(Handle, u32, *const Control),
+    pub io_param_add_remove: [Unused; 4],
     pub process: unsafe extern "C" fn(Handle),
     pub drained_command_trigger: [Unused; 3],
+}
+
+// SPA_PROP_mute
+pub(super) const MUTE: u32 = 0x10004;
+// SPA_PARAM_Props
+pub(super) const PROPS: u32 = 2;
+
+/// A Props object with only the mute, laid out like `Format`.
+#[repr(C, align(8))]
+pub(super) struct Props {
+    object: [u32; 4],
+    mute: [u32; 6],
+}
+
+impl Props {
+    pub(super) fn mute(muted: bool) -> Self {
+        const BOOL: u32 = 2;
+        Self {
+            // SPA_TYPE_Object, SPA_TYPE_OBJECT_Props
+            object: [size_of::<Self>() as u32 - 8, 15, 0x40002, PROPS],
+            mute: [MUTE, 0, 4, BOOL, muted.into(), 0],
+        }
+    }
+}
+
+#[repr(C)]
+pub(super) struct Control {
+    name: Text,
+    flags: u32,
+    default_min_max: [f32; 3],
+    pub values: *const f32,
+    pub n_values: u32,
+    max_values: u32,
 }
 
 #[repr(C)]

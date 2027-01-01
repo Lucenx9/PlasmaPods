@@ -2,6 +2,7 @@
 //! state and buffer callbacks on this loop. No decoder or async work runs there.
 mod abi;
 
+use super::Mute;
 use abi::{Api, Handle};
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -124,6 +125,9 @@ struct Callbacks {
     recording: Cell<u64>,
     last: Cell<Option<i16>>,
     input: Option<Arc<Input>>,
+    mute: Mute,
+    // The input's own mute. A new one starts unmuted.
+    muted: Cell<bool>,
 }
 
 impl Callbacks {
@@ -153,7 +157,8 @@ const EVENTS: abi::Events = abi::Events {
     version: 0,
     destroy: None,
     state_changed,
-    control_io_param_add_remove: [None; 5],
+    control_info,
+    io_param_add_remove: [None; 4],
     process,
     drained_command_trigger: [None; 3],
 };
@@ -189,6 +194,25 @@ unsafe extern "C" fn state_changed(data: Handle, old: i32, new: i32, _: abi::Tex
         }
         (PAUSED, STREAMING) => callbacks.notify(State::Streaming),
         _ => callbacks.notify(State::Failed),
+    }
+}
+
+unsafe extern "C" fn control_info(data: Handle, id: u32, control: *const abi::Control) {
+    if id != abi::MUTE {
+        return;
+    }
+    // SAFETY: PipeWire passes a live control holding `n_values` values. Stream keeps
+    // the callback data live through pw_stream_destroy.
+    let (callbacks, value) = unsafe {
+        let control = &*control;
+        if control.n_values == 0 {
+            return;
+        }
+        (&*data.cast::<Callbacks>(), *control.values)
+    };
+    let muted = value > 0.5;
+    if callbacks.muted.replace(muted) != muted {
+        callbacks.mute.mixer(muted);
     }
 }
 
@@ -265,9 +289,16 @@ pub(super) struct Stream {
 // SAFETY: the loop lock serializes access to callbacks. The sole owner
 // may stop and join that loop on any thread before reclaiming its objects.
 unsafe impl Send for Stream {}
+// SAFETY: every method that takes &self holds the loop lock while it uses the stream.
+unsafe impl Sync for Stream {}
 
 impl Stream {
-    pub async fn open(props: String, input: Option<Arc<Input>>) -> Result<(Self, States)> {
+    /// `mute` learns of changes to the stream's own mute.
+    pub async fn open(
+        props: String,
+        input: Option<Arc<Input>>,
+        mute: Mute,
+    ) -> Result<(Self, States)> {
         // PipeWire applies these after the application properties. Refuse
         // overrides instead of changing the environment of the whole daemon.
         for key in ["PIPEWIRE_NODE", "PIPEWIRE_PROPS", "PIPEWIRE_AUTOCONNECT"] {
@@ -276,10 +307,11 @@ impl Stream {
         #[cfg(test)]
         ensure!(std::env::var("PLASMAPODS_MIC_LAB")? == std::env::var("PIPEWIRE_RUNTIME_DIR")?);
         timeout(Duration::from_secs(3), async {
-            let (owner, mut states) =
-                tokio::task::spawn_blocking(move || Self::connect(CString::new(props)?, input))
-                    .await
-                    .context("PipeWire setup failed")??;
+            let (owner, mut states) = tokio::task::spawn_blocking(move || {
+                Self::connect(CString::new(props)?, input, mute)
+            })
+            .await
+            .context("PipeWire setup failed")??;
             // SAFETY: start this loop only after setup completes and the
             // caller still wants the stream. Drop always joins the thread.
             ensure!(
@@ -293,7 +325,27 @@ impl Stream {
         .context("PipeWire setup timed out")?
     }
 
-    pub(super) fn set_card(&mut self, card: Option<u32>) -> Result<()> {
+    /// Show the mute in mixers. If that fails, the worker still sends silence.
+    pub(super) fn set_mute(&self, muted: bool) {
+        // SAFETY: the loop lock guards the live stream and its callback data. PipeWire
+        // copies the value and may call control_info before it returns.
+        unsafe {
+            (self.api.pw_thread_loop_lock)(self.thread);
+            let callbacks = &*self.callbacks;
+            if callbacks.muted.replace(muted) != muted {
+                let props = abi::Props::mute(muted);
+                // pw_stream_set_control does nothing until the first app connects.
+                (self.api.pw_stream_set_param)(
+                    callbacks.stream.get(),
+                    abi::PROPS,
+                    &raw const props,
+                );
+            }
+            (self.api.pw_thread_loop_unlock)(self.thread);
+        }
+    }
+
+    pub(super) fn set_card(&self, card: Option<u32>) -> Result<()> {
         // Updating the dictionary merges keys. Clear the old ID explicitly.
         let id = CString::new(card.map(|id| id.to_string()).unwrap_or_default())?;
         let item = abi::Item {
@@ -318,7 +370,7 @@ impl Stream {
         Ok(())
     }
 
-    fn connect(props: CString, input: Option<Arc<Input>>) -> Result<(Self, States)> {
+    fn connect(props: CString, input: Option<Arc<Input>>, mute: Mute) -> Result<(Self, States)> {
         let api = abi::api()?;
         let (tx, states) = mpsc::channel(16);
         let (rate, flags) = if input.is_some() {
@@ -341,6 +393,8 @@ impl Stream {
                 recording: Cell::new(0),
                 last: Cell::new(Some(0)),
                 input,
+                mute,
+                muted: Cell::new(false),
             }));
             let owner = Self {
                 api,

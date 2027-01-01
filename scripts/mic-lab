@@ -46,7 +46,7 @@ done
 # Point the logind mock and watcher at the same private bus.
 # The serial tests include real-time gaps and repeated START attempts.
 run_tests() {
-    PLASMAPODS_MIC_LAB="$runtime" timeout 125 dbus-run-session --config-file=tests/session.conf -- bash -ec '
+    PLASMAPODS_MIC_LAB="$runtime" timeout 150 dbus-run-session --config-file=tests/session.conf -- bash -ec '
         export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
         cd "$PLASMAPODS_MIC_LAB/tools"
         export PATH="$PWD"
@@ -82,10 +82,10 @@ for _ in {1..50}; do
         # The service sees only the lab's recorder and graph inspection tools.
         # Neither pw-cat nor stdbuf can supply its input or keep playback awake.
         mkdir "$runtime/tools"
-        for tool in pw-record pw-link pw-dump; do
+        for tool in pw-record pw-link pw-dump pw-cli dbus-daemon; do
             ln -s "$(command -v "$tool")" "$runtime/tools/$tool"
         done
-        run_tests microphone::pipewire::tests:: microphone::playback_awake::
+        run_tests microphone::pipewire::tests:: microphone::playback_awake:: session::connection::session_loop::mixer_mute::
         # The private graph may demand much more than our preferred 1,024 frames.
         for quantum in 2048 4096; do
             pw-metadata -n settings 0 clock.force-quantum "$quantum"

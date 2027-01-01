@@ -23,6 +23,8 @@ pub(crate) async fn isolated_bluez() -> Result<Option<(Connection, bluer::Sessio
     let status = tokio::process::Command::new(std::env::current_exe()?)
         .arg("--exact")
         .arg(std::thread::current().name().unwrap())
+        // The lab tests are ignored by default.
+        .arg("--include-ignored")
         .env("PLASMAPODS_TEST_BLUEZ_BUS", &address)
         .env("DBUS_SYSTEM_BUS_ADDRESS", &address)
         .env("XDG_CONFIG_HOME", settings.path())
