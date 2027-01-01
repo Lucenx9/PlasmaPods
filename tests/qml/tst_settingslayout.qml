@@ -158,20 +158,19 @@ TestCase {
         }
     }
 
-    function test_updates_title_fits_beside_microphone() {
+    function test_updates_title_fits_beside_back() {
         const original = bridge.state
         try {
-            bridge.state = Object.assign({}, original, {language: 2, hdMic: "active"})
+            bridge.state = Object.assign({}, original, {language: 2})
             const entry = findChild(panel, "openUpdates")
             entry.clicked()
             verify(waitForPolish(panel.Window.window))
             const title = visibleText(panel, entry.text)
-            const mic = findChild(panel, "settingsStopMic")
-            verify(mic.visible)
-            compare(mic.Accessible.name, findChild(panel, "stopMic").Accessible.name)
+            const back = findChild(panel, "preferences")
+            verify(back.visible)
             verify(!title.truncated, title.text)
             verify(title.paintedHeight <= title.height)
-            verify(title.mapToItem(mic, title.paintedWidth, 0).x <= 0)
+            verify(title.mapToItem(back, title.paintedWidth, 0).x <= 0)
         } finally {
             bridge.state = original
         }

@@ -73,15 +73,11 @@ TestCase {
             panel.contentY = panel.contentHeight - panel.height
             restore.forceActiveFocus(Qt.TabFocusReason)
             const end = panel.contentY
-            const stop = back.nextItemInFocusChain(false)
-            if (data.mic) compare(stop.icon?.name, bridge.micSymbol)
-            for (const action of data.mic ? [stop, back] : [back]) {
-                keyClick(Qt.Key_Tab)
-                tryVerify(() => action.visualFocus)
-                verify(waitForPolish(panel.Window.window))
-                compare(panel.contentY, end)
-                verify(action.mapToItem(panel, 0, 0).y >= 0, action.objectName + " is clipped")
-            }
+            keyClick(Qt.Key_Tab)
+            tryVerify(() => back.visualFocus)
+            verify(waitForPolish(panel.Window.window))
+            compare(panel.contentY, end)
+            verify(back.mapToItem(panel, 0, 0).y >= 0, "Back is clipped")
         } finally {
             bridge.state = original
         }

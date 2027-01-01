@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The microphone shortcut next to **Back** in Settings. **Turn off HD** is still available in **Audio and playback** and on the main panel during capture and standby ([#650](https://github.com/Lucenx9/PlasmaPods/pull/650)).
 - **Personalized Volume**, because it never changed the volume on Linux. AirPods leave that to Apple devices, so they keep the setting your Apple device chose. Listening profiles skip it ([#632](https://github.com/Lucenx9/PlasmaPods/pull/632)).
 
 ### Fixed

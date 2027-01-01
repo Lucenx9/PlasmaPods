@@ -69,7 +69,7 @@ Item {
         const limit = viewport.contentHeight - viewport.height
         if (limit <= 0) return
         const item = panelFocus()
-        if (!item?.visible || (preferences && (item === backButton || item === stopButton))) return
+        if (!item?.visible || (preferences && item === backButton)) return
         const top = item.mapToItem(contentItem, 0, 0).y
         const bottom = top + item.height
         if (top < contentY) contentY = Math.max(0, top - 4)
@@ -91,7 +91,7 @@ Item {
     onPreferencesChanged: contentY = 0
     // Updates belong to the application and stay open across a service restart.
     onReadyChanged: if (!ready && settingsView.page !== "Updates") preferences = false
-    // Keep the same title and actions in tab order, outside the scrolling settings.
+    // Keep Back in tab order, outside the scrolling settings.
     Item {
         id: fixedHeader
         x: content.x; y: 16
@@ -156,24 +156,6 @@ Item {
                     textFormat: Text.PlainText
                     wrapMode: panel.preferences ? Text.Wrap : Text.NoWrap
                     elide: Text.ElideRight
-                }
-                IconButton {
-                    id: stopButton
-                    PairPressGuard { api: panel.api; button: stopButton }
-                    objectName: "settingsStopMic"
-                    visible: panel.preferences && panel.api.micEnabled
-                    enabled: visible
-                    onVisualFocusChanged: if (visualFocus && !panel.preferences) panel.contentY = 0
-                    icon.name: panel.api.micSymbol
-                    icon.color: panel.api.capturing ? K.Theme.negativeTextColor : K.Theme.textColor
-                    Accessible.role: Accessible.Button
-                    Accessible.onPressAction: if (visible && enabled) clicked()
-                    Accessible.name: turnOffHD.Accessible.name
-                    Accessible.description: turnOffHD.Accessible.description
-                    QQC.ToolTip.text: turnOffHD.text
-                    QQC.ToolTip.delay: K.Units.toolTipDelay
-                    QQC.ToolTip.visible: visible && enabled && (hovered || visualFocus)
-                    onClicked: panel.api.stopMicrophone()
                 }
                 IconButton {
                     id: backButton
@@ -242,7 +224,6 @@ Item {
                 text: panel.api.micStatus
             }
             CommandButton {
-                id: turnOffHD
                 objectName: "stopMic"
                 api: panel.api
                 Layout.columnSpan: micRow.columns === 2 ? 2 : 1
