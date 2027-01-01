@@ -25,7 +25,7 @@ struct State {
     pressed: Option<Instant>,
     /// Muted in a mixer. The end of a call does not undo it.
     in_mixer: bool,
-    /// Until then, only WirePlumber unmutes the input.
+    /// Until then, an unmute of the input can be WirePlumber's.
     held: Option<Instant>,
     /// Exists while muted here, so that a restart does not unmute a call.
     marker: Option<PathBuf>,
@@ -41,7 +41,6 @@ impl State {
     fn change(&mut self, muted: bool, in_mixer: bool) {
         self.changes += u64::from(muted != self.muted());
         self.in_mixer = muted && in_mixer;
-        self.held = None;
         let Some(marker) = &self.marker else { return };
         if muted && !in_mixer {
             let _ = fs::File::create(marker);
@@ -122,12 +121,16 @@ impl Mute {
     /// The input's own mute changed.
     pub fn mixer(&self, muted: bool) {
         self.0.send_if_modified(|state| {
-            let changed = muted != state.muted();
+            if muted == state.muted() {
+                return false;
+            }
+            let held = state.held.is_some_and(|end| end > Instant::now());
             // Without a change, `follow` mutes the input again.
-            if changed && state.held.is_none_or(|end| end <= Instant::now()) {
+            if muted || !held {
+                state.held = None;
                 state.change(muted, true);
             }
-            changed
+            true
         });
     }
 
@@ -135,7 +138,7 @@ impl Mute {
     /// so that a mixer neither shows nor saves it for the next one.
     pub async fn follow(&self, apply: impl Fn(bool)) -> Infallible {
         let restored = Instant::now() + RESTORE;
-        self.update(|state| state.held = state.muted().then_some(restored));
+        self.update(|state| state.held = Some(restored));
         let mut state = self.0.subscribe();
         loop {
             // `apply` can report back through `mixer`, so release the state first.
@@ -289,22 +292,26 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn restoring_an_old_unmute_cannot_open_the_microphone() {
-        let mute = Mute::default();
-        mute.set(true);
-        let input = std::cell::Cell::new(false);
-        let steps = async {
-            for (seconds, muted) in [(1, true), (2, false)] {
-                tokio::time::sleep(Duration::from_secs(seconds)).await;
-                assert!(input.get());
-                input.set(false);
-                mute.mixer(false);
+        for muted_before in [true, false] {
+            let mute = Mute::default();
+            mute.set(muted_before);
+            let input = std::cell::Cell::new(false);
+            let steps = async {
                 tokio::time::sleep(Duration::from_millis(1)).await;
-                assert_eq!((mute.get(), input.get()), (muted, muted));
+                mute.set(true);
+                for (seconds, muted) in [(1, true), (2, false)] {
+                    tokio::time::sleep(Duration::from_secs(seconds)).await;
+                    assert!(input.get());
+                    input.set(false);
+                    mute.mixer(false);
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                    assert_eq!((mute.get(), input.get()), (muted, muted));
+                }
+            };
+            tokio::select! {
+                never = mute.follow(|muted| input.set(muted)) => match never {},
+                () = steps => {}
             }
-        };
-        tokio::select! {
-            never = mute.follow(|muted| input.set(muted)) => match never {},
-            () = steps => {}
         }
     }
 }
