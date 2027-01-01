@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **About and updates** puts the update status above the check button, lists automatic updates and the last check below it, and wraps long version numbers ([#652](https://github.com/Lucenx9/PlasmaPods/pull/652)).
 - **Device and diagnostics** keeps the AirPods name and model in view, shows each earbud’s position on its own row and lets you select the report command to copy it ([#651](https://github.com/Lucenx9/PlasmaPods/pull/651)).
 - On new installations, your media gets quieter when Conversation Awareness hears you speak. This includes existing installations where you never changed a setting. Saved settings stay as they are. To turn it off, choose **Unchanged** under **During conversations** ([#642](https://github.com/Lucenx9/PlasmaPods/pull/642)).
 - After **Pause playback**, your media resumes when the conversation ends, even if you talked for more than 30 seconds. PlasmaPods stops waiting five minutes after your AirPods last reported speech. Turn on **Resume when the conversation ends** to use it ([#643](https://github.com/Lucenx9/PlasmaPods/pull/643)).

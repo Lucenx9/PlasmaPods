@@ -162,12 +162,23 @@ TestCase {
         verify(!poll.running)
     }
 
+    function test_long_version_fits() {
+        info.version = "0.1.0-beta.9+custom.build.extralong.nightly.0001"
+        item("openUpdates").clicked()
+        verify(waitForPolish(panel.Window.window))
+        const version = item("installedVersion")
+        verify(version.lineCount > 1 && version.paintedWidth <= version.width + 1)
+        verify(version.paintedHeight <= version.height)
+        const button = item("checkUpdates")
+        verify(button.mapToItem(panel, button.width, 0).x <= panel.width)
+    }
+
     function test_manual_check() {
         item("openUpdates").clicked()
         compare(requests, ["UpdateStatus"])
         verify(item("installedVersion").text.includes(info.version))
-        verify(item("lastCheck").text.includes(info.update.last))
-        verify(item("automaticUpdates").text.includes("disattivati"))
+        compare(item("lastCheck").Accessible.name, "Ultimo controllo " + info.update.last)
+        compare(item("automaticUpdates").Accessible.name, "Aggiornamenti automatici Disattivati")
         compare(item("updateStatus").text, "PlasmaPods è aggiornato.")
         const button = item("checkUpdates")
         compare(button.text, "Controlla aggiornamenti")
@@ -241,7 +252,7 @@ TestCase {
         info.update = {status:"retry", automatic:true}
         item("openUpdates").clicked()
         verify(!item("checkUpdates").enabled)
-        verify(item("automaticUpdates").text.includes("attivi"))
+        compare(item("automaticUpdates").text, "Attivi")
         verify(item("updateStatus").text.includes("Riproverò"))
     }
     function test_restart_during_check_data() {
