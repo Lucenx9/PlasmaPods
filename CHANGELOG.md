@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- On new installations, your media gets quieter when Conversation Awareness hears you speak. This includes existing installations where you never changed a setting. Saved settings stay as they are. To turn it off, choose **Unchanged** under **During conversations** ([#642](https://github.com/Lucenx9/PlasmaPods/pull/642)).
 - Listening profiles distinguish applying a profile from replacing it with current settings. App controls appear after saving, and audio and setup options have shorter explanations ([#614](https://github.com/Lucenx9/PlasmaPods/pull/614)).
 - Connection details line up with the AirPods name, controls stay together when battery gauges are absent, and Connect lines up across disconnected pairs ([#613](https://github.com/Lucenx9/PlasmaPods/pull/613)).
 - Icons for noise control, Conversation Awareness, the default audio output and battery settings are easier to tell apart on light and dark themes ([#612](https://github.com/Lucenx9/PlasmaPods/pull/612)).

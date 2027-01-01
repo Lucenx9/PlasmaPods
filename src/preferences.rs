@@ -223,7 +223,10 @@ impl Preferences {
             device.validate_proximity();
         }
         prefs.defaults.history = false;
-        prefs.defaults.duck_mode = 0;
+        // A fresh setup saves relative volume here. Only a pair can choose to pause.
+        if prefs.defaults.duck_mode != 1 {
+            prefs.defaults.duck_mode = 0;
+        }
         prefs.defaults.duck_resume = false;
         prefs.defaults.export_battery = false;
         prefs.defaults.preset = None;
@@ -288,6 +291,8 @@ impl Preferences {
                 defaults: DevicePrefs {
                     alerts: true,
                     osd: true,
+                    duck_mode: 1,
+                    duck: 60,
                     ..DevicePrefs::default()
                 },
                 ..Self::default()
@@ -626,6 +631,27 @@ mod tests {
         let other = saved.get(Some("other"));
         assert!(!first.alerts && !first.osd);
         assert!(other.alerts && other.osd);
+    }
+
+    #[test]
+    fn unchanged_conversation_volume_survives_reload_for_each_pair() {
+        let mut prefs = Preferences::default();
+        (prefs.defaults.duck_mode, prefs.defaults.duck) = (1, 60);
+        prefs.update(Some("first".into()), "duck", 0).unwrap();
+        let saved = Preferences::parse(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+        let conversation = |pair| {
+            let prefs = saved.get(Some(pair));
+            (prefs.duck_mode, prefs.duck)
+        };
+        assert_eq!(conversation("first"), (1, 0));
+        assert_eq!(conversation("other"), (1, 60));
+    }
+
+    #[test]
+    fn new_pairs_never_inherit_a_pause_during_conversations() {
+        let data = br#"{"pause":true,"popup":false,"duck_mode":2,"duck_resume":true}"#;
+        let other = Preferences::parse(data).unwrap().get(Some("other"));
+        assert_eq!((other.duck_mode, other.duck_resume), (0, false));
     }
 
     #[test]
