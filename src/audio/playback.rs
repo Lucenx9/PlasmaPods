@@ -1,4 +1,4 @@
-use super::{SILENCE, Sink, pactl, remote_player};
+use super::{LOST_END, SILENCE, Sink, pactl, remote_player};
 use anyhow::Result;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -489,15 +489,12 @@ fn monitor_pause(
     tokio::spawn(async move {
         // Use bus order even when the monitor starts after signals have queued.
         let mut awaiting_pause = true;
-        let _ = tokio::time::timeout(Duration::from_secs(30), async {
-            while let Some(message) = changes.next().await {
-                awaiting_pause &= message.recv_position() < confirmed;
-                if interrupted(&message, Some(&mut awaiting_pause), track.as_deref()) {
-                    break;
-                }
+        while let Some(message) = changes.next().await {
+            awaiting_pause &= message.recv_position() < confirmed;
+            if interrupted(&message, Some(&mut awaiting_pause), track.as_deref()) {
+                break;
             }
-        })
-        .await;
+        }
     })
 }
 
@@ -508,7 +505,7 @@ pub struct Paused {
     output: String,
     index: u64,
     stream: u64,
-    when: Instant,
+    expires: Instant,
 }
 
 impl Drop for Paused {
@@ -524,7 +521,7 @@ enum ResumeTrigger {
 
 impl Paused {
     fn active(&self) -> bool {
-        !self.monitor.is_finished() && self.when.elapsed() < Duration::from_secs(30)
+        !self.monitor.is_finished() && Instant::now() < self.expires
     }
 
     pub fn matches(&self, sink: &Sink, streams: &[Value]) -> bool {
@@ -702,7 +699,7 @@ async fn pause_confirmed(
     sink: &Sink,
 ) -> Result<Option<Paused>> {
     let player = transport(bus, &playing.owner).await?;
-    let when = Instant::now();
+    let expires = Instant::now() + Duration::from_secs(30);
     // Start the identity read before Pause, without delaying Pause for its reply.
     // If metadata cannot be read, leave the player paused without a resume ticket.
     let (track, pause) = tokio::join!(
@@ -729,7 +726,7 @@ async fn pause_confirmed(
         output: sink.name.clone(),
         index: sink.index,
         stream: playing.stream,
-        when,
+        expires,
     }))
 }
 
@@ -877,6 +874,13 @@ impl Playback {
         Ok(())
     }
 
+    /// Only a reported end can resume after a long conversation.
+    fn extend_speech_ticket(&mut self) {
+        if let Some((last, Some(ticket))) = &mut self.speech {
+            ticket.expires = *last + LOST_END;
+        }
+    }
+
     pub async fn conversation(
         &mut self,
         bus: &Connection,
@@ -894,7 +898,10 @@ impl Playback {
             1 => worker.relative(limit, start).await,
             // The first wear report tells whether the AirPods are still worn.
             2 if limit == 100 && self.interrupted.is_some() => {}
-            2 if limit == 100 => self.end_speech(bus, worker.address, resume).await?,
+            2 if limit == 100 => {
+                self.extend_speech_ticket();
+                self.end_speech(bus, worker.address, resume).await?
+            }
             2 => self.pause_speech(bus, worker.address, speech).await?,
             _ => {}
         }
@@ -907,10 +914,11 @@ impl Playback {
         address: bluer::Address,
         speech: Speech,
     ) -> Result<()> {
-        // Count inactivity from the latest speech report, without extending the resume ticket.
+        // Count inactivity from the latest speech report. Only the reported end extends the
+        // resume ticket.
         let now = Instant::now();
         if let Some((last, _)) = &mut self.speech
-            && now.duration_since(*last) < Duration::from_secs(60)
+            && now.duration_since(*last) < LOST_END
         {
             *last = now;
             return Ok(());

@@ -674,6 +674,21 @@ TestCase {
         compare(commands[1], ["demo-0", "remember.swipe", "1"])
     }
 
+    function test_speech_resume_limit() {
+        // Older services stop waiting 30 seconds after the pause.
+        const resume = open("Audio", "duckResume")
+        const labels = {
+            1: ["Resume if speech ends within 30 s", "Resume when the conversation ends"],
+            2: ["Riprendi se la conversazione termina entro 30 s", "Riprendi a fine conversazione"]
+        }
+        for (const language of [1, 2]) {
+            report({language})
+            compare(resume.text, labels[language][0])
+            report({language, duckResumeLimit: 300})
+            compare(resume.text, labels[language][1])
+        }
+    }
+
     function test_pending_pause_off_data() {
         return [
             {tag: "auto", key: "resume"},

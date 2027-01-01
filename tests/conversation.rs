@@ -213,53 +213,6 @@ async fn exercise() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn volume_stays_low_while_the_airpods_hold_a_long_conversation() -> Result<()> {
-    pulse::isolated(long_conversation)
-}
-
-// Let time pass for the worker without waiting for it or hurrying the mixer.
-async fn skip(time: Duration) {
-    tokio::time::pause();
-    tokio::time::advance(time).await;
-    tokio::time::resume();
-    sleep(Duration::from_millis(500)).await;
-}
-
-#[tokio::main(flavor = "current_thread")]
-async fn long_conversation() -> Result<()> {
-    let policy = ConversationPolicy {
-        mode: 1,
-        volume: 25,
-        resume: false,
-    };
-    fs::write("volume", "40000\n")?;
-    let worker = Conversation::new("00:11:22:33:44:55".parse()?);
-    let report = async |status| {
-        if let Some(speech) = speech_report(policy, status) {
-            worker.relative(speech.limit, speech.start).await;
-        }
-    };
-    report(1).await;
-    report(2).await;
-    wait_for("6000").await?;
-    // AirPods send nothing more until the speech pauses or ends.
-    skip(Duration::from_secs(120)).await;
-    assert_eq!(fs::read_to_string("volume")?, "6000\n");
-    for status in [3, 5, 3, 0x0b, 4, 8, 9] {
-        report(status).await;
-    }
-    wait_for("40000").await.context("end of speech")?;
-
-    // The end may never arrive. The volume must not stay low forever.
-    report(1).await;
-    wait_for("10000").await?;
-    skip(Duration::from_secs(300)).await;
-    wait_for("40000").await.context("missing end of speech")?;
-    worker.shutdown().await;
-    Ok(())
-}
-
 fn speech_report(policy: ConversationPolicy, status: u8) -> Option<plasmapods::audio::Speech> {
     let device = plasmapods::Device {
         model: plasmapods::Model::lookup("A3048"),

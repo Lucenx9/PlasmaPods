@@ -56,6 +56,7 @@ TestCase {
         compare(mode.currentText, bridge.italian ? "Volume relativo" : "Relative volume")
         mode.activated(2)
         tryVerify(() => resume.visible && resume.enabled && !level.visible)
+        compare(resume.text, bridge.italian ? "Riprendi a fine conversazione" : "Resume when the conversation ends")
         waitForRendering(resume, 250)
         mouseClick(resume)
         tryVerify(() => bridge.state.duckResume)

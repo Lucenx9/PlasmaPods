@@ -15,6 +15,7 @@ impl State {
     fn publish(&mut self, tx: &watch::Sender<Published>) -> Result<()> {
         self.modes = self.session.device.available_modes();
         self.cycle_mask = self.session.device.cycle_mask();
+        self.duck_resume_limit = plasmapods::audio::LOST_END.as_secs();
         let mut next = Published {
             json: serde_json::to_string(self)?,
             current: self.current.clone(),

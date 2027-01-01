@@ -76,6 +76,9 @@ struct State {
     duck_mode: u8,
     #[serde(rename = "duckResume")]
     duck_resume: bool,
+    /// Seconds without speech reports. Widgets assume the earlier 30 seconds without it.
+    #[serde(rename = "duckResumeLimit")]
+    duck_resume_limit: u64,
     #[serde(rename = "autoConnect")]
     auto_connect: bool,
     #[serde(rename = "exportBattery")]

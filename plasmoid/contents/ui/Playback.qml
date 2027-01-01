@@ -103,7 +103,9 @@ ColumnLayout {
         visible: view.api.supports("conversation") && view.duckMode === 2
         enabled: visible && speechMode.currentIndex === 2 && !speechMode.sending
         symbol: Qt.resolvedUrl("../images/play.svg")
-        text: view.api.translate("Resume if speech ends within 30 s")
+        // Older services stop waiting 30 seconds after the pause.
+        text: view.api.translate(view.api.state.duckResumeLimit === undefined
+            ? "Resume if speech ends within 30 s" : "Resume when the conversation ends")
     }
     GridLayout {
         columns: view.width < K.Theme.defaultFont.pixelSize * 20 ? 1 : 2

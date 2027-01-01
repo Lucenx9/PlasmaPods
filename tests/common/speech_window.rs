@@ -19,14 +19,14 @@ async fn speech_reports_refresh_only_an_active_conversation() -> anyhow::Result<
 
     for start in [false, true] {
         let now = Instant::now();
-        playback.speech = Some((now - Duration::from_secs(40), None));
+        playback.speech = Some((now - Duration::from_secs(240), None));
         playback
             .conversation(&bus, &worker, Speech { start, ..update })
             .await?;
         assert!(playback.speech.as_ref().unwrap().0 >= now);
     }
 
-    let expired = Instant::now() - Duration::from_secs(61);
+    let expired = Instant::now() - Duration::from_secs(301);
     playback.speech = Some((expired, None));
     playback.conversation(&bus, &worker, update).await?;
     assert_eq!(playback.speech.as_ref().unwrap().0, expired);
