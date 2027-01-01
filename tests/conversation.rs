@@ -1053,6 +1053,48 @@ async fn missed_speech_start() -> Result<()> {
     sleep(Duration::from_millis(700)).await;
     assert_eq!(fs::read_to_string("volume")?, "40000\n");
     worker.shutdown().await;
+
+    // A control-channel restart must keep the missed start. AirPods send no second one.
+    fs::write("volume", "40000\n")?;
+    if fs::exists("observed-missing")? {
+        fs::remove_file("observed-missing")?;
+    }
+    let worker = Conversation::new(pair);
+    fs::write("gone", "")?;
+    worker.limit(25, true).await;
+    wait_for_missing_output().await?;
+    let worker = Conversation::after_restore(pair, Some(worker.finish()));
+    fs::remove_file("gone")?;
+    wait_for("16384")
+        .await
+        .context("reconnect dropped the missed speech start")?;
+    worker.shutdown().await;
+    assert_eq!(fs::read_to_string("volume")?, "40000\n");
+    Ok(())
+}
+
+#[test]
+fn a_manual_volume_change_cancels_a_missed_speech_start() -> Result<()> {
+    pulse::isolated(manual_after_missed_start)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn manual_after_missed_start() -> Result<()> {
+    let pair = "00:11:22:33:44:55".parse()?;
+    fs::write("volume", "32768 16384\n")?;
+    let worker = Conversation::new(pair);
+    fs::write("gone", "")?;
+    worker.limit(25, true).await;
+    wait_for_missing_output().await?;
+    fs::remove_file("gone")?;
+    worker.set_volume(50).await?;
+    sleep(Duration::from_millis(700)).await;
+    assert_eq!(
+        fs::read_to_string("volume")?,
+        "32768 16384\n",
+        "manual volume change kept the pending fade"
+    );
+    worker.shutdown().await;
     Ok(())
 }
 

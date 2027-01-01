@@ -206,12 +206,19 @@ impl Fade {
 enum Update {
     Limit(Level, bool),
     Manual(u8, oneshot::Sender<Result<()>>),
+    CancelPending,
+}
+
+/// Unfinished conversation work carried to the next worker of the same pair.
+pub struct Pending {
+    fade: Option<Fade>,
+    missed: Option<MissedStart>,
 }
 
 pub struct Conversation {
     pub address: bluer::Address,
     updates: mpsc::Sender<Update>,
-    worker: tokio::task::JoinHandle<Option<Fade>>,
+    worker: tokio::task::JoinHandle<Option<Pending>>,
 }
 impl Conversation {
     pub fn new(address: bluer::Address) -> Self {
@@ -219,7 +226,7 @@ impl Conversation {
     }
     pub fn after_restore(
         address: bluer::Address,
-        previous: Option<tokio::task::JoinHandle<Option<Fade>>>,
+        previous: Option<tokio::task::JoinHandle<Option<Pending>>>,
     ) -> Self {
         let (tx, rx) = mpsc::channel(8);
         // A fast reconnect can reuse the same sink. Queue mixer operations
@@ -237,7 +244,7 @@ impl Conversation {
             worker,
         }
     }
-    pub fn finish(self) -> tokio::task::JoinHandle<Option<Fade>> {
+    pub fn finish(self) -> tokio::task::JoinHandle<Option<Pending>> {
         drop(self.updates);
         self.worker
     }
@@ -264,6 +271,17 @@ impl Conversation {
             .await
             .context(super::AUDIO_UNAVAILABLE)?;
         rx.await.context(super::AUDIO_UNAVAILABLE)?
+    }
+    pub async fn cancel_pending(&self) {
+        let _ = self.updates.send(Update::CancelPending).await;
+    }
+}
+
+fn stereo_output(sink: &Sink) -> bool {
+    if sink.loopback {
+        sink.stereo_a2dp
+    } else {
+        sink.channel_map.as_deref() != Some("mono")
     }
 }
 
@@ -310,11 +328,14 @@ struct Transition {
 
 impl Transition {
     fn new(fade: Fade) -> Self {
-        let next = Instant::now();
+        Self::begin(fade, Instant::now() + LOST_END)
+    }
+
+    fn begin(fade: Fade, deadline: Instant) -> Self {
         Self {
             fade,
-            next,
-            deadline: next + LOST_END,
+            next: Instant::now(),
+            deadline,
             restoring: false,
             give_up: None,
         }
@@ -373,6 +394,73 @@ impl Transition {
     }
 }
 
+async fn apply_manual(
+    active: &mut Option<Transition>,
+    missed: &mut Option<MissedStart>,
+    address: bluer::Address,
+    volume: u8,
+    done: oneshot::Sender<Result<()>>,
+) {
+    let result = async {
+        let sink = Sink::find(address).await?;
+        sink.set("volume", volume).await?;
+        Ok(sink)
+    }
+    .await;
+    // A failed slider edit leaves the previous volume ours to restore.
+    // During a call the slider changes only the headset volume.
+    let stereo = matches!(&result, Ok(sink) if stereo_output(sink));
+    active.take_if(|current| {
+        let edited = matches!(&result, Ok(sink) if !current.fade.left_stereo(sink));
+        current.fade.index = None;
+        edited
+    });
+    if stereo && result.is_ok() {
+        *missed = None;
+    }
+    let _ = done.send(result.map(drop));
+}
+
+async fn apply_limit(
+    active: &mut Option<Transition>,
+    missed: &mut Option<MissedStart>,
+    address: bluer::Address,
+    limit: Level,
+    start: bool,
+) {
+    if restores(limit) {
+        *missed = None;
+    }
+    if let Some(current) = active {
+        if start || !current.restoring {
+            current.set_limit(limit);
+        }
+        return;
+    }
+    if start {
+        begin_or_miss(active, missed, address, limit).await;
+        return;
+    }
+    if let Some(waiting) = missed {
+        waiting.refresh(limit);
+    }
+}
+
+async fn begin_or_miss(
+    active: &mut Option<Transition>,
+    missed: &mut Option<MissedStart>,
+    address: bluer::Address,
+    limit: Level,
+) {
+    match Sink::find(address).await {
+        Ok(sink) => {
+            *missed = None;
+            *active = Fade::begin(&sink, limit).map(Transition::new);
+        }
+        Err(_) => *missed = Some(MissedStart::new(limit)),
+    }
+}
+
 async fn update(
     active: &mut Option<Transition>,
     missed: &mut Option<MissedStart>,
@@ -381,42 +469,104 @@ async fn update(
 ) {
     match change {
         Update::Manual(volume, done) => {
-            let result = async {
-                let sink = Sink::find(address).await?;
-                sink.set("volume", volume).await?;
-                Ok(sink)
-            }
-            .await;
-            // A failed slider edit leaves the previous volume ours to restore.
-            // During a call the slider changes only the headset volume.
-            active.take_if(|current| {
-                let edited = matches!(&result, Ok(sink) if !current.fade.left_stereo(sink));
-                current.fade.index = None;
-                edited
-            });
-            let _ = done.send(result.map(drop));
+            apply_manual(active, missed, address, volume, done).await;
         }
-        Update::Limit(limit, start) => {
-            if restores(limit) {
-                *missed = None;
+        Update::Limit(limit, start) => apply_limit(active, missed, address, limit, start).await,
+        Update::CancelPending => *missed = None,
+    }
+}
+
+async fn poll_active(
+    current: &mut Transition,
+    address: bluer::Address,
+    rx: &mut mpsc::Receiver<Update>,
+) -> (bool, Option<Update>) {
+    // A later cap can still lower this output. Keep the original levels
+    // for the ownership check then, without polling the mixer meanwhile.
+    let idle = current.fade.at_original();
+    tokio::select! {
+        // New speech must win over a check that could raise the volume.
+        biased;
+        change = rx.recv() => (true, change),
+        _ = sleep_until(current.deadline), if idle => (false, None),
+        sink = current.due(address), if !idle => (current.advance(sink).await, None),
+    }
+}
+
+fn apply_missed(active: &mut Option<Transition>, sink: &Sink, waiting: &MissedStart) {
+    *active =
+        Fade::begin(sink, waiting.level).map(|fade| Transition::begin(fade, waiting.deadline));
+}
+
+async fn poll_missed(
+    active: &mut Option<Transition>,
+    waiting: &mut MissedStart,
+    address: bluer::Address,
+    rx: &mut mpsc::Receiver<Update>,
+) -> (bool, Option<Update>) {
+    tokio::select! {
+        biased;
+        change = rx.recv() => (true, change),
+        _ = sleep_until(waiting.deadline) => (false, None),
+        _ = sleep_until(waiting.next) => {
+            waiting.next = Instant::now() + OUTPUT_CHECK;
+            if let Ok(sink) = Sink::find(address).await {
+                apply_missed(active, &sink, waiting);
+                return (false, None);
             }
-            if let Some(current) = active {
-                if start || !current.restoring {
-                    current.set_limit(limit)
-                }
-            } else if start {
-                match Sink::find(address).await {
-                    Ok(sink) => {
-                        *missed = None;
-                        *active = Fade::begin(&sink, limit).map(Transition::new);
-                    }
-                    Err(_) => *missed = Some(MissedStart::new(limit)),
-                }
-            } else if let Some(waiting) = missed {
-                waiting.refresh(limit);
-            }
+            (true, None)
         }
     }
+}
+
+enum Step {
+    Change(Option<Update>),
+    Continue,
+}
+
+fn finished(change: &Option<Update>, rx: &mpsc::Receiver<Update>) -> bool {
+    change.is_some() || rx.is_closed()
+}
+
+async fn step_active(
+    active: &mut Option<Transition>,
+    address: bluer::Address,
+    rx: &mut mpsc::Receiver<Update>,
+) -> Step {
+    let Some(current) = active else {
+        return Step::Continue;
+    };
+    let (keep, change) = poll_active(current, address, rx).await;
+    if finished(&change, rx) {
+        return Step::Change(change);
+    }
+    if !keep {
+        *active = None;
+    }
+    Step::Continue
+}
+
+async fn step_missed(
+    active: &mut Option<Transition>,
+    missed: &mut Option<MissedStart>,
+    address: bluer::Address,
+    rx: &mut mpsc::Receiver<Update>,
+) -> Step {
+    let Some(waiting) = missed else {
+        return Step::Change(rx.recv().await);
+    };
+    if Instant::now() >= waiting.deadline {
+        *missed = None;
+        return Step::Continue;
+    }
+    let (keep, change) = poll_missed(active, waiting, address, rx).await;
+    if finished(&change, rx) {
+        return Step::Change(change);
+    }
+    if !keep {
+        *missed = None;
+    }
+    Step::Continue
 }
 
 async fn next_update(
@@ -426,56 +576,66 @@ async fn next_update(
     rx: &mut mpsc::Receiver<Update>,
 ) -> Option<Update> {
     loop {
-        if let Some(current) = active {
-            // A later cap can still lower this output. Keep the original levels
-            // for the ownership check then, without polling the mixer meanwhile.
-            let idle = current.fade.at_original();
-            let keep = tokio::select! {
-                // New speech must win over a check that could raise the volume.
-                biased;
-                change = rx.recv() => return change,
-                _ = sleep_until(current.deadline), if idle => false,
-                sink = current.due(address), if !idle => current.advance(sink).await,
-            };
-            if !keep {
-                *active = None;
-            }
-            continue;
-        }
-        let Some(waiting) = missed else {
-            return rx.recv().await;
+        let step = if active.is_some() {
+            step_active(active, address, rx).await
+        } else {
+            step_missed(active, missed, address, rx).await
         };
-        if Instant::now() >= waiting.deadline {
-            *missed = None;
-            continue;
-        }
-        tokio::select! {
-            biased;
-            change = rx.recv() => return change,
-            _ = sleep_until(waiting.deadline) => *missed = None,
-            _ = sleep_until(waiting.next) => {
-                waiting.next = Instant::now() + OUTPUT_CHECK;
-                if let Ok(sink) = Sink::find(address).await {
-                    *active = Fade::begin(&sink, waiting.level).map(Transition::new);
-                    *missed = None;
-                }
-            }
+        if let Step::Change(change) = step {
+            return change;
         }
     }
+}
+
+fn carried_fade(carried: Option<Pending>) -> (Option<Transition>, Option<MissedStart>) {
+    let Some(Pending { fade, missed }) = carried else {
+        return (None, None);
+    };
+    let active = fade.map(|fade| {
+        let mut restore = Transition::new(fade);
+        restore.set_limit(Level::Cap(100));
+        restore
+    });
+    let missed = missed.filter(|waiting| Instant::now() < waiting.deadline);
+    (active, missed)
+}
+
+async fn finish_pending(
+    address: bluer::Address,
+    ended: bool,
+    active: Option<Transition>,
+    missed: Option<MissedStart>,
+) -> Option<Pending> {
+    if let Some(current) = active.filter(|current| !current.fade.at_original()) {
+        let fade = current.fade;
+        // This connection ended while the previous one was still making its last
+        // tries. More of them would only delay a stopping service.
+        if ended {
+            return Some(Pending {
+                fade: Some(fade),
+                missed: None,
+            });
+        }
+        return fade.restore(address).await.map(|fade| Pending {
+            fade: Some(fade),
+            missed: None,
+        });
+    }
+    missed
+        .filter(|waiting| Instant::now() < waiting.deadline)
+        .map(|missed| Pending {
+            fade: None,
+            missed: Some(missed),
+        })
 }
 
 async fn run(
     address: bluer::Address,
     mut rx: mpsc::Receiver<Update>,
-    carried: Option<Fade>,
-) -> Option<Fade> {
+    carried: Option<Pending>,
+) -> Option<Pending> {
     let ended = rx.is_closed();
-    let mut missed = None;
-    let mut active = carried.map(|fade| {
-        let mut restore = Transition::new(fade);
-        restore.set_limit(Level::Cap(100));
-        restore
-    });
+    let (mut active, mut missed) = carried_fade(carried);
     while let Some(change) = next_update(&mut active, &mut missed, address, &mut rx).await {
         // Queued speech must not delay the final restore with more mixer checks.
         if rx.is_closed() && matches!(change, Update::Limit(..)) {
@@ -484,13 +644,7 @@ async fn run(
         update(&mut active, &mut missed, address, change).await;
         active.take_if(|current| current.restoring && current.fade.at_original());
     }
-    let fade = active.filter(|current| !current.fade.at_original())?.fade;
-    // This connection ended while the previous one was still making its last
-    // tries. More of them would only delay a stopping service.
-    if ended {
-        return Some(fade);
-    }
-    fade.restore(address).await
+    finish_pending(address, ended, active, missed).await
 }
 
 #[cfg(test)]
@@ -523,5 +677,20 @@ mod tests {
             sleep_until(restore.next).await;
         }
         assert!(lost.elapsed() < GIVE_UP + HEADSET_CHECK);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_late_output_keeps_the_last_speech_deadline() {
+        let waiting = MissedStart::new(Level::Cap(25));
+        tokio::time::advance(Duration::from_secs(4 * 60)).await;
+        let mut active = None;
+        apply_missed(&mut active, &output("a2dp_sink"), &waiting);
+        let started = active.expect("stereo output should start the fade");
+        assert_eq!(
+            started.deadline, waiting.deadline,
+            "discovering the output extended the lost-end timeout"
+        );
+        tokio::time::advance(Duration::from_secs(61)).await;
+        assert!(Instant::now() >= started.deadline);
     }
 }

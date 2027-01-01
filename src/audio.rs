@@ -514,7 +514,7 @@ pub async fn active_app(bus: &zbus::Connection, address: bluer::Address) -> Resu
 mod card;
 pub use card::missing as card_missing;
 mod conversation;
-pub use conversation::{Conversation, ConversationPolicy, Fade, LOST_END};
+pub use conversation::{Conversation, ConversationPolicy, Fade, LOST_END, Pending};
 mod playback;
 pub use playback::{
     PausePolicy, Paused, Playback, Player, Speech, Wear, pause_routed, skip_routed, streams,
