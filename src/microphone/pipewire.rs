@@ -848,9 +848,11 @@ mod tests {
     // pipewire-pulse reports other inputs as virtual, which Plasma's volume applet hides.
     #[test]
     fn plasmas_volume_applet_lists_every_input() {
-        for (instance, dictation) in [(None, None), (Some("1"), None), (None, Some("1"))] {
-            let properties = properties(NAME, instance, dictation);
-            assert!(properties.contains("node.virtual = false"), "{properties}");
+        for instance in [None, Some("1")] {
+            for dictation in [None, Some("1")] {
+                let properties = properties(NAME, instance, dictation);
+                assert!(properties.contains("node.virtual = false"), "{properties}");
+            }
         }
     }
 
