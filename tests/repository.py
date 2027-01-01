@@ -73,6 +73,15 @@ with tempfile.TemporaryDirectory() as tmp:
     scan(True)
 print("CodeQL completeness and severity guards passed")
 
+# One CodeQL job is always skipped. A plain event filter inherits Actions' implicit
+# success() for the entire dependency chain, even after the gate itself passes.
+workflow = Path(".github/workflows/check.yml").read_text()
+release = workflow.split("\n  release:\n", 1)[1].split("\n\n", 1)[0]
+guard = "needs.gate.result == 'success' && !cancelled() &&"
+assert re.search(r"^    if:\s*(?:>-\s*)?" + re.escape(guard), release, re.MULTILINE), (
+    "Release must evaluate the gate explicitly when one CodeQL job is skipped"
+)
+
 # Existing x86-64 updaters reject the entire list if any line names another architecture.
 def promoted_tag(path, machine):
     releases = Path(path).read_bytes()
