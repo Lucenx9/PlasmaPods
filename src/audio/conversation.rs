@@ -54,6 +54,10 @@ enum Level {
     Relative(u8),
 }
 
+fn restores(level: Level) -> bool {
+    matches!(level, Level::Cap(100) | Level::Relative(100))
+}
+
 pub struct Fade {
     name: String,
     // None after a mixer error, because the output can be back under another index.
@@ -270,6 +274,30 @@ pub const LOST_END: Duration = Duration::from_secs(5 * 60);
 const GIVE_UP: Duration = Duration::from_secs(20);
 // How often to look for the stereo output while the headset profile is active.
 const HEADSET_CHECK: Duration = Duration::from_secs(2);
+// How often to look for an output that was missing at speech start.
+const OUTPUT_CHECK: Duration = Duration::from_millis(500);
+
+struct MissedStart {
+    level: Level,
+    deadline: Instant,
+    next: Instant,
+}
+
+impl MissedStart {
+    fn new(level: Level) -> Self {
+        let now = Instant::now();
+        Self {
+            level,
+            deadline: now + LOST_END,
+            next: now + OUTPUT_CHECK,
+        }
+    }
+
+    fn refresh(&mut self, level: Level) {
+        self.level = level;
+        self.deadline = Instant::now() + LOST_END;
+    }
+}
 
 struct Transition {
     fade: Fade,
@@ -294,7 +322,7 @@ impl Transition {
 
     fn set_limit(&mut self, level: Level) {
         self.fade.adjust(level);
-        self.restoring = matches!(level, Level::Cap(100) | Level::Relative(100));
+        self.restoring = restores(level);
         self.next = Instant::now();
         self.deadline = self.next + LOST_END;
         self.give_up = None;
@@ -345,7 +373,12 @@ impl Transition {
     }
 }
 
-async fn update(active: &mut Option<Transition>, address: bluer::Address, change: Update) {
+async fn update(
+    active: &mut Option<Transition>,
+    missed: &mut Option<MissedStart>,
+    address: bluer::Address,
+    change: Update,
+) {
     match change {
         Update::Manual(volume, done) => {
             let result = async {
@@ -364,12 +397,23 @@ async fn update(active: &mut Option<Transition>, address: bluer::Address, change
             let _ = done.send(result.map(drop));
         }
         Update::Limit(limit, start) => {
+            if restores(limit) {
+                *missed = None;
+            }
             if let Some(current) = active {
                 if start || !current.restoring {
                     current.set_limit(limit)
                 }
-            } else if start && let Ok(sink) = Sink::find(address).await {
-                *active = Fade::begin(&sink, limit).map(Transition::new);
+            } else if start {
+                match Sink::find(address).await {
+                    Ok(sink) => {
+                        *missed = None;
+                        *active = Fade::begin(&sink, limit).map(Transition::new);
+                    }
+                    Err(_) => *missed = Some(MissedStart::new(limit)),
+                }
+            } else if let Some(waiting) = missed {
+                waiting.refresh(limit);
             }
         }
     }
@@ -377,25 +421,47 @@ async fn update(active: &mut Option<Transition>, address: bluer::Address, change
 
 async fn next_update(
     active: &mut Option<Transition>,
+    missed: &mut Option<MissedStart>,
     address: bluer::Address,
     rx: &mut mpsc::Receiver<Update>,
 ) -> Option<Update> {
-    while let Some(current) = active {
-        // A later cap can still lower this output. Keep the original levels
-        // for the ownership check then, without polling the mixer meanwhile.
-        let idle = current.fade.at_original();
-        let keep = tokio::select! {
-            // New speech must win over a check that could raise the volume.
+    loop {
+        if let Some(current) = active {
+            // A later cap can still lower this output. Keep the original levels
+            // for the ownership check then, without polling the mixer meanwhile.
+            let idle = current.fade.at_original();
+            let keep = tokio::select! {
+                // New speech must win over a check that could raise the volume.
+                biased;
+                change = rx.recv() => return change,
+                _ = sleep_until(current.deadline), if idle => false,
+                sink = current.due(address), if !idle => current.advance(sink).await,
+            };
+            if !keep {
+                *active = None;
+            }
+            continue;
+        }
+        let Some(waiting) = missed else {
+            return rx.recv().await;
+        };
+        if Instant::now() >= waiting.deadline {
+            *missed = None;
+            continue;
+        }
+        tokio::select! {
             biased;
             change = rx.recv() => return change,
-            _ = sleep_until(current.deadline), if idle => false,
-            sink = current.due(address), if !idle => current.advance(sink).await,
-        };
-        if !keep {
-            *active = None;
+            _ = sleep_until(waiting.deadline) => *missed = None,
+            _ = sleep_until(waiting.next) => {
+                waiting.next = Instant::now() + OUTPUT_CHECK;
+                if let Ok(sink) = Sink::find(address).await {
+                    *active = Fade::begin(&sink, waiting.level).map(Transition::new);
+                    *missed = None;
+                }
+            }
         }
     }
-    rx.recv().await
 }
 
 async fn run(
@@ -404,17 +470,18 @@ async fn run(
     carried: Option<Fade>,
 ) -> Option<Fade> {
     let ended = rx.is_closed();
+    let mut missed = None;
     let mut active = carried.map(|fade| {
         let mut restore = Transition::new(fade);
         restore.set_limit(Level::Cap(100));
         restore
     });
-    while let Some(change) = next_update(&mut active, address, &mut rx).await {
+    while let Some(change) = next_update(&mut active, &mut missed, address, &mut rx).await {
         // Queued speech must not delay the final restore with more mixer checks.
         if rx.is_closed() && matches!(change, Update::Limit(..)) {
             continue;
         }
-        update(&mut active, address, change).await;
+        update(&mut active, &mut missed, address, change).await;
         active.take_if(|current| current.restoring && current.fade.at_original());
     }
     let fade = active.filter(|current| !current.fade.at_original())?.fade;

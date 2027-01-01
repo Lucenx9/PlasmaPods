@@ -1020,6 +1020,43 @@ async fn newer_choices() -> Result<()> {
 }
 
 #[test]
+fn speech_start_while_the_output_is_missing_lowers_volume_when_it_returns() -> Result<()> {
+    pulse::isolated(missed_speech_start)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn missed_speech_start() -> Result<()> {
+    let pair = "00:11:22:33:44:55".parse()?;
+    fs::write("volume", "40000\n")?;
+    let worker = Conversation::new(pair);
+    fs::write("gone", "")?;
+    worker.limit(25, true).await;
+    wait_for_missing_output().await?;
+    sleep(Duration::from_millis(400)).await;
+    fs::remove_file("gone")?;
+    // AirPods send no further report while speech continues.
+    wait_for("16384")
+        .await
+        .context("speech start missed while the output was gone left the volume unchanged")?;
+    worker.shutdown().await;
+    assert_eq!(fs::read_to_string("volume")?, "40000\n");
+
+    // An end report before the output returns must not lower the restored volume.
+    fs::write("volume", "40000\n")?;
+    let worker = Conversation::new(pair);
+    fs::write("gone", "")?;
+    worker.limit(25, true).await;
+    wait_for_missing_output().await?;
+    worker.limit(100, false).await;
+    sleep(Duration::from_millis(400)).await;
+    fs::remove_file("gone")?;
+    sleep(Duration::from_millis(700)).await;
+    assert_eq!(fs::read_to_string("volume")?, "40000\n");
+    worker.shutdown().await;
+    Ok(())
+}
+
+#[test]
 fn mixer_errors_are_translatable() -> Result<()> {
     pulse::isolated(check_mixer_errors)
 }
