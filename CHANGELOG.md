@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-beta.10] - 2027-01-01
+
 ### Added
 
 - Scroll on the panel icon to adjust your AirPods’ volume with Plasma’s on-screen display, and middle-click to cycle listening modes (or mute on models without noise control) ([#587](https://github.com/Lucenx9/PlasmaPods/pull/587)).
@@ -475,7 +477,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0-beta.1] - 2026-12-13
 
-[Unreleased]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.9...HEAD
+[Unreleased]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.10...HEAD
+[0.1.0-beta.10]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.9...v0.1.0-beta.10
 [0.1.0-beta.9]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.8...v0.1.0-beta.9
 [0.1.0-beta.8]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.7...v0.1.0-beta.8
 [0.1.0-beta.7]: https://github.com/Lucenx9/PlasmaPods/compare/v0.1.0-beta.6...v0.1.0-beta.7
