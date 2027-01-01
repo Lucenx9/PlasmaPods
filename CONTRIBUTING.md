@@ -35,10 +35,23 @@ Development and test builds keep file names and line numbers for backtraces. For
 
 ### Verify a download
 
-Download your chosen package and `SHA256SUMS` from the same [release](https://github.com/Lucenx9/PlasmaPods/releases) into an empty directory. Run `sha256sum --check --ignore-missing SHA256SUMS` and look for `OK` beside your file. This checks for corruption. For an independent build provenance check, use a current authenticated GitHub CLI and the tag you selected.
+Download your chosen package and `SHA256SUMS` from the same [release](https://github.com/Lucenx9/PlasmaPods/releases) into an empty directory. Use a current authenticated GitHub CLI to check the attestation, then check the package against the manifest.
+
+**Beta 10 only.** The [tag build](https://github.com/Lucenx9/PlasmaPods/actions/runs/53151199853) passed its checks but skipped publication. The [recovery workflow](https://github.com/Lucenx9/PlasmaPods/actions/runs/53158270362) verified and published the original files without rebuilding them. Its attestation identifies the recovery commit on `main`. Check both that commit and the original manifest digest.
 
 ```sh
-tag=v0.1.0-beta.10
+repo=Lucenx9/PlasmaPods
+gh attestation verify SHA256SUMS --repo "$repo" --source-ref refs/heads/main \
+  --source-digest 77814870ca0de7b527fa6ae3c24ebd5232c8429f \
+  --signer-workflow "$repo/.github/workflows/check.yml" --deny-self-hosted-runners &&
+echo '74aed703da92479fb40efea984abdb192d1016f07e9df1b9b890fd4e3350e78d  SHA256SUMS' | sha256sum --strict --check &&
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+**Other releases.** Set `tag` to the version you downloaded.
+
+```sh
+tag=v0.1.0-beta.9
 repo=Lucenx9/PlasmaPods
 gh attestation verify SHA256SUMS --repo "$repo" --source-ref "refs/tags/$tag" \
   --signer-workflow "$repo/.github/workflows/check.yml" --deny-self-hosted-runners &&
