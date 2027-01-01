@@ -582,7 +582,7 @@ TestCase {
         }
     }
     function test_widget_choices_per_pair() {
-        const choices = {press:2, hold:1, calls:1, chime:0, swipe:0, swipeInterval:3,
+        const choices = {press:2, hold:1, calls:1, chime:15, swipe:0, swipeInterval:3,
                          one:1, allowOff:0, cycle:14, conversation:0, level:21, mode:3}
         const initial = bridge.settings
         const stem = findChild(panel, "stem")
@@ -600,7 +600,7 @@ TestCase {
             bridge.send("select", "demo-1")
             tryVerify(() => bridge.headphones)
             compare(bridge.settings.press, 0)
-            compare(bridge.settings.chime, 75)
+            compare(bridge.settings.chime, 80)
             verify(!bridge.state.device.stem)
             bridge.send("crown", 1)
             tryVerify(() => bridge.settings.crown === 1)

@@ -76,7 +76,7 @@ QQC.Slider {
     function step(delta, repeat) {
         if (pressed || (repeat && (repeatStep !== delta || inFlight > 1))) return
         repeatStep = delta
-        const next = Math.max(0, Math.min(100, Math.round(value) + delta))
+        const next = Math.max(from, Math.min(to, Math.round(value) + delta))
         if (next !== value) commit(next)
     }
 

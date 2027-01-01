@@ -200,7 +200,7 @@ TestCase {
     function test_unchanged(data) {
         showPage(data.page)
         const slider = findChild(data.page, data.tag)
-        mouseClick(slider, slider.width / 2 + (data.tag === "chime" ? 1 : 0), slider.height / 2)
+        mouseClick(slider, slider.handle.x + slider.handle.width / 2, slider.height / 2)
         compare(commands, 0)
     }
 

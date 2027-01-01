@@ -13,6 +13,9 @@ TestCase {
     property var deliver
     property string setting
     readonly property bool level: setting === "level"
+    // AirPods ignore a tone volume below 15.
+    readonly property int lowest: level ? 0 : 15
+    readonly property int initial: level ? 50 : 80
     readonly property var slider: level ? findChild(listening, "noiseAllowed") : findChild(hardware, "chime")
 
     Pods.Bridge {
@@ -87,7 +90,7 @@ TestCase {
         snapshot(12, 66)
         check(66)
         slider.value = 0
-        compare(commands[2].args[2], "0")
+        compare(commands[2].args[2], String(lowest))
         reject(2)
         check(66)
         compare(commands.length, 3)
@@ -149,11 +152,11 @@ TestCase {
         keyClick(Qt.Key_Left)
         compare(commands[1].args[0], "demo-1")
         publish({status: "offline", current: "demo-1", revision: 14})
-        snapshot(15, undefined, {value: 0, state: "sent"}, "demo-1")
+        snapshot(15, undefined, {value: lowest, state: "sent"}, "demo-1")
         commands[1].reply({value: "13"})
-        check(0)
-        snapshot(16, undefined, {value: 0, state: "unconfirmed"}, "demo-1")
-        check(0)
+        check(lowest)
+        snapshot(16, undefined, {value: lowest, state: "unconfirmed"}, "demo-1")
+        check(lowest)
         snapshot(17, 35, null, "demo-1", {[setting]: 99})
         check(35)
         compare(commands.length, 2)
@@ -164,7 +167,7 @@ TestCase {
         start(data)
         snapshot(11, undefined, null, "demo-0", {[setting]: 99})
         verify(bridge.isDefault(setting))
-        check(level ? 50 : 75, "widget default")
+        check(initial, "widget default")
         compare(commands.length, 0)
         slider.value = 99
         keyPress(Qt.Key_Right)
@@ -173,6 +176,21 @@ TestCase {
         keyRelease(Qt.Key_Right)
         compare(commands.map(c => Number(c.args[2])), [99, 100])
         check(100)
+        slider.value = lowest + 1
+        keyClick(Qt.Key_Left)
+        keyClick(Qt.Key_Left)
+        compare(commands.slice(2).map(c => Number(c.args[2])), [lowest + 1, lowest])
+        check(lowest)
+    }
+
+    // An older service can keep a choice that the AirPods ignored.
+    function test_tone_below_the_minimum_sends_nothing() {
+        start({tag: "chime"})
+        snapshot(11, undefined, {value: 5, state: "unconfirmed"})
+        check(15)
+        snapshot(12, 50)
+        mouseClick(slider, 0, slider.height / 2)
+        compare(commands.map(c => c.args[2]), ["15"])
     }
 
     function test_restart_data() { return rows() }
@@ -218,7 +236,6 @@ TestCase {
     function test_first_reading_during_handle_click(data) {
         start(data)
         snapshot(11, undefined)
-        const initial = level ? 50 : 75
         check(initial, "widget default")
         const x = Math.round(slider.handle.x + slider.handle.width / 2)
         const y = slider.height / 2
@@ -244,7 +261,7 @@ TestCase {
         compare(slider.position, position)
         compare(commands.length, 0)
         mouseRelease(slider, x, y)
-        compare(commands[0].args[2], String(Math.round(position * 100)))
+        compare(commands[0].args[2], String(Math.round(slider.valueAt(position))))
         reject(0)
         compare(bridge.lastError, "Command failed")
         check(15)
@@ -345,7 +362,9 @@ TestCase {
         const first = slider.value
         verify(first > 70)
         commands[0].reply({value: "11"})
-        mouseClick(slider, slider.width / 2, y)
+        const travel = slider.availableWidth - slider.handle.width
+        const middle = (50 - slider.from) / (slider.to - slider.from)
+        mouseClick(slider, slider.leftPadding + slider.handle.width / 2 + middle * travel, y)
         compare(commands[1].args[2], "50")
         commands[1].reply({value: "12"})
         snapshot(11, 50, {value: first, state: "sent"})
