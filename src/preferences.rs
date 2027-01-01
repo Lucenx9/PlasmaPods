@@ -224,8 +224,9 @@ impl Preferences {
         }
         prefs.defaults.history = false;
         // A fresh setup saves relative volume here. Only a pair can choose to pause.
-        if prefs.defaults.duck_mode != 1 {
+        if prefs.defaults.duck_mode == 2 {
             prefs.defaults.duck_mode = 0;
+            prefs.defaults.duck = 0;
         }
         prefs.defaults.duck_resume = false;
         prefs.defaults.export_battery = false;
@@ -649,9 +650,10 @@ mod tests {
 
     #[test]
     fn new_pairs_never_inherit_a_pause_during_conversations() {
-        let data = br#"{"pause":true,"popup":false,"duck_mode":2,"duck_resume":true}"#;
+        let data = br#"{"pause":true,"popup":false,"duck_mode":2,"duck":25,"duck_resume":true}"#;
         let other = Preferences::parse(data).unwrap().get(Some("other"));
         assert_eq!((other.duck_mode, other.duck_resume), (0, false));
+        assert_eq!(other.duck, 0);
     }
 
     #[test]
