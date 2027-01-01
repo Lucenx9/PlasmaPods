@@ -14,11 +14,20 @@ pub async fn missing(address: Address) -> Result<bool> {
 /// Whether this pair's card plays stereo. A missing profile could be either one.
 pub(super) async fn stereo(address: Address) -> Result<bool> {
     let cards = list().await?;
-    let card = cards
+    let mut profiles = cards
         .iter()
-        .find(|card| matches!(bluetooth_address(card), Ok(Some(id)) if id == address));
-    let profile = card.and_then(|card| card["active_profile"].as_str());
-    Ok(profile.context(AUDIO_UNAVAILABLE)?.starts_with("a2dp-sink"))
+        .filter(|card| matches!(bluetooth_address(card), Ok(Some(id)) if id == address))
+        .map(|card| {
+            card["active_profile"]
+                .as_str()
+                .map(|p| p.starts_with("a2dp-sink"))
+        });
+    let stereo = profiles.next().flatten().context(AUDIO_UNAVAILABLE)?;
+    anyhow::ensure!(
+        profiles.all(|value| value == Some(stereo)),
+        AUDIO_UNAVAILABLE
+    );
+    Ok(stereo)
 }
 
 async fn list() -> Result<Vec<Value>> {

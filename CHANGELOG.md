@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- PlasmaPods treats a WirePlumber loopback output as unavailable when audio cards for the same AirPods report conflicting or missing stereo information ([#656](https://github.com/Lucenx9/PlasmaPods/pull/656)).
+
 ## [0.1.0-beta.10] - 2027-01-01
 
 ### Added
