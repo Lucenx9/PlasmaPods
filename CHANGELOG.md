@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PlasmaPods no longer tells your AirPods that it can adjust Personalized Volume. In LibrePods, the same message could leave AirPods Pro 2 stuck at full volume ([#634](https://github.com/Lucenx9/PlasmaPods/pull/634)).
 - When the volume changes during a conversation, the latest listening mode appears once after Plasma’s volume bar clears ([#630](https://github.com/Lucenx9/PlasmaPods/pull/630)).
 - A damaged list of values in a pair’s preferences can no longer turn on proximity, battery sharing or microphone features. The service leaves the file untouched until it is repaired ([#618](https://github.com/Lucenx9/PlasmaPods/pull/618)).
+- After you change listening mode manually, linking the playing app to a profile now applies it without making you switch apps first ([#648](https://github.com/Lucenx9/PlasmaPods/pull/648)).
 - Listening profiles can identify the playing app when another app on the same AirPods output is muted ([#623](https://github.com/Lucenx9/PlasmaPods/pull/623)).
 - Editing a profile’s application ID keeps your draft if another widget or the CLI changes the saved rule ([#606](https://github.com/Lucenx9/PlasmaPods/pull/606)).
 - With an older service, a new application ID draft survives another client replacing or unlinking the app before the previous save appears ([#624](https://github.com/Lucenx9/PlasmaPods/pull/624)).

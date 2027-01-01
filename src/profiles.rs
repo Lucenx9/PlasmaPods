@@ -121,6 +121,7 @@ pub fn applications(
 pub struct Trigger {
     last: Option<String>,
     manual: bool,
+    pub new_links: Vec<String>,
     // What is left to apply for the current app once its mode is available.
     pub blocked: Option<Preset>,
     // What the last failed rule tried to apply. It is never retried.
@@ -128,10 +129,17 @@ pub struct Trigger {
 }
 
 impl Trigger {
-    pub fn newly_assigned(&self, before: &Profiles, after: &Profiles) -> bool {
-        self.last
-            .as_deref()
-            .is_some_and(|app| before.for_app(app).is_none() && after.for_app(app).is_some())
+    pub fn newly_assigned(&self, before: &Profiles, after: &Profiles) -> Vec<String> {
+        after
+            .0
+            .iter()
+            .filter_map(|p| p.app.as_ref())
+            .filter(|app| {
+                after.for_app(app).is_some()
+                    && (before.for_app(app).is_none() || self.new_links.contains(app))
+            })
+            .cloned()
+            .collect()
     }
 
     pub fn rule_changed(&self, before: &Profiles, after: &Profiles) -> bool {
@@ -143,10 +151,14 @@ impl Trigger {
     pub fn manual(&mut self) {
         // An identified app already stays suppressed until a different one plays.
         self.manual = self.last.is_none();
+        self.new_links.clear();
     }
 
     pub fn change(&mut self, current: Option<String>) -> Option<&str> {
         let app = current?;
+        if std::mem::take(&mut self.new_links).contains(&app) {
+            *self = Self::default();
+        }
         let manual = std::mem::take(&mut self.manual);
         if self.last.as_ref() == Some(&app) {
             return None;
