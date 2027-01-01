@@ -2,20 +2,22 @@
 
 AirPods battery levels, noise control and volume in your KDE Plasma panel.
 
-[Install Beta 9](#install-or-update) · [Check your model][models] · [Try the demo](CONTRIBUTING.md#run-the-widget-locally) · [Changelog](CHANGELOG.md)
+[Install Beta 10](#install-or-update) · [Check your model][models] · [Try the demo](CONTRIBUTING.md#run-the-widget-locally) · [Changelog](CHANGELOG.md)
 
 <p align="center">
   <img width="320" src="docs/images/panel.png" alt="AirPods Pro 2 battery levels for each earbud and the case, with noise control and volume below">
   <img width="320" src="docs/images/battery-history.png" alt="Battery history showing both AirPods recharging as the case battery drops. At 11:40 the left AirPod has 22%, the right 47% and the case 77%.">
   <br>
-  <em>Beta 8 with simulated AirPods Pro 2 readings.</em>
+  <em>Beta 10 with simulated AirPods Pro 2 readings.</em>
 </p>
 
 ## Install or update
 
-[Beta 9][release] runs on **x86-64 and ARM64 Linux with KDE Plasma 6.3 or later**. Controls vary by [model][models] and firmware. No model has passed the full hardware checklist yet.
+[Beta 10][release] runs on **x86-64 and ARM64 Linux with KDE Plasma 6.3 or later**. Controls vary by [model][models] and firmware. No model has passed the full hardware checklist yet.
 
-**Microphone changes in Beta 9** — PlasmaPods enables the [HD microphone][beta-mic] automatically for new compatible pairs and asks the system to make it the default input. Apps using the default input may record from your AirPods. Upgrades keep saved choices, including off.
+**New in Beta 10** — Scroll on the panel icon to change the volume. Middle-click to cycle listening modes or mute on models without noise control. With Conversation Awareness on, PlasmaPods now lowers media volume while you speak unless you have saved settings. Choose **Unchanged** under **During conversations** to turn this off.
+
+**HD microphone** — PlasmaPods enables the [HD microphone][beta-mic] automatically for new compatible pairs and asks the system to make it the default input. Apps using the default input may record from your AirPods. Upgrades keep saved choices, including off.
 
 Choose one method below. Both need `curl`, Python 3 and either `gpgv` or `sqv`. Already installed? [Check for updates](#check-for-updates).
 
@@ -89,7 +91,7 @@ systemctl --user daemon-reload
 
 ## Documentation
 
-- **Beta 9** — [Models and controls][models] · [HD microphone setup][beta-mic]
+- **Beta 10** — [Models and controls][models] · [HD microphone setup][beta-mic]
 - **Development version** — [Models and controls](docs/compatibility.md) · [HD microphone](docs/microphone.md) · [Unreleased changes](CHANGELOG.md#unreleased)
 - [Installing and packaging](docs/packaging.md) · [Glossary](GLOSSARY.md)
 
@@ -105,6 +107,6 @@ See the [contribution guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_COND
 
 AirPods is a trademark of Apple Inc. PlasmaPods is independent of Apple and KDE.
 
-[release]: https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.9
-[models]: https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.9/docs/compatibility.md
-[beta-mic]: https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.9/docs/microphone.md#try-it
+[release]: https://github.com/Lucenx9/PlasmaPods/releases/tag/v0.1.0-beta.10
+[models]: https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.10/docs/compatibility.md
+[beta-mic]: https://github.com/Lucenx9/PlasmaPods/blob/v0.1.0-beta.10/docs/microphone.md#try-it
