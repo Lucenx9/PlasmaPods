@@ -74,7 +74,7 @@ TestCase {
 
     function test_scrolling_over_a_slider_moves_the_page_data() {
         return [{tag: "volume", value: 52}, {tag: "noiseAllowed", value: 39},
-                {tag: "default", value: 75},
+                {tag: "default", value: 80},
                 {tag: "unconfirmed", value: 40, pending: {chime: {value: 40, state: "unconfirmed"}}}]
     }
     function test_scrolling_over_a_slider_moves_the_page(data) {
@@ -94,8 +94,8 @@ TestCase {
         if (tone) {
             slider.value = data.value + 1
             compare(commands, [["demo-0", "chime", String(data.value + 1)]])
-            mouseClick(slider)
-            compare(commands[1], ["demo-0", "chime", "50"])
+            mouseClick(slider, slider.width - 1, slider.height / 2)
+            compare(commands[1], ["demo-0", "chime", "100"])
         }
     }
 }

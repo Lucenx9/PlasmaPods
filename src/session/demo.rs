@@ -64,7 +64,7 @@ impl State {
             ("press", 0),
             ("swipe", 1),
             ("swipeInterval", 1),
-            ("chime", 75),
+            ("chime", 80),
             ("crown", 0),
             ("calls", 0),
         ] {

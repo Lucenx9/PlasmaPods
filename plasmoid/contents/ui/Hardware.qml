@@ -148,7 +148,9 @@ ColumnLayout {
             canReselect: chime.canReselect
             known: chime.value !== undefined
             opacity: known || (modified && !canceled) ? 1 : 0.6
-            targetValue: chime.value ?? 0
+            // AirPods ignore a tone below 15%. An older service can still have one saved.
+            from: 15
+            targetValue: Math.max(from, chime.value ?? 0)
             onSelected: amount => chime.select(amount)
         }
     }

@@ -94,7 +94,7 @@ TestCase {
                     verify(field.Accessible.name.endsWith(bridge.translate(source)))
                     verify(field.mapToItem(page, field.width, 0).x <= page.width + 1)
                 }
-                compare(findChild(page, "chimePercent").text, "75%")
+                compare(findChild(page, "chimePercent").text, "80%")
                 compare(bridge.settings.cycle, 6)
                 verify(findChild(page, "cycle2").checked && findChild(page, "cycle4").checked)
                 verify(!findChild(page, "applyCycle").enabled)
@@ -143,8 +143,8 @@ TestCase {
         keyClick(Qt.Key_Left)
         tryVerify(() => bridge.settings.chime === level - 1)
         compare(percent.text, (level - 1) + "%")
-        bridge.send("chime", 75)
-        tryVerify(() => bridge.settings.chime === 75)
+        bridge.send("chime", 80)
+        tryVerify(() => bridge.settings.chime === 80)
     }
 
     function test_tone_title_wraps_at_large_text() {

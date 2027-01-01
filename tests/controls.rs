@@ -95,7 +95,10 @@ fn multi_byte_controls_wait_for_a_valid_report_before_replacing_a_sent_value() {
             d.command("calls", 1),
             Some([4, 0, 4, 0, 9, 0, 0x24, 0, 2, 0, 0])
         );
-        assert!(d.command("chime", 101).is_none());
+        for volume in [0, 14, 101] {
+            assert!(d.command("chime", volume).is_none());
+        }
+        assert!(d.command("chime", 15).is_some());
         assert!(d.command("calls", 2).is_none());
         d.mark_sent("calls", 0);
         d.mark_sent("chime", 70);
@@ -125,7 +128,7 @@ fn multi_byte_controls_wait_for_a_valid_report_before_replacing_a_sent_value() {
         }
     }
     assert!(device("A2032").command("calls", 1).is_none());
-    assert!(Device::default().command("chime", 0).is_none());
+    assert!(Device::default().command("chime", 15).is_none());
 }
 
 #[test]

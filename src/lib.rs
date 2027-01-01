@@ -273,7 +273,8 @@ impl Format {
     fn encode(&self, value: u8) -> Option<[u8; 2]> {
         // LibrePods Android writes both data bytes for tones and in-call gestures.
         match (self, value) {
-            (Chime, 0..=100) => Some([value, 0x50]),
+            // AirPods ignore a tone below 15% and keep the previous one (see docs/compatibility.md).
+            (Chime, 15..=100) => Some([value, 0x50]),
             (Calls, 0..=1) => Some([0, 3 - value]),
             (SwipeInterval, 1..=3) => Some([value, 0]),
             (Pro2SwipeInterval, 1..=3) => Some([value - 1, 0]),

@@ -11,7 +11,7 @@ async fn any_change_the_airpods_can_report_offers_a_refresh() -> Result<()> {
         ("swipeInterval", 2, 0x23, [1, 0]),
         ("hold", 1, 0x18, [1, 0]),
         ("press", 2, 0x17, [2, 0]),
-        ("chime", 0, 0x1f, [0, 0x50]),
+        ("chime", 15, 0x1f, [15, 0x50]),
         ("calls", 1, 0x24, [0, 2]),
         ("swipe", 0, 0x25, [2, 0]),
     ] {
