@@ -218,9 +218,6 @@ TestCase {
         for (const phase of ["ready", "opening", "unmanaged", "off"]) {
             bridge.state = Object.assign({}, bridge.state, {hdMic: phase, hdMicStandby: false})
             verify(!status.visible && !stop.visible && !stop.enabled, phase)
-            panel.preferences = true
-            compare(findChild(panel, "settingsStopMic").visible, phase !== "off")
-            panel.preferences = false
         }
     }
 

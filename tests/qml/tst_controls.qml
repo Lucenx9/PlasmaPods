@@ -173,6 +173,15 @@ TestCase {
             (key === "hdMic" && !bridge.micEnabled)
     }
 
+    function test_turn_off_hd_only_in_audio_settings() {
+        const stop = findChild(panel, "stopMic")
+        const turnsOffHD = item => label(item) === stop.Accessible.name
+        for (const variant of ["demo", "recording"]) {
+            verify(!open({variant, page: "Settings"}).some(turnsOffHD), variant)
+            compare(open({variant, page: "Audio"}).filter(turnsOffHD).length, 1, variant)
+        }
+    }
+
     function test_actions_data() { return views() }
     function test_actions(view) {
         const items = open(view)
@@ -222,7 +231,7 @@ TestCase {
             } else {
                 const key = item.objectName
                 // Plain Qt buttons provide the native action. The HD buttons also expose QML handlers.
-                if (["hdMic", "advancedHD", "enableHD", "stopMic", "settingsStopMic"].includes(key))
+                if (["hdMic", "advancedHD", "enableHD", "stopMic"].includes(key))
                     item.Accessible.pressAction()
                 else item.accessiblePressAction()
                 if (key === "forgetPair" || key === "clearHistory") {

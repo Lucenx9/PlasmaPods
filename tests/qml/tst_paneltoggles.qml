@@ -91,23 +91,14 @@ TestCase {
         compare(conversation.text, button.text)
     }
 
-    function test_stop_hd_trial_data() {
-        return [{tag: "stopMic"}, {tag: "settingsStopMic"}]
-    }
-
-    function test_stop_hd_trial(data) {
+    function test_stop_hd_trial() {
         report({hdMic: "active", hdMicTrial: {aac: true}, rememberedHD: "stereo"})
-        panel.preferences = data.tag === "settingsStopMic"
-        try {
-            const stop = findChild(panel, data.tag)
-            verify(stop.visible && stop.enabled)
-            verify(stop.Accessible.description.endsWith(bridge.translate("Removes the HD input.")))
-            compare(stop.Accessible.role, Accessible.Button)
-            stop.Accessible.pressAction()
-            compare(commands, [["demo-0", "tryHD", "0"]])
-        } finally {
-            panel.preferences = false
-        }
+        const stop = findChild(panel, "stopMic")
+        verify(stop.visible && stop.enabled)
+        verify(stop.Accessible.description.endsWith(bridge.translate("Removes the HD input.")))
+        compare(stop.Accessible.role, Accessible.Button)
+        stop.Accessible.pressAction()
+        compare(commands, [["demo-0", "tryHD", "0"]])
     }
 
     function test_accessible_turn_off_hd() {
