@@ -813,12 +813,15 @@ impl Playback {
 
     pub fn interrupt_conversation(&mut self, worn: Option<u8>) {
         if self.speech.is_some() {
-            // The channel can close again before it reports wear.
-            let earlier = self.interrupted.take().map(|speech| speech.worn);
-            self.interrupted = Some(Interrupted {
-                worn: earlier.or(worn).unwrap_or(0),
+            let interrupted = self.interrupted.get_or_insert(Interrupted {
+                worn: worn.unwrap_or(0),
                 ended: None,
             });
+            // Another channel can close before wear arrives. Ongoing speech may
+            // lose its end on that channel, but a reported end still counts.
+            if interrupted.ended == Some(false) {
+                interrupted.ended = None;
+            }
         }
     }
 

@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use plasmapods::audio::{Conversation, ConversationPolicy, Playback, Wear};
+use plasmapods::audio::{Conversation, ConversationPolicy, PausePolicy, Playback, Wear};
 use std::fs;
 use tokio::time::{Duration, sleep, timeout};
 
@@ -66,6 +66,7 @@ enum LongPause {
     LaterReport,
     LostEnd,
     InferredEnd,
+    EndBeforeRetry,
     Reinsertion,
     ManualPause,
 }
@@ -77,6 +78,7 @@ async fn long_speech_pause() -> Result<()> {
         (LaterReport, true),
         (LostEnd, false),
         (InferredEnd, false),
+        (EndBeforeRetry, true),
         (Reinsertion, false),
         (ManualPause, false),
     ] {
@@ -116,8 +118,9 @@ async fn resumes_after(case: LongPause) -> Result<bool> {
             skip(Duration::from_secs(301)).await;
             playback.conversation(&bus, &worker, report(4)?).await?;
         }
-        LongPause::InferredEnd => {
+        LongPause::InferredEnd | LongPause::EndBeforeRetry => {
             skip(Duration::from_secs(31)).await;
+            retry_before_wear(&mut playback, matches!(case, LongPause::EndBeforeRetry));
             playback.end_speech(&bus, pair, true).await?;
         }
         LongPause::Reinsertion => {
@@ -154,6 +157,21 @@ async fn resumes_after(case: LongPause) -> Result<bool> {
     let call = timeout(Duration::from_millis(500), calls.recv()).await;
     daemon.kill().await?;
     Ok(call.ok().flatten() == Some("Play"))
+}
+
+fn retry_before_wear(playback: &mut Playback, reported_end: bool) {
+    playback.interrupt_conversation(Some(2));
+    if reported_end {
+        playback.interrupted_speech(6);
+    }
+    // The replacement channel also closes before the first wear report.
+    playback.interrupt_conversation(None);
+    let policy = PausePolicy {
+        enabled: true,
+        resume: true,
+        last_only: false,
+    };
+    assert!(playback.settle_interrupted(2, policy));
 }
 
 fn speech_report(policy: ConversationPolicy, status: u8) -> Option<plasmapods::audio::Speech> {
