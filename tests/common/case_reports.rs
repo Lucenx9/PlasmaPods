@@ -208,6 +208,16 @@ const TICKET_ROWS: &[(&str, &[Step], Calls)] = &[
         &[],
     ),
     (
+        "the player fails to identify the track in the case, then recovers",
+        &[
+            MetadataFails(true),
+            Wear(CASE, EAR),
+            MetadataFails(false),
+            Wear(EAR, EAR),
+        ],
+        &[],
+    ),
+    (
         "a second pause without a track replaces the first",
         &[
             Playing(true),

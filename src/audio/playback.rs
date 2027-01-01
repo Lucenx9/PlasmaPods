@@ -990,12 +990,12 @@ impl Playback {
         if std::mem::replace(&mut self.tried_in_case, true) {
             return Ok(());
         }
-        if let Some((_, ticket)) = &self.recent
-            && ticket
+        if let Some((count, ticket)) = self.recent.take()
+            && !ticket
                 .resume_on(bus, address, ResumeTrigger::Reinsertion)
                 .await?
         {
-            self.recent = None;
+            self.recent = Some((count, ticket));
         }
         Ok(())
     }
