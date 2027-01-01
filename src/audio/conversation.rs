@@ -263,6 +263,9 @@ impl Conversation {
     }
 }
 
+// AirPods send nothing while speech goes on, so silence does not mean that it ended.
+// Restore the volume this long after the last report only in case the end was lost.
+const LOST_END: Duration = Duration::from_secs(5 * 60);
 // How long to wait for a missing output or a failing mixer.
 const GIVE_UP: Duration = Duration::from_secs(20);
 // How often to look for the stereo output while the headset profile is active.
@@ -283,7 +286,7 @@ impl Transition {
         Self {
             fade,
             next,
-            deadline: next + Duration::from_secs(60),
+            deadline: next + LOST_END,
             restoring: false,
             give_up: None,
         }
@@ -293,7 +296,7 @@ impl Transition {
         self.fade.adjust(level);
         self.restoring = matches!(level, Level::Cap(100) | Level::Relative(100));
         self.next = Instant::now();
-        self.deadline = self.next + Duration::from_secs(60);
+        self.deadline = self.next + LOST_END;
         self.give_up = None;
     }
 

@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Single press on a call** shows what your AirPods use when they report it in a second format, seen on AirPods Pro 1 ([#636](https://github.com/Lucenx9/PlasmaPods/pull/636)).
+- The volume stays low for the whole conversation. It used to come back after one minute of talking without a pause ([#639](https://github.com/Lucenx9/PlasmaPods/pull/639)).
 - PlasmaPods no longer tells your AirPods that it can adjust Personalized Volume. In LibrePods, the same message could leave AirPods Pro 2 stuck at full volume ([#634](https://github.com/Lucenx9/PlasmaPods/pull/634)).
 - When the volume changes during a conversation, the latest listening mode appears once after Plasma’s volume bar clears ([#630](https://github.com/Lucenx9/PlasmaPods/pull/630)).
 - A damaged list of values in a pair’s preferences can no longer turn on proximity, battery sharing or microphone features. The service leaves the file untouched until it is repaired ([#618](https://github.com/Lucenx9/PlasmaPods/pull/618)).
