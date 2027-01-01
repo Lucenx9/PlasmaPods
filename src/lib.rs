@@ -294,7 +294,7 @@ impl Format {
     fn decode(&self, bytes: [u8; 2]) -> Option<u8> {
         match (self, bytes) {
             (Chime, [volume @ 0..=100, 0x50 | 0]) => Some(volume),
-            (Calls, [0, action @ 2..=3]) => Some(3 - action),
+            (Calls, [0 | 0x20, action @ 2..=3]) => Some(3 - action),
             (Flag, [byte @ 1..=2, 0]) => Some(2 - byte),
             (Pro2SwipeInterval, [byte @ 0..=2, 0]) => Some(byte + 1),
             // Pro 3 can report Standard as zero before the first change (see docs/compatibility.md).
