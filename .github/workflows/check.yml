@@ -177,6 +177,7 @@ jobs:
         run: |
           if [[ "${{ steps.image.outputs.cache-hit }}" == true ]]; then
             docker load -i "$RUNNER_TEMP/package.tar"
+            rm "$RUNNER_TEMP/package.tar"
           else
             docker build -t plasmapods-package - < .github/package.Dockerfile
           fi
@@ -190,6 +191,8 @@ jobs:
               git config --global --add safe.directory /workspace
               ./scripts/distribute
               cargo clean --locked --workspace --profile release
+              # The host runner uploads the private dist directory and archives Cargo files.
+              chown -R --reference=. target/dist target/registry target/release
             '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -200,7 +203,7 @@ jobs:
       - *save-cargo
       - name: Export a fresh packaging image on main
         if: &save-image >-
-          github.ref == 'refs/heads/main' && github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
           steps.image.outputs.cache-primary-key && steps.image.outputs.cache-hit != 'true'
         run: docker save -o "$RUNNER_TEMP/package.tar" plasmapods-package
       - name: Save packaging image
