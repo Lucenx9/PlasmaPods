@@ -113,6 +113,10 @@ impl App<'_> {
         // This can arrive before the model, which the policy below needs.
         if let [4, 0, 4, 0, 0x4b, 0, _, _, _, status] = frame {
             self.playback.interrupted_speech(*status);
+            // Before identification, speech can continue an existing pause but never start one.
+            if self.state.session.device.model.is_none() && matches!(status, 1..=3) {
+                self.playback.continue_speech(Instant::now());
+            }
         }
         let state = &self.state;
         let policy = audio::ConversationPolicy {
