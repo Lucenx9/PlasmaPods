@@ -281,7 +281,7 @@ const italian = {
     "Dictation microphone in use": "Microfono per la dettatura in uso",
     "Could not confirm HD as the default input. If you want HD as the default, select it in Sound settings.": "Impossibile confermare HD come ingresso predefinito. Se vuoi usarlo come predefinito, selezionalo nelle impostazioni audio.",
     "Keep HD on between recordings": "Tieni attivo l’HD tra le registrazioni",
-    "HD transmits for 60 seconds and while playback continues. With no app listening, audio is discarded. Uses more battery.": "Trasmette per 60 secondi e finché riproduci audio. Senza app in ascolto, l’audio viene scartato. Consuma più batteria.",
+    "HD transmits for 60 seconds and, on most models, while playback continues. With no app listening, audio is discarded. Uses more battery.": "Trasmette per 60 secondi e, sulla maggior parte dei modelli, finché riproduci audio. Senza app in ascolto, l’audio viene scartato. Consuma più batteria.",
     "Microphone still on between recordings": "Microfono acceso tra le registrazioni",
     "Mute microphone": "Silenzia microfono",
     "Microphone muted": "Microfono silenziato",

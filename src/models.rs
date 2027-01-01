@@ -66,6 +66,8 @@ struct Family {
 }
 
 pub(crate) const PRO_2: &str = "AirPods Pro 2";
+const AIRPODS_5: &str = "AirPods 5";
+const AIRPODS_5_WIRELESS: &str = "AirPods 5 with Wireless Charging Case";
 
 const FAMILIES: &[Family] = &[
     Family {
@@ -104,14 +106,14 @@ const FAMILIES: &[Family] = &[
         recording: true,
     },
     Family {
-        name: "AirPods 5",
+        name: AIRPODS_5,
         numbers: &["A3531", "A3532", "A3533"],
         controls: ADAPTIVE,
         design: Design::Open,
         recording: true,
     },
     Family {
-        name: "AirPods 5 with Wireless Charging Case",
+        name: AIRPODS_5_WIRELESS,
         numbers: &["A3439", "A3440", "A3441"],
         controls: ADAPTIVE_SWIPE,
         design: Design::Open,
@@ -157,6 +159,12 @@ const FAMILIES: &[Family] = &[
 ];
 
 impl Model {
+    /// Whether music sounds worse for as long as the HD microphone transmits. Reported
+    /// for both AirPods 5 versions, see docs/microphone.md.
+    pub fn recording_degrades_playback(&self) -> bool {
+        matches!(self.name, AIRPODS_5 | AIRPODS_5_WIRELESS)
+    }
+
     pub fn lookup(number: &str) -> Option<Self> {
         FAMILIES.iter().find_map(|family| {
             let number = family.numbers.iter().find(|&&n| n == number)?;

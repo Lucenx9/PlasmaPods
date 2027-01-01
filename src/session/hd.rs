@@ -1,4 +1,8 @@
-use super::{App, Duration, Instant, Link, Request, audio::Output, watch};
+use super::{
+    App, Duration, Instant, Link, Request,
+    audio::{Output, Sink},
+    watch,
+};
 use crate::microphone::{Mode, Phase, Request as HdRequest};
 use anyhow::{Context, Result, ensure};
 use plasmapods::Press;
@@ -219,12 +223,8 @@ impl super::State {
             self.microphone
                 .card
                 .send_if_modified(|old| std::mem::replace(old, card) != card);
-            self.microphone.playing(
-                current
-                    .sink
-                    .as_ref()
-                    .is_some_and(|s| s.playback == "running"),
-            );
+            self.microphone
+                .playing(self.playback_holds_hd(current.sink.as_ref()));
             (current.stereo(), current.stereo_losses)
         };
         // A loss during a blocking request still ends session-only HD, even
@@ -235,6 +235,14 @@ impl super::State {
             *pending = true;
         }
         self.refresh_microphone(link, stereo).await
+    }
+
+    /// Whether standby waits for this output to stop playing, so that the stereo restart
+    /// after it does not interrupt the music.
+    pub(super) fn playback_holds_hd(&self, output: Option<&Sink>) -> bool {
+        let model = self.session.device.model;
+        output.is_some_and(|sink| sink.playback == "running")
+            && !model.is_some_and(|model| model.recording_degrades_playback())
     }
 
     pub(super) async fn refresh_microphone(

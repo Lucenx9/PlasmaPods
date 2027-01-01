@@ -368,7 +368,7 @@ ColumnLayout {
             enabledValue: mic.standbyChoice
             symbol: keepOn.symbol
             text: keepOn.text
-            explanation: mic.api.translate("HD transmits for 60 seconds and while playback continues. With no app listening, audio is discarded. Uses more battery.")
+            explanation: mic.api.translate("HD transmits for 60 seconds and, on most models, while playback continues. With no app listening, audio is discarded. Uses more battery.")
             onChange: value => mic.standbyChoice = value
         }
         SetupButton {
