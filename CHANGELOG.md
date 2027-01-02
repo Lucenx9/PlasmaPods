@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When the audio output returns during a conversation, a repeated speech signal can now update the volume reduction before PlasmaPods identifies the AirPods again ([#671](https://github.com/Lucenx9/PlasmaPods/pull/671)).
 - The HD microphone avoids a gap at the start of a recording when PipeWire starts reading late, including at 4,096 frames and 44.1 kHz ([#668](https://github.com/Lucenx9/PlasmaPods/pull/668)).
 - When the AirPods audio output changes and the mixer cannot report the default, you can still choose the new output as default ([#667](https://github.com/Lucenx9/PlasmaPods/pull/667)).
 - The mixer now shows the HD microphone’s mute when the input returns and clears it when the mute expires, even before an app records again ([#666](https://github.com/Lucenx9/PlasmaPods/pull/666)).
