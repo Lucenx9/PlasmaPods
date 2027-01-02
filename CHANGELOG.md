@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The HD microphone avoids a gap at the start of a recording when the first 4,096-frame read at 44.1 kHz arrives late ([#668](https://github.com/Lucenx9/PlasmaPods/pull/668)).
 - When the AirPods audio output changes and the mixer cannot report the default, you can still choose the new output as default ([#667](https://github.com/Lucenx9/PlasmaPods/pull/667)).
 - The mixer now shows the HD microphone’s mute when the input returns and clears it when the mute expires, even before an app records again ([#666](https://github.com/Lucenx9/PlasmaPods/pull/666)).
 - The HD microphone stays connected when the first audio block or more than eight consecutive blocks arrive damaged, and retries if the damage persists ([#663](https://github.com/Lucenx9/PlasmaPods/pull/663)).
