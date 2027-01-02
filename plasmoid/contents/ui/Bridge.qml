@@ -388,11 +388,13 @@ QtObject {
     // A restart between Wait calls can reset the revision without a failed reply.
     readonly property DBus.DBusServiceWatcher serviceWatcher: DBus.DBusServiceWatcher {
         property int generation: 0
+        property string owner: ""
         watchedService: root.service
         onRegisteredChanged: if (registered) {
             root.retryNow()
         } else {
             generation++
+            owner = ""
             root.previous = ""
             root.state = {}
         }
@@ -404,12 +406,30 @@ QtObject {
     }
     function request(method, args, iface = service) {
         return DBus.SessionBus.asyncCall({
-            service: service, path: "/PlasmaPods", iface: iface,
-            member: method, arguments: args
+            service: serviceWatcher.owner || service, path: "/PlasmaPods", iface: iface,
+            member: method, arguments: args, signature: "(" + "s".repeat(args.length) + ")"
         })
     }
     function call(method, args, callback, iface = service) {
         const reply = request(method, args, iface)
+        if (method !== "Wait" || serviceWatcher.owner) return observe(reply, callback)
+        // The first Wait can activate the service. Bind subsequent calls to this
+        // process before exposing its state, even if a reply queues another write.
+        const generation = serviceWatcher.generation
+        return observe(reply, stateReply => {
+            if (stateReply.isError || generation !== serviceWatcher.generation) return callback(stateReply)
+            const bus = "org.freedesktop.DBus"
+            observe(DBus.SessionBus.asyncCall({
+                service: bus, path: "/org/freedesktop/DBus", iface: bus,
+                member: "GetNameOwner", arguments: [service], signature: "(s)"
+            }), owner => {
+                if (!owner.isError && generation === serviceWatcher.generation)
+                    serviceWatcher.owner = String(owner.value)
+                callback(owner.isError ? owner : stateReply)
+            })
+        })
+    }
+    function observe(reply, callback) {
         function cancel() {
             if (reply) reply.finished.disconnect(finish)
         }
