@@ -262,3 +262,50 @@ async fn leave_playback() -> Result<()> {
     assert_eq!(suspends(), "");
     Ok(())
 }
+
+#[test]
+fn only_a_confirmed_hd_session_can_restart_stereo_early() -> Result<()> {
+    pulse::isolated(confirmed_stop)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn confirmed_stop() -> Result<()> {
+    const RUNNING: &[u8] = &[4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x32];
+    const STOPPED: &[u8] = &[4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x19];
+    fs::write("volume", "32768\n")?;
+    let link = Headset::default();
+    let (mut mic, _packets) = armed();
+    mic.advance(Phase::Starting, &link).await;
+    mic.uplink_report(RUNNING);
+    assert_eq!(serde_json::to_value(&mic)?["hdMic"], "starting");
+    mic.advance(Phase::Active, &link).await;
+    mic.advance(Phase::Ready, &link).await;
+    mic.uplink_report(&[4, 0, 4, 0, 0x0e, 0, 2, 0, 0, 0, 0, 1, 2]);
+    mic.uplink_report(&[STOPPED, &[0]].concat());
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(suspends(), "");
+    mic.uplink_report(STOPPED);
+    timeout(Duration::from_millis(600), mic.finish_reopening()).await?;
+    assert_eq!(suspends(), REOPENED);
+
+    fs::remove_file("suspends")?;
+    // Two probes close before either reply arrives. Only the first STOP is answered.
+    for _ in 0..2 {
+        mic.advance(Phase::Starting, &link).await;
+        mic.advance(Phase::Ready, &link).await;
+    }
+    mic.uplink_report(STOPPED);
+    capture(&mut mic, &link).await;
+    mic.uplink_report(RUNNING);
+    mic.advance(Phase::Ready, &link).await;
+    mic.uplink_report(STOPPED);
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        suspends(),
+        "",
+        "stale confirmation carried into the next call"
+    );
+    mic.finish_reopening().await;
+    assert_eq!(suspends(), REOPENED);
+    Ok(())
+}
