@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Measure a steady external sound at a selected HD input. Keep no audio."""
+import argparse
+import array
+import json
+import os
+import re
+import select
+import subprocess
+import sys
+import time
+
+# Ten seconds at 48 kHz, in 10 ms mono s16 windows.
+WINDOW_BYTES = 480 * 2
+WINDOWS = 1000
+START_TIMEOUT = 5
+FIELDS = ("first_signal_ms", "quiet_ms", "longest_quiet_ms", "clipped_samples")
+
+
+def measure(stream, start):
+    deadline = start + START_TIMEOUT
+    first = None
+    quiet = longest = run = clipped = 0
+    remaining = WINDOWS
+    while remaining:
+        block = bytearray()
+        while len(block) < WINDOW_BYTES:
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([stream], [], [], left)[0]:
+                raise SystemExit("Timed out waiting for the test signal or audio stream.")
+            chunk = os.read(stream.fileno(), WINDOW_BYTES - len(block))
+            if not chunk:
+                raise SystemExit("Check pw-record and the selected HD input. Recording ended early.")
+            block.extend(chunk)
+        now = time.monotonic()
+        if now > deadline:
+            raise SystemExit("Timed out waiting for the test signal or audio stream.")
+        samples = array.array("h", block)
+        peak = max(samples)
+        trough = min(samples)
+        if max(peak, -trough) >= 300:
+            if first is None:
+                first = round((now - start) * 1000)
+                deadline = now + 12
+            clipped += samples.count(32767) + samples.count(-32768)
+            run = 0
+        elif first is None:
+            continue
+        else:
+            quiet += 10
+            run += 10
+            longest = max(longest, run)
+        remaining -= 1
+    return dict(zip(FIELDS, (first, quiet, longest, clipped)))
+
+
+def record(source):
+    if not re.fullmatch(r"PlasmaPods_HD(?:_Auto)?|pods_input\.(?:plasmapods(?:_auto)?|a[0-9]{4})", source):
+        raise SystemExit("Select a PlasmaPods HD or Pods input by node name.")
+    args = ["pw-record", "--target=" + source, "--raw", "--rate=48000", "--channels=1",
+            "--format=s16", "--latency=20ms", "-P",
+            "{ node.dont-fallback = true node.dont-reconnect = true node.dont-move = true }", "-"]
+    if any(key in os.environ for key in ("PIPEWIRE_NODE", "PIPEWIRE_PROPS", "PIPEWIRE_AUTOCONNECT")):
+        raise SystemExit("Remove PipeWire routing overrides before recording.")
+    start = time.monotonic()
+    with subprocess.Popen(args, stdout=subprocess.PIPE, bufsize=0, stderr=subprocess.DEVNULL) as reader:
+        try:
+            return measure(reader.stdout, start)
+        finally:
+            reader.kill()
+
+
+def summary(path):
+    with open(path, "rb") as source:
+        raw = source.read(4097)
+    if len(raw) > 4096:
+        raise ValueError("oversized summary")
+    report = json.loads(raw)
+    if not isinstance(report, dict) or any(
+        type(report.get(key)) is not int or not 0 <= report[key] <= 480000 for key in FIELDS
+    ):
+        raise ValueError("invalid summary")
+    if not (report["longest_quiet_ms"] <= report["quiet_ms"] < WINDOWS * 10
+            and report["first_signal_ms"] <= START_TIMEOUT * 1000):
+        raise ValueError("invalid duration")
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--source", help="open this HD input and measure 10 seconds from the first signal")
+    mode.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"), help="compare two JSON reports")
+    args = parser.parse_args()
+    if args.compare:
+        before, after = map(summary, args.compare)
+        print(json.dumps({key: after[key] - before[key] for key in FIELDS}))
+    else:
+        print(json.dumps(record(args.source)))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, RecursionError):
+        sys.exit("Invalid benchmark report.")
+    except OSError:
+        sys.exit("Could not run pw-record or open the benchmark reports.")
