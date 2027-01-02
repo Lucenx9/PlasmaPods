@@ -323,15 +323,15 @@ impl MissedStart {
         Fade::begin(sink, self.level).map(|fade| Transition::begin(fade, self.deadline))
     }
 
-    async fn wait_for_stereo(&mut self, address: bluer::Address) -> Transition {
+    async fn wait_for_stereo(&mut self, address: bluer::Address) -> Option<Transition> {
         loop {
             sleep_until(self.next).await;
             // Space out retries both when a report interrupts the lookup and when it fails slowly.
             self.next = Instant::now() + OUTPUT_CHECK;
             if let Ok(sink) = Sink::find(address).await
-                && let Some(started) = self.transition(&sink)
+                && stereo_output(&sink)
             {
-                return started;
+                return self.transition(&sink);
             }
             self.next = Instant::now() + OUTPUT_CHECK;
         }
@@ -495,7 +495,7 @@ async fn next_update(
             biased;
             change = rx.recv() => return change,
             _ = sleep_until(waiting.deadline) => {}
-            started = waiting.wait_for_stereo(address) => *active = Some(started),
+            started = waiting.wait_for_stereo(address) => *active = started,
         }
         *missed = None;
     }

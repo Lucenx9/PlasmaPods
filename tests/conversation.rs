@@ -1095,6 +1095,16 @@ async fn manual_after_missed_start() -> Result<()> {
         "manual volume change kept the pending fade"
     );
     worker.shutdown().await;
+
+    // Stereo returns above 100%, then the user lowers it in the desktop mixer.
+    fs::write("volume", "78643\n")?;
+    let worker = miss_start(pair).await?;
+    fs::remove_file("gone")?;
+    sleep(Duration::from_millis(700)).await;
+    fs::write("volume", "58982\n")?;
+    sleep(Duration::from_millis(900)).await;
+    assert_eq!(fs::read_to_string("volume")?, "58982\n");
+    worker.shutdown().await;
     Ok(())
 }
 
