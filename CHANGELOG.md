@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The HD microphone stays connected when the first audio block or more than eight consecutive blocks arrive damaged, and retries if the damage persists ([#663](https://github.com/Lucenx9/PlasmaPods/pull/663)).
 - If the playback check fails or times out when you put an AirPod in its case, putting it back in your ear no longer restarts the music ([#659](https://github.com/Lucenx9/PlasmaPods/pull/659)).
 - Music resumes after a long conversation when the AirPods report continued speech before PlasmaPods identifies the model again after a control channel reconnect ([#658](https://github.com/Lucenx9/PlasmaPods/pull/658)).
 - Music resumes after a long conversation even if the control channel reconnects again between the end of speech and the first report that the AirPods are still in ear ([#657](https://github.com/Lucenx9/PlasmaPods/pull/657)).

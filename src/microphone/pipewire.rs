@@ -514,7 +514,7 @@ async fn transfer(
     loop {
         let first = voice.losses.units == 0;
         let packet = {
-            let next = next_packet(packets, events, capture, first);
+            let next = voice.receive(packets, events, capture);
             tokio::pin!(next);
             loop {
                 tokio::select! {
@@ -528,28 +528,23 @@ async fn transfer(
             }
         };
         let Some(packet) = packet else {
-            capture.timeout(first);
-            voice.report_timeout(capture.removed());
+            if voice.damage_deadline.is_some() {
+                eprintln!("HD microphone: no valid AAC after decoder damage");
+                capture.stats.aac_errors.fetch_add(1, Relaxed);
+            } else {
+                capture.timeout(first);
+                voice.report_timeout(capture.removed());
+            }
             return Ok(Phase::NoAudio);
         };
         let waiting = queued(output)?;
         playout.set_mute(capture.mute.changes());
-        voice
-            .visit(&packet, |pcm, tag| {
-                let count = match tag.kind {
-                    Block::Decoded => &capture.stats.aac_units,
-                    Block::Repeat => &capture.stats.aac_repeats,
-                    Block::Damaged => &capture.stats.aac_damaged,
-                };
-                count.fetch_add(1, Relaxed);
-                playout.push_decoded((pcm, tag), waiting, Instant::now());
-            })
-            .inspect_err(|_| {
-                capture.stats.aac_errors.fetch_add(1, Relaxed);
-            })?;
+        voice.forward(&packet, &capture.stats, |pcm, tag| {
+            playout.push_decoded((pcm, tag), waiting, Instant::now());
+        })?;
         playout.set_mute(capture.mute.changes());
         drain(output, &mut playout, &mut admitted).await?;
-        if first {
+        if first && voice.losses.units != 0 {
             playout.schedule_standby(&mut tick);
             capture.retries = RETRIES;
             events.send(Phase::Active).await?;
@@ -582,7 +577,9 @@ async fn next_packet(
     match (reusable, first) {
         (false, _) => receive_until(packets, deadline).await,
         (true, true) => receive_until(packets, tokio::time::Instant::now() + FIRST_AUDIO).await,
-        (true, false) => running_packet(packets, capture, deadline).await,
+        (true, false) => {
+            running_packet(packets, capture, tokio::time::Instant::now() + UPLINK_STALL).await
+        }
     }
 }
 
@@ -591,9 +588,14 @@ async fn next_packet(
 async fn running_packet(
     packets: &mut Packets,
     capture: &Capture,
-    deadline: tokio::time::Instant,
+    stall_at: tokio::time::Instant,
 ) -> Result<Option<Packet>> {
-    let packet = receive_until(packets, tokio::time::Instant::now() + UPLINK_STALL).await?;
+    // timeout_at still accepts queued packets after the stall, up to this hard limit.
+    let deadline = stall_at + (PCM_TIMEOUT - UPLINK_STALL);
+    if tokio::time::Instant::now() >= deadline {
+        return Ok(None);
+    }
+    let packet = receive_until(packets, stall_at).await?;
     if packet.is_some() || capture.link.as_ref().is_none_or(|link| link.drained()) {
         return Ok(packet);
     }
@@ -729,14 +731,11 @@ struct Tag {
     mute: u64,
 }
 
-// Cover two four-unit packets (60 ms), as for gaps in the timeline.
-const MAX_DAMAGED: u8 = 8;
-
 struct Voice {
     decoder: Decoder,
     losses: Losses,
     mute: u64,
-    conceal_left: u8,
+    damage_deadline: Option<tokio::time::Instant>,
 }
 
 impl Voice {
@@ -745,7 +744,45 @@ impl Voice {
             decoder: decoder_for_voice()?,
             losses: Losses::default(),
             mute: 0,
-            conceal_left: 0,
+            damage_deadline: None,
+        })
+    }
+
+    async fn receive(
+        &self,
+        packets: &mut Packets,
+        events: &Events,
+        capture: &Capture,
+    ) -> Result<Option<Packet>> {
+        // More damaged packets must neither repeat START nor extend the stall deadline.
+        if let Some(deadline) = self.damage_deadline {
+            return running_packet(packets, capture, deadline).await;
+        }
+        next_packet(packets, events, capture, self.losses.units == 0).await
+    }
+
+    fn forward(
+        &mut self,
+        packet: &Packet,
+        stats: &Stats,
+        mut send: impl FnMut(&[u8; BLOCK], Tag),
+    ) -> Result<()> {
+        // Startup silence must not count as the first PCM delivered to the reader.
+        let mut decoded = self.losses.units != 0;
+        self.visit(packet, |pcm, tag| {
+            let count = match tag.kind {
+                Block::Decoded => &stats.aac_units,
+                Block::Repeat => &stats.aac_repeats,
+                Block::Damaged => &stats.aac_damaged,
+            };
+            count.fetch_add(1, Relaxed);
+            decoded |= tag.kind == Block::Decoded;
+            if decoded {
+                send(pcm, tag);
+            }
+        })
+        .inspect_err(|_| {
+            stats.aac_errors.fetch_add(1, Relaxed);
         })
     }
 
@@ -766,11 +803,12 @@ impl Voice {
     fn decode(&mut self, unit: &[u8], repeat: bool) -> Result<(Zeroizing<[u8; BLOCK]>, Block)> {
         let frame = match self.decoder.decode(unit, None) {
             Ok(frame) => frame,
-            Err(rusty_aac::Error::InvalidData(_)) if self.conceal_left > 0 && !repeat => {
+            Err(rusty_aac::Error::InvalidData(_)) if !repeat => {
                 // Keep one block of timing. The damaged unit may already be
                 // saved as the replacement for the next gap.
                 self.reset_decoder()?;
-                self.conceal_left -= 1;
+                self.damage_deadline
+                    .get_or_insert_with(|| tokio::time::Instant::now() + UPLINK_STALL);
                 return Ok((Zeroizing::new([0; BLOCK]), Block::Damaged));
             }
             Err(error) => return Err(error).context("Malformed audio"),
@@ -781,7 +819,7 @@ impl Voice {
             return Ok((pcm, Block::Repeat));
         }
         self.losses.units += 1;
-        self.conceal_left = MAX_DAMAGED;
+        self.damage_deadline = None;
         Ok((pcm, Block::Decoded))
     }
 
@@ -791,7 +829,6 @@ impl Voice {
             // AAC-ELD combines three previous blocks with the current one.
             // Neither that history nor a loss replacement may cross a mute.
             self.reset_decoder()?;
-            self.conceal_left = 0;
             self.mute = mute;
         }
         let units = framing::units(&packet.audio).context("Malformed audio")?;
