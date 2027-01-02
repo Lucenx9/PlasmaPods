@@ -4,9 +4,9 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use tokio::time::{Duration, Instant};
 use zbus::{Connection, OwnedVariant, Proxy, Variant, fdo::DBusProxy};
-pub struct Player {
-    pub pid: u32,
-    pub desktop: String,
+struct Player {
+    pid: u32,
+    desktop: String,
 }
 
 const MPRIS: &str = "/org/mpris/MediaPlayer2";
@@ -48,7 +48,7 @@ impl Player {
         self.desktop.trim_end_matches(".desktop")
     }
 
-    pub(super) fn matches(&self, props: &Value, unique: bool) -> bool {
+    fn matches(&self, props: &Value, unique: bool) -> bool {
         if remote_player(&self.desktop) || super::remote_stream(props) {
             return false;
         }
@@ -175,7 +175,7 @@ impl Players {
     }
 }
 
-pub async fn streams() -> Result<Vec<Value>> {
+pub(super) async fn streams() -> Result<Vec<Value>> {
     let data = pactl(&["--format=json", "list", "sink-inputs"]).await?;
     let mut streams: Vec<Value> = serde_json::from_slice(&data)?;
     streams.retain(|stream| stream["properties"]["node.name"] != SILENCE);
@@ -339,7 +339,7 @@ async fn skip_target(
     bus: &Connection,
     sink: &Sink,
     streams: &[Value],
-    address: Option<bluer::Address>,
+    address: bluer::Address,
 ) -> Result<Option<String>> {
     let active = sink.active_inputs(streams).unwrap_or_default();
     if active
@@ -360,8 +360,8 @@ async fn skip_target(
             return Ok(None);
         }
     }
-    let (Some(address), Some(owner)) = (address, &target) else {
-        return Ok(target);
+    let Some(owner) = &target else {
+        return Ok(None);
     };
     let (players, inputs) = current_route(bus, address, sink).await?;
     let active = sink.active_inputs(&inputs).unwrap_or_default();
@@ -371,17 +371,6 @@ async fn skip_target(
         return Ok(None);
     }
     Ok(target)
-}
-
-/// Dispatch a stem press using the caller's routing snapshot.
-pub async fn skip_routed(
-    bus: &Connection,
-    sink: &Sink,
-    streams: &[Value],
-    press: crate::Press,
-) -> Result<()> {
-    let target = skip_target(bus, sink, streams, None).await?;
-    send_skip(bus, target, press).await
 }
 
 async fn send_skip(bus: &Connection, target: Option<String>, press: crate::Press) -> Result<()> {
@@ -498,7 +487,7 @@ fn monitor_pause(
     })
 }
 
-pub struct Paused {
+struct Paused {
     monitor: tokio::task::JoinHandle<()>,
     owner: String,
     track: Option<OwnedVariant>,
@@ -522,10 +511,6 @@ enum ResumeTrigger {
 impl Paused {
     fn active(&self) -> bool {
         !self.monitor.is_finished() && Instant::now() < self.expires
-    }
-
-    pub fn matches(&self, sink: &Sink, streams: &[Value]) -> bool {
-        self.paused_stream(sink, streams, false).is_some()
     }
 
     fn paused_stream<'a>(
@@ -553,32 +538,12 @@ impl Paused {
         (stream["index"] == self.stream && stream["sink"] == self.index).then_some(stream)
     }
 
-    pub async fn resume(self, bus: &Connection, sink: &Sink, streams: &[Value]) -> Result<()> {
-        self.resume_with(bus, ResumeTrigger::Reinsertion, async {
-            Ok((sink.clone(), streams.to_vec()))
-        })
-        .await
-        .map(drop)
-    }
-
+    // Returns whether the ticket is used up. Only a blocked output leaves it usable.
     async fn resume_on(
         &self,
         bus: &Connection,
         address: bluer::Address,
         trigger: ResumeTrigger,
-    ) -> Result<bool> {
-        self.resume_with(bus, trigger, async {
-            Ok((Sink::find(address).await?, streams().await?))
-        })
-        .await
-    }
-
-    // Returns whether the ticket is used up. Only a blocked output leaves it usable.
-    async fn resume_with(
-        &self,
-        bus: &Connection,
-        trigger: ResumeTrigger,
-        route: impl Future<Output = Result<(Sink, Vec<Value>)>>,
     ) -> Result<bool> {
         if !self.active() {
             return Ok(true);
@@ -599,7 +564,8 @@ impl Paused {
         let chromium =
             matches!(trigger, ResumeTrigger::Reinsertion) && players.chromium.contains(&self.owner);
         // The paused input may move while the MPRIS calls are in flight.
-        let (sink, streams) = route.await?;
+        let sink = Sink::find(address).await?;
+        let streams = streams().await?;
         if let Some(stream) = self.paused_stream(&sink, &streams, chromium)
             && owner_of(&players.local, stream).as_ref() == Some(&self.owner)
         {
@@ -608,21 +574,6 @@ impl Paused {
         }
         Ok(false)
     }
-}
-
-/// Pause a single playing stream using the caller's routing snapshot.
-pub async fn pause_routed(
-    bus: &Connection,
-    sink: &Sink,
-    streams: &[Value],
-) -> Result<Option<Paused>> {
-    let Some(playing) = Playing::observe(bus, sink, streams).await? else {
-        return Ok(None);
-    };
-    let Some(playing) = confirm_playing(bus, playing, sink, None).await? else {
-        return Ok(None);
-    };
-    pause_confirmed(bus, playing, sink).await
 }
 
 async fn pause_on(
@@ -638,7 +589,7 @@ async fn pause_on(
     // The paused player has started again, so its ticket is over. Drop it before the next
     // checks, because the user can pause by hand while they run.
     recent.take_if(|(_, ticket)| ticket.owner == playing.owner);
-    let Some(playing) = confirm_playing(bus, playing, &sink, Some(address)).await? else {
+    let Some(playing) = confirm_playing(bus, playing, &sink, address).await? else {
         return Ok(None);
     };
     // From here an earlier ticket could resume a player other than the one paused now.
@@ -674,18 +625,16 @@ async fn confirm_playing(
     bus: &Connection,
     mut playing: Playing,
     sink: &Sink,
-    address: Option<bluer::Address>,
+    address: bluer::Address,
 ) -> Result<Option<Playing>> {
     // A stale first status reply must not give us permission to resume.
     let player = transport(bus, &playing.owner).await?;
     if player.get_property::<String>("PlaybackStatus").await? != "Playing" {
         return Ok(None);
     }
-    if let Some(address) = address {
-        let (players, inputs) = current_route(bus, address, sink).await?;
-        if playing.matching_stream(sink, &players, &inputs).is_none() {
-            return Ok(None);
-        }
+    let (players, inputs) = current_route(bus, address, sink).await?;
+    if playing.matching_stream(sink, &players, &inputs).is_none() {
+        return Ok(None);
     }
     if playback_changed(&mut playing.changes) {
         return Ok(None);
@@ -1035,7 +984,7 @@ impl Playback {
         self.cancel_resume();
         self.cancel_speech_pause();
         let sink = Sink::find(address).await?;
-        let target = skip_target(bus, &sink, &streams().await?, Some(address)).await?;
+        let target = skip_target(bus, &sink, &streams().await?, address).await?;
         send_skip(bus, target, press).await
     }
 }
@@ -1047,3 +996,7 @@ mod speech_window;
 #[cfg(test)]
 #[path = "../../tests/common/ownership.rs"]
 mod ownership;
+
+#[cfg(test)]
+#[path = "../../tests/common/mpris_playback.rs"]
+mod mpris_playback;

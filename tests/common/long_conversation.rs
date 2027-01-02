@@ -1,9 +1,8 @@
-use crate::audio::{Conversation, ConversationPolicy, PausePolicy, Playback, Wear, mpris};
+use crate::audio::{Conversation, ConversationPolicy, PausePolicy, Playback, Wear, mpris, pulse};
 use anyhow::{Context, Result};
 use std::fs;
 use tokio::time::{Duration, sleep, timeout};
 
-mod pulse;
 use pulse::wait_for;
 
 #[test]

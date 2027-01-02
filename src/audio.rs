@@ -420,20 +420,6 @@ impl Sink {
         streams.retain(|stream| stream["sink"] != self.index || stream["mute"] != true);
         streams
     }
-
-    pub fn routes_player(&self, streams: &[Value], player: &Player, unique: bool) -> bool {
-        let mut active = false;
-        for stream in streams {
-            if stream["corked"] != false || !player.matches(&stream["properties"], unique) {
-                continue;
-            }
-            if stream["sink"].as_u64() != Some(self.index) {
-                return false;
-            }
-            active = true;
-        }
-        active
-    }
 }
 
 fn remote_player(name: &str) -> bool {
@@ -529,9 +515,11 @@ pub use conversation::{Conversation, ConversationPolicy, Fade, LOST_END, Pending
 #[path = "../tests/common/mpris.rs"]
 mod mpris;
 mod playback;
-pub use playback::{
-    PausePolicy, Paused, Playback, Player, Speech, Wear, pause_routed, skip_routed, streams,
-};
+#[cfg(test)]
+#[path = "../tests/common/pulse.rs"]
+mod pulse;
+use playback::streams;
+pub use playback::{PausePolicy, Playback, Speech, Wear};
 
 pub fn italian_session() -> bool {
     ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
