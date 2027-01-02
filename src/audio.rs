@@ -30,9 +30,16 @@ fn dictation_only(readers: &[Value], index: u64) -> bool {
 }
 
 pub async fn dictation_recorder(instance: &str) -> bool {
+    check_recorder(instance, async |kind| {
+        let data = pactl(&["--format=json", "list", kind]).await?;
+        Ok(serde_json::from_slice(&data)?)
+    })
+    .await
+}
+
+async fn check_recorder(instance: &str, list: impl AsyncFn(&str) -> Result<Vec<Value>>) -> bool {
     timeout(Duration::from_millis(100), async {
-        let data = pactl(&["--format=json", "list", "sources"]).await?;
-        let sources: Vec<Value> = serde_json::from_slice(&data)?;
+        let sources = list("sources").await?;
         let index = sources
             .iter()
             .find(|source| source["properties"]["plasmapods.dictation"] == instance)
@@ -41,8 +48,7 @@ pub async fn dictation_recorder(instance: &str) -> bool {
         // The PipeWire running transition can precede Pulse's reader list.
         // Wait only for an empty list. A known other app takes HD immediately.
         loop {
-            let data = pactl(&["--format=json", "list", "source-outputs"]).await?;
-            let readers: Vec<Value> = serde_json::from_slice(&data)?;
+            let readers = list("source-outputs").await?;
             if readers
                 .iter()
                 .any(|r| r["source"] == index && r["corked"] != true)
@@ -54,6 +60,27 @@ pub async fn dictation_recorder(instance: &str) -> bool {
     })
     .await
     .is_ok_and(|result| result.unwrap_or(false))
+}
+
+#[tokio::test(start_paused = true)]
+async fn dictation_waits_for_the_recorder_to_appear_on_its_own_input() {
+    use serde_json::json;
+
+    for (delay, expected) in [(15, true), (150, false)] {
+        let start = Instant::now();
+        let recording = check_recorder("this", async |kind| match kind {
+            "sources" => Ok(vec![
+                json!({"index":9,"properties":{"plasmapods.dictation":"this"}}),
+            ]),
+            "source-outputs" if start.elapsed() < Duration::from_millis(delay) => Ok(vec![]),
+            "source-outputs" => Ok(vec![json!({
+                "source":9, "corked":false, "properties":{"node.name":"superwhisper-history"}
+            })]),
+            _ => panic!("unexpected mixer query {kind}"),
+        })
+        .await;
+        assert_eq!(recording, expected, "reader after {delay} ms");
+    }
 }
 
 #[test]

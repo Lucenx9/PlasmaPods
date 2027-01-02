@@ -495,8 +495,8 @@ async fn exercise_reader(behavior: Recording) -> Result<()> {
 }
 
 #[test]
-fn dictation_waits_for_the_recorder_to_appear_on_its_own_input() -> Result<()> {
-    crate::session::lifecycle::pulse::isolated(late_reader)
+fn dictation_falls_back_when_discovery_rules_out_opus() -> Result<()> {
+    crate::session::lifecycle::pulse::isolated(missing_opus)
 }
 
 #[test]
@@ -683,7 +683,6 @@ case "$*" in
         read id <source
         echo '[{"index":3,"properties":{"plasmapods.dictation":"old"}},{"index":9,"properties":{"plasmapods.dictation":"'"$id"'"}}]';;
     '--format=json list source-outputs')
-        if [ ! -e queried ]; then : >queried; echo '[]'; exit 0; fi
         read name <app
         echo '[{"source":3,"corked":false,"properties":{"node.name":"meeting"}},{"source":9,"corked":false,"properties":{"node.name":"'"$name"'"}}]';;
     *) exit 1;;
@@ -694,10 +693,9 @@ esac
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn late_reader() -> Result<()> {
+async fn missing_opus() -> Result<()> {
     recorders("this")?;
     std::fs::write("app", "superwhisper-history\n")?;
-    assert!(audio::dictation_recorder("this").await);
     assert!(!audio::dictation_recorder("old").await);
     assert!(!audio::dictation_recorder("unknown").await);
     let mut peers = doap::tests::peers();
