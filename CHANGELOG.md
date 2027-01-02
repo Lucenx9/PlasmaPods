@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Music resumes after a long conversation even if the control channel reconnects again between the end of speech and the first report that the AirPods are still in ear ([#657](https://github.com/Lucenx9/PlasmaPods/pull/657)).
 - PlasmaPods treats a WirePlumber loopback output as unavailable when audio cards for the same AirPods report conflicting or missing stereo information ([#656](https://github.com/Lucenx9/PlasmaPods/pull/656)).
 
+### Changed
+
+- After an HD call, PlasmaPods can restore stereo sooner when the AirPods confirm both microphone start and stop ([#664](https://github.com/Lucenx9/PlasmaPods/pull/664)).
+
 ## [0.1.0-beta.10] - 2027-01-01
 
 ### Added

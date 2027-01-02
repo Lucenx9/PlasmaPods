@@ -50,6 +50,7 @@ impl App<'_> {
         }
         // Allow initial reports to settle once, unless a manual command intervenes.
         let waiting_for_model = self.state.session.device.model.is_none();
+        self.state.microphone.uplink_report(data);
         self.report(link, data).await;
         // Until the model is known, every waiting control would look unsupported.
         if self.state.session.device.model.is_some() {

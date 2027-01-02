@@ -55,6 +55,8 @@ impl Start {
 const START: &[u8] = &[
     4, 0, 4, 0, 0x58, 0, 0, 0, 9, 0, 0, 1, 0x82, 0, 0, 0, 4, 0x96, 0,
 ];
+const SESSION_RUNNING: &[u8] = &[4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x32];
+const SESSION_STOPPED: &[u8] = &[4, 0, 4, 0, 0x55, 0, 1, 1, 0, 0x19];
 const STOP: &[u8] = &[4, 0, 4, 0, 0x58, 0, 0, 0, 2, 0, 3, 1];
 // After STOP the AirPods can play from only one ear until the A2DP stream restarts.
 // LibrePods waits 800 ms before restarting it. docs/microphone.md has the evidence.
@@ -131,6 +133,19 @@ struct Standby {
     playing: bool,
 }
 
+// Scoped to one control link. Only a matching START and STOP can shorten
+// the fallback delay. A marker alone never establishes usable audio.
+#[derive(Default)]
+enum Confirmation {
+    #[default]
+    Idle,
+    Running,
+    // Until STOPPED, a late RUNNING can still belong to the previous call.
+    Stopping(Option<Arc<Notify>>),
+    // Two unanswered STOPs cannot be distinguished on this link.
+    Ambiguous,
+}
+
 #[derive(Default)]
 pub struct Microphone {
     phase: Option<Phase>,
@@ -140,6 +155,7 @@ pub struct Microphone {
     session_mode: Option<Mode>,
     worker: Option<Worker>,
     startup: Option<Arc<StartupPackets>>,
+    confirmation: Confirmation,
     uncertain_stop: bool,
     stop_sent: bool,
     shutdown_link: Option<Link>,
@@ -446,14 +462,14 @@ impl Microphone {
 
     fn resume_postponed_reopening(&mut self) {
         if let Some(pair) = self.postponed_reopen.take() {
-            self.schedule_reopening(pair);
+            self.schedule_reopening(pair, None);
         }
     }
 
-    fn schedule_reopening(&mut self, pair: bluer::Address) {
+    fn schedule_reopening(&mut self, pair: bluer::Address, stopped: Option<Arc<Notify>>) {
         self.cancel_reopening(pair);
         self.reopening.retain(|r| !r.task.is_finished());
-        self.reopening.push(Reopening::new(pair));
+        self.reopening.push(Reopening::new(pair, stopped));
     }
 
     pub fn session_mode(&self) -> Option<Mode> {
@@ -528,8 +544,14 @@ impl Microphone {
         } else {
             postponed.or_else(|| link.pair())
         };
+        let stopped = (matches!(self.confirmation, Confirmation::Running) && !self.uncertain_stop)
+            .then(Arc::<Notify>::default);
+        self.confirmation = match self.confirmation {
+            Confirmation::Stopping(_) | Confirmation::Ambiguous => Confirmation::Ambiguous,
+            _ => Confirmation::Stopping(stopped.clone()),
+        };
         if let Some(pair) = pair {
-            self.schedule_reopening(pair);
+            self.schedule_reopening(pair, stopped);
         }
     }
 
@@ -701,6 +723,24 @@ impl Microphone {
         });
     }
 
+    /// Use the exact session markers only. Media reports can also end in 0x02.
+    pub fn uplink_report(&mut self, frame: &[u8]) {
+        match (frame, &self.confirmation) {
+            (SESSION_RUNNING, Confirmation::Idle)
+                if self.transmitting() && self.dictating.is_none() =>
+            {
+                self.confirmation = Confirmation::Running;
+            }
+            (SESSION_STOPPED, Confirmation::Running | Confirmation::Stopping(_)) => {
+                if let Confirmation::Stopping(Some(signal)) = std::mem::take(&mut self.confirmation)
+                {
+                    signal.notify_one();
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn finish_startup(&mut self, next: Phase) {
         if let Some(packets) = self.startup.take()
             && matches!(
@@ -754,7 +794,7 @@ impl Reopening {
         }
     }
 
-    fn new(pair: bluer::Address) -> Self {
+    fn new(pair: bluer::Address, stopped: Option<Arc<Notify>>) -> Self {
         let cancel = Arc::new(Notify::new());
         let canceled = cancel.clone();
         let task = tokio::spawn(async move {
@@ -762,7 +802,11 @@ impl Reopening {
                 biased;
                 () = canceled.notified() => return true,
                 output = async {
-                    tokio::time::sleep(STOP_SETTLE).await;
+                    if let Some(signal) = stopped {
+                        let _ = timeout(STOP_SETTLE, signal.notified()).await;
+                    } else {
+                        tokio::time::sleep(STOP_SETTLE).await;
+                    }
                     audio::open_stereo_output(pair).await
                 } => output,
             };
@@ -811,8 +855,8 @@ impl StartupPackets {
             (0x58, _) => &self.unknown,
             (0x0e, [_, _, _, _, _, _, 0x02]) => &self.source_02,
             (0x0e, [_, _, _, _, _, _, 0x22]) => &self.source_22,
-            (0x55, [1, 1, 0, 0x32]) => &self.session_32,
-            (0x55, [1, 1, 0, 0x19]) => &self.session_19,
+            _ if packet == SESSION_RUNNING => &self.session_32,
+            _ if packet == SESSION_STOPPED => &self.session_19,
             _ => return,
         };
         counter.fetch_add(1, Relaxed);
