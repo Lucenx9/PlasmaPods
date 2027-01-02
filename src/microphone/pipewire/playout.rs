@@ -52,7 +52,7 @@ pub(super) struct Playout {
     last: Instant,
     first: Option<Instant>,
     playing: bool,
-    startup_silence: u64,
+    startup_target: u64,
     resume_left: Option<usize>,
     join_next: bool,
     mute: u64,
@@ -127,7 +127,7 @@ impl Playout {
     fn pipe_target(&self) -> u64 {
         let request = self.input.as_ref().map_or(0, |input| input.requested());
         // Resampling can alternate between adjacent sample counts.
-        (request + 2).clamp(PIPE, MAX_PIPE)
+        (request + 2).clamp(PIPE, MAX_PIPE).max(self.startup_target)
     }
 
     fn collect_padding(&mut self) {
@@ -161,7 +161,7 @@ impl Playout {
             last: now,
             first: None,
             playing: false,
-            startup_silence: 0,
+            startup_target: 0,
             resume_left: None,
             join_next: false,
             mute: 0,
@@ -269,10 +269,7 @@ impl Playout {
             // Preserve the decoder burst allowance across larger graph reads.
             CAPACITY
                 + (self.pipe_target() - PIPE)
-                + self
-                    .priming_silence()
-                    .max(self.startup_silence)
-                    .saturating_sub(PRIMING_SILENCE)
+                + self.priming_silence().saturating_sub(PRIMING_SILENCE)
         };
         // steady() trims the opening backwards from the newest speech.
         // Dropping new blocks here would move that window into older audio.
@@ -422,7 +419,9 @@ impl Playout {
     fn priming_silence(&self) -> u64 {
         // At 512/48 kHz one sample suffices to detect a stalled reader.
         // Keep enough silence for longer reads to leave 45 ms for jitter.
-        if let Some(request) = self.standby_read() {
+        if self.startup_target == 0
+            && let Some(request) = self.standby_read()
+        {
             return request.saturating_sub(2 * BLOCK as u64).max(2);
         }
         // The first large cycle can arrive just as the 90 ms hold ends.
@@ -442,10 +441,10 @@ impl Playout {
             // The first callback has not consumed the priming silence.
             // A burst ready immediately needs no extra lead-in.
             0 if waiting > 0 => {
-                // A small first read leaves this silence in the pipe. Keep its
-                // space in the burst allowance until the next priming cycle.
-                self.startup_silence = self.refill_target().saturating_sub(FIRST_VOICE);
-                self.startup_silence
+                // A smaller first read can leave both silence and voice queued.
+                // Keep room for the whole refill until the next priming cycle.
+                self.startup_target = self.refill_target();
+                self.startup_target.saturating_sub(FIRST_VOICE)
             }
             // Voice returned before the callback drained the previous tail.
             _ if self.native_fade_pending(waiting) => self.priming_silence(),
@@ -516,7 +515,7 @@ impl Playout {
         if idle >= REPRIME {
             self.first = None;
             self.playing = false;
-            self.startup_silence = 0;
+            self.startup_target = 0;
             self.resume_left = (!self.dictation).then_some(RESUME_BLOCKS);
         }
         if self.native_fade_pending(waiting) {
