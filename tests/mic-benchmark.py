@@ -27,8 +27,8 @@ class Benchmark(unittest.TestCase):
         self.reader.write_text(STUB.format(python=sys.executable))
         self.reader.chmod(0o700)
 
-    def invoke(self, *args):
-        return subprocess.run([sys.executable, BENCH, *args], env={"PATH": str(self.root)},
+    def invoke(self, *args, language="en"):
+        return subprocess.run([sys.executable, BENCH, *args], env={"PATH": str(self.root), "LANGUAGE": language},
                               capture_output=True, timeout=5)
 
     def test_quiet_windows_and_comparison(self):
@@ -44,13 +44,16 @@ class Benchmark(unittest.TestCase):
         late = self.invoke("--source", "PlasmaPods_HD")
         self.assertEqual(late.returncode, 0, late.stderr)
         after.write_text(json.dumps(dict(json.loads(late.stdout), serial="private")))
-        diff = self.invoke("--compare", baseline, after)
+        diff = self.invoke("--compare", baseline, after, language="it")
         change = json.loads(diff.stdout)
         self.assertIsInstance(change.pop("first_signal_ms"), int)
         self.assertEqual(change, dict(quiet_ms=0, longest_quiet_ms=0, clipped_samples=0))
 
     def test_reject_default_silence_and_truncation(self):
-        self.assertNotEqual(self.invoke("--source", "default").returncode, 0)
+        self.assertIn(b"segnale", self.invoke("--help", language="it").stdout)
+        invalid = self.invoke("--source", "default", language="it_IT.UTF-8")
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn(b"nome del nodo", invalid.stderr)
         for data in ("bytes(960000)", "tone * 10"):
             self.reader.write_text(STUB.split("sys.stdout")[0].format(python=sys.executable)
                                    + f"sys.stdout.buffer.write({data})\n")

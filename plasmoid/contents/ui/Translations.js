@@ -1,6 +1,15 @@
 .pragma library
 
 const italian = {
+    "Measure a steady external sound at a selected HD input. Keep no audio.": "Misura un suono esterno costante sull’ingresso HD selezionato. L’audio non viene salvato.",
+    "Open this HD input and measure 10 seconds from the first signal.": "Apri questo ingresso HD e misura 10 secondi dal primo segnale.",
+    "Compare two JSON reports.": "Confronta due resoconti JSON.",
+    "Timed out waiting for the test signal or audio stream.": "Tempo scaduto in attesa del segnale di prova o del flusso audio.",
+    "Check pw-record and the selected HD input. Recording ended early.": "Controlla pw-record e l’ingresso HD selezionato. La registrazione è terminata in anticipo.",
+    "Select a PlasmaPods HD or Pods input by node name.": "Seleziona un ingresso di PlasmaPods HD o Pods tramite il nome del nodo.",
+    "Remove PipeWire routing overrides before recording.": "Rimuovi le impostazioni che forzano il percorso audio di PipeWire prima di registrare.",
+    "Invalid benchmark report.": "Resoconto del benchmark non valido.",
+    "Could not run pw-record or open the benchmark reports.": "Impossibile eseguire pw-record o aprire i resoconti del benchmark.",
     "Setup requires a systemd user session with systemctl and busctl.": "Serve una sessione utente systemd con systemctl e busctl.",
     "Administrator authorization failed. Check Polkit or choose Only for me.": "Autorizzazione amministratore non riuscita. Controlla Polkit o scegli Solo per me.",
     "Service updated.": "Servizio aggiornato.",
