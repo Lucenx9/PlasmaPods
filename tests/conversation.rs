@@ -1028,18 +1028,11 @@ fn speech_start_while_the_output_is_missing_lowers_volume_when_it_returns() -> R
 async fn missed_speech_start() -> Result<()> {
     let pair = "00:11:22:33:44:55".parse()?;
     fs::write("volume", "40000\n")?;
-    for reconnect in [false, true] {
-        let mut worker = miss_start(pair).await?;
-        if reconnect {
-            worker = Conversation::after_restore(pair, Some(worker.finish()));
-        }
-        fs::remove_file("gone")?;
-        wait_for("16384")
-            .await
-            .with_context(|| format!("missed speech start, reconnect={reconnect}"))?;
-        worker.shutdown().await;
-        assert_eq!(fs::read_to_string("volume")?, "40000\n");
-    }
+    let worker = miss_start(pair).await?;
+    fs::remove_file("gone")?;
+    wait_for("16384").await?;
+    worker.shutdown().await;
+    assert_eq!(fs::read_to_string("volume")?, "40000\n");
 
     let worker = miss_start(pair).await?;
     worker.limit(100, false).await;

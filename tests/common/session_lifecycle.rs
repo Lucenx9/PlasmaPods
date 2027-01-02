@@ -917,6 +917,7 @@ mod control_replay;
 mod control_saving;
 mod hd_call;
 mod listening_profiles;
+mod missed_speech;
 pub(super) mod mpris;
 mod mpris_checks;
 mod notifications;
@@ -988,27 +989,6 @@ async fn profile_during_speech() -> Result<()> {
     app.control("conversation", 1, None).await?;
     app.conversation_event(&speech(6)).await;
     mpris_checks::assert_no_call(&mut calls, "re-enabled speech detection").await;
-    Ok(())
-}
-
-async fn miss_speech_start(app: &mut App<'_>) -> Result<()> {
-    let model = Model::lookup("A3048").unwrap();
-    ready_pair(app, model);
-    app.control("conversation", 1, None).await?;
-    app.state.duck_mode = 1;
-    app.state.duck = 25;
-    std::fs::write("volume", "40000\n")?;
-    app.start_conversation("00:11:22:33:44:55".parse()?);
-    std::fs::write("gone", "")?;
-    app.conversation_event(&[4, 0, 4, 0, 0x4b, 0, 2, 0, 1, 1])
-        .await;
-    tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        while !std::path::Path::new("observed-missing").exists() {
-            tokio::time::sleep(std::time::Duration::from_millis(15)).await;
-        }
-    })
-    .await
-    .context("worker did not observe the missing output")?;
     Ok(())
 }
 

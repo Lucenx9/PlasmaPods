@@ -338,29 +338,6 @@ async fn speech_resume() -> Result<()> {
 }
 
 #[test]
-fn speech_ending_during_identification_cancels_the_missed_start() -> Result<()> {
-    pulse::isolated(end_on_new_channel)
-}
-
-#[tokio::main(flavor = "current_thread")]
-async fn end_on_new_channel() -> Result<()> {
-    let (_daemon, _player, bus, _) = mpris::setup(false).await?;
-    let mut app = app(&bus);
-    miss_speech_start(&mut app).await?;
-    app.reset("unavailable");
-    app.reset("sync");
-    app.start_conversation("00:11:22:33:44:55".parse()?);
-    assert!(app.state.session.device.model.is_none());
-    app.conversation_event(&[4, 0, 4, 0, 0x4b, 0, 2, 0, 1, 6])
-        .await;
-    std::fs::remove_file("gone")?;
-    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
-    assert_eq!(std::fs::read_to_string("volume")?, "40000\n");
-    app.conversation.take().unwrap().shutdown().await;
-    Ok(())
-}
-
-#[test]
 fn speech_before_identification_keeps_only_an_unexpired_pause() -> Result<()> {
     pulse::isolated(early_speech)
 }

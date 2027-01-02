@@ -204,9 +204,9 @@ enum Update {
 }
 
 /// Unfinished conversation work carried to the next worker of the same pair.
-pub struct Pending {
-    fade: Option<Fade>,
-    missed: Option<MissedStart>,
+pub enum Pending {
+    Restore(Fade),
+    Lower(MissedStart),
 }
 
 pub struct Conversation {
@@ -222,6 +222,13 @@ impl Conversation {
         address: bluer::Address,
         previous: Option<tokio::task::JoinHandle<Option<Pending>>>,
     ) -> Self {
+        Self::spawn(address, previous, false)
+    }
+    pub(super) fn spawn(
+        address: bluer::Address,
+        previous: Option<tokio::task::JoinHandle<Option<Pending>>>,
+        retry: bool,
+    ) -> Self {
         let (tx, rx) = mpsc::channel(8);
         // A fast reconnect can reuse the same sink. Queue mixer operations
         // behind the old fade without delaying AACP reports or commands.
@@ -230,7 +237,8 @@ impl Conversation {
                 Some(restore) => restore.await.ok().flatten(),
                 None => None,
             };
-            run(address, rx, pending).await
+            let carried = pending.filter(|work| retry || matches!(work, Pending::Restore(_)));
+            run(address, rx, carried).await
         });
         Self {
             address,
@@ -290,7 +298,7 @@ const HEADSET_CHECK: Duration = Duration::from_secs(2);
 // How often to look for an output that was missing at speech start.
 const OUTPUT_CHECK: Duration = Duration::from_millis(500);
 
-struct MissedStart {
+pub struct MissedStart {
     level: Level,
     deadline: Instant,
     next: Instant,
@@ -309,10 +317,12 @@ impl MissedStart {
     async fn output(&mut self, address: bluer::Address) -> Sink {
         loop {
             sleep_until(self.next).await;
+            // Space out retries both when a report interrupts the lookup and when it fails slowly.
             self.next = Instant::now() + OUTPUT_CHECK;
             if let Ok(sink) = Sink::find(address).await {
                 return sink;
             }
+            self.next = Instant::now() + OUTPUT_CHECK;
         }
     }
 
@@ -504,16 +514,15 @@ async fn next_update(
 }
 
 fn carried_fade(carried: Option<Pending>) -> (Option<Transition>, Option<MissedStart>) {
-    let Some(Pending { fade, missed }) = carried else {
-        return (None, None);
-    };
-    let active = fade.map(|fade| {
-        let mut restore = Transition::new(fade);
-        restore.set_limit(Level::Cap(100));
-        restore
-    });
-    let missed = missed.filter(|waiting| Instant::now() < waiting.deadline);
-    (active, missed)
+    match carried {
+        Some(Pending::Restore(fade)) => {
+            let mut restore = Transition::new(fade);
+            restore.set_limit(Level::Cap(100));
+            (Some(restore), None)
+        }
+        Some(Pending::Lower(waiting)) if Instant::now() < waiting.deadline => (None, Some(waiting)),
+        _ => (None, None),
+    }
 }
 
 async fn finish_pending(
@@ -527,22 +536,13 @@ async fn finish_pending(
         // This connection ended while the previous one was still making its last
         // tries. More of them would only delay a stopping service.
         if ended {
-            return Some(Pending {
-                fade: Some(fade),
-                missed: None,
-            });
+            return Some(Pending::Restore(fade));
         }
-        return fade.restore(address).await.map(|fade| Pending {
-            fade: Some(fade),
-            missed: None,
-        });
+        return fade.restore(address).await.map(Pending::Restore);
     }
     missed
         .filter(|waiting| Instant::now() < waiting.deadline)
-        .map(|missed| Pending {
-            fade: None,
-            missed: Some(missed),
-        })
+        .map(Pending::Lower)
 }
 
 async fn run(
@@ -606,7 +606,5 @@ mod tests {
             started.deadline, waiting.deadline,
             "discovering the output extended the lost-end timeout"
         );
-        tokio::time::advance(Duration::from_secs(61)).await;
-        assert!(Instant::now() >= started.deadline);
     }
 }
