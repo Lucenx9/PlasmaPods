@@ -27,6 +27,8 @@ const SHORT_READ: u64 = 11 * BYTES_PER_MS;
 const PIPE: u64 = 6 * BLOCK as u64;
 // A 4096-frame cycle at 44.1 kHz needs up to 5945 samples, just over 12 blocks.
 const MAX_PIPE: u64 = 13 * BLOCK as u64;
+// Spend at most 37.5 ms of the voice reserve on the first read.
+const FIRST_VOICE: u64 = 5 * BLOCK as u64;
 // A 1024-frame read at 44.1 kHz takes about 2972 bytes. Round up to 24 ms.
 const READ_RESERVE: u64 = 3072;
 const REPRIME: Duration = Duration::from_millis(100);
@@ -50,6 +52,7 @@ pub(super) struct Playout {
     last: Instant,
     first: Option<Instant>,
     playing: bool,
+    startup_target: u64,
     resume_left: Option<usize>,
     join_next: bool,
     mute: u64,
@@ -124,7 +127,7 @@ impl Playout {
     fn pipe_target(&self) -> u64 {
         let request = self.input.as_ref().map_or(0, |input| input.requested());
         // Resampling can alternate between adjacent sample counts.
-        (request + 2).clamp(PIPE, MAX_PIPE)
+        (request + 2).clamp(PIPE, MAX_PIPE).max(self.startup_target)
     }
 
     fn collect_padding(&mut self) {
@@ -158,6 +161,7 @@ impl Playout {
             last: now,
             first: None,
             playing: false,
+            startup_target: 0,
             resume_left: None,
             join_next: false,
             mute: 0,
@@ -314,16 +318,20 @@ impl Playout {
         if self.dictation {
             return self.pipe_target();
         }
-        // A packet arriving 42 ms late can leave the native reader on
-        // its own for 72 ms. Count a read just after the last write. The
-        // resampler can ask for one sample less or more on the next cycle.
-        let request = input.requested();
-        let reads = 72 * BYTES_PER_MS / request.saturating_sub(2).max(2) + 1;
         // Allow for a partially consumed head page and the final stretched
         // block. On a single-page pipe write only when empty.
         let spare = rustix::pipe::PIPE_BUF as u64 + BLOCK as u64 + 2;
-        let limit = input.capacity.saturating_sub(spare).max(1);
-        (reads * (request + 2)).min(MAX_PIPE).min(limit)
+        let limit = input.capacity.saturating_sub(spare).clamp(1, MAX_PIPE);
+        let request = input.requested();
+        if request == 0 {
+            // The first read can take a full 4096-frame cycle at 44.1 kHz.
+            return limit;
+        }
+        // A packet arriving 42 ms late can leave the native reader on
+        // its own for 72 ms. Count a read just after the last write. The
+        // resampler can ask for one sample less or more on the next cycle.
+        let reads = 72 * BYTES_PER_MS / request.saturating_sub(2).max(2) + 1;
+        (reads * (request + 2)).min(limit)
     }
 
     pub(super) fn next(&mut self, waiting: u64, now: Instant) -> Option<Pcm> {
@@ -342,7 +350,7 @@ impl Playout {
         if !self.ready(now) {
             return self.pad(waiting, now);
         }
-        if let Some(silence) = self.resume_padding(waiting) {
+        if let Some(silence) = self.start_padding(waiting) {
             return Some(silence);
         }
         if let Some(frame) = self.pending.pop_front() {
@@ -411,7 +419,9 @@ impl Playout {
     fn priming_silence(&self) -> u64 {
         // At 512/48 kHz one sample suffices to detect a stalled reader.
         // Keep enough silence for longer reads to leave 45 ms for jitter.
-        if let Some(request) = self.standby_read() {
+        if self.startup_target == 0
+            && let Some(request) = self.standby_read()
+        {
             return request.saturating_sub(2 * BLOCK as u64).max(2);
         }
         // The first large cycle can arrive just as the 90 ms hold ends.
@@ -420,16 +430,26 @@ impl Playout {
         if self.dictation {
             return PRIMING_SILENCE;
         }
-        PRIMING_SILENCE.max(self.pipe_target().saturating_sub(5 * BLOCK as u64))
+        PRIMING_SILENCE.max(self.pipe_target().saturating_sub(FIRST_VOICE))
     }
 
-    // Voice can return before the callback drains the old tail. Finish the
-    // deferred fade now so the next reads keep their voice reserve.
-    fn resume_padding(&mut self, waiting: u64) -> Option<Pcm> {
-        if self.playing || !self.native_fade_pending(waiting) {
+    fn start_padding(&mut self, waiting: u64) -> Option<Pcm> {
+        if self.playing || self.dictation {
             return None;
         }
-        let target = self.priming_silence();
+        let target = match self.input.as_ref()?.requested() {
+            // The first callback has not consumed the priming silence.
+            // A burst ready immediately needs no extra lead-in.
+            0 if waiting > 0 => {
+                // A smaller first read can leave both silence and voice queued.
+                // Keep room for the whole refill until the next priming cycle.
+                self.startup_target = self.refill_target();
+                self.startup_target.saturating_sub(FIRST_VOICE)
+            }
+            // Voice returned before the callback drained the previous tail.
+            _ if self.native_fade_pending(waiting) => self.priming_silence(),
+            _ => return None,
+        };
         if waiting >= target {
             return None;
         }
@@ -495,6 +515,7 @@ impl Playout {
         if idle >= REPRIME {
             self.first = None;
             self.playing = false;
+            self.startup_target = 0;
             self.resume_left = (!self.dictation).then_some(RESUME_BLOCKS);
         }
         if self.native_fade_pending(waiting) {

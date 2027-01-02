@@ -664,10 +664,17 @@ mod tests {
 
     #[tokio::test]
     async fn large_cycles_leave_a_reserve_for_delayed_packets() -> Result<()> {
-        // A 4096/48000 cycle can catch the first voice blocks at
-        // 90 ms or much later. Both need room for every decoded block.
-        for offset in 0..=85 {
-            delayed_packets((4096, offset, 48_000), 300, 42, false)?;
+        // A late first read can also be small, leaving most of the reserve in the pipe.
+        delayed_packets((512, 178, 48_000), 300, 42, true)?;
+        // A shorter cycle can leave part of the first refill queued across later bursts.
+        delayed_packets((3000, 178, 44_100), 300, 42, false)?;
+        // All six startup packets can arrive before the first read.
+        delayed_packets((4096, 150, 44_100), 300, 42, false)?;
+        // At 44.1 kHz the first request can arrive after voice starts at 90 ms.
+        for rate in [44_100, 48_000] {
+            for offset in 0..4_096_000u64.div_ceil(rate) {
+                delayed_packets((4096, offset, rate), 300, 42, false)?;
+            }
         }
         Ok(())
     }
