@@ -109,13 +109,22 @@ impl App<'_> {
         }
     }
 
+    // Before identification only continue or end speech from the previous channel.
+    async fn early_speech(&mut self, status: u8) {
+        match (status, &self.conversation) {
+            (1..=3, _) => {
+                self.playback.continue_speech(Instant::now());
+            }
+            (4 | 6..=9, Some(worker)) => worker.limit(100, false).await,
+            _ => {}
+        }
+    }
+
     pub(super) async fn conversation_event(&mut self, frame: &[u8]) {
-        // This can arrive before the model, which the policy below needs.
         if let [4, 0, 4, 0, 0x4b, 0, _, _, _, status] = frame {
             self.playback.interrupted_speech(*status);
-            // Before identification, speech can continue an existing pause but never start one.
-            if self.state.session.device.model.is_none() && matches!(status, 1..=3) {
-                self.playback.continue_speech(Instant::now());
+            if self.state.session.device.model.is_none() {
+                self.early_speech(*status).await;
             }
         }
         let state = &self.state;

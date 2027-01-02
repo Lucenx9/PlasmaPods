@@ -65,6 +65,45 @@ impl App<'_> {
         }
     }
 
+    pub(super) async fn advance_hd(
+        &mut self,
+        phase: Phase,
+        link: &Link,
+        sink: &watch::Receiver<Output>,
+    ) {
+        let playback = sink
+            .borrow()
+            .sink
+            .as_ref()
+            .map_or("unknown", |s| s.playback);
+        match phase {
+            Phase::Starting => self.state.hd_playback = playback,
+            Phase::NoAudio if !self.state.microphone.requested() => {
+                eprintln!("HD microphone startup: START not sent")
+            }
+            Phase::NoAudio => {
+                let mtu = link
+                    .receive_mtu()
+                    .map_or_else(|| "unknown".to_owned(), |bytes| bytes.to_string());
+                eprintln!(
+                    "HD microphone A2DP: start={}, timeout={playback}, AACP receive MTU={mtu}",
+                    self.state.hd_playback
+                );
+            }
+            _ => {}
+        }
+        self.state.microphone.advance(phase, link).await;
+        self.hold_conversation_for_hd().await;
+    }
+
+    pub(super) async fn hold_conversation_for_hd(&mut self) {
+        if self.state.microphone.requested()
+            && let Some(worker) = &self.conversation
+        {
+            worker.cancel_pending().await;
+        }
+    }
+
     /// Turns on HD when it is due, and keeps the stem press in step with recording.
     pub(super) async fn sync_hd(&mut self, link: &Link, pending: &mut bool) -> Result<()> {
         if let Some(mode) = self.state.due_hd(pending) {
@@ -267,36 +306,6 @@ impl super::State {
         self.hd_ear_deadline = self
             .remembered_hd
             .map(|_| Instant::now() + Duration::from_secs(3));
-    }
-
-    pub(super) async fn advance_hd(
-        &mut self,
-        phase: Phase,
-        link: &Link,
-        sink: &watch::Receiver<Output>,
-    ) {
-        let playback = sink
-            .borrow()
-            .sink
-            .as_ref()
-            .map_or("unknown", |s| s.playback);
-        match phase {
-            Phase::Starting => self.hd_playback = playback,
-            Phase::NoAudio if !self.microphone.requested() => {
-                eprintln!("HD microphone startup: START not sent")
-            }
-            Phase::NoAudio => {
-                let mtu = link
-                    .receive_mtu()
-                    .map_or_else(|| "unknown".to_owned(), |bytes| bytes.to_string());
-                eprintln!(
-                    "HD microphone A2DP: start={}, timeout={playback}, AACP receive MTU={mtu}",
-                    self.hd_playback
-                );
-            }
-            _ => {}
-        }
-        self.microphone.advance(phase, link).await;
     }
 
     fn mute_press(&self) -> Press {

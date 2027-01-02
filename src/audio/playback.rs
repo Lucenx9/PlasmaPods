@@ -742,6 +742,8 @@ pub struct Playback {
     /// `recent` has had its one attempt with the other AirPod in the case.
     tried_in_case: bool,
     speech: Option<(Instant, Option<Paused>)>,
+    /// Only this Bluetooth connection and selection can continue a missed fade.
+    volume_speech: Option<bluer::Address>,
     /// The control channel closed during `speech`, so its end may never be reported.
     interrupted: Option<Interrupted>,
     last_press: Option<(crate::Press, Instant)>,
@@ -807,8 +809,21 @@ impl Playback {
     }
 
     pub fn cancel_conversation(&mut self) {
+        self.cancel_speech_pause();
+        self.volume_speech = None;
+    }
+
+    fn cancel_speech_pause(&mut self) {
         self.speech = None;
         self.interrupted = None;
+    }
+
+    pub fn start_conversation(
+        &self,
+        address: bluer::Address,
+        previous: Option<tokio::task::JoinHandle<Option<super::Pending>>>,
+    ) -> super::Conversation {
+        super::Conversation::spawn(address, previous, self.volume_speech == Some(address))
     }
 
     pub fn interrupt_conversation(&mut self, worn: Option<u8>) {
@@ -901,6 +916,11 @@ impl Playback {
             start,
             resume,
         } = speech;
+        match (mode, limit, start) {
+            (0 | 1, 100, _) => self.volume_speech = None,
+            (0 | 1, _, true) => self.volume_speech = Some(worker.address),
+            _ => {}
+        }
         match mode {
             0 => worker.limit(limit, start).await,
             1 => worker.relative(limit, start).await,
@@ -1013,7 +1033,7 @@ impl Playback {
         }
         self.last_press = Some((press, Instant::now()));
         self.cancel_resume();
-        self.cancel_conversation();
+        self.cancel_speech_pause();
         let sink = Sink::find(address).await?;
         let target = skip_target(bus, &sink, &streams().await?, Some(address)).await?;
         send_skip(bus, target, press).await

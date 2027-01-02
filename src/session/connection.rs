@@ -110,10 +110,8 @@ impl App<'_> {
     }
 
     pub(super) fn start_conversation(&mut self, address: bluer::Address) {
-        self.conversation = Some(plasmapods::audio::Conversation::after_restore(
-            address,
-            self.volume_restore.remove(&address),
-        ));
+        let previous = self.volume_restore.remove(&address);
+        self.conversation = Some(self.playback.start_conversation(address, previous));
     }
 
     // A failed BlueZ read does not end the Bluetooth link. Show the radio state,

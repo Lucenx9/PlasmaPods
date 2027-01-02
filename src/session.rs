@@ -200,7 +200,7 @@ struct App<'a> {
     playback: audio::Playback,
     conversation: Option<audio::Conversation>,
     // Each pair keeps its own pending restore until it reconnects.
-    volume_restore: HashMap<bluer::Address, tokio::task::JoinHandle<Option<audio::Fade>>>,
+    volume_restore: HashMap<bluer::Address, tokio::task::JoinHandle<Option<audio::Pending>>>,
     prefs: Preferences,
     nearby: crate::proximity::Service,
     preferred: Option<String>,
@@ -306,7 +306,7 @@ impl App<'_> {
                 Some(req) = next_request(&mut self.rx, &mut self.queued) => {
                     if self.request(req, Some(link), &mut startup).await? {return Ok(());}
                 }
-                change = self.state.microphone.changed() => self.state.advance_hd(change, link, &sink).await,
+                change = self.state.microphone.changed() => self.advance_hd(change, link, &sink).await,
                 () = mute_changed() => {}
                 _ = &mut disconnected => return Ok(()),
                 Some(update) = updates.next() => if !self.refresh_pairs(update) {

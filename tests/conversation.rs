@@ -1020,6 +1020,95 @@ async fn newer_choices() -> Result<()> {
 }
 
 #[test]
+fn speech_start_while_the_output_is_missing_lowers_volume_when_it_returns() -> Result<()> {
+    pulse::isolated(missed_speech_start)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn missed_speech_start() -> Result<()> {
+    let pair = "00:11:22:33:44:55".parse()?;
+    fs::write("volume", "40000\n")?;
+    let worker = miss_start(pair).await?;
+    fs::remove_file("gone")?;
+    wait_for("16384").await?;
+    worker.shutdown().await;
+    assert_eq!(fs::read_to_string("volume")?, "40000\n");
+
+    let worker = miss_start(pair).await?;
+    worker.limit(100, false).await;
+    fs::remove_file("gone")?;
+    sleep(Duration::from_millis(700)).await;
+    assert_eq!(fs::read_to_string("volume")?, "40000\n");
+    worker.shutdown().await;
+
+    // Teardown can start before the worker receives the end of speech.
+    let worker = miss_start(pair).await?;
+    worker.limit(100, false).await;
+    assert!(
+        worker.finish().await?.is_none(),
+        "carried an ended conversation"
+    );
+
+    // A repeated start while only the headset is available keeps waiting for stereo.
+    let worker = miss_start(pair).await?;
+    fs::write("headset", "30000\n")?;
+    fs::remove_file("gone")?;
+    worker.limit(25, true).await;
+    sleep(Duration::from_millis(700)).await;
+    assert_eq!(fs::read_to_string("headset")?, "30000\n");
+    fs::remove_file("headset")?;
+    wait_for("16384")
+        .await
+        .context("headset return discarded the missed speech start")?;
+    worker.shutdown().await;
+    assert_eq!(fs::read_to_string("volume")?, "40000\n");
+    Ok(())
+}
+
+async fn miss_start(pair: bluer::Address) -> Result<Conversation> {
+    if fs::exists("observed-missing")? {
+        fs::remove_file("observed-missing")?;
+    }
+    fs::write("gone", "")?;
+    let worker = Conversation::new(pair);
+    worker.limit(25, true).await;
+    wait_for_missing_output().await?;
+    Ok(worker)
+}
+
+#[test]
+fn a_manual_volume_change_cancels_a_missed_speech_start() -> Result<()> {
+    pulse::isolated(manual_after_missed_start)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn manual_after_missed_start() -> Result<()> {
+    let pair = "00:11:22:33:44:55".parse()?;
+    fs::write("volume", "32768 16384\n")?;
+    let worker = miss_start(pair).await?;
+    fs::remove_file("gone")?;
+    worker.set_volume(50).await?;
+    sleep(Duration::from_millis(700)).await;
+    assert_eq!(
+        fs::read_to_string("volume")?,
+        "32768 16384\n",
+        "manual volume change kept the pending fade"
+    );
+    worker.shutdown().await;
+
+    // Stereo returns above 100%, then the user lowers it in the desktop mixer.
+    fs::write("volume", "78643\n")?;
+    let worker = miss_start(pair).await?;
+    fs::remove_file("gone")?;
+    sleep(Duration::from_millis(700)).await;
+    fs::write("volume", "58982\n")?;
+    sleep(Duration::from_millis(900)).await;
+    assert_eq!(fs::read_to_string("volume")?, "58982\n");
+    worker.shutdown().await;
+    Ok(())
+}
+
+#[test]
 fn mixer_errors_are_translatable() -> Result<()> {
     pulse::isolated(check_mixer_errors)
 }

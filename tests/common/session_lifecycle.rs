@@ -917,6 +917,7 @@ mod control_replay;
 mod control_saving;
 mod hd_call;
 mod listening_profiles;
+mod missed_speech;
 pub(super) mod mpris;
 mod mpris_checks;
 mod notifications;

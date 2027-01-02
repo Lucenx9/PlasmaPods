@@ -17,10 +17,11 @@ impl ConversationPolicy {
         if device.conversation_disabled() {
             return false;
         }
-        // A retried channel can end or cancel an existing pause before identification.
-        // Starting a pause or changing volume still requires a supported model.
+        // A retried channel can continue or end previous speech before identification.
+        // Starting a pause or a new volume change still requires a supported model.
         device.supports("conversation")
-            || (device.model.is_none() && self.mode == 2 && limit == 100)
+            || (device.model.is_none()
+                && ((self.mode == 2 && limit == 100) || (self.mode != 2 && limit != 100)))
     }
 
     pub fn speech(self, device: &crate::Device, frame: &[u8]) -> Option<super::Speech> {
@@ -31,6 +32,7 @@ impl ConversationPolicy {
         if level == 0 {
             return None;
         }
+        let start = *status == 1;
         let (limit, resume) = match status {
             1 | 3 => (level, self.resume),
             2 => (((u16::from(level) * 3 / 5) as u8).max(1), self.resume),
@@ -39,10 +41,13 @@ impl ConversationPolicy {
             8 | 9 => (100, false),
             _ => return None,
         };
-        self.permits(device, limit).then_some(super::Speech {
+        // A new start still waits for the model. Continued speech can refresh a
+        // missed start that the previous channel already accepted.
+        let allowed = self.permits(device, limit) && (device.model.is_some() || !start);
+        allowed.then_some(super::Speech {
             mode: self.mode,
             limit,
-            start: *status == 1,
+            start,
             resume,
         })
     }
@@ -52,6 +57,10 @@ impl ConversationPolicy {
 enum Level {
     Cap(u8),
     Relative(u8),
+}
+
+fn restores(level: Level) -> bool {
+    matches!(level, Level::Cap(100) | Level::Relative(100))
 }
 
 pub struct Fade {
@@ -71,15 +80,9 @@ impl Fade {
         Self::begin(sink, Level::Cap(limit))
     }
     fn begin(sink: &Sink, level: Level) -> Option<Self> {
-        // Only the headset profile is mono, but a loopback always has two channels.
-        let headset = if sink.loopback {
-            !sink.stereo_a2dp
-        } else {
-            sink.channel_map.as_deref() == Some("mono")
-        };
         // Apple lowers media here, not calls, and the stereo output can replace the
         // headset profile before its volume could be restored.
-        if headset {
+        if !stereo_output(sink) {
             return None;
         }
         let original = sink.raw?;
@@ -202,12 +205,19 @@ impl Fade {
 enum Update {
     Limit(Level, bool),
     Manual(u8, oneshot::Sender<Result<()>>),
+    CancelPending,
+}
+
+/// Unfinished conversation work carried to the next worker of the same pair.
+pub enum Pending {
+    Restore(Fade),
+    Lower(MissedStart),
 }
 
 pub struct Conversation {
     pub address: bluer::Address,
     updates: mpsc::Sender<Update>,
-    worker: tokio::task::JoinHandle<Option<Fade>>,
+    worker: tokio::task::JoinHandle<Option<Pending>>,
 }
 impl Conversation {
     pub fn new(address: bluer::Address) -> Self {
@@ -215,7 +225,14 @@ impl Conversation {
     }
     pub fn after_restore(
         address: bluer::Address,
-        previous: Option<tokio::task::JoinHandle<Option<Fade>>>,
+        previous: Option<tokio::task::JoinHandle<Option<Pending>>>,
+    ) -> Self {
+        Self::spawn(address, previous, false)
+    }
+    pub(super) fn spawn(
+        address: bluer::Address,
+        previous: Option<tokio::task::JoinHandle<Option<Pending>>>,
+        retry: bool,
     ) -> Self {
         let (tx, rx) = mpsc::channel(8);
         // A fast reconnect can reuse the same sink. Queue mixer operations
@@ -225,7 +242,8 @@ impl Conversation {
                 Some(restore) => restore.await.ok().flatten(),
                 None => None,
             };
-            run(address, rx, pending).await
+            let carried = pending.filter(|work| retry || matches!(work, Pending::Restore(_)));
+            run(address, rx, carried).await
         });
         Self {
             address,
@@ -233,7 +251,7 @@ impl Conversation {
             worker,
         }
     }
-    pub fn finish(self) -> tokio::task::JoinHandle<Option<Fade>> {
+    pub fn finish(self) -> tokio::task::JoinHandle<Option<Pending>> {
         drop(self.updates);
         self.worker
     }
@@ -261,6 +279,18 @@ impl Conversation {
             .context(super::AUDIO_UNAVAILABLE)?;
         rx.await.context(super::AUDIO_UNAVAILABLE)?
     }
+    pub async fn cancel_pending(&self) {
+        let _ = self.updates.send(Update::CancelPending).await;
+    }
+}
+
+// Only the headset profile is mono, but a loopback always has two channels.
+fn stereo_output(sink: &Sink) -> bool {
+    if sink.loopback {
+        sink.stereo_a2dp
+    } else {
+        sink.channel_map.as_deref() != Some("mono")
+    }
 }
 
 // AirPods send nothing while speech goes on, so silence does not mean that it ended.
@@ -270,6 +300,48 @@ pub const LOST_END: Duration = Duration::from_secs(5 * 60);
 const GIVE_UP: Duration = Duration::from_secs(20);
 // How often to look for the stereo output while the headset profile is active.
 const HEADSET_CHECK: Duration = Duration::from_secs(2);
+// How often to look for an output that was missing at speech start.
+const OUTPUT_CHECK: Duration = Duration::from_millis(500);
+
+pub struct MissedStart {
+    level: Level,
+    deadline: Instant,
+    next: Instant,
+}
+
+impl MissedStart {
+    fn new(level: Level) -> Self {
+        let now = Instant::now();
+        Self {
+            level,
+            deadline: now + LOST_END,
+            next: now + OUTPUT_CHECK,
+        }
+    }
+
+    fn transition(&self, sink: &Sink) -> Option<Transition> {
+        Fade::begin(sink, self.level).map(|fade| Transition::begin(fade, self.deadline))
+    }
+
+    async fn wait_for_stereo(&mut self, address: bluer::Address) -> Option<Transition> {
+        loop {
+            sleep_until(self.next).await;
+            // Space out retries both when a report interrupts the lookup and when it fails slowly.
+            self.next = Instant::now() + OUTPUT_CHECK;
+            if let Ok(sink) = Sink::find(address).await
+                && stereo_output(&sink)
+            {
+                return self.transition(&sink);
+            }
+            self.next = Instant::now() + OUTPUT_CHECK;
+        }
+    }
+
+    fn refresh(&mut self, level: Level) {
+        self.level = level;
+        self.deadline = Instant::now() + LOST_END;
+    }
+}
 
 struct Transition {
     fade: Fade,
@@ -282,11 +354,14 @@ struct Transition {
 
 impl Transition {
     fn new(fade: Fade) -> Self {
-        let next = Instant::now();
+        Self::begin(fade, Instant::now() + LOST_END)
+    }
+
+    fn begin(fade: Fade, deadline: Instant) -> Self {
         Self {
             fade,
-            next,
-            deadline: next + LOST_END,
+            next: Instant::now(),
+            deadline,
             restoring: false,
             give_up: None,
         }
@@ -294,7 +369,7 @@ impl Transition {
 
     fn set_limit(&mut self, level: Level) {
         self.fade.adjust(level);
-        self.restoring = matches!(level, Level::Cap(100) | Level::Relative(100));
+        self.restoring = restores(level);
         self.next = Instant::now();
         self.deadline = self.next + LOST_END;
         self.give_up = None;
@@ -345,31 +420,65 @@ impl Transition {
     }
 }
 
-async fn update(active: &mut Option<Transition>, address: bluer::Address, change: Update) {
-    match change {
-        Update::Manual(volume, done) => {
-            let result = async {
-                let sink = Sink::find(address).await?;
-                sink.set("volume", volume).await?;
-                Ok(sink)
-            }
-            .await;
-            // A failed slider edit leaves the previous volume ours to restore.
-            // During a call the slider changes only the headset volume.
-            active.take_if(|current| {
-                let edited = matches!(&result, Ok(sink) if !current.fade.left_stereo(sink));
-                current.fade.index = None;
-                edited
-            });
-            let _ = done.send(result.map(drop));
+async fn apply_manual(
+    active: &mut Option<Transition>,
+    missed: &mut Option<MissedStart>,
+    address: bluer::Address,
+    volume: u8,
+) -> Result<()> {
+    let result = async {
+        let sink = Sink::find(address).await?;
+        sink.set("volume", volume).await?;
+        Ok(sink)
+    }
+    .await;
+    // A failed slider edit leaves the previous volume ours to restore.
+    // During a call the slider changes only the headset volume.
+    active.take_if(|current| {
+        let edited = matches!(&result, Ok(sink) if !current.fade.left_stereo(sink));
+        current.fade.index = None;
+        edited
+    });
+    if result.as_ref().is_ok_and(stereo_output) {
+        *missed = None;
+    }
+    result.map(drop)
+}
+
+async fn begin_or_miss(
+    active: &mut Option<Transition>,
+    missed: &mut Option<MissedStart>,
+    address: bluer::Address,
+    limit: Level,
+) {
+    match Sink::find(address).await {
+        Ok(sink) => *active = Fade::begin(&sink, limit).map(Transition::new),
+        Err(_) => *missed = Some(MissedStart::new(limit)),
+    }
+}
+
+async fn update(
+    active: &mut Option<Transition>,
+    missed: &mut Option<MissedStart>,
+    address: bluer::Address,
+    change: Update,
+) {
+    match (change, active.as_mut()) {
+        (Update::Manual(volume, done), _) => {
+            let _ = done.send(apply_manual(active, missed, address, volume).await);
         }
-        Update::Limit(limit, start) => {
-            if let Some(current) = active {
-                if start || !current.restoring {
-                    current.set_limit(limit)
-                }
-            } else if start && let Ok(sink) = Sink::find(address).await {
-                *active = Fade::begin(&sink, limit).map(Transition::new);
+        (Update::CancelPending, _) => *missed = None,
+        (Update::Limit(limit, start), Some(current)) => {
+            if start || !current.restoring {
+                current.set_limit(limit);
+            }
+        }
+        (Update::Limit(limit, _), None) if restores(limit) => *missed = None,
+        (Update::Limit(limit, start), None) => {
+            if let Some(waiting) = missed {
+                waiting.refresh(limit);
+            } else if start {
+                begin_or_miss(active, missed, address, limit).await;
             }
         }
     }
@@ -377,9 +486,19 @@ async fn update(active: &mut Option<Transition>, address: bluer::Address, change
 
 async fn next_update(
     active: &mut Option<Transition>,
+    missed: &mut Option<MissedStart>,
     address: bluer::Address,
     rx: &mut mpsc::Receiver<Update>,
 ) -> Option<Update> {
+    if let Some(waiting) = missed {
+        tokio::select! {
+            biased;
+            change = rx.recv() => return change,
+            _ = sleep_until(waiting.deadline) => {}
+            started = waiting.wait_for_stereo(address) => *active = started,
+        }
+        *missed = None;
+    }
     while let Some(current) = active {
         // A later cap can still lower this output. Keep the original levels
         // for the ownership check then, without polling the mixer meanwhile.
@@ -398,32 +517,56 @@ async fn next_update(
     rx.recv().await
 }
 
+fn carried_fade(carried: Option<Pending>) -> (Option<Transition>, Option<MissedStart>) {
+    match carried {
+        Some(Pending::Restore(fade)) => {
+            let mut restore = Transition::new(fade);
+            restore.set_limit(Level::Cap(100));
+            (Some(restore), None)
+        }
+        Some(Pending::Lower(waiting)) if Instant::now() < waiting.deadline => (None, Some(waiting)),
+        _ => (None, None),
+    }
+}
+
+async fn finish_pending(
+    address: bluer::Address,
+    ended: bool,
+    active: Option<Transition>,
+    missed: Option<MissedStart>,
+) -> Option<Pending> {
+    if let Some(current) = active.filter(|current| !current.fade.at_original()) {
+        let fade = current.fade;
+        // This connection ended while the previous one was still making its last
+        // tries. More of them would only delay a stopping service.
+        if ended {
+            return Some(Pending::Restore(fade));
+        }
+        return fade.restore(address).await.map(Pending::Restore);
+    }
+    missed
+        .filter(|waiting| Instant::now() < waiting.deadline)
+        .map(Pending::Lower)
+}
+
 async fn run(
     address: bluer::Address,
     mut rx: mpsc::Receiver<Update>,
-    carried: Option<Fade>,
-) -> Option<Fade> {
+    carried: Option<Pending>,
+) -> Option<Pending> {
     let ended = rx.is_closed();
-    let mut active = carried.map(|fade| {
-        let mut restore = Transition::new(fade);
-        restore.set_limit(Level::Cap(100));
-        restore
-    });
-    while let Some(change) = next_update(&mut active, address, &mut rx).await {
-        // Queued speech must not delay the final restore with more mixer checks.
-        if rx.is_closed() && matches!(change, Update::Limit(..)) {
+    let (mut active, mut missed) = carried_fade(carried);
+    while let Some(change) = next_update(&mut active, &mut missed, address, &mut rx).await {
+        // A missed start can still be updated or cancelled without another mixer read.
+        let needs_output =
+            missed.is_none() && matches!(change, Update::Limit(level, _) if !restores(level));
+        if rx.is_closed() && needs_output {
             continue;
         }
-        update(&mut active, address, change).await;
+        update(&mut active, &mut missed, address, change).await;
         active.take_if(|current| current.restoring && current.fade.at_original());
     }
-    let fade = active.filter(|current| !current.fade.at_original())?.fade;
-    // This connection ended while the previous one was still making its last
-    // tries. More of them would only delay a stopping service.
-    if ended {
-        return Some(fade);
-    }
-    fade.restore(address).await
+    finish_pending(address, ended, active, missed).await
 }
 
 #[cfg(test)]
@@ -456,5 +599,16 @@ mod tests {
             sleep_until(restore.next).await;
         }
         assert!(lost.elapsed() < GIVE_UP + HEADSET_CHECK);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_late_output_keeps_the_last_speech_deadline() {
+        let waiting = MissedStart::new(Level::Cap(25));
+        tokio::time::advance(Duration::from_secs(4 * 60)).await;
+        let started = waiting.transition(&output("a2dp_sink")).unwrap();
+        assert_eq!(
+            started.deadline, waiting.deadline,
+            "discovering the output extended the lost-end timeout"
+        );
     }
 }
