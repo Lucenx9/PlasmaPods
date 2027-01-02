@@ -31,10 +31,14 @@ fn only_a_control_channel_retry_keeps_a_missed_speech_start() -> Result<()> {
 async fn missed_start_on_retry() -> Result<()> {
     let (_daemon, _player, bus, _) = mpris::setup(false).await?;
     let address = "00:11:22:33:44:55".parse()?;
-    for change in ["retry", "end", "disconnect", "switch", "forget"] {
+    for change in ["retry", "skip", "end", "disconnect", "switch", "forget"] {
         let mut app = app(&bus);
         miss_speech_start(&mut app).await?;
         let pair = app.state.pairs[0].clone();
+        if change == "skip" {
+            app.control("stem", 1, None).await?;
+            assert!(app.press(address, &[4, 0, 4, 0, 0x19, 0, 6, 1]).await);
+        }
         if change == "disconnect" {
             assert!(!app.refresh_pairs(Ok(Some(vec![]))));
         }
@@ -57,9 +61,9 @@ async fn missed_start_on_retry() -> Result<()> {
                 .await;
         }
         let worker = app.conversation.take().unwrap();
-        if change == "retry" {
+        if matches!(change, "retry" | "skip") {
             fs::remove_file("gone")?;
-            pulse::wait_for("10000").await?;
+            pulse::wait_for("10000").await.context(change)?;
             worker.shutdown().await;
         } else {
             assert!(

@@ -809,9 +809,13 @@ impl Playback {
     }
 
     pub fn cancel_conversation(&mut self) {
+        self.cancel_speech_pause();
+        self.volume_speech = None;
+    }
+
+    fn cancel_speech_pause(&mut self) {
         self.speech = None;
         self.interrupted = None;
-        self.volume_speech = None;
     }
 
     pub fn start_conversation(
@@ -1029,7 +1033,7 @@ impl Playback {
         }
         self.last_press = Some((press, Instant::now()));
         self.cancel_resume();
-        self.cancel_conversation();
+        self.cancel_speech_pause();
         let sink = Sink::find(address).await?;
         let target = skip_target(bus, &sink, &streams().await?, Some(address)).await?;
         send_skip(bus, target, press).await
