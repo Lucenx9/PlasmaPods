@@ -225,6 +225,7 @@ pub struct Sink {
     channel_map: Option<String>,
     pub codec: String,
     pub stereo_a2dp: bool,
+    has_profile: bool,
     /// `WirePlumber` 0.5.13 puts this output in front of the device's own and hides that one.
     /// Only the card knows its profile.
     loopback: bool,
@@ -336,6 +337,8 @@ impl Sink {
             .max()?;
         let volume = (peak.min(65536) * 100 + 32768) / 65536;
         let props = &sink["properties"];
+        let profiles = ["api.bluez5.profile", "bluetooth.protocol"].map(|key| props[key].as_str());
+        let has_profile = profiles.iter().any(Option::is_some);
         Some(Self {
             playback: match sink["state"].as_str() {
                 Some("RUNNING") => "running",
@@ -345,11 +348,13 @@ impl Sink {
             },
             loopback: props["bluez5.sink-loopback"] == "true",
             device_id: device_id(&props["device.id"]),
+            has_profile,
             stereo_a2dp: channels.len() == 2
-                && ["api.bluez5.profile", "bluetooth.protocol"]
-                    .iter()
-                    .filter_map(|key| props[*key].as_str())
-                    .any(|profile| matches!(profile, "a2dp-sink" | "a2dp_sink")),
+                && has_profile
+                && profiles
+                    .into_iter()
+                    .flatten()
+                    .all(|profile| matches!(profile, "a2dp-sink" | "a2dp_sink")),
             raw: output_levels(channels, channel_map, peak),
             channel_map: channel_map.map(str::to_owned),
             index: sink["index"].as_u64()?,
