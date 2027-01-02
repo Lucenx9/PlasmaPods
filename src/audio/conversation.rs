@@ -75,15 +75,9 @@ impl Fade {
         Self::begin(sink, Level::Cap(limit))
     }
     fn begin(sink: &Sink, level: Level) -> Option<Self> {
-        // Only the headset profile is mono, but a loopback always has two channels.
-        let headset = if sink.loopback {
-            !sink.stereo_a2dp
-        } else {
-            sink.channel_map.as_deref() == Some("mono")
-        };
         // Apple lowers media here, not calls, and the stereo output can replace the
         // headset profile before its volume could be restored.
-        if headset {
+        if !stereo_output(sink) {
             return None;
         }
         let original = sink.raw?;
@@ -277,6 +271,7 @@ impl Conversation {
     }
 }
 
+// Only the headset profile is mono, but a loopback always has two channels.
 fn stereo_output(sink: &Sink) -> bool {
     if sink.loopback {
         sink.stereo_a2dp
@@ -308,6 +303,16 @@ impl MissedStart {
             level,
             deadline: now + LOST_END,
             next: now + OUTPUT_CHECK,
+        }
+    }
+
+    async fn output(&mut self, address: bluer::Address) -> Sink {
+        loop {
+            sleep_until(self.next).await;
+            self.next = Instant::now() + OUTPUT_CHECK;
+            if let Ok(sink) = Sink::find(address).await {
+                return sink;
+            }
         }
     }
 
@@ -399,8 +404,7 @@ async fn apply_manual(
     missed: &mut Option<MissedStart>,
     address: bluer::Address,
     volume: u8,
-    done: oneshot::Sender<Result<()>>,
-) {
+) -> Result<()> {
     let result = async {
         let sink = Sink::find(address).await?;
         sink.set("volume", volume).await?;
@@ -409,41 +413,15 @@ async fn apply_manual(
     .await;
     // A failed slider edit leaves the previous volume ours to restore.
     // During a call the slider changes only the headset volume.
-    let stereo = matches!(&result, Ok(sink) if stereo_output(sink));
     active.take_if(|current| {
         let edited = matches!(&result, Ok(sink) if !current.fade.left_stereo(sink));
         current.fade.index = None;
         edited
     });
-    if stereo && result.is_ok() {
+    if result.as_ref().is_ok_and(stereo_output) {
         *missed = None;
     }
-    let _ = done.send(result.map(drop));
-}
-
-async fn apply_limit(
-    active: &mut Option<Transition>,
-    missed: &mut Option<MissedStart>,
-    address: bluer::Address,
-    limit: Level,
-    start: bool,
-) {
-    if restores(limit) {
-        *missed = None;
-    }
-    if let Some(current) = active {
-        if start || !current.restoring {
-            current.set_limit(limit);
-        }
-        return;
-    }
-    if start {
-        begin_or_miss(active, missed, address, limit).await;
-        return;
-    }
-    if let Some(waiting) = missed {
-        waiting.refresh(limit);
-    }
+    result.map(drop)
 }
 
 async fn begin_or_miss(
@@ -467,29 +445,23 @@ async fn update(
     address: bluer::Address,
     change: Update,
 ) {
-    match change {
-        Update::Manual(volume, done) => {
-            apply_manual(active, missed, address, volume, done).await;
+    match (change, active.as_mut()) {
+        (Update::Manual(volume, done), _) => {
+            let _ = done.send(apply_manual(active, missed, address, volume).await);
         }
-        Update::Limit(limit, start) => apply_limit(active, missed, address, limit, start).await,
-        Update::CancelPending => *missed = None,
-    }
-}
-
-async fn poll_active(
-    current: &mut Transition,
-    address: bluer::Address,
-    rx: &mut mpsc::Receiver<Update>,
-) -> (bool, Option<Update>) {
-    // A later cap can still lower this output. Keep the original levels
-    // for the ownership check then, without polling the mixer meanwhile.
-    let idle = current.fade.at_original();
-    tokio::select! {
-        // New speech must win over a check that could raise the volume.
-        biased;
-        change = rx.recv() => (true, change),
-        _ = sleep_until(current.deadline), if idle => (false, None),
-        sink = current.due(address), if !idle => (current.advance(sink).await, None),
+        (Update::CancelPending, _) => *missed = None,
+        (Update::Limit(limit, start), Some(current)) => {
+            if start || !current.restoring {
+                current.set_limit(limit);
+            }
+        }
+        (Update::Limit(limit, _), None) if restores(limit) => *missed = None,
+        (Update::Limit(limit, true), None) => begin_or_miss(active, missed, address, limit).await,
+        (Update::Limit(limit, false), None) => {
+            if let Some(waiting) = missed {
+                waiting.refresh(limit);
+            }
+        }
     }
 }
 
@@ -498,93 +470,37 @@ fn apply_missed(active: &mut Option<Transition>, sink: &Sink, waiting: &MissedSt
         Fade::begin(sink, waiting.level).map(|fade| Transition::begin(fade, waiting.deadline));
 }
 
-async fn poll_missed(
-    active: &mut Option<Transition>,
-    waiting: &mut MissedStart,
-    address: bluer::Address,
-    rx: &mut mpsc::Receiver<Update>,
-) -> (bool, Option<Update>) {
-    tokio::select! {
-        biased;
-        change = rx.recv() => (true, change),
-        _ = sleep_until(waiting.deadline) => (false, None),
-        _ = sleep_until(waiting.next) => {
-            waiting.next = Instant::now() + OUTPUT_CHECK;
-            if let Ok(sink) = Sink::find(address).await {
-                apply_missed(active, &sink, waiting);
-                return (false, None);
-            }
-            (true, None)
-        }
-    }
-}
-
-enum Step {
-    Change(Option<Update>),
-    Continue,
-}
-
-fn finished(change: &Option<Update>, rx: &mpsc::Receiver<Update>) -> bool {
-    change.is_some() || rx.is_closed()
-}
-
-async fn step_active(
-    active: &mut Option<Transition>,
-    address: bluer::Address,
-    rx: &mut mpsc::Receiver<Update>,
-) -> Step {
-    let Some(current) = active else {
-        return Step::Continue;
-    };
-    let (keep, change) = poll_active(current, address, rx).await;
-    if finished(&change, rx) {
-        return Step::Change(change);
-    }
-    if !keep {
-        *active = None;
-    }
-    Step::Continue
-}
-
-async fn step_missed(
-    active: &mut Option<Transition>,
-    missed: &mut Option<MissedStart>,
-    address: bluer::Address,
-    rx: &mut mpsc::Receiver<Update>,
-) -> Step {
-    let Some(waiting) = missed else {
-        return Step::Change(rx.recv().await);
-    };
-    if Instant::now() >= waiting.deadline {
-        *missed = None;
-        return Step::Continue;
-    }
-    let (keep, change) = poll_missed(active, waiting, address, rx).await;
-    if finished(&change, rx) {
-        return Step::Change(change);
-    }
-    if !keep {
-        *missed = None;
-    }
-    Step::Continue
-}
-
 async fn next_update(
     active: &mut Option<Transition>,
     missed: &mut Option<MissedStart>,
     address: bluer::Address,
     rx: &mut mpsc::Receiver<Update>,
 ) -> Option<Update> {
-    loop {
-        let step = if active.is_some() {
-            step_active(active, address, rx).await
-        } else {
-            step_missed(active, missed, address, rx).await
+    if let Some(waiting) = missed {
+        tokio::select! {
+            biased;
+            change = rx.recv() => return change,
+            _ = sleep_until(waiting.deadline) => {}
+            sink = waiting.output(address) => apply_missed(active, &sink, waiting),
+        }
+        *missed = None;
+    }
+    while let Some(current) = active {
+        // A later cap can still lower this output. Keep the original levels
+        // for the ownership check then, without polling the mixer meanwhile.
+        let idle = current.fade.at_original();
+        let keep = tokio::select! {
+            // New speech must win over a check that could raise the volume.
+            biased;
+            change = rx.recv() => return change,
+            _ = sleep_until(current.deadline), if idle => false,
+            sink = current.due(address), if !idle => current.advance(sink).await,
         };
-        if let Step::Change(change) = step {
-            return change;
+        if !keep {
+            *active = None;
         }
     }
+    rx.recv().await
 }
 
 fn carried_fade(carried: Option<Pending>) -> (Option<Transition>, Option<MissedStart>) {
@@ -637,8 +553,8 @@ async fn run(
     let ended = rx.is_closed();
     let (mut active, mut missed) = carried_fade(carried);
     while let Some(change) = next_update(&mut active, &mut missed, address, &mut rx).await {
-        // Queued speech must not delay the final restore with more mixer checks.
-        if rx.is_closed() && matches!(change, Update::Limit(..)) {
+        // Avoid new mixer reads during teardown, but still cancel a missed start.
+        if rx.is_closed() && matches!(change, Update::Limit(level, _) if !restores(level)) {
             continue;
         }
         update(&mut active, &mut missed, address, change).await;

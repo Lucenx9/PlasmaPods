@@ -417,11 +417,6 @@ impl Microphone {
         matches!(self.phase, Some(Phase::Starting | Phase::Active))
     }
 
-    #[cfg(test)]
-    pub(crate) fn capture_for_test(&mut self) {
-        self.phase = Some(Phase::Starting);
-    }
-
     fn transmitting(&self) -> bool {
         self.requested() || self.phase == Some(Phase::Standby)
     }

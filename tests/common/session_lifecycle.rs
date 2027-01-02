@@ -991,17 +991,9 @@ async fn profile_during_speech() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn hd_recording_cancels_a_missed_speech_start() -> Result<()> {
-    pulse::isolated(hd_during_missed_speech)
-}
-
-#[tokio::main(flavor = "current_thread")]
-async fn hd_during_missed_speech() -> Result<()> {
-    let (_daemon, _player, bus, _) = mpris::setup(false).await?;
-    let mut app = app(&bus);
+async fn miss_speech_start(app: &mut App<'_>) -> Result<()> {
     let model = Model::lookup("A3048").unwrap();
-    ready_pair(&mut app, model);
+    ready_pair(app, model);
     app.control("conversation", 1, None).await?;
     app.state.duck_mode = 1;
     app.state.duck = 25;
@@ -1017,18 +1009,6 @@ async fn hd_during_missed_speech() -> Result<()> {
     })
     .await
     .context("worker did not observe the missing output")?;
-    app.state.microphone.capture_for_test();
-    app.hold_conversation_for_hd().await;
-    std::fs::remove_file("gone")?;
-    tokio::time::sleep(std::time::Duration::from_millis(700)).await;
-    assert_eq!(
-        std::fs::read_to_string("volume")?,
-        "40000\n",
-        "deferred fade lowered the volume during HD recording"
-    );
-    if let Some(worker) = app.conversation.take() {
-        worker.shutdown().await;
-    }
     Ok(())
 }
 

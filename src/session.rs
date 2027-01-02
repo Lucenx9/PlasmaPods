@@ -306,10 +306,7 @@ impl App<'_> {
                 Some(req) = next_request(&mut self.rx, &mut self.queued) => {
                     if self.request(req, Some(link), &mut startup).await? {return Ok(());}
                 }
-                change = self.state.microphone.changed() => {
-                    self.state.advance_hd(change, link, &sink).await;
-                    self.hold_conversation_for_hd().await;
-                }
+                change = self.state.microphone.changed() => self.advance_hd(change, link, &sink).await,
                 () = mute_changed() => {}
                 _ = &mut disconnected => return Ok(()),
                 Some(update) = updates.next() => if !self.refresh_pairs(update) {
@@ -347,14 +344,6 @@ impl App<'_> {
 
     fn waiting(&self) -> bool {
         self.state.session.pending_mode().is_some() || self.state.session.status == "sync"
-    }
-
-    async fn hold_conversation_for_hd(&mut self) {
-        if self.state.microphone.requested()
-            && let Some(worker) = &self.conversation
-        {
-            worker.cancel_pending().await;
-        }
     }
 }
 

@@ -186,6 +186,35 @@ async fn hd_setup_requires_consent_for_standby_once_per_pair() -> Result<()> {
 }
 
 #[test]
+fn hd_recording_cancels_a_missed_speech_start() -> Result<()> {
+    pulse::isolated(hd_during_missed_speech)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn hd_during_missed_speech() -> Result<()> {
+    let (_daemon, _player, bus, _) = mpris::setup(false).await?;
+    let mut app = app(&bus);
+    miss_speech_start(&mut app).await?;
+    app.state.microphone.demo(true);
+    app.state
+        .microphone
+        .set(crate::microphone::Request::Enable, None)
+        .await?;
+    app.hold_conversation_for_hd().await;
+    std::fs::remove_file("gone")?;
+    tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+    assert_eq!(
+        std::fs::read_to_string("volume")?,
+        "40000\n",
+        "deferred fade lowered the volume during HD recording"
+    );
+    if let Some(worker) = app.conversation.take() {
+        worker.shutdown().await;
+    }
+    Ok(())
+}
+
+#[test]
 fn speech_during_an_hd_call_leaves_playback_alone() -> Result<()> {
     pulse::isolated(speech_in_hd_call)
 }

@@ -1028,49 +1028,45 @@ fn speech_start_while_the_output_is_missing_lowers_volume_when_it_returns() -> R
 async fn missed_speech_start() -> Result<()> {
     let pair = "00:11:22:33:44:55".parse()?;
     fs::write("volume", "40000\n")?;
-    let worker = Conversation::new(pair);
-    fs::write("gone", "")?;
-    worker.limit(25, true).await;
-    wait_for_missing_output().await?;
-    sleep(Duration::from_millis(400)).await;
-    fs::remove_file("gone")?;
-    // AirPods send no further report while speech continues.
-    wait_for("16384")
-        .await
-        .context("speech start missed while the output was gone left the volume unchanged")?;
-    worker.shutdown().await;
-    assert_eq!(fs::read_to_string("volume")?, "40000\n");
+    for reconnect in [false, true] {
+        let mut worker = miss_start(pair).await?;
+        if reconnect {
+            worker = Conversation::after_restore(pair, Some(worker.finish()));
+        }
+        fs::remove_file("gone")?;
+        wait_for("16384")
+            .await
+            .with_context(|| format!("missed speech start, reconnect={reconnect}"))?;
+        worker.shutdown().await;
+        assert_eq!(fs::read_to_string("volume")?, "40000\n");
+    }
 
-    // An end report before the output returns must not lower the restored volume.
-    fs::write("volume", "40000\n")?;
-    let worker = Conversation::new(pair);
-    fs::write("gone", "")?;
-    worker.limit(25, true).await;
-    wait_for_missing_output().await?;
+    let worker = miss_start(pair).await?;
     worker.limit(100, false).await;
-    sleep(Duration::from_millis(400)).await;
     fs::remove_file("gone")?;
     sleep(Duration::from_millis(700)).await;
     assert_eq!(fs::read_to_string("volume")?, "40000\n");
     worker.shutdown().await;
 
-    // A control-channel restart must keep the missed start. AirPods send no second one.
-    fs::write("volume", "40000\n")?;
+    // Teardown can start before the worker receives the end of speech.
+    let worker = miss_start(pair).await?;
+    worker.limit(100, false).await;
+    assert!(
+        worker.finish().await?.is_none(),
+        "carried an ended conversation"
+    );
+    Ok(())
+}
+
+async fn miss_start(pair: bluer::Address) -> Result<Conversation> {
     if fs::exists("observed-missing")? {
         fs::remove_file("observed-missing")?;
     }
-    let worker = Conversation::new(pair);
     fs::write("gone", "")?;
+    let worker = Conversation::new(pair);
     worker.limit(25, true).await;
     wait_for_missing_output().await?;
-    let worker = Conversation::after_restore(pair, Some(worker.finish()));
-    fs::remove_file("gone")?;
-    wait_for("16384")
-        .await
-        .context("reconnect dropped the missed speech start")?;
-    worker.shutdown().await;
-    assert_eq!(fs::read_to_string("volume")?, "40000\n");
-    Ok(())
+    Ok(worker)
 }
 
 #[test]
@@ -1082,10 +1078,7 @@ fn a_manual_volume_change_cancels_a_missed_speech_start() -> Result<()> {
 async fn manual_after_missed_start() -> Result<()> {
     let pair = "00:11:22:33:44:55".parse()?;
     fs::write("volume", "32768 16384\n")?;
-    let worker = Conversation::new(pair);
-    fs::write("gone", "")?;
-    worker.limit(25, true).await;
-    wait_for_missing_output().await?;
+    let worker = miss_start(pair).await?;
     fs::remove_file("gone")?;
     worker.set_volume(50).await?;
     sleep(Duration::from_millis(700)).await;
