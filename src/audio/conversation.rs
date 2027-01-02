@@ -127,7 +127,7 @@ impl Fade {
     // The headset profile has its own volume, and its own sink name in PulseAudio.
     // The lowered stereo level returns after the call.
     fn left_stereo(&self, sink: &Sink) -> bool {
-        self.stereo_a2dp && !sink.stereo_a2dp
+        !stereo_output(sink) || (self.stereo_a2dp && !sink.stereo_a2dp)
     }
     fn owns(&self, sink: &Sink) -> bool {
         self.name == sink.name
@@ -283,13 +283,11 @@ impl Conversation {
     }
 }
 
-// Only the headset profile is mono, but a loopback always has two channels.
+// Fall back to the channel map only when the mixer omits the profile.
+// A loopback gets its profile from the card.
 fn stereo_output(sink: &Sink) -> bool {
-    if sink.loopback {
-        sink.stereo_a2dp
-    } else {
-        sink.channel_map.as_deref() != Some("mono")
-    }
+    sink.channel_map.as_deref() != Some("mono")
+        && (sink.stereo_a2dp || (!sink.loopback && !sink.has_profile))
 }
 
 // AirPods send nothing while speech goes on, so silence does not mean that it ended.
