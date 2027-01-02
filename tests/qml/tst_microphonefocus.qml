@@ -12,9 +12,13 @@ TestCase {
     Pods.Bridge { id: bridge }
     Pods.Panel { id: panel; api: bridge; anchors.fill: parent; preferences: true }
 
-    function test_reveal_hd_setup() {
+    function initTestCase() {
         tryCompare(bridge, "ready", true)
         verify(bridge.state.demo)
+        findChild(panel, "openAudio").accessiblePressAction()
+    }
+
+    function test_reveal_hd_setup() {
         // A pair with the legacy first-time setup still offers standby.
         const original = bridge.state
         bridge.state = Object.assign({}, original, {hdMic: "off", rememberedHD: null,
@@ -27,8 +31,6 @@ TestCase {
     }
 
     function checkSetupLayout() {
-        const entry = findChild(panel, "openAudio")
-        if (entry.visible) mouseClick(entry)
         const hd = findChild(panel, "hdMic")
         const enable = findChild(panel, "enableHD")
         const viewport = panel.contentItem.parent
@@ -62,10 +64,6 @@ TestCase {
     }
 
     function test_return_to_microphone(data) {
-        tryCompare(bridge, "ready", true)
-        verify(bridge.state.demo)
-        const entry = findChild(panel, "openAudio")
-        if (entry.visible) mouseClick(entry)
         const picker = findChild(panel, "micPicker")
         const menu = findChild(panel, "micOptions")
         tryVerify(() => picker.visible && picker.width > 0)
