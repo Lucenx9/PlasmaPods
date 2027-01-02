@@ -1,6 +1,5 @@
 #!/bin/bash
-# The HD microphone tests that ./scripts/check leaves out. Both use synthetic audio on a
-# private PipeWire server and D-Bus, never the desktop's.
+# Offline benchmark tests and two synthetic labs on private PipeWire and D-Bus.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 results=()
@@ -22,10 +21,15 @@ installed() {
     return 1
 }
 
+if installed "benchmark" python3; then
+    lab "benchmark" python3 tests/mic-benchmark.py
+fi
+
 # PipeWire clients fall back to a system-wide server when their own is missing.
 if [[ -S /run/pipewire/pipewire-0 ]]; then
-    echo "SKIPPED everything: a system-wide PipeWire server is running, and the labs could reach it"
-    exit 0
+    printf '%s\n' "${results[@]}"
+    echo "SKIPPED PipeWire labs: a system-wide PipeWire server is running, and the labs could reach it"
+    exit "$status"
 fi
 
 base=(cargo timeout pipewire dbus-run-session dbus-daemon)

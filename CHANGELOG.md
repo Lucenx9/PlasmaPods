@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Compare startup time and quiet gaps on two HD microphone runs with `./scripts/mic-benchmark` ([#665](https://github.com/Lucenx9/PlasmaPods/pull/665)).
+
 ### Fixed
 
 - The HD microphone stays connected when the first audio block or more than eight consecutive blocks arrive damaged, and retries if the damage persists ([#663](https://github.com/Lucenx9/PlasmaPods/pull/663)).

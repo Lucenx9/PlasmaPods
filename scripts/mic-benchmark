@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Measure a steady external sound at a selected HD input. Keep no audio."""
+import array
+import json
+import os
+from pathlib import Path
+import re
+import select
+import subprocess
+import sys
+import time
+
+# Ten seconds at 48 kHz, in 10 ms mono s16 windows.
+WINDOW_BYTES = 480 * 2
+WINDOWS = 1000
+START_TIMEOUT = 5
+FIELDS = ("first_signal_ms", "quiet_ms", "longest_quiet_ms", "clipped_samples")
+
+
+def translate(text):
+    # Match audio::italian_session. Only help and errors need the widget catalog.
+    keys = ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG")
+    language = next((os.environ[k] for k in keys if os.environ.get(k)), "")
+    if re.match(r"it(?:[_:.@-]|$)", language):
+        catalog = Path(__file__).resolve().parents[1] / "plasmoid/contents/ui/Translations.js"
+        try:
+            return json.loads(catalog.read_text(encoding="utf-8").split("=", 1)[1])[text]
+        except (OSError, ValueError, IndexError, KeyError):
+            pass
+    return text
+
+
+def measure(stream, start):
+    deadline = start + START_TIMEOUT
+    first = None
+    quiet = longest = run = clipped = 0
+    remaining = WINDOWS
+    while remaining:
+        block = bytearray()
+        while len(block) < WINDOW_BYTES:
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([stream], [], [], left)[0]:
+                raise SystemExit(translate("Timed out waiting for the test signal or audio stream."))
+            chunk = os.read(stream.fileno(), WINDOW_BYTES - len(block))
+            if not chunk:
+                raise SystemExit(translate("Check pw-record and the selected HD input. Recording ended early."))
+            block.extend(chunk)
+        now = time.monotonic()
+        if now > deadline:
+            raise SystemExit(translate("Timed out waiting for the test signal or audio stream."))
+        samples = array.array("h", block)
+        peak = max(samples)
+        trough = min(samples)
+        if max(peak, -trough) >= 300:
+            if first is None:
+                first = round((now - start) * 1000)
+                deadline = now + 12
+            clipped += samples.count(32767) + samples.count(-32768)
+            run = 0
+        elif first is None:
+            continue
+        else:
+            quiet += 10
+            run += 10
+            longest = max(longest, run)
+        remaining -= 1
+    return dict(zip(FIELDS, (first, quiet, longest, clipped)))
+
+
+def record(source):
+    if not re.fullmatch(r"PlasmaPods_HD(?:_Auto)?|pods_input\.(?:plasmapods(?:_auto)?|a[0-9]{4})", source):
+        raise SystemExit(translate("Select a PlasmaPods HD or Pods input by node name."))
+    args = ["pw-record", "--target=" + source, "--raw", "--rate=48000", "--channels=1",
+            "--format=s16", "--latency=20ms", "-P",
+            "{ node.dont-fallback = true node.dont-reconnect = true node.dont-move = true }", "-"]
+    if any(key in os.environ for key in ("PIPEWIRE_NODE", "PIPEWIRE_PROPS", "PIPEWIRE_AUTOCONNECT")):
+        raise SystemExit(translate("Remove PipeWire routing overrides before recording."))
+    start = time.monotonic()
+    with subprocess.Popen(args, stdout=subprocess.PIPE, bufsize=0, stderr=subprocess.DEVNULL) as reader:
+        try:
+            return measure(reader.stdout, start)
+        finally:
+            reader.kill()
+
+
+def summary(path):
+    with open(path, "rb") as source:
+        raw = source.read(4097)
+    if len(raw) > 4096:
+        raise ValueError("oversized summary")
+    report = json.loads(raw)
+    if not isinstance(report, dict) or any(
+        type(report.get(key)) is not int or not 0 <= report[key] <= 480000 for key in FIELDS
+    ):
+        raise ValueError("invalid summary")
+    if not (report["longest_quiet_ms"] <= report["quiet_ms"] < WINDOWS * 10
+            and report["first_signal_ms"] <= START_TIMEOUT * 1000):
+        raise ValueError("invalid duration")
+    return report
+
+
+def main():
+    args = sys.argv[1:]
+    if len(args) == 1 and args[0].startswith("--source="):
+        args = args[0].split("=", 1)
+    if len(args) == 3 and args[0] == "--compare":
+        before, after = map(summary, args[1:])
+        print(json.dumps({key: after[key] - before[key] for key in FIELDS}))
+    elif len(args) == 2 and args[0] == "--source":
+        print(json.dumps(record(args[1])))
+    else:
+        help_requested = args in (["-h"], ["--help"])
+        output = sys.stdout if help_requested else sys.stderr
+        print(translate(__doc__), file=output)
+        source = translate("Open this HD input and measure 10 seconds from the first signal.")
+        print("mic-benchmark --source NODE", source, sep="\n  ", file=output)
+        print("mic-benchmark --compare A B", translate("Compare two JSON reports."), sep="\n  ", file=output)
+        if not help_requested:
+            sys.exit(2)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, RecursionError):
+        sys.exit(translate("Invalid benchmark report."))
+    except OSError:
+        sys.exit(translate("Could not run pw-record or open the benchmark reports."))

@@ -281,9 +281,31 @@ A pause immediately prevents the next reader from consuming the decoder pipe. Th
 
 In an additional local check on PipeWire 1.4.2 with WirePlumber 0.5.8, a running 48 kHz `parec` reader moved between a synthetic stereo input and the same HD input twice, then to a recreated HD input. Both mono and stereo clients received the expected tone after each switch. Closing each client released the stream and returned HD to ready. This checks Pulse routing with a synthetic decoder signal. It does not establish how Discord handles a live switch.
 
+## Compare HD inputs on hardware
+
+Run this manual test only where everyone agrees to recording. **Each `--source` command opens the named microphone until ten seconds of audio have arrived from the first signal.** The AirPods can keep transmitting afterwards according to the provider’s standby settings. The script processes samples in memory and prints only four numbers. It never writes audio or changes the default input. Close other recorders first.
+
+1. Wear the same pair in the same position. Use a steady test sound from a separate speaker at a comfortable fixed level. Speech and pauses make quiet gaps hard to interpret. Keep the firmware, Bluetooth adapter, input gain and stereo playback conditions the same.
+2. Run one provider at a time. Find its exact node name with `pw-link -o` (omit the port after the colon). Use a PipeWire session with [WirePlumber target selection](https://pipewire.pages.freedesktop.org/wireplumber/policies/linking.html). The script asks [pw-record](https://docs.pipewire.org/page_man_pw-cat_1.html) for the named input with fallback, moves and reconnection disabled. Local policy can affect routing. Check the recording indicator and stop if the wrong input opens.
+3. Save a baseline. Change the build or provider, then run the second measurement. Replace these example names as needed. Compare cold starts separately from standby. Repeat each condition several times on an idle machine.
+
+```sh
+./scripts/mic-benchmark --source PlasmaPods_HD_Auto > before.json
+./scripts/mic-benchmark --source pods_input.a3047 > after.json
+./scripts/mic-benchmark --compare before.json after.json
+```
+
+The comparison subtracts the first report from the second. A negative value means less time or fewer clipped samples in the second run. Keep both reports and note whether playback stayed stereo in both ears during and after each run.
+
+- `first_signal_ms` measures wall time from launching the recorder to receiving the first 10 ms window with an absolute peak of at least 300 in signed 16-bit mono at 48 kHz. This includes process startup, routing and buffering.
+- `quiet_ms` and `longest_quiet_ms` measure the total and longest continuous time below that threshold after the first signal, including any quiet tail.
+- `clipped_samples` counts samples at either digital limit. A different gain or noise floor can affect all four numbers. They cannot establish Bluetooth packet loss, speech quality or stereo separation.
+
+The test fails if no signal arrives within five seconds, if the input ends early or if the ten-second measurement takes more than twelve seconds. `python3 tests/mic-benchmark.py` uses a synthetic recorder. No hardware is needed for the automated checks.
+
 ## Reproducible experiment
 
-Run `./scripts/mic-check` for both labs described here and under [autoswitch](#keeping-stereo-in-calls). It takes about a minute and a half after the build and lists what passed, what failed and what it skipped and why, such as a missing tool or an older WirePlumber. It does not run next to a system-wide PipeWire server, which a lab could otherwise reach. `./scripts/check` and CI leave them out, because they run in real time and can fail on a busy computer.
+Run `./scripts/mic-check` for the offline benchmark tests and both labs described here and under [autoswitch](#keeping-stereo-in-calls). It takes about a minute and a half after the build and lists what passed, what failed and what it skipped and why, such as a missing tool or an older WirePlumber. Only the offline tests run beside a system-wide PipeWire server, which a lab could otherwise reach. `./scripts/check` and CI leave them out, because they run in real time and can fail on a busy computer.
 
 `./scripts/mic-lab` needs FFmpeg, PipeWire tools and jq. The Rust example parses synthetic packets containing two access units each. A temporary FLV stream carries the AAC configuration and 400 silent frames. At the proposed 64 kHz clock, 480 mono samples represent 7.5 ms. FFmpeg must produce 192,000 samples.
 
