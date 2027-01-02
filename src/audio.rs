@@ -520,6 +520,9 @@ mod card;
 pub use card::missing as card_missing;
 mod conversation;
 pub use conversation::{Conversation, ConversationPolicy, Fade, LOST_END, Pending};
+#[cfg(test)]
+#[path = "../tests/common/mpris.rs"]
+mod mpris;
 mod playback;
 pub use playback::{
     PausePolicy, Paused, Playback, Player, Speech, Wear, pause_routed, skip_routed, streams,

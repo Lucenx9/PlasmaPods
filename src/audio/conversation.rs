@@ -612,3 +612,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/common/long_conversation.rs"]
+mod long_conversation;
