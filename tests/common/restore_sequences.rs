@@ -305,6 +305,12 @@ impl World<'_> {
     /// The AirPods change a setting that is no longer waiting, for example with the stem.
     async fn change(&mut self, key: &'static str, value: u8) {
         if self.settled.contains(key) {
+            // After a reversal the external change could look like a late reply
+            // to the first write. Confirm the latest permission first (ADR-0002).
+            let edits = &self.app.state.session.device.pending_edits;
+            if matches!(key, "allowOff" | "one") && edits.control(key).is_some() {
+                self.report(key).await;
+            }
             self.steps.push(format!("AirPods change {key}={value}"));
             self.airpods.insert(key, value);
             self.report(key).await;
@@ -492,9 +498,13 @@ async fn random_sequences_restore_each_saved_choice_once() -> Result<()> {
         return Ok(());
     };
     let device = session.adapter("hci0")?.device(bluer::Address([1; 6]))?;
-    // Keep a matching profile (719), a matching mode (1117) and the failed cycle
-    // from #362 (4464) in the short run. Each caught a fault that seeds 0..500 missed.
-    for seed in [719, 1117, 4464].into_iter().chain(0..).take(SEQUENCES) {
+    // Keep a matching profile (719), a matching mode (1117), the failed cycle
+    // from #362 (4464) and an external Allow Off change after a reversal (118685).
+    for seed in [719, 1117, 4464, 118685]
+        .into_iter()
+        .chain(0..)
+        .take(SEQUENCES)
+    {
         let mut random = Random(seed);
         let mut app = app(&bus);
         let pair = ready_pair(&mut app, Model::lookup(MODEL).unwrap());
