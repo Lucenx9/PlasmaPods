@@ -223,11 +223,15 @@ impl App<'_> {
     }
 
     pub(super) fn sync_audio(&mut self, sink: Option<&Sink>) {
-        // A failed default query says nothing about the live volume or mute state.
-        self.state.default_output = match sink {
-            Some(output) => output.default_output.unwrap_or(self.state.default_output),
-            None => false,
-        };
+        // A failed default query can only reuse a Reading for the same output.
+        let name = sink.map(Sink::name);
+        if self.state.output_name.as_deref() != name {
+            self.state.output_name = name.map(str::to_owned);
+            self.state.default_output = false;
+        }
+        if let Some(is_default) = sink.and_then(|s| s.default_output) {
+            self.state.default_output = is_default;
+        }
         self.state.volume = sink.map(|s| s.volume);
         self.state.muted = sink.is_some_and(|s| s.muted);
         self.state.codec = sink.map(|s| s.codec.clone()).unwrap_or_default();

@@ -58,6 +58,8 @@ struct State {
     indicator: bool,
     setup: bool,
     osd: bool,
+    #[serde(skip)]
+    output_name: Option<String>,
     default_output: bool,
     restore: bool,
     profiles: crate::profiles::Profiles,
