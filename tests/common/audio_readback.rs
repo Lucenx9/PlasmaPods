@@ -44,6 +44,15 @@ async fn check_default_output() -> Result<()> {
     app.read_back_audio(pair).await;
     assert_eq!(app.state.volume, Some(25));
     assert!(app.state.default_output);
+    std::fs::write("name", "bluez_output.00_11_22_33_44_55.2\n")?;
+    app.read_back_audio(pair).await;
+    assert!(
+        !app.state.default_output,
+        "a different sink inherited the default"
+    );
+    std::fs::write("default", "bluez_output.00_11_22_33_44_55.2\n")?;
+    app.read_back_audio(pair).await;
+    assert!(app.state.default_output);
     std::fs::write("default", "alsa_output.builtin\n")?;
     app.read_back_audio(pair).await;
     assert!(!app.state.default_output);

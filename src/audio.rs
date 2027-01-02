@@ -269,6 +269,11 @@ fn scaled(levels: [u32; 2], peak: u32) -> [u32; 2] {
 }
 
 impl Sink {
+    /// The name compared with the mixer's default output.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     // An error says nothing about the output. Only None means it is missing.
     async fn lookup(address: bluer::Address) -> Result<Option<Self>> {
         let mut sink = Self::read(address).await?;
