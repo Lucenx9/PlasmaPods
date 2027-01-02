@@ -1,7 +1,5 @@
 use super::{Duration, Instant, Playback, Speech};
-use crate::audio::Conversation;
-
-mod mpris;
+use crate::audio::{Conversation, mpris};
 
 #[tokio::test]
 async fn speech_reports_refresh_only_an_active_conversation() -> anyhow::Result<()> {

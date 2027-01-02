@@ -1,17 +1,26 @@
+use crate::audio::{Conversation, ConversationPolicy, PausePolicy, Playback, Wear, mpris};
 use anyhow::{Context, Result};
-use plasmapods::audio::{Conversation, ConversationPolicy, PausePolicy, Playback, Wear};
 use std::fs;
 use tokio::time::{Duration, sleep, timeout};
 
-#[path = "common/mpris.rs"]
-mod mpris;
-#[path = "common/pulse.rs"]
 mod pulse;
 use pulse::wait_for;
 
 #[test]
 fn volume_stays_low_while_the_airpods_hold_a_long_conversation() -> Result<()> {
     pulse::isolated(long_conversation)
+}
+
+// The mixer can publish a level before its process exits. Advancing the clock
+// then would time out the write. A pending-start cancellation leaves an active
+// fade alone, and the worker cannot dequeue it until the write has finished.
+async fn wait_for_write(worker: &Conversation, level: &str) -> Result<()> {
+    wait_for(level).await?;
+    worker.cancel_pending().await;
+    let queue = &worker.updates;
+    let drained = queue.reserve_many(queue.max_capacity());
+    drop(timeout(Duration::from_secs(3), drained).await??);
+    Ok(())
 }
 
 // Let time pass for the worker without waiting for it or hurrying the mixer.
@@ -38,7 +47,7 @@ async fn long_conversation() -> Result<()> {
     };
     report(1).await;
     report(2).await;
-    wait_for("6000").await?;
+    wait_for_write(&worker, "6000").await?;
     // AirPods send nothing more until the speech pauses or ends.
     skip(Duration::from_secs(120)).await;
     assert_eq!(fs::read_to_string("volume")?, "6000\n");
@@ -49,7 +58,7 @@ async fn long_conversation() -> Result<()> {
 
     // The end may never arrive. The volume must not stay low forever.
     report(1).await;
-    wait_for("10000").await?;
+    wait_for_write(&worker, "10000").await?;
     skip(Duration::from_secs(300)).await;
     wait_for("40000").await.context("missing end of speech")?;
     worker.shutdown().await;
@@ -174,9 +183,9 @@ fn retry_before_wear(playback: &mut Playback, reported_end: bool) {
     assert!(playback.settle_interrupted(2, policy));
 }
 
-fn speech_report(policy: ConversationPolicy, status: u8) -> Option<plasmapods::audio::Speech> {
-    let device = plasmapods::Device {
-        model: plasmapods::Model::lookup("A3048"),
+fn speech_report(policy: ConversationPolicy, status: u8) -> Option<crate::audio::Speech> {
+    let device = crate::Device {
+        model: crate::Model::lookup("A3048"),
         ..Default::default()
     };
     let frame = [4, 0, 4, 0, 0x4b, 0, 2, 0, 1, status];
