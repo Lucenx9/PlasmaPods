@@ -99,12 +99,15 @@ impl App<'_> {
             "profileRule" => profiles.bind(req.text.as_deref().context("Invalid value")?)?,
             _ => anyhow::bail!("Command unavailable"),
         }
+        let start_polling = !self.state.profiles.automated() && profiles.automated();
         let trigger = &self.restore.pair(self.state.current.as_deref()).trigger;
         let newly_assigned = trigger.newly_assigned(&self.state.profiles, profiles);
         let rule_changed = trigger.rule_changed(&self.state.profiles, profiles);
         self.commit_preferences(next)?;
-        // Editing another profile leaves the current app's rule waiting.
-        if rule_changed {
+        // Without rules we stopped observing apps. The first poll cannot prove a switch.
+        if start_polling {
+            self.pair_restore().trigger = Default::default();
+        } else if rule_changed {
             self.cancel_rule();
         }
         self.pair_restore().trigger.new_links = newly_assigned;

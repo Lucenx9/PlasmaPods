@@ -185,6 +185,8 @@ for blank in "" "   "; do
     fi
 done
 call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["profiles"][0]["app"] == "org.example.Player"'
+# Removing the last rule stops observation. The playing app can change in that gap.
+call Set ss demoApp org.example.Player
 "$cli" rule music -
 call Wait s '' | python3 -c 'import json,sys; assert json.load(sys.stdin)["profiles"][0]["app"] is None'
 call Set ss profileSave 1
