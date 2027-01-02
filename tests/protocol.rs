@@ -283,13 +283,14 @@ fn before_identification_speech_can_continue_volume_or_end_a_pause() {
             resume,
             "status {status}"
         );
+        let volume = audio::ConversationPolicy { mode: 1, ..pause };
         let continued = match status {
-            2 => Some(15),
-            3 => Some(25),
+            2 => Some((15, false)),
+            1 | 3 => Some((25, false)),
             _ => None,
         };
         assert_eq!(
-            device.conversation(&frame, 25),
+            volume.speech(&device, &frame).map(|s| (s.limit, s.start)),
             continued,
             "status {status}"
         );

@@ -32,7 +32,6 @@ impl ConversationPolicy {
         if level == 0 {
             return None;
         }
-        let start = *status == 1;
         let (limit, resume) = match status {
             1 | 3 => (level, self.resume),
             2 => (((u16::from(level) * 3 / 5) as u8).max(1), self.resume),
@@ -41,10 +40,10 @@ impl ConversationPolicy {
             8 | 9 => (100, false),
             _ => return None,
         };
-        // A new start still waits for the model. Continued speech can refresh a
-        // missed start that the previous channel already accepted.
-        let allowed = self.permits(device, limit) && (device.model.is_some() || !start);
-        allowed.then_some(super::Speech {
+        // Before identification, a repeated start can update an existing fade
+        // or a missed start, but cannot begin a new one.
+        let start = *status == 1 && device.model.is_some();
+        self.permits(device, limit).then_some(super::Speech {
             mode: self.mode,
             limit,
             start,
