@@ -335,11 +335,19 @@ impl Stream {
             if callbacks.muted.replace(muted) != muted {
                 let props = abi::Props::mute(muted);
                 // pw_stream_set_control does nothing until the first app connects.
-                (self.api.pw_stream_set_param)(
-                    callbacks.stream.get(),
-                    abi::PROPS,
-                    &raw const props,
-                );
+                let stream = callbacks.stream.get();
+                (self.api.pw_stream_set_param)(stream, abi::PROPS, &raw const props);
+                // Before the first reader, PipeWire 1.4.2 applies the mute without
+                // notifying mixers. Refresh Props without publishing a second mute.
+                if callbacks
+                    .input
+                    .as_ref()
+                    .is_some_and(|input| input.opened.load(Ordering::Acquire) == 0)
+                {
+                    let refresh = abi::Props::refresh();
+                    let mut param = &raw const refresh;
+                    (self.api.pw_stream_update_params)(stream, &mut param, 1);
+                }
             }
             (self.api.pw_thread_loop_unlock)(self.thread);
         }

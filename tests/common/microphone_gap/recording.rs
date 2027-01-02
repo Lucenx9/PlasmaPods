@@ -155,7 +155,10 @@ async fn the_mixer_and_plasmapods_share_one_mute() -> Result<()> {
     mic.stop(&radio).await;
     mic.worker = Some(Worker::new("AirPods".into(), None, true, &mic));
     expect_phase(&mut mic, &radio, Phase::Ready).await?;
-    mutes_agree(&mute, true).await
+    mutes_agree(&mute, true).await?;
+    // The mute can expire before another app opens the input.
+    mute.set(false);
+    mutes_agree(&mute, false).await
 }
 
 async fn mutes_agree(mute: &crate::microphone::Mute, muted: bool) -> Result<()> {

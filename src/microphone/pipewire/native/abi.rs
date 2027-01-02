@@ -54,6 +54,7 @@ api! {
     pw_stream_dequeue_buffer: unsafe extern "C" fn(Handle) -> *mut Buffer,
     pw_stream_queue_buffer: unsafe extern "C" fn(Handle, *mut Buffer) -> c_int,
     pw_stream_update_properties: unsafe extern "C" fn(Handle, *const Dict) -> c_int,
+    pw_stream_update_params: unsafe extern "C" fn(Handle, *mut *const Props, u32) -> c_int,
     pw_stream_set_param: unsafe extern "C" fn(Handle, u32, *const Props) -> c_int,
     pw_stream_flush: unsafe extern "C" fn(Handle, bool) -> c_int,
     pw_stream_destroy: unsafe extern "C" fn(Handle),
@@ -110,20 +111,30 @@ pub(super) const MUTE: u32 = 0x10004;
 // SPA_PARAM_Props
 pub(super) const PROPS: u32 = 2;
 
-/// A Props object with only the mute, laid out like `Format`.
+/// A Props object with one field, laid out like `Format`.
 #[repr(C, align(8))]
 pub(super) struct Props {
     object: [u32; 4],
-    mute: [u32; 6],
+    field: [u32; 6],
 }
 
 impl Props {
+    // Empty SPA_PROP_params struct. The final two words are outside the pod.
+    pub(super) fn refresh() -> Self {
+        const PARAMS: u32 = 0x80001;
+        const STRUCT: u32 = 14;
+        Self {
+            object: [24, 15, 0x40002, PROPS],
+            field: [PARAMS, 0, 0, STRUCT, 0, 0],
+        }
+    }
+
     pub(super) fn mute(muted: bool) -> Self {
         const BOOL: u32 = 2;
         Self {
             // SPA_TYPE_Object, SPA_TYPE_OBJECT_Props
             object: [size_of::<Self>() as u32 - 8, 15, 0x40002, PROPS],
-            mute: [MUTE, 0, 4, BOOL, muted.into(), 0],
+            field: [MUTE, 0, 4, BOOL, muted.into(), 0],
         }
     }
 }
