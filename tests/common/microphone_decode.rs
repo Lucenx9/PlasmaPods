@@ -61,7 +61,7 @@ fn one_damaged_unit_keeps_timing_and_restarts_the_decoder() -> Result<()> {
 }
 
 #[test]
-fn two_damaged_packets_keep_time_and_a_good_unit_renews_the_limit() -> Result<()> {
+fn longer_damage_recovers_on_the_same_decoder_path() -> Result<()> {
     let mut voice = Voice::new()?;
     let mut blocks = 0;
     for packet in [
@@ -72,22 +72,17 @@ fn two_damaged_packets_keep_time_and_a_good_unit_renews_the_limit() -> Result<()
         aac(9, 0, &[SILENT, TONE]),
         aac(11, 0, &[DAMAGED; 4]),
         aac(15, 0, &[DAMAGED; 4]),
+        aac(19, 0, &[DAMAGED, SILENT, TONE]),
     ] {
         voice.visit(&packet, |pcm, tag| {
             assert_ne!(tag.kind, Block::Repeat);
             let voiced = pcm.iter().any(|&b| b != 0);
-            assert_eq!(voiced, matches!(blocks, 0 | 10), "block {blocks}");
+            assert_eq!(voiced, matches!(blocks, 0 | 10 | 21), "block {blocks}");
             blocks += 1;
         })?;
     }
-    assert_eq!(blocks, 19);
-    assert_eq!((voice.losses.units, voice.losses.repeats), (3, 0));
-    let ninth = aac(19, 0, &[DAMAGED]);
-    assert!(
-        voice
-            .visit(&ninth, |_, _| panic!("unbounded silence"))
-            .is_err()
-    );
+    assert_eq!(blocks, 22);
+    assert_eq!((voice.losses.units, voice.losses.repeats), (5, 0));
     Ok(())
 }
 
@@ -119,16 +114,22 @@ fn damaged_blocks_after_a_gap_leave_room_for_the_next_words() -> Result<()> {
 }
 
 #[test]
-fn malformed_packets_and_a_damaged_first_unit_stop_capture() -> Result<()> {
-    for (before, next) in [
-        (None, aac(0, 0, &[DAMAGED])),
-        (Some(aac(0, 0, &[TONE])), aac(1, 2, &[DAMAGED])),
-        (
-            Some(aac(0, 1, &[TONE, DAMAGED, DAMAGED])),
-            aac(3, 2, &[DAMAGED]),
-        ),
-        (Some(aac(0, 0, &[TONE])), aac(1, 0, &[TONE, &[2, 1]])),
-    ] {
+fn a_damaged_start_or_unmute_cannot_replay_voice() -> Result<()> {
+    let mut voice = Voice::new()?;
+    for mute in [0, 2] {
+        let mut sound = Vec::new();
+        voice.visit(&aac(0, mute, &[DAMAGED, SILENT, TONE]), |pcm, _| {
+            sound.push(pcm.iter().any(|&b| b != 0));
+        })?;
+        assert_eq!(sound, [false, false, true]);
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_framing_still_stops_capture() -> Result<()> {
+    let next = aac(1, 0, &[TONE, &[2, 1]]);
+    for before in [None, Some(aac(0, 0, &[TONE]))] {
         let mut voice = Voice::new()?;
         if let Some(packet) = before {
             voice.visit(&packet, |_, _| {})?;
@@ -251,15 +252,23 @@ async fn unread_audio_while_the_session_is_busy_is_not_a_radio_stall() -> Result
     let (demand, _request) = watch::channel(None);
     let capture = Capture::new("Lab".into(), Some(demand), &mic);
     tokio::time::pause();
-    peer.send(&aac(0, 0, &[TONE]).audio)?;
+    peer.send(&aac(2, 0, &[DAMAGED]).audio)?;
+    peer.send(&aac(3, 0, &[TONE]).audio)?;
     peer.send(&[4, 0, 4, 0, 4, 0, 0])?;
     let busy = async {
         // The session waits up to two seconds for a media player.
         sleep(Duration::from_secs(2)).await;
         mic.input().control(&link, &mut [0; 1024]).await
     };
-    let read = next_packet(&mut packets, &events, &capture, false);
-    let (packet, report) = tokio::join!(read, busy);
+    let mut voice = Voice::new()?;
+    voice.visit(&aac(0, 0, &[TONE, DAMAGED]), |_, _| {})?;
+    let read = async {
+        let first = voice.receive(&mut packets, &events, &capture).await?;
+        voice.visit(&first.context("false radio stall")?, |_, _| {})?;
+        voice.receive(&mut packets, &events, &capture).await
+    };
+    // Let the reader drain the one-slot test channel between packets.
+    let (packet, report) = tokio::join!(biased; read, busy);
     assert_eq!(report?, Some(7));
     assert!(voiced_samples(&packet?.context("false radio stall")?, 0)? > 300);
     // A queued control report alone cannot postpone recovery indefinitely.
@@ -357,6 +366,8 @@ async fn hd_diagnostics_separate_repeated_and_damaged_aac() -> Result<()> {
             aac(6, 0, &[TONE, DAMAGED]),
             aac(8, 0, &[DAMAGED; 4]),
             aac(12, 0, &[DAMAGED; 4]),
+            aac(16, 0, &[TONE]),
+            aac(17, 0, &[&[2, 1]]),
         ] {
             tx.send(packet).await.unwrap();
         }
@@ -367,9 +378,9 @@ async fn hd_diagnostics_separate_repeated_and_damaged_aac() -> Result<()> {
     );
     assert!(result.is_err());
     let stats = capture.stats;
-    assert_eq!(stats.aac_units.load(Relaxed), 5);
+    assert_eq!(stats.aac_units.load(Relaxed), 6);
     assert_eq!(stats.aac_repeats.load(Relaxed), 2);
-    assert_eq!(stats.aac_damaged.load(Relaxed), 8);
+    assert_eq!(stats.aac_damaged.load(Relaxed), 9);
     assert_eq!(stats.aac_errors.load(Relaxed), 1);
     Ok(())
 }
@@ -388,5 +399,31 @@ async fn hd_diagnostics_retain_last_pcm_when_another_reader_opens_immediately() 
     capture.opened();
     mic.advance(Phase::Ready, &Radio::default()).await;
     assert_eq!(serde_json::to_value(mic)?["hdMicStats"]["firstPcmMs"], 95);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn sustained_damage_requests_recovery_without_false_activation() -> Result<()> {
+    let mut capture = worn(None);
+    let (mut output, _input) = Input::pipe()?;
+    let (tx, mut packets) = mpsc::channel(2);
+    let opened = tokio::time::Instant::now();
+    let (events, mut phases) = mpsc::channel(2);
+    let send = async {
+        assert_eq!(phases.recv().await, Some(Phase::Starting));
+        tx.try_send(aac(0, 0, &[DAMAGED; 8])).unwrap();
+        sleep(Duration::from_millis(900)).await;
+        tx.try_send(aac(8, 0, &[DAMAGED; 8])).unwrap();
+    };
+    let (result, ()) = tokio::join!(
+        transfer(&mut output, &mut packets, &events, &mut capture),
+        send
+    );
+    assert_eq!(result?, Phase::NoAudio);
+    assert!(phases.is_empty());
+    assert_eq!(opened.elapsed(), Duration::from_secs(1));
+    assert!(!capture.stats.played.load(Relaxed));
+    assert_eq!(capture.stats.aac_units.load(Relaxed), 0);
+    assert_eq!(capture.stats.aac_errors.load(Relaxed), 1);
     Ok(())
 }
