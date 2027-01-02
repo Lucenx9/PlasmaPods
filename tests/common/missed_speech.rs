@@ -5,8 +5,8 @@ async fn miss_speech_start(app: &mut App<'_>) -> Result<()> {
     let model = Model::lookup("A3048").unwrap();
     ready_pair(app, model);
     app.control("conversation", 1, None).await?;
-    app.state.duck_mode = 1;
-    app.state.duck = 25;
+    app.preference("duckMode", 1)?;
+    app.preference("duck", 25)?;
     fs::write("volume", "40000\n")?;
     app.start_conversation("00:11:22:33:44:55".parse()?);
     fs::write("gone", "")?;
@@ -123,10 +123,11 @@ async fn continued_speech_before_identification() -> Result<()> {
     app.reset("sync");
     app.start_conversation(address);
     assert!(app.state.session.device.model.is_none());
-    app.state.duck_mode = 1;
-    app.state.duck = 25;
     app.conversation_event(&[4, 0, 4, 0, 0x4b, 0, 2, 0, 1, 2])
         .await;
+    // The channel closes again before the worker gets the continuation.
+    app.reset("unavailable");
+    app.start_conversation(address);
     fs::remove_file("gone")?;
     pulse::wait_for("6000")
         .await

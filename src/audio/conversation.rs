@@ -319,13 +319,19 @@ impl MissedStart {
         }
     }
 
-    async fn output(&mut self, address: bluer::Address) -> Sink {
+    fn transition(&self, sink: &Sink) -> Option<Transition> {
+        Fade::begin(sink, self.level).map(|fade| Transition::begin(fade, self.deadline))
+    }
+
+    async fn wait_for_stereo(&mut self, address: bluer::Address) -> Transition {
         loop {
             sleep_until(self.next).await;
             // Space out retries both when a report interrupts the lookup and when it fails slowly.
             self.next = Instant::now() + OUTPUT_CHECK;
-            if let Ok(sink) = Sink::find(address).await {
-                return sink;
+            if let Ok(sink) = Sink::find(address).await
+                && let Some(started) = self.transition(&sink)
+            {
+                return started;
             }
             self.next = Instant::now() + OUTPUT_CHECK;
         }
@@ -446,10 +452,7 @@ async fn begin_or_miss(
     limit: Level,
 ) {
     match Sink::find(address).await {
-        Ok(sink) => {
-            *missed = None;
-            *active = Fade::begin(&sink, limit).map(Transition::new);
-        }
+        Ok(sink) => *active = Fade::begin(&sink, limit).map(Transition::new),
         Err(_) => *missed = Some(MissedStart::new(limit)),
     }
 }
@@ -471,18 +474,14 @@ async fn update(
             }
         }
         (Update::Limit(limit, _), None) if restores(limit) => *missed = None,
-        (Update::Limit(limit, true), None) => begin_or_miss(active, missed, address, limit).await,
-        (Update::Limit(limit, false), None) => {
+        (Update::Limit(limit, start), None) => {
             if let Some(waiting) = missed {
                 waiting.refresh(limit);
+            } else if start {
+                begin_or_miss(active, missed, address, limit).await;
             }
         }
     }
-}
-
-fn apply_missed(active: &mut Option<Transition>, sink: &Sink, waiting: &MissedStart) {
-    *active =
-        Fade::begin(sink, waiting.level).map(|fade| Transition::begin(fade, waiting.deadline));
 }
 
 async fn next_update(
@@ -491,18 +490,14 @@ async fn next_update(
     address: bluer::Address,
     rx: &mut mpsc::Receiver<Update>,
 ) -> Option<Update> {
-    while let Some(waiting) = missed.as_mut() {
-        let deadline = waiting.deadline;
+    if let Some(waiting) = missed {
         tokio::select! {
             biased;
             change = rx.recv() => return change,
-            _ = sleep_until(deadline) => {}
-            sink = waiting.output(address) => apply_missed(active, &sink, waiting),
+            _ = sleep_until(waiting.deadline) => {}
+            started = waiting.wait_for_stereo(address) => *active = Some(started),
         }
-        // Headset, a non-stereo loopback or missing levels are not media yet.
-        if active.is_some() || Instant::now() >= deadline {
-            *missed = None;
-        }
+        *missed = None;
     }
     while let Some(current) = active {
         // A later cap can still lower this output. Keep the original levels
@@ -562,8 +557,10 @@ async fn run(
     let ended = rx.is_closed();
     let (mut active, mut missed) = carried_fade(carried);
     while let Some(change) = next_update(&mut active, &mut missed, address, &mut rx).await {
-        // Avoid new mixer reads during teardown, but still cancel a missed start.
-        if rx.is_closed() && matches!(change, Update::Limit(level, _) if !restores(level)) {
+        // A missed start can still be updated or cancelled without another mixer read.
+        let needs_output =
+            missed.is_none() && matches!(change, Update::Limit(level, _) if !restores(level));
+        if rx.is_closed() && needs_output {
             continue;
         }
         update(&mut active, &mut missed, address, change).await;
@@ -608,9 +605,7 @@ mod tests {
     async fn a_late_output_keeps_the_last_speech_deadline() {
         let waiting = MissedStart::new(Level::Cap(25));
         tokio::time::advance(Duration::from_secs(4 * 60)).await;
-        let mut active = None;
-        apply_missed(&mut active, &output("a2dp_sink"), &waiting);
-        let started = active.expect("stereo output should start the fade");
+        let started = waiting.transition(&output("a2dp_sink")).unwrap();
         assert_eq!(
             started.deadline, waiting.deadline,
             "discovering the output extended the lost-end timeout"

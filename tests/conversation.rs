@@ -1049,10 +1049,11 @@ async fn missed_speech_start() -> Result<()> {
         "carried an ended conversation"
     );
 
-    // The headset profile can appear before stereo. Keep waiting for media.
+    // A repeated start while only the headset is available keeps waiting for stereo.
     let worker = miss_start(pair).await?;
     fs::write("headset", "30000\n")?;
     fs::remove_file("gone")?;
+    worker.limit(25, true).await;
     sleep(Duration::from_millis(700)).await;
     assert_eq!(fs::read_to_string("headset")?, "30000\n");
     fs::remove_file("headset")?;
