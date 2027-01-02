@@ -10,7 +10,7 @@ UI = Path(__file__).resolve().parents[1] / "plasmoid/contents/ui"
 # Untranslated brands, shared terms, method and page IDs, locale and format strings.
 SHARED = {
     "AirPods", "PlasmaPods", "Demo", "Firmware", "Firmware 2", "Software", "Standard",
-    "Set", "SetFor", "SerialNumbers", "Wait", "Translations.js", "StoreProcess.qml", "Pacman",
+    "Set", "SetFor", "SerialNumbers", "Wait", "GetNameOwner", "Translations.js", "StoreProcess.qml", "Pacman",
     "Audio", "Profiles", "Hardware", "Desktop", "Nearby", "History", "Diagnostics", "Updates", "Setup", "UpdateStatus", "CheckUpdates",
     "English", "Italiano", "HH:mm:ss",
 }

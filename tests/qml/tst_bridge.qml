@@ -54,6 +54,23 @@ TestCase {
         owner.destroy()
     }
 
+    Component { id: live; Pods.Bridge {} }
+
+    function test_commands_stay_with_the_service_that_reported_the_pair() {
+        const api = createTemporaryObject(live, test)
+        tryVerify(() => api.ready && api.state.demo)
+        verify(api.serviceWatcher.owner.startsWith(":"))
+
+        // The previous owner has gone, but the replacement already offers demo-0.
+        api.serviceWatcher.owner = ":9999.9999"
+        let accepted
+        api.send("pause", 0, ok => accepted = ok)
+        tryVerify(() => accepted !== undefined)
+        compare(accepted, false)
+        api.serviceWatcher.watchedService = ""
+        compare(api.serviceWatcher.owner, "")
+    }
+
     Component {
         id: language
         Pods.LanguagePicker {
