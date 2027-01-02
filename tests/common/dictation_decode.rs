@@ -1,6 +1,8 @@
 use super::*;
 use tokio::process::ChildStdin;
 
+const FRAME: usize = 1280; // 20 ms at 64 kHz
+
 // 20 ms of synthetic 600 Hz at 16 kHz, encoded with libopus 1.5.2 (24 kbit/s).
 const TONE: &[u8] = &[
     0xb8, 0xb5, 0x37, 0xd3, 0xd2, 0x5e, 0x66, 0xf0, 0xc0, 0xaf, 0x17, 0xd9, 0xf9, 0x5d, 0x19, 0x73,
@@ -36,7 +38,6 @@ fn dictation_conceals_one_damaged_frame_and_resumes() -> Result<()> {
 
 #[test]
 fn dictation_fades_into_and_out_of_concealed_frames() -> Result<()> {
-    const FRAME: usize = 1280; // 20 ms at 64 kHz
     const RAMP: usize = 128; // 2 ms at 64 kHz
     // Four good frames, then these. Returns the sound from the fifth on.
     let record = |frames: &[(u16, &[u8])]| {
@@ -197,7 +198,10 @@ async fn dictation_fades_out_when_the_stream_ends() -> Result<()> {
         let (ended, read) = tokio::join!(stream, input.read_to_end(&mut heard));
         ended?;
         read?;
-        assert!(heard[heard.len() - 2 * BLOCK..].iter().any(|&b| b != 0));
+        // A late tick can pad the pipe with silence after the fade. Check
+        // that the tone reaches its last 15 ms, measured from the start.
+        let tail = usize::from(frames) * FRAME * 2 - 2 * BLOCK;
+        assert!(heard.iter().skip(tail).any(|&b| b != 0));
         // The switch to regular HD continues with silence.
         heard.extend([0; 2]);
         // This is after the gain, which is at most 5.02.
