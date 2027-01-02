@@ -17,10 +17,11 @@ impl ConversationPolicy {
         if device.conversation_disabled() {
             return false;
         }
-        // A retried channel can end or cancel an existing pause before identification.
-        // Starting a pause or changing volume still requires a supported model.
+        // A retried channel can continue or end previous speech before identification.
+        // Starting a pause or a new volume change still requires a supported model.
         device.supports("conversation")
-            || (device.model.is_none() && self.mode == 2 && limit == 100)
+            || (device.model.is_none()
+                && ((self.mode == 2 && limit == 100) || (self.mode != 2 && limit != 100)))
     }
 
     pub fn speech(self, device: &crate::Device, frame: &[u8]) -> Option<super::Speech> {
@@ -31,6 +32,7 @@ impl ConversationPolicy {
         if level == 0 {
             return None;
         }
+        let start = *status == 1;
         let (limit, resume) = match status {
             1 | 3 => (level, self.resume),
             2 => (((u16::from(level) * 3 / 5) as u8).max(1), self.resume),
@@ -39,10 +41,13 @@ impl ConversationPolicy {
             8 | 9 => (100, false),
             _ => return None,
         };
-        self.permits(device, limit).then_some(super::Speech {
+        // A new start still waits for the model. Continued speech can refresh a
+        // missed start that the previous channel already accepted.
+        let allowed = self.permits(device, limit) && (device.model.is_some() || !start);
+        allowed.then_some(super::Speech {
             mode: self.mode,
             limit,
-            start: *status == 1,
+            start,
             resume,
         })
     }
@@ -486,14 +491,18 @@ async fn next_update(
     address: bluer::Address,
     rx: &mut mpsc::Receiver<Update>,
 ) -> Option<Update> {
-    if let Some(waiting) = missed {
+    while let Some(waiting) = missed.as_mut() {
+        let deadline = waiting.deadline;
         tokio::select! {
             biased;
             change = rx.recv() => return change,
-            _ = sleep_until(waiting.deadline) => {}
+            _ = sleep_until(deadline) => {}
             sink = waiting.output(address) => apply_missed(active, &sink, waiting),
         }
-        *missed = None;
+        // Headset, a non-stereo loopback or missing levels are not media yet.
+        if active.is_some() || Instant::now() >= deadline {
+            *missed = None;
+        }
     }
     while let Some(current) = active {
         // A later cap can still lower this output. Keep the original levels

@@ -105,3 +105,34 @@ async fn hd_during_missed_speech() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn continued_speech_before_identification_updates_a_missed_start() -> Result<()> {
+    pulse::isolated(continued_speech_before_identification)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn continued_speech_before_identification() -> Result<()> {
+    let (_daemon, _player, bus, _) = mpris::setup(false).await?;
+    let address = "00:11:22:33:44:55".parse()?;
+    let mut app = app(&bus);
+    miss_speech_start(&mut app).await?;
+    let pair = app.state.pairs[0].clone();
+    app.reset("unavailable");
+    app.use_pairs(Some(vec![pair]));
+    app.reset("sync");
+    app.start_conversation(address);
+    assert!(app.state.session.device.model.is_none());
+    app.state.duck_mode = 1;
+    app.state.duck = 25;
+    app.conversation_event(&[4, 0, 4, 0, 0x4b, 0, 2, 0, 1, 2])
+        .await;
+    fs::remove_file("gone")?;
+    pulse::wait_for("6000")
+        .await
+        .context("continued speech before identification kept the initial level")?;
+    if let Some(worker) = app.conversation.take() {
+        worker.shutdown().await;
+    }
+    Ok(())
+}

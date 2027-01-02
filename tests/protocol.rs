@@ -260,7 +260,7 @@ fn conversation_events_are_bounded_and_only_for_adaptive_models() {
 }
 
 #[test]
-fn before_identification_only_an_existing_speech_pause_can_end() {
+fn before_identification_speech_can_continue_volume_or_end_a_pause() {
     let device = Device::default();
     let pause = audio::ConversationPolicy {
         mode: 2,
@@ -283,7 +283,16 @@ fn before_identification_only_an_existing_speech_pause_can_end() {
             resume,
             "status {status}"
         );
-        assert_eq!(device.conversation(&frame, 25), None, "status {status}");
+        let continued = match status {
+            2 => Some(15),
+            3 => Some(25),
+            _ => None,
+        };
+        assert_eq!(
+            device.conversation(&frame, 25),
+            continued,
+            "status {status}"
+        );
     }
 }
 
