@@ -154,7 +154,7 @@ pub fn install(dir: &Path) -> Result<()> {
 }
 
 // Run the async worker with only a fake pactl on its PATH.
-pub fn isolated(exercise: fn() -> Result<()>) -> Result<()> {
+pub fn isolated(exercise: impl FnOnce() -> Result<()>) -> Result<()> {
     if env::var_os("PLASMAPODS_FAKE_PULSE").is_some() {
         assert_eq!(env::var_os("PATH").unwrap(), env::current_dir()?);
         return exercise();

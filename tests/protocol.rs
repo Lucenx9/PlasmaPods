@@ -176,6 +176,12 @@ fn headphones_never_accept_stem_controls() {
     assert!(device.command("stem", 1).is_none());
 }
 
+const VOLUME: audio::ConversationPolicy = audio::ConversationPolicy {
+    mode: 0,
+    volume: 25,
+    resume: false,
+};
+
 fn conversation_packet(status: u8) -> [u8; 10] {
     [4, 0, 4, 0, 0x4b, 0, 1, 1, 0, status]
 }
@@ -200,12 +206,13 @@ fn disabled_conversation_ignores_late_speech() {
         }
         for status in [1, 2, 3, 6] {
             let frame = conversation_packet(status);
-            assert_eq!(device.conversation(&frame, 25), None);
+            assert!(VOLUME.speech(&device, &frame).is_none());
             assert!(pause.speech(&device, &frame).is_none());
         }
     }
     assert!(device.receive(&on));
-    assert_eq!(device.conversation(&conversation_packet(1), 25), Some(25));
+    let speech = VOLUME.speech(&device, &conversation_packet(1)).unwrap();
+    assert_eq!(speech.limit, 25);
 }
 
 #[test]
@@ -226,9 +233,10 @@ fn rapid_conversation_reversal_keeps_off_through_the_first_on_report() {
             serde_json::to_value(&session).unwrap()["device"]["pendingEdits"],
             serde_json::json!({"conversation": {"value": 0, "state": "sent"}})
         );
-        assert_eq!(
-            session.device.conversation(&conversation_packet(1), 25),
-            None
+        assert!(
+            VOLUME
+                .speech(&session.device, &conversation_packet(1))
+                .is_none()
         );
         session.report(&final_report).unwrap();
         assert_eq!(
@@ -242,21 +250,25 @@ fn rapid_conversation_reversal_keeps_off_through_the_first_on_report() {
 #[test]
 fn conversation_events_are_bounded_and_only_for_adaptive_models() {
     let mut d = pro_two();
-    for (status, limit) in [(1, 25), (2, 15), (3, 25), (4, 100), (6, 100), (7, 100)] {
-        assert_eq!(
-            d.conversation(&conversation_packet(status), 25),
-            Some(limit)
-        );
+    let disabled = audio::ConversationPolicy::default();
+    for (status, limit) in [
+        (1, 25),
+        (2, 15),
+        (3, 25),
+        (4, 100),
+        (6, 100),
+        (7, 100),
+        (8, 100),
+        (9, 100),
+    ] {
+        let frame = conversation_packet(status);
+        assert_eq!(VOLUME.speech(&d, &frame).unwrap().limit, limit);
+        assert!(disabled.speech(&d, &frame).is_none());
     }
-    for status in [8, 9] {
-        assert_eq!(d.conversation(&conversation_packet(status), 25), Some(100));
-        assert_eq!(d.conversation(&conversation_packet(status), 0), None);
-    }
-    assert_eq!(d.conversation(&conversation_packet(5), 25), None);
-    assert_eq!(d.conversation(&conversation_packet(1), 0), None);
-    assert_eq!(d.conversation(&conversation_packet(1)[..9], 25), None);
+    assert!(VOLUME.speech(&d, &conversation_packet(5)).is_none());
+    assert!(VOLUME.speech(&d, &conversation_packet(1)[..9]).is_none());
     d.model = Model::lookup("A2096");
-    assert_eq!(d.conversation(&conversation_packet(1), 25), None);
+    assert!(VOLUME.speech(&d, &conversation_packet(1)).is_none());
 }
 
 #[test]

@@ -280,6 +280,11 @@ mod tests {
 
     const ON: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x28, 1, 0, 0, 0];
     const OFF: [u8; 11] = [4, 0, 4, 0, 9, 0, 0x28, 2, 0, 0, 0];
+    const VOLUME: plasmapods::audio::ConversationPolicy = plasmapods::audio::ConversationPolicy {
+        mode: 0,
+        volume: 25,
+        resume: false,
+    };
     const SPEECH: [u8; 10] = [4, 0, 4, 0, 0x4b, 0, 1, 1, 0, 1];
 
     #[test]
@@ -289,7 +294,7 @@ mod tests {
         session.sent("conversation", 0);
         session.expire_edits(session.edit_deadline().unwrap());
         session.report(&ON).unwrap();
-        assert_eq!(session.device.conversation(&SPEECH, 25), None);
+        assert!(VOLUME.speech(&session.device, &SPEECH).is_none());
         assert_eq!(Preset::capture(&session).unwrap().conversation, None);
         let snapshot = serde_json::to_value(&session).unwrap();
         assert_eq!(snapshot["device"]["sent"]["conversation"], 0);
@@ -306,12 +311,12 @@ mod tests {
         let mut session = listening_session();
         session.sent("conversation", 0);
         session.sent("conversation", 1);
-        assert_eq!(session.device.conversation(&SPEECH, 25), None);
+        assert!(VOLUME.speech(&session.device, &SPEECH).is_none());
         session.report(&OFF).unwrap();
-        assert_eq!(session.device.conversation(&SPEECH, 25), None);
+        assert!(VOLUME.speech(&session.device, &SPEECH).is_none());
         assert_eq!(Preset::capture(&session).unwrap().conversation, None);
         session.report(&ON).unwrap();
-        assert_eq!(session.device.conversation(&SPEECH, 25), Some(25));
+        assert_eq!(VOLUME.speech(&session.device, &SPEECH).unwrap().limit, 25);
         assert_eq!(Preset::capture(&session).unwrap().conversation, Some(1));
     }
 

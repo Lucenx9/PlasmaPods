@@ -172,14 +172,6 @@ impl Device {
         self.settings.get("conversation") == Some(&0) || self.pending_edits.conversation_off()
     }
 
-    pub fn conversation(&self, frame: &[u8], limit: u8) -> Option<u8> {
-        let policy = audio::ConversationPolicy {
-            volume: limit,
-            ..Default::default()
-        };
-        policy.speech(self, frame).map(|speech| speech.limit)
-    }
-
     /// A press the AirPods report instead of acting on it.
     pub fn reported_press(&self, frame: &[u8]) -> Option<Press> {
         match frame {
